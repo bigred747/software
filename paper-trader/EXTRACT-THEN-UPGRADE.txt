@@ -1,15 +1,18 @@
-Paper Trader — read this if seal stays 1.10.40
+Paper Trader 1.10.53 — computer open + Connect
 
-You MUST Extract All. Do not double-click files inside the zip.
-Windows Temp paths like AppData\Local\Temp\...Paper-Trader....zip... do not work.
+Phone: https://paper-trader.apps.grok.bot
+Computer FULL zip (has runtime):
+  https://github.com/bigred747/software/raw/main/Paper-Trader.zip
 
-1. Close every Paper Trader window and Edge desk tab.
-2. Download Paper-Trader.zip to Downloads.
-3. Right-click Paper-Trader.zip → Extract All → extract to Downloads\Paper-Trader.
+OPEN
+1. Close every Paper Trader window, black cmd, Edge 127.0.0.1
+2. Save FULL Paper-Trader.zip in Downloads
+3. Right-click → Extract All → Downloads\Paper-Trader
 4. Open Downloads\Paper-Trader\paper-trader
-5. Double-click FORCE-UPGRADE.bat
-6. Wait for: SUCCESS — Documents\Paper Trader is 1.10.45 (or newer)
-7. Open Desktop\Paper Trader.bat
-8. Top seal must say Paper 1.10.45 (or newer)
+5. FORCE-UPGRADE.bat once
+6. OPEN-COMPUTER.bat — leave black window open; Edge shows desk seal 1.10.53
 
-If unsure, run CHECK-SEAL.bat from the same extracted folder.
+CONNECT
+1. Desk open (black window running)
+2. Connect-Schwab.bat in Documents\Paper Trader (or notepad .env)
+3. Desk Connect, then Test

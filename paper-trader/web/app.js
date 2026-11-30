@@ -4390,10 +4390,37 @@ async function savePaperBookBlob(blob, filename) {
 }
 
 const SYNC_TOKEN_KEY = "paper.deskSyncToken";
-const DEFAULT_SYNC_URL = "https://paper-desk-sync.apps.grok.bot";
+const SYNC_URL_KEY = "paper.deskSyncUrl";
 
 function syncBridgeUrl() {
-  return (globalThis.PAPER_SYNC_URL || DEFAULT_SYNC_URL).replace(/\/$/, "");
+  // Fail closed: never ship a default sync host. Only an explicit URL the user set.
+  const fromGlobal = globalThis.PAPER_SYNC_URL ? String(globalThis.PAPER_SYNC_URL).trim() : "";
+  const input = $("sync-url");
+  const typed = input && input.value ? String(input.value).trim() : "";
+  let stored = "";
+  try {
+    stored = String(localStorage.getItem(SYNC_URL_KEY) || "").trim();
+  } catch (_error) {
+    stored = "";
+  }
+  const raw = (typed || fromGlobal || stored).replace(/\/$/, "");
+  if (!raw) return "";
+  if (!/^https:\/\//i.test(raw)) return "";
+  return raw;
+}
+
+function writeSyncUrl(url) {
+  const cleaned = String(url || "").trim().replace(/\/$/, "");
+  const safe = /^https:\/\//i.test(cleaned) ? cleaned : "";
+  const input = $("sync-url");
+  if (input && input.value !== safe) input.value = safe;
+  try {
+    if (safe) localStorage.setItem(SYNC_URL_KEY, safe);
+    else localStorage.removeItem(SYNC_URL_KEY);
+  } catch (_error) {
+    /* ignore */
+  }
+  return safe;
 }
 
 function readSyncToken() {
@@ -4424,23 +4451,32 @@ async function refreshSyncCode() {
   if (state.offline) {
     const token = readSyncToken();
     if (token) writeSyncToken(token);
+    const url = writeSyncUrl(syncBridgeUrl() || ($("sync-url") && $("sync-url").value) || "");
     if (note) {
-      note.textContent = token
-        ? "Computer link token saved on this phone. Push / Pull uses it."
-        : "Paste PAPER_SYNC_TOKEN from Paper Desk Sync, then Push / Pull.";
+      if (token && url) {
+        note.textContent = "Bridge URL + computer link token saved on this phone. Push / Pull only when you press them.";
+      } else if (token && !url) {
+        note.textContent = "Token saved. Paste your https:// Paper Desk Sync bridge URL too — no default host.";
+      } else if (!token && url) {
+        note.textContent = "Bridge URL saved. Paste PAPER_SYNC_TOKEN from Paper Desk Sync.";
+      } else {
+        note.textContent =
+          "Sync is off. Paste your bridge https:// URL and PAPER_SYNC_TOKEN, or use Share / Load for a local file. No default sync host.";
+      }
     }
     return;
   }
   try {
     const status = await getJSON("/api/paper/sync");
     if (note) {
-      note.textContent = status && status.has_token
-        ? "PAPER_SYNC_TOKEN is in .env. Push / Pull is ready."
-        : (status && status.hint) || "Create a computer link in Paper Desk Sync, then put PAPER_SYNC_TOKEN in .env.";
+      note.textContent =
+        (status && status.hint) ||
+        "Set PAPER_SYNC_URL and PAPER_SYNC_TOKEN in .env. Share / Load stays local. No default sync host.";
     }
   } catch (_error) {
     if (note) {
-      note.textContent = "Create a computer link in Paper Desk Sync, then put PAPER_SYNC_TOKEN in .env.";
+      note.textContent =
+        "Set PAPER_SYNC_URL and PAPER_SYNC_TOKEN in .env. Share / Load stays local. No default sync host.";
     }
   }
 }
@@ -4460,7 +4496,13 @@ async function deskHmacHex(token, message) {
 
 async function cloudSync(method, token, book) {
   const path = "/api/book";
-  const url = syncBridgeUrl() + path;
+  const base = syncBridgeUrl();
+  if (!base) {
+    throw new Error(
+      "Sync bridge URL missing. Paste your https:// Paper Desk Sync URL first — this desk will not guess a host."
+    );
+  }
+  const url = base + path;
   const body = book ? JSON.stringify({ book }) : "";
   const timestamp = String(Date.now());
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)))
@@ -4497,6 +4539,14 @@ async function pushPaperBook() {
   try {
     if (state.offline) {
       const token = writeSyncToken(readSyncToken());
+      const url = writeSyncUrl(syncBridgeUrl() || ($("sync-url") && $("sync-url").value) || "");
+      if (!url) {
+        if (note) {
+          note.textContent =
+            "Paste your Paper Desk Sync https:// bridge URL first. No default host — Share / Load stays local.";
+        }
+        return;
+      }
       if (!token || token.length < 48) {
         if (note) note.textContent = "Paste the computer link token first (from Paper Desk Sync).";
         return;
@@ -4520,7 +4570,7 @@ async function pushPaperBook() {
         (result.markets || 0) +
         " market" +
         ((result.markets || 0) === 1 ? "" : "s") +
-        ". On the iPhone: Journal → same token → Pull book.";
+        ". On the iPhone: Journal → same URL + token → Pull book.";
     }
   } catch (error) {
     if (note) note.textContent = error.message || "Push failed.";
@@ -4532,6 +4582,14 @@ async function pullPaperBook() {
   try {
     if (state.offline) {
       const token = writeSyncToken(readSyncToken());
+      const url = writeSyncUrl(syncBridgeUrl() || ($("sync-url") && $("sync-url").value) || "");
+      if (!url) {
+        if (note) {
+          note.textContent =
+            "Paste your Paper Desk Sync https:// bridge URL first. No default host — Share / Load stays local.";
+        }
+        return;
+      }
       if (!token || token.length < 48) {
         if (note) note.textContent = "Paste the computer link token first (from Paper Desk Sync).";
         return;
@@ -4828,8 +4886,8 @@ function renderBook(paper) {
   const device = $("book-device");
   if (device) {
     device.textContent = state.offline
-      ? "This device keeps its own paper book. Paste the computer link token, then Push / Pull. Or Share / Load a paper-book.json file."
-      : "This device keeps its own paper book. Use PAPER_SYNC_TOKEN from Paper Desk Sync, then Push / Pull. Share / Load still works as a file backup.";
+      ? "This device keeps its own paper book. Sync is off until you paste your https:// bridge URL and computer link token. Or Share / Load a paper-book.json file (stays local)."
+      : "This device keeps its own paper book. Sync is off until PAPER_SYNC_URL and PAPER_SYNC_TOKEN are in .env. Share / Load stays a local file backup — no default sync host.";
   }
   void refreshSyncCode();
   paintDayStrip(book);
@@ -5139,8 +5197,27 @@ function bestSetupStatus() {
   addGate(
     "Internals supportive",
     intOk,
-    internals && internals.ready ? "Internals " + internals.label + " " + internals.score : "Internals not ready"
+    internals && internals.ready
+      ? "Internals " +
+        internals.label +
+        " " +
+        internals.score +
+        (internals.nyse && internals.nyse.ready ? " · " + internals.nyse.why : "")
+      : "Internals not ready"
   );
+
+  // Soft confirm only — does not block Best setup ready. Edge 7/7 + Internals Defensive still rule.
+  const tape =
+    typeof PaperFrames !== "undefined" && PaperFrames.nyseTapeSummary
+      ? PaperFrames.nyseTapeSummary(state.breadth)
+      : null;
+  gates.push({
+    label: "NYSE tape",
+    ok: !!(tape && tape.ready && tape.lean === "supportive"),
+    detail: tape && tape.ready
+      ? tape.why + " · soft confirm for Best setup / Fire / day bias (not a hard Edge gate)"
+      : "TICK/ADD/TRIN/VOLD No feed — soft only when Schwab Connect paints them",
+  });
 
   const desk =
     bars.length && typeof PaperFrames !== "undefined" && PaperFrames.deskInternals
@@ -6904,7 +6981,7 @@ async function phoneSafe() {
   add(
     "No invented breadth",
     true,
-    "TICK/ADD/TRIN/VOLD stay No feed (will not invent). VIX only from a real quote. No TradingView scrape"
+    "TICK/ADD/TRIN/VOLD from Schwab $TICK/$ADD/$TRIN/$VOLD when connected (will not invent). VIX from a real quote. No TradingView scrape"
   );
   add(
     "Desk Pool fail-closed",
@@ -8759,10 +8836,15 @@ function renderScorecard() {
       const when = state.sc.at
         ? new Date(state.sc.at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })
         : "";
+      const tape =
+        typeof PaperFrames !== "undefined" && PaperFrames.nyseTapeSummary
+          ? PaperFrames.nyseTapeSummary(state.breadth)
+          : null;
       note.textContent =
         "Rank Board ready" +
         (result.asOf ? " as of " + result.asOf : "") +
         (when ? " · read " + when + " Denver" : "") +
+        (tape && tape.ready ? " · " + tape.why : "") +
         ". Closed bars only. Not a forecast.";
     }
   }
@@ -10146,7 +10228,31 @@ function loadIntGate() {
   }
 }
 
-state.int = { gate: loadIntGate(), result: null, desk: null, at: 0, busy: false, error: "" };
+state.int = { gate: loadIntGate(), result: null, base: null, desk: null, at: 0, busy: false, error: "" };
+
+function syncInternalsWithBreadth() {
+  const box = state.int;
+  if (!box) return null;
+  const raw = box.base || box.result;
+  if (!raw) return null;
+  const clean = Object.assign({}, raw, {
+    parts: (raw.parts || []).filter((part) => !part.nyse),
+  });
+  box.base = clean;
+  if (typeof PaperFrames !== "undefined" && PaperFrames.foldNyseTape) {
+    box.result = PaperFrames.foldNyseTape(clean, state.breadth);
+  } else {
+    box.result = clean;
+  }
+  // Day bias on Scorecard uses Internals — refresh when live NYSE tape arrives.
+  if (state.sc && state.sc.result && typeof PaperFrames !== "undefined" && PaperFrames.dayBias) {
+    const tide = state.sc.result.tide;
+    let day = PaperFrames.dayBias(box.result, state.sc.result.indexes || []);
+    if (tide && tide.on) day = { bias: "Stay flat · Tide Alert", why: tide.why };
+    state.sc.result.day = day;
+  }
+  return box.result;
+}
 
 async function internalBars(symbol) {
   if (state.offline && INT_GAUGES.includes(symbol)) return PaperLive.gauge(symbol);
@@ -10192,7 +10298,9 @@ async function loadInternals(force) {
   };
   try {
     await Promise.all(Array.from({ length: Math.min(4, symbols.length) }, () => worker()));
-    box.result = PaperFrames.internals(data);
+    box.base = PaperFrames.internals(data);
+    box.result = box.base;
+    syncInternalsWithBreadth();
     box.at = Date.now();
     box.error = "";
   } catch (error) {
@@ -10470,7 +10578,16 @@ function renderEdge() {
       ? "Gate Print · " + print.line + (desk.why && desk.call === "WAIT" ? " · Desk Call " + call : desk.call === "FIRE" ? " · Desk Call FIRE" : "")
       : "Gate Print · waiting for closed bars.";
   }
-  $("edge-plan").textContent = edgePlan(result);
+  const tape =
+    typeof PaperFrames !== "undefined" && PaperFrames.nyseTapeSummary
+      ? PaperFrames.nyseTapeSummary(state.breadth)
+      : null;
+  const plan = edgePlan(result);
+  $("edge-plan").textContent =
+    plan +
+    (tape && tape.ready
+      ? " · " + tape.why + " (soft — Edge stays 7/7; sells never blocked by tape)."
+      : "");
   const record = $("edge-record");
   record.replaceChildren();
   const rec = result.record;
@@ -11236,6 +11353,7 @@ function paintChipRow(node, chips) {
   chips.forEach((chip) => {
     const box = document.createElement("div");
     box.className = "desk-clear-chip" + (chip.kind ? " " + chip.kind : "");
+    if (chip.title) box.title = String(chip.title);
     const key = document.createElement("span");
     key.className = "k";
     key.textContent = chip.k;
@@ -11267,8 +11385,18 @@ function breadthTone(key, number, change) {
 function formatBreadthNumber(key, number) {
   if (key === "VIX") return number.toFixed(2);
   if (key === "TRIN") return number.toFixed(3);
-  if (Math.abs(number) >= 1000) return Math.round(number).toLocaleString("en-US");
-  return String(number);
+  if (key === "VOLD") {
+    const abs = Math.abs(number);
+    if (abs >= 1e9) return (number / 1e9).toFixed(2).replace(/\.?0+$/, "") + "B";
+    if (abs >= 1e6) return (number / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+    if (abs >= 1000) return Math.round(number).toLocaleString("en-US");
+    return String(Math.round(number));
+  }
+  // TICK / ADD — signed whole counts
+  const rounded = Math.round(number);
+  const core = Math.abs(rounded) >= 1000 ? rounded.toLocaleString("en-US") : String(rounded);
+  if (rounded > 0) return "+" + core;
+  return core;
 }
 
 function breadthChip(key) {
@@ -11279,11 +11407,14 @@ function breadthChip(key) {
   const number = Number(raw);
   // Fail closed: only finite real readings paint. Never invent NYSE internals or scrape TradingView.
   if (raw == null || raw === "" || !Number.isFinite(number)) {
-    return { k: key, v: "No feed", kind: "breadth" };
+    return { k: key, v: "No feed", kind: "breadth empty", title: key + " waiting on Schwab Connect ($" + key + ")" };
   }
   const change = Number(changes[key]);
   const tone = tones[key] || breadthTone(key, number, change);
-  return { k: key, v: formatBreadthNumber(key, number), kind: "breadth " + tone };
+  const titleBits = [key, formatBreadthNumber(key, number)];
+  if (Number.isFinite(change) && key !== "TRIN") titleBits.push("Δ " + formatBreadthNumber(key, change));
+  titleBits.push(key === "VIX" ? "^VIX" : "Schwab $" + key);
+  return { k: key, v: formatBreadthNumber(key, number), kind: "breadth " + tone, title: titleBits.join(" · ") };
 }
 
 function emptyBreadth(note) {
@@ -11307,6 +11438,10 @@ function applyBreadthPayload(payload) {
     .filter((bar) => bar.date && bar.close > 0);
   state.edgeKey = "";
   state.edge = null;
+  syncInternalsWithBreadth();
+  if (state.int && (state.int.result || state.int.desk)) renderInternals();
+  renderBestSetup();
+  if (state.sc && state.sc.result) renderScorecard();
 }
 
 function paintChartBoxes() {
@@ -11321,7 +11456,7 @@ function paintChartBoxes() {
 
 async function phoneVixBreadth() {
   const empty = emptyBreadth(
-    "TICK/ADD/TRIN/VOLD stay No feed on phone (no invent). VIX paints and gates Edge only from a real .VIX quote."
+    "TICK/ADD/TRIN/VOLD stay No feed on phone (no Schwab token; will not invent). VIX paints and gates Edge only from a real .VIX quote."
   );
   if (typeof PaperLive === "undefined" || !PaperLive.gauge) return empty;
   try {
@@ -12439,10 +12574,33 @@ const bookPush = $("book-push");
 if (bookPush) bookPush.addEventListener("click", () => withBusy(() => pushPaperBook()));
 const bookPull = $("book-pull");
 if (bookPull) bookPull.addEventListener("click", () => withBusy(() => pullPaperBook()));
+const syncUrlInput = $("sync-url");
+if (syncUrlInput) {
+  try {
+    const savedUrl = String(localStorage.getItem(SYNC_URL_KEY) || "").trim();
+    if (savedUrl && !syncUrlInput.value) syncUrlInput.value = savedUrl;
+  } catch (_error) {
+    /* ignore */
+  }
+  syncUrlInput.addEventListener("change", () => {
+    writeSyncUrl(syncUrlInput.value);
+    void refreshSyncCode();
+  });
+  syncUrlInput.addEventListener("blur", () => {
+    writeSyncUrl(syncUrlInput.value);
+    void refreshSyncCode();
+  });
+}
 const syncTokenInput = $("sync-token");
 if (syncTokenInput) {
-  syncTokenInput.addEventListener("change", () => writeSyncToken(syncTokenInput.value));
-  syncTokenInput.addEventListener("blur", () => writeSyncToken(syncTokenInput.value));
+  syncTokenInput.addEventListener("change", () => {
+    writeSyncToken(syncTokenInput.value);
+    void refreshSyncCode();
+  });
+  syncTokenInput.addEventListener("blur", () => {
+    writeSyncToken(syncTokenInput.value);
+    void refreshSyncCode();
+  });
 }
 const bookShare = $("book-share");
 if (bookShare) bookShare.addEventListener("click", () => sharePaperBook(true));
