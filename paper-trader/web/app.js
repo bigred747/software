@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.56";
+const VERSION = "1.10.72";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -650,8 +650,16 @@ async function paperCall(path, body) {
     return PaperEngine.trade(state.session, PAPER_SLIP_BPS, params.source === "auto" ? "auto" : "trade");
   }
   if (path === "/api/paper/mode") {
+    // VERY HARD LOCK — live refused; only paper exists offline.
     if (params.mode === "live") throw new Error(LIVE_NOTE);
-    return PaperEngine.view(state.session);
+    if (params.mode && params.mode !== "paper") throw new Error("This desk only runs in paper mode");
+    const view = PaperEngine.view(state.session);
+    view.paper = true;
+    view.mode = "paper";
+    view.live = false;
+    view.live_trading = false;
+    view.live_locked = true;
+    return view;
   }
   if (path === "/api/paper/halt") {
     try {
@@ -789,14 +797,8 @@ function withHooks(items) {
   );
   const foundSchwab = next.find((item) => item.name === "Schwab");
   if (foundSchwab) foundSchwab.tone = "strict";
-  setSignal(
-    next,
-    "Live",
-    true,
-    schwab && schwab.live_trading
-      ? "Trading preference on · orders still paper"
-      : "Locked. Paper only"
-  );
+  setSignal(next, "Live", true, "HARD-LOCKED off · paper only · no broker orders");
+  setSignal(next, "Paper", true, "HARD-LOCKED on · simulated fills only");
   const safe = state.safe;
   const safeOk = !!(safe && safe.safe);
   setSignal(
@@ -1395,7 +1397,48 @@ function fillText(paper) {
   return verb + " at " + formatPrice(fill.price) + " · last trade " + formatPrice(fill.quote) + " · " + Number(fill.slip_bps) + " bps slippage · " + Number(fill.fee_bps) + " bps fee · " + denverClock(fill.at) + ".";
 }
 const BREAKER_STOP = "The circuit breaker is on. Buys stop until tomorrow. Sells still work.";
-const LIVE_NOTE = "Live is locked. This desk has no broker or bank link, so every order stays paper.";
+const LIVE_NOTE = "LIVE is HARD-LOCKED off. This desk has no broker or bank link, so every order stays paper.";
+const PAPER_LOCK_NOTE = "Paper is HARD-LOCKED on. Orders stay simulated on this computer. LIVE cannot arm.";
+
+function hardLockPaperLive() {
+  // VERY HARD LOCK — Paper stays ON; Live / Schwab Live stay OFF and disabled.
+  const paperBtn = $("paper");
+  if (paperBtn) {
+    paperBtn.disabled = false;
+    paperBtn.setAttribute("aria-pressed", "true");
+    paperBtn.classList.add("paper-locked");
+    paperBtn.textContent = "Paper ON";
+    paperBtn.title = PAPER_LOCK_NOTE;
+  }
+  const liveBtn = $("live");
+  if (liveBtn) {
+    liveBtn.disabled = true;
+    liveBtn.setAttribute("aria-pressed", "false");
+    liveBtn.classList.add("locked");
+    liveBtn.textContent = "LIVE LOCKED";
+    liveBtn.title = LIVE_NOTE;
+  }
+  const schwabLive = $("schwab-live");
+  if (schwabLive) {
+    schwabLive.disabled = true;
+    schwabLive.setAttribute("aria-pressed", "false");
+    schwabLive.classList.add("locked");
+    schwabLive.textContent = "LIVE LOCKED";
+    schwabLive.title = LIVE_NOTE + " Schwab Live Trading cannot arm.";
+  }
+  if (state.paper && typeof state.paper === "object") {
+    state.paper.paper = true;
+    state.paper.mode = "paper";
+    state.paper.live = false;
+    state.paper.live_trading = false;
+    state.paper.live_locked = true;
+  }
+  if (state.schwab && typeof state.schwab === "object") {
+    state.schwab.live_trading = false;
+    state.schwab.live_locked = true;
+    state.schwab.paper_only = true;
+  }
+}
 
 function denverDay(when) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(when || new Date());
@@ -1956,22 +1999,25 @@ function paintSchwabButtons(status) {
     market.textContent = status && status.market_data ? "Market Data on" : "Market Data";
   }
   if (live) {
-    // Max Safe: Live Trading button stays visible but cannot arm — only confirms the lock.
-    live.disabled = false;
+    // VERY HARD LOCK — Schwab Live Trading never arms.
+    live.disabled = true;
     live.setAttribute("aria-pressed", "false");
-    live.textContent = "Live locked";
+    live.classList.add("locked");
+    live.textContent = "LIVE LOCKED";
+    live.title = LIVE_NOTE + " Schwab Live Trading cannot arm.";
   }
+  hardLockPaperLive();
   if (!note) return;
   if (!creds) {
-    note.textContent = "Paper stays the default. Live locked. Use Connect + Test like 1.10.40.";
+    note.textContent = "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Use Connect + Test like 1.10.40.";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
-      : "Paper stays the default. Live locked. Press Connect for the Schwab window, then Test.";
+      : "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Press Connect for the Schwab window, then Test.";
   } else if (status.market_data) {
-    note.textContent = "Market Data on · Live locked · paper only.";
+    note.textContent = "Market Data on · LIVE HARD-LOCKED · paper only.";
   } else {
-    note.textContent = "Connected · Market Data off · Live locked · paper only. Press Test anytime.";
+    note.textContent = "Connected · Market Data off · LIVE HARD-LOCKED · paper only. Press Test anytime.";
   }
 }
 
@@ -2259,8 +2305,7 @@ function render(paper) {
   $("trade").disabled = false;
   $("auto").disabled = false;
   $("auto").setAttribute("aria-pressed", state.auto ? "true" : "false");
-  $("paper").disabled = false;
-  $("paper").setAttribute("aria-pressed", paper.paper === true && paper.mode === "paper" ? "true" : "false");
+  hardLockPaperLive();
   renderAutoDesk();
   renderBreaker();
   renderWorking(paper);
@@ -3461,30 +3506,75 @@ function paintTicketPreview() {
   node.textContent = "Sell preview · " + shares.toLocaleString(undefined, { maximumFractionDigits: 4 }) + " shares ≈ " + moneyText(proceeds) + " at about " + formatPrice(ref) + (pnl == null ? "" : " · open P/L " + moneyText(pnl)) + ". Nothing goes to a broker.";
 }
 
+function fillStampMs(item) {
+  const raw = Number(item && item.at);
+  if (!(raw > 0)) return 0;
+  return raw < 1e12 ? raw * 1000 : raw;
+}
+
+function journalDayPnlRows(book) {
+  const fills = (book && book.fills) || [];
+  const byDay = new Map();
+  const touch = (day) => {
+    let row = byDay.get(day);
+    if (!row) {
+      row = { day, buys: 0, sells: 0, closedPnl: 0, markets: new Set(), fromFills: false };
+      byDay.set(day, row);
+    }
+    return row;
+  };
+  fills.forEach((item) => {
+    const ms = fillStampMs(item);
+    if (!ms) return;
+    const day = denverDay(new Date(ms));
+    if (!day) return;
+    const row = touch(day);
+    row.fromFills = true;
+    if (item.symbol) row.markets.add(String(item.symbol).toUpperCase());
+    if (item.side === "buy") row.buys += 1;
+    if (item.side === "sell") {
+      row.sells += 1;
+      const pnl = Number(item.pnl);
+      if (Number.isFinite(pnl)) row.closedPnl += pnl;
+    }
+  });
+  ((book && book.trades) || []).forEach((trade) => {
+    const day = String((trade && (trade.exit_date || trade.exitDate)) || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    const row = touch(day);
+    if (row.fromFills) return;
+    if (trade.symbol) row.markets.add(String(trade.symbol).toUpperCase());
+    const pnl = Number(trade.pnl);
+    if (Number.isFinite(pnl)) {
+      row.closedPnl += pnl;
+      row.sells += 1;
+    }
+  });
+  return Array.from(byDay.values()).sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+}
+
+function openBookPnl(book) {
+  return ((book && book.positions) || []).reduce((sum, item) => {
+    const pnl = Number(item && item.pnl);
+    return sum + (Number.isFinite(pnl) ? pnl : 0);
+  }, 0);
+}
+
 function paintDayStrip(book) {
   const strip = $("day-strip");
   if (!strip) return;
   const day = denverDay();
-  const fills = (book && book.fills) || [];
-  let buys = 0;
-  let sells = 0;
-  let pnl = 0;
-  fills.forEach((item) => {
-    const stamp = item.at > 0 ? denverDay(new Date(item.at * 1000)) : "";
-    if (stamp !== day) return;
-    if (item.side === "buy") buys += 1;
-    if (item.side === "sell") {
-      sells += 1;
-      if (Number.isFinite(Number(item.pnl))) pnl += Number(item.pnl);
-    }
-  });
+  const days = journalDayPnlRows(book);
+  const today = days.find((row) => row.day === day) || { day, buys: 0, sells: 0, closedPnl: 0 };
   const open = ((book && book.positions) || []).length;
   const working = ((book && book.working) || []).length;
+  const openPnl = openBookPnl(book);
+  const fillsToday = today.buys + today.sells;
   strip.replaceChildren();
   [
-    ["Today's fills", String(buys + sells), buys + sells ? (buys + " buy · " + sells + " sell") : "None yet", ""],
-    ["Closed P/L today", moneyText(pnl), day + " Denver", pnl > 0 ? "up" : pnl < 0 ? "down" : ""],
-    ["Open now", open + " pos · " + working + " wrk", (book && book.markets ? book.markets + " market" + (book.markets === 1 ? "" : "s") : "Quiet"), ""],
+    ["Today's fills", String(fillsToday), fillsToday ? today.buys + " buy · " + today.sells + " sell" : "None yet", ""],
+    ["Closed P/L today", moneyText(today.closedPnl), day + " Denver", today.closedPnl > 0 ? "up" : today.closedPnl < 0 ? "down" : ""],
+    ["Open P/L now", moneyText(openPnl), open + " pos · " + working + " wrk", openPnl > 0 ? "up" : openPnl < 0 ? "down" : ""],
   ].forEach(([label, value, note, tone]) => {
     const card = document.createElement("div");
     card.className = "day-card" + (tone ? " " + tone : "");
@@ -3497,6 +3587,51 @@ function paintDayStrip(book) {
     card.append(name, strong, hint);
     strip.appendChild(card);
   });
+  paintJournalDayPnl(book, days);
+}
+
+function paintJournalDayPnl(book, rows) {
+  const box = $("journal-day-pnl");
+  const note = $("journal-day-pnl-note");
+  if (!box) return;
+  const list = Array.isArray(rows) ? rows : journalDayPnlRows(book);
+  const today = denverDay();
+  box.replaceChildren();
+  if (!list.length) {
+    const empty = document.createElement("div");
+    empty.className = "day-card";
+    empty.innerHTML = "<span>No closed days yet</span><strong>—</strong><span>Fills land here by Denver day</span>";
+    box.appendChild(empty);
+    if (note) note.textContent = "Closed paper P/L by Denver day. No closed fills yet. Paper only.";
+    return;
+  }
+  let totalClosed = 0;
+  list.forEach((row) => {
+    totalClosed += Number(row.closedPnl) || 0;
+    const card = document.createElement("div");
+    const tone = row.closedPnl > 0 ? "up" : row.closedPnl < 0 ? "down" : "";
+    card.className = "day-card" + (tone ? " " + tone : "");
+    const name = document.createElement("span");
+    name.textContent = row.day === today ? row.day + " · today" : row.day;
+    const strong = document.createElement("strong");
+    strong.textContent = moneyText(row.closedPnl);
+    const hint = document.createElement("span");
+    const markets = row.markets && row.markets.size ? row.markets.size + " mkt" : "—";
+    hint.textContent = row.buys + " buy · " + row.sells + " sell · " + markets;
+    card.append(name, strong, hint);
+    box.appendChild(card);
+  });
+  if (note) {
+    note.textContent =
+      list.length +
+      " Denver day" +
+      (list.length === 1 ? "" : "s") +
+      " · closed paper P/L " +
+      moneyText(totalClosed) +
+      " · open P/L " +
+      moneyText(openBookPnl(book)) +
+      ". Paper only.";
+  }
 }
 
 function showRead(text) {
@@ -6245,6 +6380,7 @@ function deskLearnPages() {
     "productscan",
     "squeeze",
     "scorecard",
+    "scout",
     "cycle",
     "forecast",
     "home",
@@ -6946,6 +7082,57 @@ function deskHookHealthItems() {
         ? "Desk Pool gates readable · Live locked · paper only"
         : "Desk Pool Live lock missing"
   );
+  const fibApi = typeof PaperFibs !== "undefined" && PaperFibs;
+  const fibFrames = $("fibs-frames");
+  const fibFrameCount = fibFrames
+    ? fibFrames.querySelectorAll("button[data-fib-frame]").length
+    : 0;
+  const fibWant = fibApi && Array.isArray(PaperFibs.FIB_FRAMES) ? PaperFibs.FIB_FRAMES.length : 10;
+  const fibControls = !!(
+    $("fibs-run") &&
+    $("fibs-scan") &&
+    $("fibs-signal") &&
+    $("fibs-mode-auto") &&
+    $("fibs-mode-manual") &&
+    $("fibs-use-market") &&
+    $("fibs-chart") &&
+    $("fibs-entry-body") &&
+    $("fibs-process-strip")
+  );
+  const fibFetch = typeof fetchFrameBars === "function" || typeof window.fetchFrameBars === "function";
+  const fibBest = state.fibBest || (fibApi && PaperFibs.state && PaperFibs.state.scan && PaperFibs.state.scan.best) || null;
+  const fibSignalOk = !!(fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL" || fibBest.call === "WAIT"));
+  const fibOk = !!(fibApi && fibControls && fibFetch && fibFrameCount >= fibWant);
+  add(
+    "Fibs Lab",
+    fibOk,
+    fibOk
+      ? "Auto pivot on all " +
+        fibFrameCount +
+        " TF · best entry signals BUY/SELL · hooks ready"
+      : !fibApi
+        ? "Fibs Lab script missing"
+        : !fibControls
+          ? "Fibs page controls missing"
+          : !fibFetch
+            ? "Frame bar feed hook missing"
+            : "Fib timeframes " + fibFrameCount + "/" + fibWant
+  );
+  if (fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL")) {
+    add(
+      "Fibs entry",
+      true,
+      fibBest.call +
+        " · " +
+        (fibBest.frame || "") +
+        (fibBest.level ? " · " + fibBest.level : "") +
+        (fibBest.entry != null ? " @ " + Number(fibBest.entry).toFixed(2) : "") +
+        " · score " +
+        (fibBest.score || 0)
+    );
+  } else {
+    add("Fibs entry", fibSignalOk || fibOk, fibBest && fibBest.why ? fibBest.why : "Scan Fibs Lab for precise BUY / SELL");
+  }
   return items;
 }
 
@@ -8589,6 +8776,7 @@ async function refreshDeskPoolFeeds() {
 
 
 state.sc = { busy: false, stop: false, result: null, at: 0, error: "", progress: "" };
+state.scout = { busy: false, stop: false, result: null, at: 0, error: "", progress: "" };
 state.tide = { result: null, fades: [], note: "", busy: false, at: 0 };
 state.outlook = { busy: false, result: null, at: 0, error: "", note: "" };
 
@@ -8677,11 +8865,11 @@ function renderScorecardCard() {
   if (!result || !result.day) {
     bias.className = "scorecard-bias";
     bias.textContent = state.sc && state.sc.busy
-      ? (state.sc.progress || "Reading scorecard…")
-      : "Press Run scorecard for rankings, A+ squeezes, Tide Alert, and day bias.";
+      ? (state.sc.progress || "Reading Rank Board…")
+      : "Press Run scorecard for rankings, Coil A+, Tide Alert, and day bias.";
     if (blurb) {
       blurb.textContent =
-        "Ranks the strongest indexes and sectors, lists A+ squeezes that meet this desk’s strict closed-bar rules, flags Tide Alert when sectors drain with no rotation, and says whether the day favors swing trades, day trades, or staying flat. Paper only. Not a forecast.";
+        "Ranks the strongest indexes and sectors, lists Coil A+ names that meet this desk’s strict closed-bar rules, flags Tide Alert when sectors drain with no rotation, and says whether the day favors swing trades, day trades, or staying flat. Paper only. Not a forecast.";
     }
     return;
   }
@@ -8702,8 +8890,8 @@ function renderScorecardCard() {
       topSector +
       ", " +
       aPlus +
-      " A+ squeeze" +
-      (aPlus === 1 ? "" : "s") +
+      " Coil A+" +
+      (aPlus === 1 ? " name" : " names") +
       ". Closed bars only.";
   }
 }
@@ -8787,7 +8975,7 @@ function renderScorecard() {
     const rows = (result && result.aPlus) || [];
     if (!rows.length) {
       const tr = document.createElement("tr");
-      addCells(tr, ["", "No A+ squeezes right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
+      addCells(tr, ["", "No Coil A+ names right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
       aBody.appendChild(tr);
     } else {
       rows.forEach((row, index) => {
@@ -8820,15 +9008,15 @@ function renderScorecard() {
     const fireN = ((result && result.aPlus) || []).filter((row) => row.edgeFire).length;
     aNote.textContent = result
       ? (result.aPlus || []).length +
-        " A+ squeeze" +
-        ((result.aPlus || []).length === 1 ? "" : "s") +
+        " Coil A+" +
+        ((result.aPlus || []).length === 1 ? "" : " names") +
         " after the strict desk filter (score 80+, rising bullish momentum, stacked averages, mid/high compression or five+ dots)" +
         (fireN ? "; " + fireN + " also Edge Fire on the same TMO · Squeeze · CCI gates" : "") +
         "."
-      : "Strict desk filter on the starter squeeze list. Empty is a normal answer.";
+      : "Strict desk filter on the starter coil list. Empty is a normal answer.";
   }
   if (note) {
-    if (state.sc && state.sc.busy) note.textContent = state.sc.progress || "Reading scorecard…";
+    if (state.sc && state.sc.busy) note.textContent = state.sc.progress || "Reading Rank Board…";
     else if (state.sc && state.sc.error) note.textContent = state.sc.error;
     else if (result) {
       const when = state.sc.at
@@ -8839,7 +9027,7 @@ function renderScorecard() {
           ? PaperFrames.nyseTapeSummary(state.breadth)
           : null;
       note.textContent =
-        "Scorecard ready" +
+        "Rank Board ready" +
         (result.asOf ? " as of " + result.asOf : "") +
         (when ? " · read " + when + " Denver" : "") +
         (tape && tape.ready ? " · " + tape.why : "") +
@@ -8965,6 +9153,287 @@ async function runScorecard() {
     const tideBars = box._tideBars || {};
     box._tideBars = null;
     applyTideFromScorecard(box.result, tideBars).catch(() => {});
+  }
+}
+
+function scoutPublish(box, indexes, sectors, bars, squeezes, progress) {
+  box.progress = progress || "";
+  box.result = PaperFrames.scoutSheetRead({
+    bars,
+    internals: state.int.result,
+    squeezes: squeezes || [],
+    indexSymbols: indexes,
+    sectorSymbols: sectors,
+    pinSymbols: PaperFrames.SCOUT_PIN_SYMBOLS,
+  });
+  box.at = Date.now();
+  // Keep Rank Board in sync when Scout Sheet finishes a full read.
+  if (state.sc && squeezes && squeezes.length) {
+    state.sc.result = PaperFrames.marketScorecard({
+      bars,
+      internals: state.int.result,
+      squeezes,
+      indexSymbols: indexes,
+      sectorSymbols: sectors,
+    });
+    state.sc.at = box.at;
+    renderScorecard();
+  }
+  renderScoutSheet();
+}
+
+function renderScoutSheet() {
+  const result = state.scout && state.scout.result;
+  const note = $("scout-note");
+  const stanceBias = $("scout-stance-bias");
+  const stanceWhy = $("scout-stance-why");
+  const nightBias = $("scout-night-bias");
+  const nightWhy = $("scout-night-why");
+  const tideBias = $("scout-tide-bias");
+  const tideWhy = $("scout-tide-why");
+  if (stanceBias) {
+    if (result && result.stance) {
+      stanceBias.className = "scorecard-bias " + scorecardBiasClass(result.stance.bias);
+      stanceBias.textContent = "Desk Stance · " + result.stance.bias;
+      if (stanceWhy) stanceWhy.textContent = result.stance.why || "";
+    } else {
+      stanceBias.className = "scorecard-bias";
+      stanceBias.textContent = state.scout && state.scout.busy ? "Desk Stance · reading…" : "Desk Stance · waiting";
+      if (stanceWhy) stanceWhy.textContent = "";
+    }
+  }
+  if (nightBias) {
+    const night = result && result.nightRule;
+    if (night) {
+      nightBias.className = "scorecard-bias " + (night.flat ? "flat" : "swing");
+      nightBias.textContent = "Night Rule · " + night.label;
+      if (nightWhy) nightWhy.textContent = night.why || "";
+    } else {
+      nightBias.className = "scorecard-bias";
+      nightBias.textContent = state.scout && state.scout.busy ? "Night Rule · reading…" : "Night Rule · waiting";
+      if (nightWhy) nightWhy.textContent = "";
+    }
+  }
+  if (tideBias) {
+    const tide = result && result.tide;
+    if (tide && tide.ready) {
+      tideBias.className = "scorecard-bias " + (tide.on ? "tide flat" : "");
+      tideBias.textContent =
+        "Tide Alert · " +
+        (tide.on ? "ON" : "off") +
+        " · Drain " +
+        (tide.drain ? "yes" : "no") +
+        " · Weekly " +
+        (tide.week && tide.week.on ? "on" : tide.week && tide.week.ready ? "off" : "—") +
+        " · Index Soft " +
+        (tide.indexSoft ? "yes" : "no");
+      if (tideWhy) tideWhy.textContent = tide.why || "";
+    } else {
+      tideBias.className = "scorecard-bias";
+      tideBias.textContent = state.scout && state.scout.busy ? "Tide Alert · reading…" : "Tide Alert · waiting";
+      if (tideWhy) {
+        tideWhy.textContent =
+          "Sector Drain plus Weekly Tide or Index Soft on closed bars. Fail closed when unread. Own desk process.";
+      }
+    }
+  }
+  fillScorecardRankBody("scout-leaders", (result && result.leaders) || []);
+  fillScorecardRankBody("scout-laggards", (result && result.laggards) || []);
+  const pinBody = $("scout-pins");
+  if (pinBody) {
+    pinBody.replaceChildren();
+    const pins = (result && result.pins) || [];
+    if (!pins.length) {
+      const tr = document.createElement("tr");
+      addCells(tr, ["", "No pin reads yet.", "", "", "", "", ""]);
+      pinBody.appendChild(tr);
+    } else {
+      pins.forEach((row) => {
+        const tr = document.createElement("tr");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "quiet";
+        open.textContent = "Open";
+        open.addEventListener("click", (event) => {
+          event.stopPropagation();
+          chooseSymbol(row.symbol);
+        });
+        const vs21 = row.above21 == null ? "—" : row.above21 ? "Above" : "Below";
+        const vs200 = row.above200 == null ? "—" : row.above200 ? "Above" : "Below";
+        addCells(tr, [
+          row.symbol,
+          PaperFrames.plainPrice(row.close),
+          row.ema21 != null ? PaperFrames.plainPrice(row.ema21) : "—",
+          { text: vs21, cls: row.above21 ? "up" : row.above21 === false ? "down" : "" },
+          row.ema200 != null ? PaperFrames.plainPrice(row.ema200) : "—",
+          { text: vs200, cls: row.above200 ? "up" : row.above200 === false ? "down" : "" },
+          open,
+        ]);
+        pinBody.appendChild(tr);
+      });
+    }
+  }
+  const coilBody = $("scout-coil");
+  if (coilBody) {
+    coilBody.replaceChildren();
+    const rows = (result && result.coilAPlus) || [];
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      addCells(tr, ["", "No Coil A+ names right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
+      coilBody.appendChild(tr);
+    } else {
+      rows.forEach((row, index) => {
+        const tr = document.createElement("tr");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.textContent = "Open";
+        open.addEventListener("click", (event) => {
+          event.stopPropagation();
+          chooseSymbol(row.symbol);
+        });
+        addCells(tr, [
+          String(index + 1),
+          row.symbol,
+          row.state || "—",
+          String(row.dots != null ? row.dots : "—"),
+          PaperFrames.squeezeName(row.level || 0),
+          row.triple ? "Yes" : "—",
+          { text: row.edgeFire ? "FIRE" : "—", cls: row.edgeFire ? "up" : "" },
+          String(row.score != null ? row.score : "—"),
+          open,
+        ]);
+        if (row.edgeFire) tr.classList.add("go");
+        coilBody.appendChild(tr);
+      });
+    }
+  }
+  const coilNote = $("scout-coil-note");
+  if (coilNote) {
+    const fireN = ((result && result.coilAPlus) || []).filter((row) => row.edgeFire).length;
+    coilNote.textContent = result
+      ? ((result.coilAPlus || []).length || 0) +
+        " Coil A+" +
+        ((result.coilAPlus || []).length === 1 ? " name" : " names") +
+        (fireN ? "; " + fireN + " Edge Fire" : "") +
+        "."
+      : "Strict desk filter. Empty is a normal answer.";
+  }
+  if (note) {
+    if (state.scout && state.scout.busy) note.textContent = state.scout.progress || "Reading Scout Sheet…";
+    else if (state.scout && state.scout.error) note.textContent = state.scout.error;
+    else if (result) {
+      const when = state.scout.at
+        ? new Date(state.scout.at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })
+        : "";
+      note.textContent =
+        "Scout Sheet ready" +
+        (result.asOf ? " as of " + result.asOf : "") +
+        (when ? " · read " + when + " Denver" : "") +
+        ". Closed bars only. Own desk names. Not a forecast.";
+    }
+  }
+}
+
+async function runScoutSheet() {
+  const box = state.scout;
+  if (box.busy) return;
+  box.busy = true;
+  box.stop = false;
+  box.error = "";
+  box.progress = "Reading indexes, sectors, and average pins…";
+  renderScoutSheet();
+  loadInternals(false).catch(() => {});
+  if (state.offline && window.PaperLive && PaperLive.pace) PaperLive.pace(5000);
+  try {
+    const indexes = PaperFrames.SCORECARD_INDEXES.slice();
+    const sectors = PaperFrames.SCORECARD_SECTORS.slice();
+    const pins = (PaperFrames.SCOUT_PIN_SYMBOLS || []).slice();
+    const squeezeList = SQ_LISTS.sectors.slice();
+    const primary = [];
+    const rest = [];
+    const seen = new Set();
+    indexes.concat(sectors).concat(pins).forEach((symbol) => {
+      if (!seen.has(symbol)) {
+        seen.add(symbol);
+        primary.push(symbol);
+      }
+    });
+    squeezeList.forEach((symbol) => {
+      if (!seen.has(symbol)) {
+        seen.add(symbol);
+        rest.push(symbol);
+      }
+    });
+    const need = primary.concat(rest);
+    const bars = {};
+    let next = 0;
+    let done = 0;
+    const workers = Math.min(deskScanLanes(3, 6), Math.max(1, need.length));
+    const worker = async () => {
+      while (!box.stop && next < need.length) {
+        const symbol = need[next];
+        next += 1;
+        try {
+          bars[symbol] = await sqDaily(symbol);
+        } catch (error) {
+          /* Missing quote stays out of the ranking. */
+        }
+        done += 1;
+        box.progress = "Reading daily bars: " + done + " of " + need.length + "…";
+        if (done === primary.length || done % 4 === 0 || done === need.length) {
+          scoutPublish(box, indexes, sectors, bars, [], box.progress);
+        } else {
+          if ($("scout-note")) $("scout-note").textContent = box.progress;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: workers }, () => worker()));
+    if (box.stop) {
+      box.progress = "Scout Sheet stopped.";
+      return;
+    }
+    const squeezes = [];
+    squeezeList.forEach((symbol) => {
+      const list = bars[symbol];
+      if (!list || !list.length) return;
+      const crypto = phoneCrypto(symbol, state.catalog.find((item) => item.symbol === symbol));
+      const live = PaperFrames.liveBar(list, crypto);
+      const read = PaperFrames.squeezeRead(list, { live });
+      if (!read || !read.ready || read.state === "OFF") return;
+      const sector = SQ_SECTOR[symbol];
+      const indexSym = sqIndexOf(symbol);
+      const sectorOn = !!(sector && bars[sector] && (() => {
+        const parent = PaperFrames.squeezeRead(bars[sector]);
+        return parent && parent.ready && parent.state === "ON";
+      })());
+      const indexOn = !!(indexSym && bars[indexSym] && (() => {
+        const parent = PaperFrames.squeezeRead(bars[indexSym]);
+        return parent && parent.ready && parent.state === "ON";
+      })());
+      const timing = PaperFrames.edge ? PaperFrames.edge(list, { live, vixBars: state.vixBars || [] }) : null;
+      const edgeFire = !!(timing && timing.ready && timing.call === "BUY" && timing.stage === "fire");
+      const scored = PaperFrames.squeezeScore(read, { sector: sectorOn, index: indexOn, edgeFire });
+      squeezes.push({
+        symbol,
+        read: Object.assign({}, read, { edgeFire }),
+        scored,
+        edgeFire,
+        sector: sector || "",
+        index: indexSym || "",
+      });
+    });
+    scoutPublish(box, indexes, sectors, bars, squeezes, "");
+    box.progress = "";
+    box._tideBars = bars;
+  } catch (error) {
+    box.error = error.message || String(error);
+  } finally {
+    box.busy = false;
+    applyDeskBooster(false);
+    renderScoutSheet();
+    const tideBars = box._tideBars || {};
+    box._tideBars = null;
+    if (box.result) applyTideFromScorecard(box.result, tideBars).catch(() => {});
   }
 }
 
@@ -10123,6 +10592,8 @@ async function fetchFrameBars(symbol, frameId) {
   }
   return (await getJSON("/api/bars?symbol=" + encodeURIComponent(symbol) + "&frame=" + encodeURIComponent(frameId))).bars || [];
 }
+window.fetchFrameBars = fetchFrameBars;
+window.barsForLearn = barsForLearn;
 
 async function loadEdgeFrames(force) {
   const ef = state.ef;
@@ -12407,6 +12878,12 @@ if ($("sc-stop")) {
     if (state.sc) state.sc.stop = true;
   });
 }
+if ($("scout-run")) $("scout-run").addEventListener("click", runScoutSheet);
+if ($("scout-stop")) {
+  $("scout-stop").addEventListener("click", () => {
+    if (state.scout) state.scout.stop = true;
+  });
+}
 if ($("cycle-scan")) $("cycle-scan").addEventListener("click", () => runCycleDesk());
 if ($("cycle-run")) $("cycle-run").addEventListener("click", () => runCycleDesk());
 if ($("cycle-stop")) {
@@ -12568,14 +13045,17 @@ $("halt").addEventListener("click", async () => {
   loadSignals().catch(() => {});
 });
 
-$("live").addEventListener("click", () => {
-  $("status").textContent = LIVE_NOTE + " To trade real money, use your broker's own app. Schwab Live Trading stays locked on this desk.";
+$("live").addEventListener("click", (event) => {
+  if (event && typeof event.preventDefault === "function") event.preventDefault();
+  hardLockPaperLive();
+  $("status").textContent = LIVE_NOTE + " To trade real money, use your broker's own app. LIVE cannot arm here.";
 });
 
 $("paper").addEventListener("click", () => withBusy(async () => {
   const paper = await paperCall("/api/paper/mode", { mode: "paper" });
   render(paper);
-  $("status").textContent = "Paper is on. Orders stay simulated on this computer.";
+  hardLockPaperLive();
+  $("status").textContent = PAPER_LOCK_NOTE;
 }));
 
 async function runSchwabConnect() {
@@ -12699,16 +13179,15 @@ $("schwab-market").addEventListener("click", () => withBusy(async () => {
 }));
 
 $("schwab-live").addEventListener("click", () => withBusy(async () => {
-  // Max Safe: refuse arming. Clear any stale preference, then report Live locked.
+  // VERY HARD LOCK — never arm; only confirm disarm + lock paint.
   try {
-    if (state.schwab && state.schwab.live_trading) {
-      const status = await postJSON("/api/schwab/live-trading", { enabled: false, confirmed: true });
-      paintSchwabButtons(status);
-      await loadSignals();
-    }
+    const status = await postJSON("/api/schwab/live-trading", { enabled: false, confirmed: true });
+    paintSchwabButtons(status);
+    await loadSignals();
   } catch (error) {
     /* disarm may 400 when already off — still locked */
   }
+  hardLockPaperLive();
   $("status").textContent = LIVE_NOTE + " Schwab Live Trading cannot arm on this desk. Paper only.";
 }));
 
@@ -13412,6 +13891,16 @@ function showDock(name, opts) {
   if (!name) name = "home";
   if (!document.querySelector('.dock-tab[data-dock="' + name + '"]')) name = "home";
   const skipRun = !!(opts && opts.skipRun);
+  if (name === "fibs") {
+    if (window.PaperFibs && typeof PaperFibs.openFibsLab === "function") {
+      PaperFibs.openFibsLab({ useOpen: true });
+    } else if (window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+      if (typeof PaperFibs.bindFibsUi === "function") PaperFibs.bindFibsUi();
+      PaperFibs.runFibsPage();
+    }
+    if (!state.offline) loadSignals().catch(() => {});
+    else renderLocalSignals();
+  }
   if (name === "internals") loadInternals(false);
   if (name === "scorecard") {
     renderScorecard();
@@ -13988,6 +14477,7 @@ bindVolumeWaveSettings();
 paintChartToolBoxes([]);
 
 boot().then(() => {
+  hardLockPaperLive();
   document.body.classList.add("ready");
   paintChartToolBoxes(state.market && state.market.history);
   loadBreadth();

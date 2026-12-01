@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.10.56">
+  <meta name="paper-build" content="1.10.72">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.56</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.72</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -104,12 +104,12 @@
       <h2>Markets</h2>
       <div id="pins" class="pins" aria-label="Pinned markets"></div>
       <button id="pin-toggle" type="button" class="quiet">Pin this market</button>
-      <div id="scorecard-card" class="scorecard-card scorecard-card-compact" aria-label="Big 3 Market Scorecard">
+      <div id="scorecard-card" class="scorecard-card scorecard-card-compact" aria-label="Rank Board">
         <div class="scorecard-card-head">
-          <h3>Big 3 Scorecard</h3>
+          <h3>Rank Board</h3>
           <button id="scorecard-open" type="button" class="quiet">Open</button>
         </div>
-        <p id="scorecard-bias" class="scorecard-bias">Open Tools for rankings, A+ squeezes, Tide Alert, and day bias.</p>
+        <p id="scorecard-bias" class="scorecard-bias">Open Tools for rankings, Coil A+, Tide Alert, and day bias.</p>
         <p id="scorecard-blurb" class="muted" hidden>Ranks the strongest indexes and sectors on the Tools page. Paper only. Not a forecast.</p>
       </div>
       <div class="scan-block">
@@ -232,7 +232,9 @@
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>
-          <button type="button" data-open-dock="scorecard">Big 3 Scorecard</button>
+          <button type="button" data-open-dock="scorecard">Rank Board</button>
+          <button type="button" data-open-dock="scout">Scout Sheet</button>
+          <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
@@ -346,9 +348,9 @@
       <p id="result" class="result">—</p>
       <p id="last-fill" class="last-fill">Market orders fill at the latest real trade plus 5 bps slippage and the fee, like a live market order.</p>
       <div class="modes" role="group" aria-label="Trading controls">
-        <button id="paper" type="button" aria-pressed="false">Paper</button>
+        <button id="paper" type="button" aria-pressed="true" title="Paper is hard-locked on. Orders stay simulated.">Paper ON</button>
         <button id="auto" type="button" aria-pressed="false">Auto</button>
-        <button id="live" type="button" aria-pressed="false" class="locked">Live</button>
+        <button id="live" type="button" aria-pressed="false" class="locked" disabled title="LIVE is hard-locked off. No broker orders from this desk.">LIVE LOCKED</button>
         <button id="trade" type="button">Trade</button>
         <button id="voice" type="button" aria-pressed="true">Voice</button>
       </div>
@@ -413,7 +415,7 @@
           </div>
           <div class="schwab-actions" role="group" aria-label="Schwab market and live">
             <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
-            <button id="schwab-live" type="button" aria-pressed="false" disabled>Live Trading</button>
+            <button id="schwab-live" type="button" aria-pressed="false" class="locked" disabled title="LIVE Trading is hard-locked off. Paper only.">LIVE LOCKED</button>
           </div>
           <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
         </div>
@@ -462,7 +464,9 @@
         <button type="button" class="dock-tab" data-dock="strategies">Strategies</button>
         <button type="button" class="dock-tab" data-dock="productscan">Product Scan</button>
         <button type="button" class="dock-tab" data-dock="squeeze">Squeeze scan</button>
-        <button type="button" class="dock-tab" data-dock="scorecard">Big 3 Scorecard</button>
+        <button type="button" class="dock-tab" data-dock="scorecard">Rank Board</button>
+        <button type="button" class="dock-tab" data-dock="scout">Scout Sheet</button>
+        <button type="button" class="dock-tab" data-dock="fibs">Fibs</button>
         <button type="button" class="dock-tab" data-dock="cycle">Cycle Desk</button>
         <button type="button" class="dock-tab" data-dock="forecast">Forecaster</button>
         <button type="button" class="dock-tab" data-dock="internals">Internals</button>
@@ -485,7 +489,9 @@
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>
-          <button type="button" data-open-dock="scorecard">Big 3 Scorecard</button>
+          <button type="button" data-open-dock="scorecard">Rank Board</button>
+          <button type="button" data-open-dock="scout">Scout Sheet</button>
+          <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
@@ -694,9 +700,9 @@ AddOrder(Sell, sellFire);</textarea>
       <div class="dock-page" data-dock-page="scorecard">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
-          <h2>Big 3 Market Scorecard</h2>
+          <h2>Rank Board</h2>
         </div>
-        <p class="muted">Four closed-bar reads on this computer desk: (1) strongest indexes and sector funds, (2) a short A+ squeeze list that meets this desk’s strict rules (high score, rising bullish momentum, stacked averages, mid/high compression or five+ dots — own math only, not a third-party product), (3) Tide Alert when Sector Drain meets Weekly Tide or Index Soft, and (4) whether today favors swing trades, day trades, or staying flat — day bias uses Market Internals (and live NYSE TICK/ADD/TRIN/VOLD when Schwab paints them). Shrinks the watchlist, cuts forcing trades, and shows when to size down. Paper only. Not a forecast.</p>
+        <p class="muted">Four closed-bar reads on this computer desk: (1) strongest indexes and sector funds, (2) a short Coil A+ list that meets this desk’s strict rules (high score, rising bullish momentum, stacked averages, mid/high compression or five+ dots — own math only), (3) Tide Alert when Sector Drain meets Weekly Tide or Index Soft, and (4) whether today favors swing trades, day trades, or staying flat. Shrinks the watchlist, cuts forcing trades, and shows when to size down. Paper only. Not a forecast. Own desk name — not a third-party product.</p>
         <div class="strat-orb-inputs">
           <button id="sc-run" type="button">Run scorecard</button>
           <button id="sc-stop" type="button" class="quiet">Stop</button>
@@ -730,13 +736,144 @@ AddOrder(Sell, sellFire);</textarea>
             </div>
           </section>
         </div>
-        <section class="scorecard-panel" aria-label="A plus squeezes">
-          <h3>A+ squeezes</h3>
-          <p id="sc-aplus-note" class="muted">Strict desk filter on the starter squeeze list. Empty is a normal answer.</p>
+        <section class="scorecard-panel" aria-label="Coil A plus">
+          <h3>Coil A+</h3>
+          <p id="sc-aplus-note" class="muted">Strict desk filter on the starter coil list. Empty is a normal answer.</p>
           <div class="table-wrap">
             <table>
               <thead><tr><th>#</th><th>Market</th><th>State</th><th>Dots</th><th>Level</th><th>Triple</th><th>Edge</th><th>Score</th><th></th></tr></thead>
               <tbody id="sc-aplus"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="dock-page" data-dock-page="scout">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Scout Sheet</h2>
+        </div>
+        <p class="muted">One desk board for the strongest setups: Desk Stance, Flow Split (leaders vs laggards), Coil A+, Average Pins (21 · 200 EMA), and Night Rule. Built from this desk’s closed-bar Rank Board math — own names only. Paper guidance. Not a forecast.</p>
+        <div class="strat-orb-inputs">
+          <button id="scout-run" type="button">Run Scout Sheet</button>
+          <button id="scout-stop" type="button" class="quiet">Stop</button>
+        </div>
+        <p id="scout-note" class="muted">Press Run Scout Sheet. Reads real daily bars for indexes, sectors, pin names, and the starter coil list.</p>
+        <div id="scout-stance" class="scorecard-day" aria-live="polite">
+          <p id="scout-stance-bias" class="scorecard-bias">Desk Stance · waiting</p>
+          <p id="scout-stance-why" class="muted"></p>
+        </div>
+        <div id="scout-night" class="scorecard-day" aria-live="polite">
+          <p id="scout-night-bias" class="scorecard-bias">Night Rule · waiting</p>
+          <p id="scout-night-why" class="muted"></p>
+        </div>
+        <div id="scout-tide" class="scorecard-day" aria-live="polite">
+          <p id="scout-tide-bias" class="scorecard-bias">Tide Alert · waiting</p>
+          <p id="scout-tide-why" class="muted"></p>
+        </div>
+        <div class="scorecard-grid">
+          <section class="scorecard-panel" aria-label="Flow leaders">
+            <h3>Flow Split · Leaders</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Sector</th><th>Score</th><th>5d</th><th>Stack</th><th></th></tr></thead>
+                <tbody id="scout-leaders"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="scorecard-panel" aria-label="Flow laggards">
+            <h3>Flow Split · Laggards</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Sector</th><th>Score</th><th>5d</th><th>Stack</th><th></th></tr></thead>
+                <tbody id="scout-laggards"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <section class="scorecard-panel" aria-label="Average pins">
+          <h3>Average Pins</h3>
+          <p id="scout-pins-note" class="muted">Close vs desk 21 EMA and 200 EMA on SPY · QQQ · SMH · NVDA · IWM · DIA.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Market</th><th>Close</th><th>21 EMA</th><th>vs 21</th><th>200 EMA</th><th>vs 200</th><th></th></tr></thead>
+              <tbody id="scout-pins"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="scorecard-panel" aria-label="Coil A plus scout">
+          <h3>Coil A+</h3>
+          <p id="scout-coil-note" class="muted">Strict desk filter. Empty is a normal answer.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Market</th><th>State</th><th>Dots</th><th>Level</th><th>Triple</th><th>Edge</th><th>Score</th><th></th></tr></thead>
+              <tbody id="scout-coil"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="dock-page" data-dock-page="fibs">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Home</button>
+          <h2>Fibs Lab</h2>
+        </div>
+        <p class="muted">Own Tools page (not on the main Chart). Thinkorswim retracements + extensions. Auto pivot Fibs on every timeframe (1m · 5m · 15m · 30m · 1h · 4h · 1D · 1W · 1M · 1Q). Manual lets you click two candles. ★ marks confluence near the last close. Hooks into Signals · Booster · open market. This Fibs Lab desk stays separate from your working bot.</p>
+        <div class="strat-orb-inputs">
+          <label for="fibs-symbol">Market</label>
+          <input id="fibs-symbol" maxlength="16" value="AMD" autocomplete="off">
+          <button id="fibs-run" type="button">Draw Fibs</button>
+          <button id="fibs-scan" type="button">Scan all TF · best entry</button>
+          <button id="fibs-use-market" type="button" class="quiet">Use open market</button>
+        </div>
+        <p id="fibs-signal" class="fibs-signal wait" data-call="WAIT" aria-live="polite">WAIT · press Scan all TF · best entry</p>
+        <ul id="fibs-process-strip" class="signal-strip fibs-process-strip" aria-label="Fibs process checks"></ul>
+        <div class="fibs-frame-bar" role="group" aria-label="Fib swing mode">
+          <button type="button" id="fibs-mode-auto" class="on">Auto pivot</button>
+          <button type="button" id="fibs-mode-manual">Manual click</button>
+        </div>
+        <p class="fibs-ext-head">Timeframe</p>
+        <div id="fibs-frames" class="fibs-frame-bar" role="group" aria-label="Fib timeframes">
+          <button type="button" data-fib-frame="1m">1m</button>
+          <button type="button" data-fib-frame="5m">5m</button>
+          <button type="button" data-fib-frame="15m">15m</button>
+          <button type="button" data-fib-frame="30m">30m</button>
+          <button type="button" data-fib-frame="1h">1h</button>
+          <button type="button" data-fib-frame="4h">4h</button>
+          <button type="button" data-fib-frame="1D" class="on">1D</button>
+          <button type="button" data-fib-frame="1W">1W</button>
+          <button type="button" data-fib-frame="1M">1M</button>
+          <button type="button" data-fib-frame="1Q">1Q</button>
+        </div>
+        <p class="fibs-ext-head">Retracements (on/off)
+          <button type="button" id="fibs-ret-all" class="quiet fibs-mini">All</button>
+          <button type="button" id="fibs-ret-none" class="quiet fibs-mini">None</button>
+        </p>
+        <div id="fibs-ret-toggles" class="fibs-toggles"></div>
+        <p class="fibs-ext-head">Extensions · 127.2± · 161.8± · 200± · 261.8±
+          <button type="button" id="fibs-ext-all" class="quiet fibs-mini">All</button>
+          <button type="button" id="fibs-ext-none" class="quiet fibs-mini">None</button>
+        </p>
+        <div id="fibs-ext-toggles" class="fibs-toggles"></div>
+        <p id="fibs-note" class="muted">Press Draw Fibs — Auto scans every timeframe and the best precise entry signals BUY or SELL.</p>
+        <p id="fibs-banner" class="fibs-banner" aria-live="polite">Waiting for AMD…</p>
+        <div class="fibs-chart-box"><canvas id="fibs-chart" width="800" height="400" aria-label="Fibonacci chart"></canvas></div>
+        <section class="scorecard-panel" aria-label="Best Fib entry by timeframe">
+          <h3>Best entry by timeframe</h3>
+          <p class="muted">Scans 1m→1Q. Only a tight Fib touch with swing agree becomes BUY or SELL. Top score wins and paints the signal.</p>
+          <div class="table-wrap">
+            <table class="fibs-levels">
+              <thead><tr><th>TF</th><th>Signal</th><th>Level</th><th>Entry</th><th>Score</th><th>Why</th></tr></thead>
+              <tbody id="fibs-entry-body"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="scorecard-panel" aria-label="Fib levels">
+          <h3>Visible levels</h3>
+          <div class="table-wrap">
+            <table class="fibs-levels">
+              <thead><tr><th>Level</th><th>Price</th><th>Role</th><th>Desk use</th></tr></thead>
+              <tbody id="fibs-levels"></tbody>
             </table>
           </div>
         </section>
@@ -967,6 +1104,9 @@ AddOrder(Sell, sellFire);</textarea>
         <h3 class="journal-check-head">Filled today</h3>
         <div id="journal-filled" class="pins" aria-label="Filled today"></div>
         <div id="day-strip" class="day-strip" aria-label="Today on this desk"></div>
+        <h3 class="journal-check-head">Each day · paper profit &amp; loss</h3>
+        <p id="journal-day-pnl-note" class="muted tiny">Closed paper P/L by Denver day from every fill. Open positions are listed under Open P/L separately. Paper only.</p>
+        <div id="journal-day-pnl" class="day-strip" aria-label="Paper profit and loss by day"></div>
         <h2>Open positions</h2>
         <p id="book-device" class="muted">This device keeps its own paper book. Sync is off by default — no hardcoded sync host. Set your bridge URL + token to Push / Pull, or Share / Load a local file.</p>
         <div class="strat-orb-inputs">
@@ -1338,11 +1478,12 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=11056"></script>
-  <script src="engine.js?v=11056"></script>
-  <script src="study.js?v=11056"></script>
-  <script src="frames.js?v=11056"></script>
-  <script src="booster.js?v=11056"></script>
-  <script src="app.js?v=11056"></script>
+  <script src="live.js?v=11072"></script>
+  <script src="engine.js?v=11072"></script>
+  <script src="study.js?v=11072"></script>
+  <script src="frames.js?v=11072"></script>
+  <script src="fibs.js?v=11072"></script>
+  <script src="booster.js?v=11072"></script>
+  <script src="app.js?v=11072"></script>
 </body>
 </html>

@@ -15,9 +15,45 @@ from pathlib import Path
 ENV_TOKEN = "PAPER_SYNC_TOKEN"
 ENV_URL = "PAPER_SYNC_URL"
 
+# Explicit allowlist only — computer desk never follows an arbitrary sync host (SSRF lock).
+_ALLOWED_SYNC_HOSTS = frozenset(
+    {
+        "paper-desk-sync.apps.grok.bot",
+        "127.0.0.1",
+        "localhost",
+    }
+)
+
 
 def _root() -> Path:
     return Path(__file__).resolve().parents[1]
+
+
+def _safe_sync_base(url: str) -> str:
+    """Accept only https allowlisted bridges (http loopback for local sync-app only)."""
+    from urllib.parse import urlparse
+
+    text = (url or "").strip().rstrip("/")
+    if not text:
+        return ""
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").lower()
+    if host not in _ALLOWED_SYNC_HOSTS:
+        return ""
+    if host in {"127.0.0.1", "localhost"}:
+        if parsed.scheme != "http":
+            return ""
+    elif parsed.scheme != "https":
+        return ""
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return ""
+    path = (parsed.path or "").rstrip("/")
+    if path not in {"", "/"}:
+        return ""
+    return f"{parsed.scheme}://{host}" + (f":{parsed.port}" if parsed.port else "")
 
 
 def _env_value(folder: Path, key: str) -> str:
@@ -34,9 +70,9 @@ def _env_value(folder: Path, key: str) -> str:
 
 
 def sync_url(folder: Path | None = None) -> str:
-    """Return configured bridge URL only. Empty when unset — never invent a host."""
+    """Return configured bridge URL only when allowlisted. Empty otherwise — never invent a host."""
     folder = folder or _root()
-    return _env_value(folder, ENV_URL).rstrip("/")
+    return _safe_sync_base(_env_value(folder, ENV_URL))
 
 
 def read_token(folder: Path | None = None) -> str:
@@ -58,11 +94,17 @@ def ensure_token(folder: Path | None = None) -> str:
 
 def ensure_sync_url(folder: Path | None = None) -> str:
     url = sync_url(folder)
-    if url.startswith("https://") and len(url) > 12:
+    if url:
         return url
+    raw = _env_value(folder or _root(), ENV_URL).strip()
+    if raw and not _safe_sync_base(raw):
+        raise ValueError(
+            "PAPER_SYNC_URL is blocked for safety. Use only https://paper-desk-sync.apps.grok.bot "
+            "(or http://127.0.0.1:4311 for a local sync-app). No other hosts."
+        )
     raise ValueError(
-        "Missing PAPER_SYNC_URL in .env. Set PAPER_SYNC_URL=https://… to your own Paper Desk Sync "
-        "bridge. This desk will not guess a sync host or send your paper book until you set it."
+        "Missing PAPER_SYNC_URL in .env. Set PAPER_SYNC_URL=https://paper-desk-sync.apps.grok.bot "
+        "This desk will not guess a sync host or send your paper book until you set it."
     )
 
 
@@ -80,7 +122,7 @@ def _request(method: str, token: str, payload: dict | None = None, folder: Path 
     headers = {
         "Accept": "application/json",
         "Authorization": f"Bearer {token}",
-        "User-Agent": "PaperTrader-Desk/1.10.56",
+        "User-Agent": "PaperTrader-Desk/1.10.72",
     }
     if payload is not None:
         body = json.dumps({"book": payload}, separators=(",", ":"))
@@ -144,12 +186,16 @@ def status(folder: Path | None = None) -> dict:
     token = read_token(folder)
     url = sync_url(folder)
     ready_token = len(token) == 64 and all(ch in "0123456789abcdefABCDEF" for ch in token)
-    ready_url = url.startswith("https://") and len(url) > 12
+    ready_url = bool(url)
     ready = ready_token and ready_url
+    raw = _env_value(folder, ENV_URL).strip()
+    blocked = bool(raw) and not ready_url
     if ready:
         hint = "PAPER_SYNC_URL and PAPER_SYNC_TOKEN are set. Push / Pull uses signed vault requests only when you press them."
+    elif blocked:
+        hint = "PAPER_SYNC_URL was blocked (allowlist only: paper-desk-sync.apps.grok.bot). Fix .env."
     elif ready_token and not ready_url:
-        hint = "Token is set, but PAPER_SYNC_URL is missing. Add PAPER_SYNC_URL=https://… (your bridge). No default host."
+        hint = "Token is set, but PAPER_SYNC_URL is missing. Add PAPER_SYNC_URL=https://paper-desk-sync.apps.grok.bot"
     elif ready_url and not ready_token:
         hint = "URL is set, but PAPER_SYNC_TOKEN is missing. Create a computer link in Paper Desk Sync."
     else:
@@ -162,8 +208,8 @@ def status(folder: Path | None = None) -> dict:
         "has_token": ready_token,
         "has_url": ready_url,
         "ready": ready,
-        # Never ship a default; only echo the user-configured URL when present (local desk).
+        # Never ship a default; only echo the allowlisted URL when present (local desk).
         "sync_url": url if ready_url else "",
-        "hardening": "fort-knox-explicit-url",
+        "hardening": "fort-knox-allowlist-url",
         "hint": hint,
     }

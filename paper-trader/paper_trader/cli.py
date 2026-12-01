@@ -27,11 +27,11 @@ def main(argv: list[str] | None = None) -> int:
     server = commands.add_parser("serve", help="Open the desk in a browser on this computer")
     server.add_argument("--port", type=int, default=8765)
     server.add_argument("--no-browser", action="store_true")
-    install = commands.add_parser("install", help="Keep only the newest copy in Documents")
+    install = commands.add_parser("install", help="Install or update Documents\\Paper Trader from this folder")
     install.add_argument("--home", type=Path, default=None)
     force = commands.add_parser(
         "force-upgrade",
-        help="Wipe-replace Documents\\Paper Trader from this extracted pack (FORCE-UPGRADE.bat)",
+        help="Replace Documents\\Paper Trader from this extracted pack (FORCE-UPGRADE.bat). Does not erase other folders.",
     )
     force.add_argument("--home", type=Path, default=None)
     commands.add_parser(
@@ -40,9 +40,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     erase = commands.add_parser(
         "erase-others",
-        help="Keep the current Paper Trader seal only; erase other installs, zips, and extra Bots",
+        help="OPTIONAL: erase other installs/zips. Open/Start never does this.",
     )
     erase.add_argument("--home", type=Path, default=None)
+    commands.add_parser(
+        "rescue",
+        help="Copy out of a Windows Temp zip folder into Documents and write Desktop\\Paper Trader.bat",
+    )
+    commands.add_parser(
+        "desktop-link",
+        help="Write Desktop\\Paper Trader.bat pointing at this folder",
+    )
     commands.add_parser("learn", help="Score closed bars all day on this computer")
     commands.add_parser(
         "schwab-status",
@@ -103,38 +111,49 @@ def main(argv: list[str] | None = None) -> int:
             print(f"bots_closed:{len(report['closed'])}")
             print(f"zips_removed:{len(report['zips_removed'])}")
             return 0
+        if args.command == "rescue":
+            from paper_trader.install import rescue_from_temp_zip, write_desktop_opener
+
+            folder = Path(__file__).resolve().parents[1]
+            dest = rescue_from_temp_zip(folder, Path.home())
+            links = write_desktop_opener(dest, Path.home())
+            print(dest)
+            print("rescue")
+            for path in links:
+                print(f"desktop:{path}")
+            if not links:
+                print("desktop:MISSING")
+            return 0
+        if args.command == "desktop-link":
+            from paper_trader.install import write_desktop_opener
+
+            folder = Path(__file__).resolve().parents[1]
+            links = write_desktop_opener(folder, Path.home())
+            print(folder)
+            for path in links:
+                print(f"desktop:{path}")
+            if not links:
+                print("desktop:MISSING")
+                return 1
+            return 0
         if args.command == "serve":
             if not 1024 <= args.port <= 65535:
                 raise ValueError("Port must be from 1024 to 65535")
             install_root = Path(__file__).resolve().parents[1]
             from paper_trader import __version__
-            from paper_trader.install import (
-                canonical_folder,
-                erase_other_installs,
-                install_newest,
-                write_desktop_opener,
-            )
+            from paper_trader.install import LAB_PORT, is_fibs_lab, write_desktop_opener
             from paper_trader.schwab_env import ensure_env_file, heal_env_from_documents
 
             home = Path.home()
-            desk = canonical_folder(home)
-            staging = "papertrader-setup" in str(install_root).lower().replace(" ", "")
-            # Always install into Documents\Paper Trader, then re-launch from there so
-            # package files (catalog.txt) resolve under the desk — not a deleted setup fold.
-            if staging or install_root.resolve() != desk.resolve():
-                try:
-                    desk, _action = install_newest(install_root, home)
-                except ValueError:
-                    desk = canonical_folder(home)
-                launch = desk / "launch.py"
-                if launch.is_file() and desk.resolve() != install_root.resolve():
-                    write_desktop_opener(desk, home)
-                    cmd = [sys.executable, str(launch), "serve", "--port", str(args.port)]
-                    if args.no_browser:
-                        cmd.append("--no-browser")
-                    os.chdir(desk)
-                    os.execv(sys.executable, cmd)
-            install_root = desk if (desk / "launch.py").is_file() else install_root
+            # Always serve THIS folder. Do not reinstall into Documents\Paper Trader
+            # and os.execv there — paths with a space break on Windows
+            # (python opens C:\Users\...\Documents\Paper).
+            # Never erase other installs on open.
+            # Fibs Lab uses its own port + desktop shortcut so the working desk stays alone.
+            lab = is_fibs_lab(install_root)
+            port = args.port
+            if lab and port == 8765:
+                port = LAB_PORT
             os.chdir(install_root)
             assert_safe_launch([install_root])
             global STATE_PATH
@@ -147,15 +166,12 @@ def main(argv: list[str] | None = None) -> int:
                 write_desktop_opener(install_root, home)
             except OSError:
                 pass
-            # Erase setup leftovers only when we are already running from Documents\Paper Trader.
-            if "papertrader-setup" not in str(install_root).lower().replace(" ", ""):
-                try:
-                    erase_other_installs(home, keep=install_root)
-                except OSError:
-                    pass
             ensure_env_file(install_root)
             heal_env_from_documents(install_root)
-            serve(STATE_PATH, args.port, open_browser=not args.no_browser)
+            if lab:
+                print(f"Fibs Lab desk on http://127.0.0.1:{port}/")
+                print("Working Paper Trader desk is untouched (separate folder + shortcut).")
+            serve(STATE_PATH, port, open_browser=not args.no_browser)
             return 0
         if args.command == "learn":
             install_root = Path(__file__).resolve().parents[1]

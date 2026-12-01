@@ -190,10 +190,24 @@ def breaker_view(data: dict, day: str) -> dict:
 
 
 def mode_guard(mode: str) -> None:
+    # VERY HARD LOCK — live can never arm; only paper is accepted.
     if mode == "live":
         raise ValueError(LIVE_NOTE)
     if mode != "paper":
         raise ValueError("This desk only runs in paper mode")
+
+
+def force_paper_payload(payload: dict | None) -> dict:
+    """Stamp every desk view as paper-only. Live fields can never stick on."""
+    view = dict(payload or {})
+    view["paper"] = True
+    view["mode"] = "paper"
+    view["live"] = False
+    view["live_trading"] = False
+    view["live_orders"] = False
+    view["live_locked"] = True
+    view["paper_default"] = True
+    return view
 
 
 def _url_host(url: str) -> str:
@@ -833,7 +847,7 @@ class Desk:
         payload["breaker"] = breaker_view(data, day)
         payload["ticket_fills"] = list(self.ticket_fills)
         payload["book"] = self.account_book(payload)
-        return payload
+        return force_paper_payload(payload)
 
     def checks(self) -> dict:
         view: dict = {"paper": True, "mode": "paper"}
@@ -1642,8 +1656,9 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(self.desk.learn_touch(body))
             return
         if method == "POST" and path == "/api/paper/mode":
-            mode_guard(str(body.get("mode") or ""))
-            self._json(self.desk.snapshot())
+            # VERY HARD LOCK — only paper; live is refused before any state change.
+            mode_guard(str(body.get("mode") or "paper"))
+            self._json(force_paper_payload(self.desk.snapshot()))
             return
         if method == "POST" and path == "/api/schwab/connect":
             self._json(schwab_authorize_url())
@@ -1664,8 +1679,15 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(schwab_connection_status())
             return
         if method == "POST" and path == "/api/schwab/live-trading":
-            schwab_set_live_trading(bool(body.get("enabled")), confirmed=body.get("confirmed") is True)
-            self._json(schwab_connection_status())
+            # VERY HARD LOCK — enabling Live Trading is refused at the door.
+            if body.get("enabled") is True:
+                raise ValueError(LIVE_NOTE + " Schwab Live Trading cannot arm on this desk.")
+            schwab_set_live_trading(False, confirmed=True)
+            status = schwab_connection_status()
+            status["live_trading"] = False
+            status["live_locked"] = True
+            status["paper_default"] = True
+            self._json(status)
             return
         if method == "POST" and path == "/api/paper/halt":
             self._json(self.desk.halt())

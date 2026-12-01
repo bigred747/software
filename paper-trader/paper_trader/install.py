@@ -323,7 +323,7 @@ def force_upgrade(source: Path, home: Path) -> Path:
     init = (dest / "paper_trader" / "__init__.py").read_text(encoding="utf-8", errors="ignore")
     if f'__version__ = "{__version__}"' not in init:
         raise ValueError(f"Upgrade wrote VERSION {__version__} but paper_trader/__init__.py did not update. Retry FORCE-UPGRADE.")
-    erase_other_installs(home, keep=dest, keep_version=__version__)
+    # Do not erase older Paper Trader folders. Erase-Other-Paper-Traders.bat is opt-in only.
     _resume_learner(dest)
     write_desktop_opener(dest, home)
     return dest
@@ -383,16 +383,25 @@ def _resume_learner(dest: Path) -> None:
 
 
 def desktop_folders(home: Path) -> list[Path]:
+    """Desktop folders to receive Paper Trader.bat. Creates the user Desktop if missing."""
     names = [home / "Desktop", home / "OneDrive" / "Desktop"]
     one_drive = os.environ.get("OneDrive")
     if one_drive:
         names.append(Path(one_drive) / "Desktop")
+    # Create the normal Desktop so the shortcut always has a place to land.
+    try:
+        (home / "Desktop").mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
     found: list[Path] = []
     seen: set[Path] = set()
     for folder in names:
-        if not folder.is_dir():
+        try:
+            if not folder.is_dir():
+                continue
+            resolved = folder.resolve()
+        except OSError:
             continue
-        resolved = folder.resolve()
         if resolved in seen:
             continue
         seen.add(resolved)
@@ -400,26 +409,126 @@ def desktop_folders(home: Path) -> list[Path]:
     return found
 
 
-def write_desktop_opener(install: Path, home: Path) -> list[Path]:
-    """A visible desktop file that opens this copy. No script host and no PowerShell."""
-    opener = install / "2 Open Paper Trader.bat"
-    if not opener.is_file():
+def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) -> list[Path]:
+    """Write a desktop one-click opener for THIS folder only.
+
+    Fibs Lab writes "Paper Trader Fibs Lab.bat" and never overwrites "Paper Trader.bat".
+    The main desk keeps writing "Paper Trader.bat".
+    """
+    install = install.resolve()
+    lab = is_fibs_lab(install)
+    bat = install / ("Start-Fibs-Lab.bat" if lab else "Start-Paper-Trader.bat")
+    if not bat.is_file():
+        bat = install / "Start-Paper-Trader.bat"
+    if not bat.is_file():
+        bat = install / "2 Open Paper Trader.bat"
+    if not bat.is_file():
         return []
+    title = "Paper Trader Fibs Lab" if lab else "Paper Trader"
+    link_name = name or opener_name_for(install)
+    if lab and link_name == OPENER_NAME:
+        link_name = LAB_OPENER_NAME
+    if (not lab) and link_name == LAB_OPENER_NAME:
+        link_name = OPENER_NAME
     script = (
         "@echo off\r\n"
         f'cd /d "{install}"\r\n'
-        "title Paper Trader\r\n"
-        'call "2 Open Paper Trader.bat"\r\n'
+        f"title {title}\r\n"
+        f'call "{bat.name}"\r\n'
     )
     written: list[Path] = []
     for folder in desktop_folders(home):
-        path = folder / OPENER_NAME
+        path = folder / link_name
         try:
-            path.write_text(script, encoding="utf-8")
+            path.write_bytes(script.encode("utf-8"))
         except OSError:
             continue
         written.append(path)
     return written
+
+def rescue_from_temp_zip(source: Path, home: Path | None = None) -> Path:
+    """Copy a Windows Temp zip extract into Documents and write the desktop shortcut.
+
+    This is the only install path allowed to read from a Temp\\.zip. folder.
+    Older Paper Trader folders are left alone. Destination is Documents\\Paper Trader
+    when possible; otherwise a unique Documents\\PaperTrader-setup-* copy.
+    """
+    import time
+
+    from paper_trader.guard import is_temp_zip_extract
+
+    home = Path(home or Path.home())
+    source = source.resolve()
+    if not (source / LAUNCHER).is_file() or not (source / PACKAGE).is_file():
+        raise ValueError(
+            "This zip Temp folder is incomplete (Start-Paper-Trader.bat / package missing)."
+        )
+    if path_looks_foreign(source):
+        raise ValueError("Will not rescue from a foreign-bot path.")
+    documents = home / "Documents"
+    documents.mkdir(parents=True, exist_ok=True)
+    # Fibs Lab always lands in its own folder — never Documents\\Paper Trader.
+    if is_fibs_lab(source):
+        dest = lab_folder(home)
+        targets: list[Path] = [dest]
+    else:
+        dest = canonical_folder(home)
+        # Prefer Documents\\Paper Trader; if locked, land in a unique setup folder.
+        targets: list[Path] = [dest]
+    if is_temp_zip_extract(source) or source != dest:
+        targets.append(documents / f"PaperTrader-setup-{int(time.time())}" / "paper-trader")
+
+    last_error: Exception | None = None
+    landed: Path | None = None
+    for target in targets:
+        try:
+            if path_looks_foreign(target):
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists() and target.resolve() != source:
+                saved: dict[str, bytes] = {}
+                for name in SKIP_FILES:
+                    path = target / name
+                    if path.is_file():
+                        try:
+                            saved[name] = path.read_bytes()
+                        except OSError:
+                            pass
+                _replace_install(source, target)
+                for name, payload in saved.items():
+                    try:
+                        (target / name).write_bytes(payload)
+                    except OSError:
+                        pass
+            elif not target.exists():
+                shutil.copytree(
+                    source,
+                    target,
+                    ignore=shutil.ignore_patterns(*SKIP_DIRS, "*.pyc", *SKIP_FILES),
+                )
+            (target / "VERSION").write_text(__version__ + "\n", encoding="utf-8")
+            from paper_trader.schwab_env import ensure_env_file
+
+            ensure_env_file(target)
+            landed = target
+            break
+        except (OSError, ValueError) as exc:
+            last_error = exc
+            continue
+    if landed is None:
+        raise ValueError(
+            "Could not copy out of the zip Temp folder. "
+            f"Close Paper Trader windows and retry. ({last_error})"
+        )
+    written = write_desktop_opener(landed, home)
+    if not written:
+        # Last chance: force-create user Desktop and write again.
+        try:
+            (home / "Desktop").mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        written = write_desktop_opener(landed, home)
+    return landed
 
 
 def other_copies(home: Path, running: Path) -> list[Path]:
@@ -446,7 +555,7 @@ def _copy_label(folder: Path) -> str:
 
 
 def single_copy_status(home: Path) -> dict[str, str | bool]:
-    """Accurate install count. Guides keep Documents\\Paper Trader 1.10.56 only."""
+    """Install count. Multiple copies are allowed; erase is opt-in only."""
     copies = sorted(find_installs(home), key=_installed_version, reverse=True)
     if not copies:
         return {"name": "Install", "ok": True, "detail": "No extra copies"}
@@ -457,10 +566,10 @@ def single_copy_status(home: Path) -> dict[str, str | bool]:
     shown = ", ".join(_copy_label(path) for path in extras[:4])
     more = f" +{len(extras) - 4} more" if len(extras) > 4 else ""
     detail = (
-        f"{len(copies)} copies · keep Documents\\Paper Trader (1.10.56) · newest {_copy_label(newest)} · also {shown}{more}. "
-        "Double-click Erase-Other-Paper-Traders.bat in Documents\\Paper Trader to erase the extras."
+        f"{len(copies)} copies · this seal {__version__} · newest {_copy_label(newest)} · also {shown}{more}. "
+        "Older copies stay. Erase-Other-Paper-Traders.bat is optional."
     )
-    return {"name": "Install", "ok": False, "detail": detail}
+    return {"name": "Install", "ok": True, "detail": detail}
 
 
 def _installed_version(folder: Path) -> tuple[int, ...]:
@@ -520,6 +629,27 @@ def _replace_install(source: Path, dest: Path) -> None:
 
 OPENER_NAME = "Paper Trader.bat"
 
+LAB_MARKER = "FIBS-LAB.txt"
+LAB_OPENER_NAME = "Paper Trader Fibs Lab.bat"
+LAB_FOLDER_NAME = "PaperTrader-Fibs-Lab"
+LAB_PORT = 8787
+
+
+def is_fibs_lab(folder: Path | None = None) -> bool:
+    """True when this pack is the side-by-side Fibs Lab (never the main desk)."""
+    root = Path(folder) if folder is not None else Path(__file__).resolve().parents[1]
+    return (root / LAB_MARKER).is_file()
+
+
+def lab_folder(home: Path) -> Path:
+    """Dedicated Documents folder for the Fibs Lab — never Documents\\Paper Trader."""
+    return Path(home) / "Documents" / LAB_FOLDER_NAME / "paper-trader"
+
+
+def opener_name_for(folder: Path | None = None) -> str:
+    return LAB_OPENER_NAME if is_fibs_lab(folder) else OPENER_NAME
+
+
 
 def desktop_opener_present(home: Path) -> bool:
     return any((folder / OPENER_NAME).is_file() for folder in desktop_folders(home))
@@ -531,15 +661,17 @@ def remove_desktop_opener(home: Path) -> list[Path]:
     for folder in desktop_folders(home):
         path = folder / OPENER_NAME
         try:
-            if path.is_file() and "2 Open Paper Trader.bat" in path.read_text(encoding="utf-8", errors="ignore"):
-                path.unlink()
-                removed.append(path)
+            if path.is_file():
+                text = path.read_text(encoding="utf-8", errors="ignore")
+                if "Start-Paper-Trader.bat" in text or "2 Open Paper Trader.bat" in text:
+                    path.unlink()
+                    removed.append(path)
         except OSError:
             continue
     return removed
 
 
-KEEP_VERSION = "1.10.56"
+KEEP_VERSION = "1.10.72"
 
 
 def read_install_version(folder: Path) -> str:
@@ -572,7 +704,7 @@ def erase_other_installs(
     keep_version: str = KEEP_VERSION,
     killer=None,
 ) -> dict[str, object]:
-    """Keep only Paper Trader keep_version (default 1.10.56). Erase other installs, zips, and extra Bots."""
+    """Keep only Paper Trader keep_version (default 1.10.72). Erase other installs, zips, and extra Bots."""
     from paper_trader.learn import end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid

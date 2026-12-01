@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.10.56">
+  <meta name="paper-build" content="1.10.72">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -793,7 +793,22 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
   flex: 1 1 9rem;
   min-height: 40px;
 }
-#live.locked { color: var(--muted); border-style: dashed; }
+#live.locked,
+#schwab-live.locked {
+  color: var(--muted);
+  border-style: dashed;
+  opacity: 0.72;
+  cursor: not-allowed;
+  pointer-events: auto;
+}
+#live.locked[disabled],
+#schwab-live.locked[disabled] {
+  opacity: 0.65;
+}
+#paper[aria-pressed="true"] {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
 .schwab-box {
   display: grid;
   gap: 4px;
@@ -2144,12 +2159,72 @@ body.ready #mood-clock { width: 88px; height: 88px; }
   .position-chip { font-size: 11px; padding: 2px 8px; }
 }
 
+
+/* Fibs Lab page (Tools → Fibs) — not painted on the main Chart */
+.fibs-ext-head { margin: 10px 0 4px; font-size: 13px; color: var(--muted); }
+.fibs-toggles { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 6px 0; }
+.fibs-toggles label {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 4px 8px; background: var(--panel-ink);
+}
+.fibs-toggles input { accent-color: #fbbf24; }
+.fibs-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.fibs-frame-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.fibs-frame-bar button {
+  min-height: 32px; padding: 4px 10px; font-size: 12px;
+  border: 1px solid var(--line); background: var(--button); color: var(--muted); border-radius: 8px;
+}
+.fibs-frame-bar button.on { color: var(--text); border-color: var(--fast); background: var(--panel-2); }
+.fibs-banner {
+  margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--panel-ink); font-size: 13px;
+}
+.fibs-signal {
+  margin: 8px 0; padding: 12px 14px; border: 1px solid var(--line);
+  border-radius: var(--radius); font-weight: 800; letter-spacing: 0.04em;
+  font-size: 18px; text-align: center; background: var(--panel-2);
+}
+.fibs-signal.buy { color: #04140c; background: #3ddc97; border-color: #2fbf7f; }
+.fibs-signal.sell { color: #1a0508; background: #ff6b7a; border-color: #e25566; }
+.fibs-signal.wait { color: var(--muted); background: var(--panel-ink); }
+.fibs-process-strip {
+  list-style: none; margin: 0 0 10px; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 6px 12px;
+}
+.fibs-process-strip li {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--muted);
+}
+.fibs-process-strip li.ok { color: #3ddc97; }
+.fibs-process-strip li.fibs-process-head { font-weight: 800; letter-spacing: 0.03em; width: 100%; }
+.fibs-process-strip li.fibs-process-head.ok { color: #3ddc97; }
+.fibs-process-strip .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #44515c; display: inline-block;
+}
+.fibs-process-strip .dot.on { background: #3ddc97; }
+#fibs-entry-body tr.best td { background: rgba(251, 191, 36, 0.12); }
+#fibs-entry-body td.buy { color: #3ddc97; font-weight: 700; }
+#fibs-entry-body td.sell { color: #ff6b7a; font-weight: 700; }
+#fibs-entry-body td.wait { color: var(--muted); }
+.fibs-chart-box {
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: #070b10; padding: 6px; margin: 8px 0;
+}
+.fibs-chart-box canvas { width: 100%; height: 400px; display: block; background: #070b10; cursor: crosshair; }
+.fibs-levels td.buy { color: #3ddc97; font-weight: 700; }
+.fibs-levels td.sell { color: #ff6b7a; font-weight: 700; }
+.fibs-levels td.key { color: #ffd166; font-weight: 700; }
+.fibs-mini { min-height: 26px !important; padding: 2px 8px !important; font-size: 11px !important; margin-left: 6px; }
+.fibs-ext-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+
 </style>
 </head>
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.56</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.72</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2234,12 +2309,12 @@ body.ready #mood-clock { width: 88px; height: 88px; }
       <h2>Markets</h2>
       <div id="pins" class="pins" aria-label="Pinned markets"></div>
       <button id="pin-toggle" type="button" class="quiet">Pin this market</button>
-      <div id="scorecard-card" class="scorecard-card scorecard-card-compact" aria-label="Big 3 Market Scorecard">
+      <div id="scorecard-card" class="scorecard-card scorecard-card-compact" aria-label="Rank Board">
         <div class="scorecard-card-head">
-          <h3>Big 3 Scorecard</h3>
+          <h3>Rank Board</h3>
           <button id="scorecard-open" type="button" class="quiet">Open</button>
         </div>
-        <p id="scorecard-bias" class="scorecard-bias">Open Tools for rankings, A+ squeezes, Tide Alert, and day bias.</p>
+        <p id="scorecard-bias" class="scorecard-bias">Open Tools for rankings, Coil A+, Tide Alert, and day bias.</p>
         <p id="scorecard-blurb" class="muted" hidden>Ranks the strongest indexes and sectors on the Tools page. Paper only. Not a forecast.</p>
       </div>
       <div class="scan-block">
@@ -2362,7 +2437,9 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>
-          <button type="button" data-open-dock="scorecard">Big 3 Scorecard</button>
+          <button type="button" data-open-dock="scorecard">Rank Board</button>
+          <button type="button" data-open-dock="scout">Scout Sheet</button>
+          <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
@@ -2476,9 +2553,9 @@ body.ready #mood-clock { width: 88px; height: 88px; }
       <p id="result" class="result">—</p>
       <p id="last-fill" class="last-fill">Market orders fill at the latest real trade plus 5 bps slippage and the fee, like a live market order.</p>
       <div class="modes" role="group" aria-label="Trading controls">
-        <button id="paper" type="button" aria-pressed="false">Paper</button>
+        <button id="paper" type="button" aria-pressed="true" title="Paper is hard-locked on. Orders stay simulated.">Paper ON</button>
         <button id="auto" type="button" aria-pressed="false">Auto</button>
-        <button id="live" type="button" aria-pressed="false" class="locked">Live</button>
+        <button id="live" type="button" aria-pressed="false" class="locked" disabled title="LIVE is hard-locked off. No broker orders from this desk.">LIVE LOCKED</button>
         <button id="trade" type="button">Trade</button>
         <button id="voice" type="button" aria-pressed="true">Voice</button>
       </div>
@@ -2543,7 +2620,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           </div>
           <div class="schwab-actions" role="group" aria-label="Schwab market and live">
             <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
-            <button id="schwab-live" type="button" aria-pressed="false" disabled>Live Trading</button>
+            <button id="schwab-live" type="button" aria-pressed="false" class="locked" disabled title="LIVE Trading is hard-locked off. Paper only.">LIVE LOCKED</button>
           </div>
           <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
         </div>
@@ -2592,7 +2669,9 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <button type="button" class="dock-tab" data-dock="strategies">Strategies</button>
         <button type="button" class="dock-tab" data-dock="productscan">Product Scan</button>
         <button type="button" class="dock-tab" data-dock="squeeze">Squeeze scan</button>
-        <button type="button" class="dock-tab" data-dock="scorecard">Big 3 Scorecard</button>
+        <button type="button" class="dock-tab" data-dock="scorecard">Rank Board</button>
+        <button type="button" class="dock-tab" data-dock="scout">Scout Sheet</button>
+        <button type="button" class="dock-tab" data-dock="fibs">Fibs</button>
         <button type="button" class="dock-tab" data-dock="cycle">Cycle Desk</button>
         <button type="button" class="dock-tab" data-dock="forecast">Forecaster</button>
         <button type="button" class="dock-tab" data-dock="internals">Internals</button>
@@ -2615,7 +2694,9 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>
-          <button type="button" data-open-dock="scorecard">Big 3 Scorecard</button>
+          <button type="button" data-open-dock="scorecard">Rank Board</button>
+          <button type="button" data-open-dock="scout">Scout Sheet</button>
+          <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
@@ -2824,9 +2905,9 @@ AddOrder(Sell, sellFire);</textarea>
       <div class="dock-page" data-dock-page="scorecard">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
-          <h2>Big 3 Market Scorecard</h2>
+          <h2>Rank Board</h2>
         </div>
-        <p class="muted">Four closed-bar reads on this computer desk: (1) strongest indexes and sector funds, (2) a short A+ squeeze list that meets this desk’s strict rules (high score, rising bullish momentum, stacked averages, mid/high compression or five+ dots — own math only, not a third-party product), (3) Tide Alert when Sector Drain meets Weekly Tide or Index Soft, and (4) whether today favors swing trades, day trades, or staying flat — day bias uses Market Internals (and live NYSE TICK/ADD/TRIN/VOLD when Schwab paints them). Shrinks the watchlist, cuts forcing trades, and shows when to size down. Paper only. Not a forecast.</p>
+        <p class="muted">Four closed-bar reads on this computer desk: (1) strongest indexes and sector funds, (2) a short Coil A+ list that meets this desk’s strict rules (high score, rising bullish momentum, stacked averages, mid/high compression or five+ dots — own math only), (3) Tide Alert when Sector Drain meets Weekly Tide or Index Soft, and (4) whether today favors swing trades, day trades, or staying flat. Shrinks the watchlist, cuts forcing trades, and shows when to size down. Paper only. Not a forecast. Own desk name — not a third-party product.</p>
         <div class="strat-orb-inputs">
           <button id="sc-run" type="button">Run scorecard</button>
           <button id="sc-stop" type="button" class="quiet">Stop</button>
@@ -2860,13 +2941,144 @@ AddOrder(Sell, sellFire);</textarea>
             </div>
           </section>
         </div>
-        <section class="scorecard-panel" aria-label="A plus squeezes">
-          <h3>A+ squeezes</h3>
-          <p id="sc-aplus-note" class="muted">Strict desk filter on the starter squeeze list. Empty is a normal answer.</p>
+        <section class="scorecard-panel" aria-label="Coil A plus">
+          <h3>Coil A+</h3>
+          <p id="sc-aplus-note" class="muted">Strict desk filter on the starter coil list. Empty is a normal answer.</p>
           <div class="table-wrap">
             <table>
               <thead><tr><th>#</th><th>Market</th><th>State</th><th>Dots</th><th>Level</th><th>Triple</th><th>Edge</th><th>Score</th><th></th></tr></thead>
               <tbody id="sc-aplus"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="dock-page" data-dock-page="scout">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Scout Sheet</h2>
+        </div>
+        <p class="muted">One desk board for the strongest setups: Desk Stance, Flow Split (leaders vs laggards), Coil A+, Average Pins (21 · 200 EMA), and Night Rule. Built from this desk’s closed-bar Rank Board math — own names only. Paper guidance. Not a forecast.</p>
+        <div class="strat-orb-inputs">
+          <button id="scout-run" type="button">Run Scout Sheet</button>
+          <button id="scout-stop" type="button" class="quiet">Stop</button>
+        </div>
+        <p id="scout-note" class="muted">Press Run Scout Sheet. Reads real daily bars for indexes, sectors, pin names, and the starter coil list.</p>
+        <div id="scout-stance" class="scorecard-day" aria-live="polite">
+          <p id="scout-stance-bias" class="scorecard-bias">Desk Stance · waiting</p>
+          <p id="scout-stance-why" class="muted"></p>
+        </div>
+        <div id="scout-night" class="scorecard-day" aria-live="polite">
+          <p id="scout-night-bias" class="scorecard-bias">Night Rule · waiting</p>
+          <p id="scout-night-why" class="muted"></p>
+        </div>
+        <div id="scout-tide" class="scorecard-day" aria-live="polite">
+          <p id="scout-tide-bias" class="scorecard-bias">Tide Alert · waiting</p>
+          <p id="scout-tide-why" class="muted"></p>
+        </div>
+        <div class="scorecard-grid">
+          <section class="scorecard-panel" aria-label="Flow leaders">
+            <h3>Flow Split · Leaders</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Sector</th><th>Score</th><th>5d</th><th>Stack</th><th></th></tr></thead>
+                <tbody id="scout-leaders"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="scorecard-panel" aria-label="Flow laggards">
+            <h3>Flow Split · Laggards</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Sector</th><th>Score</th><th>5d</th><th>Stack</th><th></th></tr></thead>
+                <tbody id="scout-laggards"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <section class="scorecard-panel" aria-label="Average pins">
+          <h3>Average Pins</h3>
+          <p id="scout-pins-note" class="muted">Close vs desk 21 EMA and 200 EMA on SPY · QQQ · SMH · NVDA · IWM · DIA.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Market</th><th>Close</th><th>21 EMA</th><th>vs 21</th><th>200 EMA</th><th>vs 200</th><th></th></tr></thead>
+              <tbody id="scout-pins"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="scorecard-panel" aria-label="Coil A plus scout">
+          <h3>Coil A+</h3>
+          <p id="scout-coil-note" class="muted">Strict desk filter. Empty is a normal answer.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Market</th><th>State</th><th>Dots</th><th>Level</th><th>Triple</th><th>Edge</th><th>Score</th><th></th></tr></thead>
+              <tbody id="scout-coil"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="dock-page" data-dock-page="fibs">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Home</button>
+          <h2>Fibs Lab</h2>
+        </div>
+        <p class="muted">Own Tools page (not on the main Chart). Thinkorswim retracements + extensions. Auto pivot Fibs on every timeframe (1m · 5m · 15m · 30m · 1h · 4h · 1D · 1W · 1M · 1Q). Manual lets you click two candles. ★ marks confluence near the last close. Hooks into Signals · Booster · open market. This Fibs Lab desk stays separate from your working bot.</p>
+        <div class="strat-orb-inputs">
+          <label for="fibs-symbol">Market</label>
+          <input id="fibs-symbol" maxlength="16" value="AMD" autocomplete="off">
+          <button id="fibs-run" type="button">Draw Fibs</button>
+          <button id="fibs-scan" type="button">Scan all TF · best entry</button>
+          <button id="fibs-use-market" type="button" class="quiet">Use open market</button>
+        </div>
+        <p id="fibs-signal" class="fibs-signal wait" data-call="WAIT" aria-live="polite">WAIT · press Scan all TF · best entry</p>
+        <ul id="fibs-process-strip" class="signal-strip fibs-process-strip" aria-label="Fibs process checks"></ul>
+        <div class="fibs-frame-bar" role="group" aria-label="Fib swing mode">
+          <button type="button" id="fibs-mode-auto" class="on">Auto pivot</button>
+          <button type="button" id="fibs-mode-manual">Manual click</button>
+        </div>
+        <p class="fibs-ext-head">Timeframe</p>
+        <div id="fibs-frames" class="fibs-frame-bar" role="group" aria-label="Fib timeframes">
+          <button type="button" data-fib-frame="1m">1m</button>
+          <button type="button" data-fib-frame="5m">5m</button>
+          <button type="button" data-fib-frame="15m">15m</button>
+          <button type="button" data-fib-frame="30m">30m</button>
+          <button type="button" data-fib-frame="1h">1h</button>
+          <button type="button" data-fib-frame="4h">4h</button>
+          <button type="button" data-fib-frame="1D" class="on">1D</button>
+          <button type="button" data-fib-frame="1W">1W</button>
+          <button type="button" data-fib-frame="1M">1M</button>
+          <button type="button" data-fib-frame="1Q">1Q</button>
+        </div>
+        <p class="fibs-ext-head">Retracements (on/off)
+          <button type="button" id="fibs-ret-all" class="quiet fibs-mini">All</button>
+          <button type="button" id="fibs-ret-none" class="quiet fibs-mini">None</button>
+        </p>
+        <div id="fibs-ret-toggles" class="fibs-toggles"></div>
+        <p class="fibs-ext-head">Extensions · 127.2± · 161.8± · 200± · 261.8±
+          <button type="button" id="fibs-ext-all" class="quiet fibs-mini">All</button>
+          <button type="button" id="fibs-ext-none" class="quiet fibs-mini">None</button>
+        </p>
+        <div id="fibs-ext-toggles" class="fibs-toggles"></div>
+        <p id="fibs-note" class="muted">Press Draw Fibs — Auto scans every timeframe and the best precise entry signals BUY or SELL.</p>
+        <p id="fibs-banner" class="fibs-banner" aria-live="polite">Waiting for AMD…</p>
+        <div class="fibs-chart-box"><canvas id="fibs-chart" width="800" height="400" aria-label="Fibonacci chart"></canvas></div>
+        <section class="scorecard-panel" aria-label="Best Fib entry by timeframe">
+          <h3>Best entry by timeframe</h3>
+          <p class="muted">Scans 1m→1Q. Only a tight Fib touch with swing agree becomes BUY or SELL. Top score wins and paints the signal.</p>
+          <div class="table-wrap">
+            <table class="fibs-levels">
+              <thead><tr><th>TF</th><th>Signal</th><th>Level</th><th>Entry</th><th>Score</th><th>Why</th></tr></thead>
+              <tbody id="fibs-entry-body"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="scorecard-panel" aria-label="Fib levels">
+          <h3>Visible levels</h3>
+          <div class="table-wrap">
+            <table class="fibs-levels">
+              <thead><tr><th>Level</th><th>Price</th><th>Role</th><th>Desk use</th></tr></thead>
+              <tbody id="fibs-levels"></tbody>
             </table>
           </div>
         </section>
@@ -8763,24 +8975,97 @@ AddOrder(Sell, sellFire);</textarea>
       id: "stockfire",
       name: "Stock Fire Card",
       kind: "equity",
-      floor: 80,
+      floor: 88,
       needBig4: true,
       needLaneOpen: true,
       seats: ["mid", "high"],
-      idea: "Equities · ETF · futures Auto confirm: Edge FIRE + big4 bull + Lane Open + Seat Mid/High + Fire Precision ≥ 80.",
+      idea: "Equities · ETF · futures Auto confirm: Edge FIRE + big4 bull + Lane Open + Seat Mid/High + Fire Precision ≥ 88 (precise entry).",
     },
     coinseat: {
       id: "coinseat",
       name: "Coin Seat Card",
       kind: "crypto",
-      floor: 75,
+      floor: 82,
       needBig4: false,
       needLaneOpen: false,
       seats: ["mid", "high"],
       preferSeatTrail: true,
-      idea: "Crypto Auto confirm: Edge FIRE + Seat Mid/High + Fire Precision ≥ 75. Seat Trail armed lifts the rank. Paper only.",
+      idea: "Crypto Auto confirm: Edge FIRE + Seat Mid/High + Fire Precision ≥ 82 (precise entry). Seat Trail armed lifts the rank. Paper only.",
     },
   };
+
+  /**
+   * Scan Edge on every timeframe and return the single best precise BUY/SELL.
+   * BUY only on FIRE with high precision; SELL when Edge exit arms.
+   */
+  function bestStudyEntry(barsByFrame, options) {
+    const opts = options || {};
+    const frames = FRAMES.slice();
+    const rows = [];
+    frames.forEach((frame) => {
+      const bars = barsByFrame && barsByFrame[frame.id];
+      if (!bars || bars.length < 52) {
+        rows.push({ frame: frame.id, call: "WAIT", score: 0, why: "Need 52 " + frame.id + " bars", precision: 0 });
+        return;
+      }
+      const timing = edge(bars, {
+        live: liveBar(bars, !!opts.crypto),
+        vixBars: opts.vixBars || [],
+      });
+      if (!timing || !timing.ready) {
+        rows.push({ frame: frame.id, call: "WAIT", score: 0, why: "Edge not ready", precision: 0 });
+        return;
+      }
+      const precision = firePrecision({
+        score: timing.score,
+        checks: timing.checks,
+        call: timing.call,
+        stage: timing.stage,
+        big4: timing.big4 && timing.big4.bias,
+        big4Ok: timing.big4 && timing.big4.ok,
+        lane: opts.lane,
+        seat: opts.seat,
+        freshFire: fireFreshFlip(timing),
+        parts: timing.parts,
+        seatTrail: !!opts.seatTrail,
+      });
+      let call = "WAIT";
+      let why = "Edge " + (timing.call || "WAIT") + " · " + (timing.stage || "—");
+      let score = precision;
+      if (timing.call === "BUY" && timing.stage === "fire" && precision >= (opts.floor || 88)) {
+        call = "BUY";
+        why = "Precise FIRE BUY · " + frame.id + " · Precision " + precision;
+        score = precision + (fireFreshFlip(timing) ? 6 : 0) + (frame.kind === "day" || frame.kind === "week" ? 4 : 0);
+      } else if (timing.call === "SELL") {
+        call = "SELL";
+        why = "Precise Edge SELL · " + frame.id + " · " + (timing.reason || "exit");
+        score = Math.max(precision, 70) + (frame.kind === "day" || frame.kind === "week" ? 4 : 0);
+      } else {
+        score = Math.min(precision, 60);
+      }
+      rows.push({
+        frame: frame.id,
+        call,
+        score,
+        precision,
+        why,
+        stage: timing.stage,
+        edge: timing.call,
+        entry: bars[bars.length - 1] && bars[bars.length - 1].close,
+      });
+    });
+    rows.sort(
+      (a, b) =>
+        (b.call === "BUY" || b.call === "SELL" ? 1 : 0) - (a.call === "BUY" || a.call === "SELL" ? 1 : 0) ||
+        (b.score || 0) - (a.score || 0)
+    );
+    const actionable = rows.filter((row) => row.call === "BUY" || row.call === "SELL");
+    const best = actionable[0] || rows[0] || { call: "WAIT", score: 0, frame: "1D", why: "No precise study entry" };
+    rows.forEach((row) => {
+      row.best = row === best;
+    });
+    return { best, rows };
+  }
 
   function resolveDeskCard(cardId, crypto) {
     const id = cardId || "auto";
@@ -8963,10 +9248,12 @@ AddOrder(Sell, sellFire);</textarea>
     return "Edge " + known.call + " · " + (known.score == null ? "—" : known.score + " of " + EDGE_SCORE) + stop + " · " + known.record.trades + " past trades, " + (known.record.trades ? Math.round(known.record.winRate * 100) + "% won" : "none yet");
   }
 
-  // Big 3 Market Scorecard: index/sector strength, strict A+ squeezes, day bias.
-  // Desk closed-bar math only — not a third-party or trademarked scorecard product.
+  // Rank Board (desk market scorecard): index/sector strength, strict A+ coils, day bias.
+  // Desk closed-bar math only — own name, not a third-party or trademarked product.
   const SCORECARD_INDEXES = ["SPY", "QQQ", "IWM", "DIA", "ES", "NQ"];
   const SCORECARD_SECTORS = ["XLK", "SMH", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB"];
+  // Scout Sheet average pins — desk rails 21 / 200 EMA on the names that steer the board.
+  const SCOUT_PIN_SYMBOLS = ["SPY", "QQQ", "SMH", "NVDA", "IWM", "DIA"];
 
   function strengthRead(bars) {
     const list = closedBars(bars || [], false);
@@ -9639,6 +9926,81 @@ AddOrder(Sell, sellFire);</textarea>
       tide,
       day,
       asOf: (indexes[0] && indexes[0].asOf) || (sectors[0] && sectors[0].asOf) || "",
+    };
+  }
+
+  // Average Pins — close vs desk 21 EMA and 200 EMA on closed bars. Own math only.
+  function averagePinRead(bars) {
+    const list = closedBars(bars || [], false);
+    if (list.length < 30) return null;
+    const closes = list.map((bar) => bar.close);
+    const close = closes[closes.length - 1];
+    const e21 = ema(closes, 21);
+    const e200 = ema(closes, 200);
+    const last21 = e21[e21.length - 1];
+    const last200 = list.length >= 200 ? e200[e200.length - 1] : null;
+    if (!(last21 > 0)) return null;
+    return {
+      ready: true,
+      close,
+      ema21: last21,
+      ema200: last200 != null && last200 > 0 ? last200 : null,
+      above21: close > last21,
+      above200: last200 != null && last200 > 0 ? close > last200 : null,
+      asOf: list[list.length - 1].date,
+    };
+  }
+
+  // Scout Sheet — one desk board: Stance · Flow Split · Coil A+ · Average Pins · Night Rule.
+  // Composes Rank Board math with pin levels. Own names only. Paper guidance. Not a forecast.
+  function scoutSheetRead(input) {
+    const source = input || {};
+    const card = marketScorecard(source);
+    const barsMap = source.bars || {};
+    const pinSymbols = source.pinSymbols || SCOUT_PIN_SYMBOLS;
+    const pins = (pinSymbols || [])
+      .map((symbol) => {
+        const pin = averagePinRead(barsMap[symbol]);
+        if (!pin) return null;
+        return Object.assign({ symbol }, pin);
+      })
+      .filter(Boolean);
+    const sectors = card.sectors || [];
+    const leaders = sectors
+      .filter((row) => row && (row.ret5 > 0 || row.stacked))
+      .slice()
+      .sort((left, right) => right.score - left.score || left.symbol.localeCompare(right.symbol))
+      .slice(0, 5);
+    const laggards = sectors
+      .filter((row) => row && row.ret5 < 0)
+      .slice()
+      .sort((left, right) => left.ret5 - right.ret5 || left.symbol.localeCompare(right.symbol))
+      .slice(0, 5);
+    const biasText = (card.day && card.day.bias) || "";
+    const tideOn = !!(card.tide && card.tide.on);
+    const flatNight =
+      tideOn || /flat|tide/i.test(biasText) || /defensive/i.test(biasText);
+    const nightRule = {
+      flat: flatNight,
+      label: flatNight ? "Stay flat overnight" : "Overnight holds OK if Edge / Auto agree",
+      why: tideOn
+        ? "Tide Alert is on — day trade only and flatten before the close when you can."
+        : flatNight
+          ? "Desk stance is flat or defensive — skip overnight risk until Stance opens up."
+          : "Stance allows multi-bar holds when Edge, Lane, and Auto still agree. Paper only.",
+    };
+    return {
+      ready: !!(card.ready || pins.length),
+      stance: card.day || { bias: "Waiting", why: "Run Scout Sheet for Stance." },
+      tide: card.tide || { ready: false, on: false, why: "" },
+      leaders,
+      laggards,
+      coilAPlus: card.aPlus || [],
+      indexes: card.indexes || [],
+      sectors,
+      pins,
+      nightRule,
+      asOf: card.asOf || (pins[0] && pins[0].asOf) || "",
     };
   }
 
@@ -10858,6 +11220,7 @@ AddOrder(Sell, sellFire);</textarea>
     DESK_CARDS,
     resolveDeskCard,
     confirmLock,
+    bestStudyEntry,
     drawEdgeCalls,
     describeBar,
     showTip,
@@ -10906,6 +11269,9 @@ AddOrder(Sell, sellFire);</textarea>
     SEAT_TRAIL_MID,
     SEAT_TRAIL_LOW,
     marketScorecard,
+    averagePinRead,
+    scoutSheetRead,
+    SCOUT_PIN_SYMBOLS,
     horizonOutlook,
     marketOutlook,
     cycleMapRead,
@@ -10979,6 +11345,1198 @@ AddOrder(Sell, sellFire);</textarea>
     lesson,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
+
+</script>
+  <script>
+/* Fibs Lab — Tools page only (never paints on the main Chart). */
+(function (root) {
+  "use strict";
+
+  const TOS_FIB_RETRACE = [
+    { id: "r0", pct: 0, label: "0%", color: "#f5f7fa", weight: 2.5, kind: "ret" },
+    { id: "r236", pct: 23.6, label: "23.6%", color: "#2dd4bf", weight: 2, kind: "ret" },
+    { id: "r382", pct: 38.2, label: "38.2%", color: "#84cc16", weight: 2, kind: "ret" },
+    { id: "r50", pct: 50, label: "50%", color: "#f43f5e", weight: 2, kind: "ret" },
+    { id: "r618", pct: 61.8, label: "61.8%", color: "#fbbf24", weight: 3, kind: "ret" },
+    { id: "r786", pct: 78.6, label: "78.6%", color: "#c084fc", weight: 2, kind: "ret" },
+    { id: "r100", pct: 100, label: "100%", color: "#94a3b8", weight: 2.5, kind: "ret" },
+  ];
+
+  const TOS_FIB_EXT = [
+    { id: "e127p", mult: 1.272, side: "+", label: "127.2+", color: "#38bdf8", weight: 2, kind: "ext" },
+    { id: "e162p", mult: 1.618, side: "+", label: "161.8+", color: "#60a5fa", weight: 2, kind: "ext" },
+    { id: "e200p", mult: 2.0, side: "+", label: "200+", color: "#818cf8", weight: 2, kind: "ext" },
+    { id: "e262p", mult: 2.618, side: "+", label: "261.8+", color: "#a78bfa", weight: 2, kind: "ext" },
+    { id: "e127m", mult: 1.272, side: "-", label: "127.2−", color: "#fb7185", weight: 2, kind: "ext" },
+    { id: "e162m", mult: 1.618, side: "-", label: "161.8−", color: "#f472b6", weight: 2, kind: "ext" },
+    { id: "e200m", mult: 2.0, side: "-", label: "200−", color: "#e879f9", weight: 2, kind: "ext" },
+    { id: "e262m", mult: 2.618, side: "-", label: "261.8−", color: "#d946ef", weight: 2, kind: "ext" },
+  ];
+
+  const FIB_PREF_KEY = "paperTraderFibPrefsLab71";
+  // Same 10 desk timeframes as PaperFrames — Auto pivot runs on every one.
+  const FIB_FRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M", "1Q"];
+  const fibState = {
+    frame: "1D",
+    on: {},
+    mode: "auto", // auto | manual — Auto is the default on every timeframe
+    manual: null, // { high, low, from, to, upswing }
+    pick: null, // first click while setting manual anchors
+    last: null, // { bars, swing, symbol, frame }
+    map: null, // last paint hit-test map
+    bound: false,
+  };
+
+  function $(id) {
+    return root.document.getElementById(id);
+  }
+
+  function defaultFibToggles() {
+    const on = {};
+    TOS_FIB_RETRACE.forEach((row) => {
+      on[row.id] = true;
+    });
+    TOS_FIB_EXT.forEach((row) => {
+      on[row.id] = row.mult === 1.272;
+    });
+    return on;
+  }
+
+  function readFibPrefs() {
+    const on = defaultFibToggles();
+    try {
+      const saved = JSON.parse(localStorage.getItem(FIB_PREF_KEY) || "{}");
+      if (saved && typeof saved === "object") {
+        if (saved.frame) fibState.frame = String(saved.frame);
+        if (saved.mode === "auto" || saved.mode === "manual") fibState.mode = saved.mode;
+        if (saved.on && typeof saved.on === "object") {
+          Object.keys(on).forEach((id) => {
+            if (typeof saved.on[id] === "boolean") on[id] = saved.on[id];
+          });
+        }
+      }
+    } catch (error) {
+      /* defaults */
+    }
+    fibState.on = on;
+    return fibState;
+  }
+
+  function saveFibPrefs() {
+    try {
+      localStorage.setItem(
+        FIB_PREF_KEY,
+        JSON.stringify({ frame: fibState.frame, on: fibState.on, mode: fibState.mode })
+      );
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
+  /** Fractal pivots: high/low greater/less than `left` bars on each side. */
+  function fibPivots(bars, left) {
+    const width = Math.max(2, left || 3);
+    const highs = [];
+    const lows = [];
+    const list = bars || [];
+    for (let i = width; i < list.length - width; i += 1) {
+      const high = Number(list[i].high);
+      const low = Number(list[i].low);
+      if (!(high > 0) || !(low > 0)) continue;
+      let isHigh = true;
+      let isLow = true;
+      for (let j = i - width; j <= i + width; j += 1) {
+        if (j === i) continue;
+        if (Number(list[j].high) >= high) isHigh = false;
+        if (Number(list[j].low) <= low) isLow = false;
+      }
+      if (isHigh) highs.push({ index: i, price: high });
+      if (isLow) lows.push({ index: i, price: low });
+    }
+    return { highs, lows };
+  }
+
+  function fibPivotWidth(frameId) {
+    const id = String(frameId || fibState.frame || "1D");
+    if (id === "1m" || id === "5m") return 5;
+    if (id === "15m" || id === "30m") return 4;
+    if (id === "1M" || id === "1Q") return 2;
+    return 3;
+  }
+
+  function fibMinBars(frameId) {
+    const id = String(frameId || fibState.frame || "1D");
+    if (id === "1M" || id === "1Q") return 16;
+    if (id === "1W") return 20;
+    if (id === "1m" || id === "5m") return 40;
+    return 24;
+  }
+
+  /**
+   * Thinkorswim-style swing: most recent significant pivot high + pivot low.
+   * Prefers the latest completed swing (low→high or high→low) with enough range.
+   * Auto pivot works on every Fib timeframe (1m → 1Q).
+   */
+  function fibSwingRead(bars, frameId) {
+    const list = (bars || []).slice();
+    const need = fibMinBars(frameId);
+    if (list.length < need) return null;
+    const take = frameId === "1M" || frameId === "1Q" ? 80 : frameId === "1m" || frameId === "5m" ? 240 : 160;
+    const window = list.slice(-take);
+    const base = list.length - window.length;
+    const piv = fibPivots(window, fibPivotWidth(frameId));
+    let hi = null;
+    let lo = null;
+    if (piv.highs.length && piv.lows.length) {
+      // Take the latest high and the latest low that form a clean swing.
+      const lastHigh = piv.highs[piv.highs.length - 1];
+      const lastLow = piv.lows[piv.lows.length - 1];
+      // Pair each with the best opposite pivot before/after for a real move.
+      if (lastLow.index < lastHigh.index) {
+        // upswing candidate: low then high
+        let bestLow = lastLow;
+        for (let i = piv.lows.length - 1; i >= 0; i -= 1) {
+          if (piv.lows[i].index < lastHigh.index && piv.lows[i].price <= bestLow.price) bestLow = piv.lows[i];
+        }
+        hi = lastHigh;
+        lo = bestLow;
+      } else {
+        // downswing candidate: high then low
+        let bestHigh = lastHigh;
+        for (let i = piv.highs.length - 1; i >= 0; i -= 1) {
+          if (piv.highs[i].index < lastLow.index && piv.highs[i].price >= bestHigh.price) bestHigh = piv.highs[i];
+        }
+        hi = bestHigh;
+        lo = lastLow;
+      }
+    }
+    // Fallback: window extreme high/low (old behavior) if pivots are thin.
+    if (!hi || !lo) {
+      let max = -Infinity;
+      let min = Infinity;
+      let hiAt = 0;
+      let loAt = 0;
+      window.forEach((bar, index) => {
+        const high = Number(bar.high);
+        const low = Number(bar.low);
+        if (!(high > 0) || !(low > 0)) return;
+        if (high >= max) {
+          max = high;
+          hiAt = index;
+        }
+        if (low <= min) {
+          min = low;
+          loAt = index;
+        }
+      });
+      if (!(max > min)) return null;
+      hi = { index: hiAt, price: max };
+      lo = { index: loAt, price: min };
+    }
+    if (!(hi.price > lo.price)) return null;
+    const upswing = lo.index <= hi.index;
+    return {
+      upswing,
+      low: lo.price,
+      high: hi.price,
+      from: base + Math.min(lo.index, hi.index),
+      to: base + Math.max(lo.index, hi.index),
+      lowAt: base + lo.index,
+      highAt: base + hi.index,
+      close: Number(list[list.length - 1].close) || hi.price,
+      span: hi.price - lo.price,
+      method: piv.highs.length && piv.lows.length ? "pivot" : "range",
+    };
+  }
+
+  function swingFromAnchors(a, b) {
+    if (!a || !b) return null;
+    const high = Math.max(a.price, b.price);
+    const low = Math.min(a.price, b.price);
+    if (!(high > low)) return null;
+    const highAt = a.price >= b.price ? a.index : b.index;
+    const lowAt = a.price >= b.price ? b.index : a.index;
+    return {
+      upswing: lowAt <= highAt,
+      low,
+      high,
+      from: Math.min(a.index, b.index),
+      to: Math.max(a.index, b.index),
+      lowAt,
+      highAt,
+      close: b.price,
+      span: high - low,
+      method: "manual",
+    };
+  }
+
+  function fibPriceAt(swing, pct) {
+    return swing.high - swing.span * (pct / 100);
+  }
+
+  function fibExtPrice(swing, row) {
+    if (row.side === "+") return swing.low + swing.span * row.mult;
+    return swing.high - swing.span * row.mult;
+  }
+
+  function fibRole(row, upswing) {
+    if (row.kind === "ext") {
+      return row.side === "+"
+        ? { role: "Extension up", use: "Upside target", klass: "buy" }
+        : { role: "Extension down", use: "Downside target", klass: "sell" };
+    }
+    const pct = row.pct;
+    if (pct === 0) return { role: "Swing high", use: "Sell / take-profit zone", klass: "sell" };
+    if (pct === 100) return { role: "Swing low", use: "Fail / invalidate", klass: "sell" };
+    if (pct === 23.6) return { role: "Shallow", use: upswing ? "Light buy" : "Early sell", klass: upswing ? "buy" : "sell" };
+    if (pct === 38.2 || pct === 50) return { role: "Standard", use: upswing ? "Buy zone" : "Sell zone", klass: upswing ? "buy" : "sell" };
+    if (pct === 61.8) return { role: "Golden", use: upswing ? "Best buy" : "Best sell", klass: "key" };
+    if (pct === 78.6) return { role: "Deep", use: upswing ? "Last buy / risk" : "Last sell / risk", klass: upswing ? "buy" : "sell" };
+    return { role: "Level", use: "Watch", klass: "" };
+  }
+
+  function fibAtr(bars, swing) {
+    let atr = swing && swing.span ? swing.span / 14 : 0;
+    const list = bars || [];
+    if (list.length > 20) {
+      let sum = 0;
+      let n = 0;
+      for (let i = list.length - 14; i < list.length; i += 1) {
+        if (i < 1) continue;
+        const tr = Math.max(
+          Number(list[i].high) - Number(list[i].low),
+          Math.abs(Number(list[i].high) - Number(list[i - 1].close)),
+          Math.abs(Number(list[i].low) - Number(list[i - 1].close))
+        );
+        if (tr > 0) {
+          sum += tr;
+          n += 1;
+        }
+      }
+      if (n) atr = sum / n;
+    }
+    return atr > 0 ? atr : swing && swing.span ? swing.span / 14 : 0;
+  }
+
+  /** How close last close is to a level (tight ATR band for precise entries). */
+  function fibConfluence(swing, bars, rows) {
+    if (!swing || !bars || !bars.length || !rows || !rows.length) return null;
+    const close = Number(bars[bars.length - 1].close);
+    if (!(close > 0)) return null;
+    const atr = fibAtr(bars, swing);
+    // Tight band: precise entries only — ~0.18 ATR or 0.25% of swing.
+    const band = Math.max(atr * 0.18, swing.span * 0.0025);
+    const hits = [];
+    rows.forEach((row) => {
+      const price = row.kind === "ext" ? fibExtPrice(swing, row) : fibPriceAt(swing, row.pct);
+      if (!Number.isFinite(price)) return;
+      const dist = Math.abs(close - price);
+      if (dist <= band) {
+        hits.push({
+          label: row.label,
+          price,
+          dist,
+          pct: row.pct,
+          kind: row.kind,
+          side: close >= price ? "above" : "below",
+          color: row.color,
+        });
+      }
+    });
+    hits.sort((a, b) => a.dist - b.dist);
+    return { close, atr, band, hits };
+  }
+
+  const ENTRY_LEVEL_SCORE = {
+    61.8: 42,
+    50: 28,
+    38.2: 22,
+    78.6: 16,
+    23.6: 8,
+  };
+
+  const FRAME_WEIGHT = {
+    "1m": 0.72,
+    "5m": 0.8,
+    "15m": 0.88,
+    "30m": 0.92,
+    "1h": 1,
+    "4h": 1.06,
+    "1D": 1.12,
+    "1W": 1.18,
+    "1M": 1.1,
+    "1Q": 1.05,
+  };
+
+  /**
+   * Precise Fib entry on one timeframe. BUY/SELL only when price is tight to a
+   * key retracement with swing direction agreement — otherwise WAIT.
+   */
+  function fibPreciseEntry(swing, bars, frameId) {
+    const frame = frameId || fibState.frame || "1D";
+    if (!swing || !bars || !bars.length) {
+      return { call: "WAIT", score: 0, frame, why: "No swing", entry: null, level: null };
+    }
+    const rows = TOS_FIB_RETRACE.filter((row) => row.pct !== 0 && row.pct !== 100);
+    const conf = fibConfluence(swing, bars, rows);
+    const close = Number(bars[bars.length - 1].close);
+    const prev = bars.length > 1 ? Number(bars[bars.length - 2].close) : close;
+    if (!conf || !conf.hits.length) {
+      return {
+        call: "WAIT",
+        score: 0,
+        frame,
+        why: "Price not tight to a Fib level",
+        entry: close,
+        level: null,
+        atr: conf && conf.atr,
+      };
+    }
+    const hit = conf.hits[0];
+    const levelPts = ENTRY_LEVEL_SCORE[hit.pct] || 6;
+    const bounce =
+      swing.upswing && hit.side === "above" && close >= prev
+        ? 18
+        : !swing.upswing && hit.side === "below" && close <= prev
+          ? 18
+          : 0;
+    const touch =
+      swing.upswing && close <= hit.price + conf.band && close >= hit.price - conf.band * 0.35
+        ? 12
+        : !swing.upswing && close >= hit.price - conf.band && close <= hit.price + conf.band * 0.35
+          ? 12
+          : hit.dist <= conf.band * 0.45
+            ? 8
+            : 0;
+    const golden = hit.pct === 61.8 ? 10 : hit.pct === 50 ? 4 : 0;
+    let raw = levelPts + bounce + touch + golden;
+    raw = Math.round(raw * (FRAME_WEIGHT[frame] || 1));
+    let call = "WAIT";
+    let why = "Near " + hit.label + " · need bounce align";
+    if (swing.upswing && (bounce || touch) && levelPts >= 16) {
+      call = "BUY";
+      why = "Precise BUY · " + frame + " · " + hit.label + " bounce on upswing";
+    } else if (!swing.upswing && (bounce || touch) && levelPts >= 16) {
+      call = "SELL";
+      why = "Precise SELL · " + frame + " · " + hit.label + " reject on downswing";
+    }
+    if (call === "WAIT") raw = Math.min(raw, 34);
+    return {
+      call,
+      score: Math.max(0, Math.min(100, raw)),
+      frame,
+      why,
+      entry: hit.price,
+      level: hit.label,
+      close,
+      atr: conf.atr,
+      band: conf.band,
+      dist: hit.dist,
+      upswing: !!swing.upswing,
+    };
+  }
+
+  function fibProcessHealth(best) {
+    const framesBox = $("fibs-frames");
+    const frameCount = framesBox ? framesBox.querySelectorAll("button[data-fib-frame]").length : 0;
+    const framesOk = frameCount >= FIB_FRAMES.length;
+    const apiOk = typeof root.fetchFrameBars === "function" || typeof root.barsForLearn === "function";
+    const autoOk = fibState.mode !== "manual";
+    const chartOk = !!(fibState.last && fibState.last.bars && fibState.last.swing);
+    const scanOk = !!(fibState.scan && Array.isArray(fibState.scan.rows) && fibState.scan.rows.length);
+    const signalOk = !!(best && (best.call === "BUY" || best.call === "SELL" || best.call === "WAIT"));
+    const hooksOk = !!(
+      $("fibs-run") &&
+      $("fibs-scan") &&
+      $("fibs-signal") &&
+      $("fibs-mode-auto") &&
+      $("fibs-entry-body")
+    );
+    const boosterOk = !!(root.state && root.state.booster && (root.state.booster.applied || root.state.booster.mode));
+    return [
+      { name: "Process", ok: true, detail: "Fibs Lab running" },
+      { name: "Auto Fib", ok: autoOk, detail: autoOk ? "on every TF" : "manual anchors" },
+      { name: "Timeframes", ok: framesOk, detail: framesOk ? frameCount + "/" + FIB_FRAMES.length + " green" : frameCount + "/" + FIB_FRAMES.length },
+      { name: "Frame feed", ok: apiOk, detail: apiOk ? "fetchFrameBars hooked" : "feed missing" },
+      { name: "Hooks", ok: hooksOk, detail: hooksOk ? "controls · scan · signal" : "controls missing" },
+      { name: "Booster", ok: boosterOk || !root.state, detail: boosterOk ? "paced" : "desk booster idle" },
+      { name: "Chart", ok: chartOk, detail: chartOk ? "swing painted" : "press Draw Fibs" },
+      { name: "All-TF scan", ok: scanOk || chartOk, detail: scanOk ? fibState.scan.rows.length + " frames ranked" : "will scan on draw" },
+      {
+        name: "Best entry",
+        ok: signalOk,
+        detail:
+          best && (best.call === "BUY" || best.call === "SELL")
+            ? best.call + " · " + (best.frame || "") + (best.level ? " · " + best.level : "")
+            : "WAIT until precise touch",
+      },
+    ];
+  }
+
+  function paintFibProcessStrip(best) {
+    const list = $("fibs-process-strip");
+    if (!list) return;
+    const items = fibProcessHealth(best || (fibState.scan && fibState.scan.best) || null);
+    const allGreen = items.every((item) => item.ok);
+    list.replaceChildren();
+    const head = root.document.createElement("li");
+    head.className = allGreen ? "fibs-process-head ok" : "fibs-process-head";
+    const headDot = root.document.createElement("span");
+    headDot.className = allGreen ? "dot on" : "dot";
+    const headText = root.document.createElement("span");
+    headText.textContent = allGreen
+      ? "ALL PROCESSES GREEN · " + items.length + " checks"
+      : "PROCESSES · " + items.filter((item) => item.ok).length + "/" + items.length + " green";
+    head.append(headDot, headText);
+    list.appendChild(head);
+    items.forEach((item) => {
+      const li = root.document.createElement("li");
+      if (item.ok) li.classList.add("ok");
+      const dot = root.document.createElement("span");
+      dot.className = item.ok ? "dot on" : "dot";
+      const text = root.document.createElement("span");
+      text.textContent = item.name + " · " + item.detail;
+      li.append(dot, text);
+      list.appendChild(li);
+    });
+  }
+
+  function paintFibSignal(best) {
+    const el = $("fibs-signal");
+    if (!el) return;
+    const call = best && best.call ? best.call : "WAIT";
+    el.dataset.call = call;
+    el.className = "fibs-signal " + String(call).toLowerCase();
+    if (!best || !best.call) {
+      el.textContent = "WAIT · scanning…";
+      paintFibProcessStrip(best);
+      return;
+    }
+    const px = best.entry != null && Number.isFinite(Number(best.entry)) ? Number(best.entry).toFixed(2) : "—";
+    el.textContent =
+      call +
+      (call === "BUY" || call === "SELL" ? " · best entry" : "") +
+      " · " +
+      (best.frame || "") +
+      (best.level ? " · " + best.level : "") +
+      " @ " +
+      px +
+      " · score " +
+      (best.score || 0);
+    paintFibProcessStrip(best);
+  }
+
+  function paintFibEntryBoard(rows) {
+    const body = $("fibs-entry-body");
+    if (!body) return;
+    body.replaceChildren();
+    (rows || []).forEach((row) => {
+      const tr = root.document.createElement("tr");
+      if (row.best) tr.className = "best";
+      const call = row.call || "WAIT";
+      const cells = [
+        row.frame || "—",
+        call,
+        row.level || "—",
+        row.entry != null ? Number(row.entry).toFixed(2) : "—",
+        String(row.score || 0),
+        row.why || "",
+      ];
+      cells.forEach((text, index) => {
+        const td = root.document.createElement("td");
+        td.textContent = text;
+        if (index === 1) td.className = String(call).toLowerCase();
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+  }
+
+  /**
+   * Scan every Fib timeframe, rank precise entries, and return the single best
+   * BUY or SELL (WAIT if none are precise enough).
+   */
+  async function scanBestFibEntry(symbol, opts) {
+    const quiet = !!(opts && opts.quiet);
+    const note = $("fibs-note");
+    const banner = $("fibs-banner");
+    const rows = [];
+    if (!quiet && note) note.textContent = "Scanning all timeframes for the precise Fib entry…";
+    if (!quiet && banner) banner.textContent = "Scanning 1m→1Q for best BUY / SELL…";
+    for (let i = 0; i < FIB_FRAMES.length; i += 1) {
+      const frame = FIB_FRAMES[i];
+      try {
+        const bars = await barsForFibs(symbol, frame);
+        const need = fibMinBars(frame);
+        if (!bars || bars.length < need) {
+          rows.push({ frame, call: "WAIT", score: 0, why: "Not enough " + frame + " bars", level: null, entry: null });
+          continue;
+        }
+        const settled =
+          root.PaperFrames && PaperFrames.closedBars ? PaperFrames.closedBars(bars, false) : bars.slice(0, -1);
+        const use = settled && settled.length >= need ? settled : bars;
+        const swing = fibState.mode === "manual" && fibState.manual ? activeSwing(use, frame) : fibSwingRead(use, frame);
+        if (!swing) {
+          rows.push({ frame, call: "WAIT", score: 0, why: "No clean " + frame + " swing", level: null, entry: null });
+          continue;
+        }
+        const entry = fibPreciseEntry(swing, use, frame);
+        rows.push(Object.assign({ swing }, entry));
+      } catch (error) {
+        rows.push({
+          frame,
+          call: "WAIT",
+          score: 0,
+          why: (error && error.message) || "Frame read failed",
+          level: null,
+          entry: null,
+        });
+      }
+    }
+    rows.sort(
+      (a, b) =>
+        (b.call === "BUY" || b.call === "SELL" ? 1 : 0) - (a.call === "BUY" || a.call === "SELL" ? 1 : 0) ||
+        (b.score || 0) - (a.score || 0)
+    );
+    const actionable = rows.filter((row) => row.call === "BUY" || row.call === "SELL");
+    const best =
+      actionable[0] ||
+      rows[0] || {
+        call: "WAIT",
+        score: 0,
+        frame: fibState.frame,
+        why: "No precise Fib entry yet",
+        entry: null,
+        level: null,
+      };
+    rows.forEach((row) => {
+      row.best = row === best;
+    });
+    fibState.scan = { symbol, at: Date.now(), rows, best };
+    if (root.state) root.state.fibBest = best;
+    paintFibEntryBoard(rows);
+    paintFibSignal(best);
+    return { best, rows };
+  }
+
+  function visibleFibRows() {
+    readFibPrefs();
+    return TOS_FIB_RETRACE.concat(TOS_FIB_EXT).filter((row) => fibState.on[row.id]);
+  }
+
+  function setToggleGroup(kind, value) {
+    readFibPrefs();
+    const list = kind === "ret" ? TOS_FIB_RETRACE : TOS_FIB_EXT;
+    list.forEach((row) => {
+      fibState.on[row.id] = !!value;
+    });
+    saveFibPrefs();
+    paintFibToggles();
+    runFibsPage({ quiet: true });
+  }
+
+  function paintFibToggles() {
+    readFibPrefs();
+    const fill = (box, list) => {
+      if (!box) return;
+      box.replaceChildren();
+      list.forEach((row) => {
+        const label = document.createElement("label");
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = !!fibState.on[row.id];
+        const mark = document.createElement("span");
+        mark.className = "fibs-dot";
+        mark.style.background = row.color;
+        label.append(input, mark, document.createTextNode(" " + row.label));
+        input.addEventListener("change", () => {
+          fibState.on[row.id] = !!input.checked;
+          saveFibPrefs();
+          runFibsPage({ quiet: true });
+        });
+        box.appendChild(label);
+      });
+    };
+    fill($("fibs-ret-toggles"), TOS_FIB_RETRACE);
+    fill($("fibs-ext-toggles"), TOS_FIB_EXT);
+    const frames = $("fibs-frames");
+    if (frames) {
+      frames.querySelectorAll("button[data-fib-frame]").forEach((btn) => {
+        btn.classList.toggle("on", btn.dataset.fibFrame === fibState.frame);
+      });
+    }
+    const autoBtn = $("fibs-mode-auto");
+    const manBtn = $("fibs-mode-manual");
+    if (autoBtn) autoBtn.classList.toggle("on", fibState.mode === "auto");
+    if (manBtn) manBtn.classList.toggle("on", fibState.mode === "manual");
+  }
+
+  function paintFibChart(canvas, bars, swing, symbol, frameId) {
+    if (!canvas || !bars || !bars.length || !swing) return;
+    const rows = visibleFibRows();
+    const box = canvas.parentElement;
+    const cssW = Math.max(320, (box && box.clientWidth) || canvas.clientWidth || 640);
+    const cssH = 400;
+    canvas.style.width = cssW + "px";
+    canvas.style.height = cssH + "px";
+    const ratio = Math.max(1, root.devicePixelRatio || 1);
+    canvas.width = Math.floor(cssW * ratio);
+    canvas.height = Math.floor(cssH * ratio);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const width = cssW;
+    const height = cssH;
+    ctx.clearRect(0, 0, width, height);
+    const view = bars.slice(-120);
+    const dropped = bars.length - view.length;
+    let low = Math.min(...view.map((b) => Number(b.low)).filter((n) => Number.isFinite(n)));
+    let high = Math.max(...view.map((b) => Number(b.high)).filter((n) => Number.isFinite(n)));
+    if (!(high > low)) {
+      low = swing.low;
+      high = swing.high;
+    }
+    rows.forEach((row) => {
+      const price = row.kind === "ext" ? fibExtPrice(swing, row) : fibPriceAt(swing, row.pct);
+      if (!Number.isFinite(price)) return;
+      if (price < low) low = price;
+      if (price > high) high = price;
+    });
+    const span = high - low || 1;
+    low -= span * 0.08;
+    high += span * 0.08;
+    const padLeft = 54;
+    const padRight = 96;
+    const padTop = 30;
+    const padBottom = 18;
+    const y = (price) => padTop + ((high - price) / (high - low)) * (height - padTop - padBottom);
+    const slot = (width - padLeft - padRight) / Math.max(1, view.length);
+    const xAt = (index) => padLeft + index * slot + slot / 2;
+    ctx.fillStyle = "#070b10";
+    ctx.fillRect(0, 0, width, height);
+
+    const retOn = rows.filter((r) => r.kind === "ret");
+    for (let i = 0; i < retOn.length - 1; i += 1) {
+      const a = fibPriceAt(swing, retOn[i].pct);
+      const b = fibPriceAt(swing, retOn[i + 1].pct);
+      const top = Math.min(y(a), y(b));
+      const bot = Math.max(y(a), y(b));
+      ctx.fillStyle = retOn[i].color + "22";
+      ctx.fillRect(padLeft, top, width - padLeft - padRight, Math.max(2, bot - top));
+    }
+
+    ctx.strokeStyle = "#243040";
+    ctx.fillStyle = "#8a97a6";
+    ctx.lineWidth = 1;
+    ctx.font = "11px Segoe UI, sans-serif";
+    for (let g = 0; g < 5; g += 1) {
+      const price = low + ((high - low) * g) / 4;
+      const line = y(price);
+      ctx.beginPath();
+      ctx.moveTo(padLeft, line);
+      ctx.lineTo(width - padRight, line);
+      ctx.stroke();
+      ctx.fillText(price.toFixed(price >= 100 ? 2 : 3), 4, line + 3);
+    }
+
+    view.forEach((bar, index) => {
+      const x = xAt(index);
+      const up = Number(bar.close) >= Number(bar.open);
+      ctx.strokeStyle = up ? "#3ddc97" : "#ff6b7a";
+      ctx.fillStyle = up ? "rgba(61,220,151,0.45)" : "rgba(255,107,122,0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y(Number(bar.high)));
+      ctx.lineTo(x, y(Number(bar.low)));
+      ctx.stroke();
+      const top = y(Math.max(Number(bar.open), Number(bar.close)));
+      const bot = y(Math.min(Number(bar.open), Number(bar.close)));
+      ctx.fillRect(x - Math.max(1.2, slot * 0.28), top, Math.max(2.4, slot * 0.56), Math.max(1, bot - top));
+    });
+
+    // Mark swing anchors
+    const mark = (index, price, color, tag) => {
+      const vi = Math.max(0, Math.min(view.length - 1, index - dropped));
+      const x = xAt(vi);
+      const yy = y(price);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, yy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e8eef5";
+      ctx.font = "700 11px Segoe UI, sans-serif";
+      ctx.fillText(tag, x + 6, yy - 6);
+    };
+    mark(swing.highAt != null ? swing.highAt : swing.to, swing.high, "#f5f7fa", "H");
+    mark(swing.lowAt != null ? swing.lowAt : swing.from, swing.low, "#94a3b8", "L");
+
+    const a = Math.max(0, Math.min(view.length - 1, swing.from - dropped));
+    const b = Math.max(0, Math.min(view.length - 1, swing.to - dropped));
+    ctx.strokeStyle = "rgba(232,238,245,0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(xAt(a), y(swing.upswing ? swing.low : swing.high));
+    ctx.lineTo(xAt(b), y(swing.upswing ? swing.high : swing.low));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const conf = fibConfluence(swing, bars, rows);
+    rows.forEach((row) => {
+      const price = row.kind === "ext" ? fibExtPrice(swing, row) : fibPriceAt(swing, row.pct);
+      if (!Number.isFinite(price)) return;
+      const yy = y(price);
+      const near = conf && conf.hits.some((hit) => hit.label === row.label);
+      ctx.strokeStyle = row.color;
+      ctx.lineWidth = near ? (row.weight || 2) + 1.2 : row.weight || 2;
+      ctx.setLineDash(row.kind === "ext" ? [6, 4] : []);
+      ctx.beginPath();
+      ctx.moveTo(padLeft, yy);
+      ctx.lineTo(width - padRight, yy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const tag = row.label + "  " + price.toFixed(price >= 100 ? 2 : 3) + (near ? " ★" : "");
+      ctx.font = "700 12px Segoe UI, sans-serif";
+      const tw = ctx.measureText(tag).width + 10;
+      ctx.fillStyle = "rgba(5,8,12,0.9)";
+      ctx.fillRect(width - padRight + 2, yy - 9, tw, 16);
+      ctx.fillStyle = row.color;
+      ctx.fillText(tag, width - padRight + 6, yy + 3);
+    });
+
+    ctx.fillStyle = "#e8eef5";
+    ctx.font = "700 15px Segoe UI, sans-serif";
+    const method = swing.method === "manual" ? "manual anchors" : swing.method === "pivot" ? "pivot swing" : "range swing";
+    ctx.fillText((symbol || "AMD") + " · " + (frameId || "1D") + " · " + method, padLeft, 18);
+
+    if (fibState.mode === "manual" && fibState.pick) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "12px Segoe UI, sans-serif";
+      ctx.fillText("Click a second candle to finish the Fib swing…", padLeft, height - 6);
+    }
+
+    fibState.map = { bars: view, dropped, padLeft, padRight, slot, width, height, y, low, high };
+  }
+
+  function renderFibLevels(swing, bars) {
+    const body = $("fibs-levels");
+    if (!body) return;
+    if (!swing) {
+      body.innerHTML = "";
+      return;
+    }
+    const rows = visibleFibRows();
+    const conf = fibConfluence(swing, bars, rows);
+    body.innerHTML = rows
+      .map((row) => {
+        const price = row.kind === "ext" ? fibExtPrice(swing, row) : fibPriceAt(swing, row.pct);
+        const meta = fibRole(row, swing.upswing);
+        const near = conf && conf.hits.some((hit) => hit.label === row.label);
+        return (
+          "<tr><td style=\"color:" +
+          row.color +
+          "\">" +
+          row.label +
+          (near ? " ★" : "") +
+          "</td><td>" +
+          (Number.isFinite(price) ? price.toFixed(price >= 100 ? 2 : 3) : "—") +
+          "</td><td>" +
+          meta.role +
+          "</td><td class=\"" +
+          meta.klass +
+          "\">" +
+          meta.use +
+          (near ? " · near close" : "") +
+          "</td></tr>"
+        );
+      })
+      .join("");
+  }
+
+  async function barsForFibs(symbol, frameId) {
+    const frame = FIB_FRAMES.includes(frameId) ? frameId : fibState.frame || "1D";
+    const cached =
+      root.state &&
+      root.state.ef &&
+      root.state.ef.bars &&
+      Array.isArray(root.state.ef.bars[frame])
+        ? root.state.ef.bars[frame]
+        : null;
+    if (cached && cached.length >= fibMinBars(frame)) return cached;
+
+    if (typeof root.fetchFrameBars === "function") {
+      try {
+        const bars = await root.fetchFrameBars(symbol, frame);
+        if (bars && bars.length) return bars;
+      } catch (error) {
+        /* fall through */
+      }
+    }
+
+    if (root.state && root.state.offline && root.PaperLive && typeof root.PaperLive.frame === "function") {
+      try {
+        const entry =
+          (root.state.catalog || []).find((item) => item.symbol === symbol) || null;
+        const bars = await root.PaperLive.frame(symbol, entry ? entry.category : "", frame);
+        if (bars && bars.length) return bars;
+      } catch (error) {
+        /* fall through */
+      }
+    }
+
+    if (typeof root.barsForLearn === "function") {
+      try {
+        const daily = (await root.barsForLearn(symbol)) || [];
+        if (!daily.length) return [];
+        if (frame === "1D") return daily;
+        if (root.PaperFrames && typeof PaperFrames.barsFor === "function" && typeof PaperFrames.frameById === "function") {
+          const built = PaperFrames.barsFor(daily, PaperFrames.frameById(frame));
+          if (built && built.length) return built;
+        }
+      } catch (error) {
+        return [];
+      }
+    }
+    return [];
+  }
+
+  function ensureFibFrameButtons() {
+    const box = $("fibs-frames");
+    if (!box) return;
+    const have = Array.from(box.querySelectorAll("button[data-fib-frame]")).map((btn) => btn.dataset.fibFrame);
+    const missing = FIB_FRAMES.some((id) => !have.includes(id)) || have.length !== FIB_FRAMES.length;
+    if (!missing) return;
+    box.replaceChildren();
+    FIB_FRAMES.forEach((id) => {
+      const btn = root.document.createElement("button");
+      btn.type = "button";
+      btn.dataset.fibFrame = id;
+      btn.textContent = id;
+      if (id === (fibState.frame || "1D")) btn.classList.add("on");
+      box.appendChild(btn);
+    });
+    // Parent click delegation survives rebuild — do not rebind whole UI.
+  }
+
+  function activeSwing(bars, frameId) {
+    if (fibState.mode === "manual" && fibState.manual) {
+      const swing = Object.assign({}, fibState.manual);
+      swing.close = Number(bars[bars.length - 1].close) || swing.high;
+      return swing;
+    }
+    return fibSwingRead(bars, frameId || fibState.frame);
+  }
+
+  async function runFibsPage(opts) {
+    const quiet = !!(opts && opts.quiet);
+    const keepAuto = !(opts && opts.forceManual);
+    readFibPrefs();
+    if (keepAuto && fibState.mode !== "manual") fibState.mode = "auto";
+    ensureFibFrameButtons();
+    paintFibToggles();
+    const input = $("fibs-symbol");
+    const note = $("fibs-note");
+    const banner = $("fibs-banner");
+    let symbol = ((input && input.value) || "").trim().toUpperCase();
+    if (!symbol) {
+      symbol =
+        (root.state && root.state.paper && root.state.paper.symbol) ||
+        (root.state && root.state.market && root.state.market.symbol) ||
+        "AMD";
+      symbol = String(symbol).trim().toUpperCase() || "AMD";
+    }
+    if (input) input.value = symbol;
+    const frame = FIB_FRAMES.includes(fibState.frame) ? fibState.frame : "1D";
+    fibState.frame = frame;
+    if (!quiet) {
+      if (note) note.textContent = "Reading " + symbol + " · " + frame + "…";
+      if (banner) banner.textContent = "Loading " + symbol + " · " + frame + "…";
+    }
+    const bars = await barsForFibs(symbol, frame);
+    const need = fibMinBars(frame);
+    if (!bars || bars.length < need) {
+      if (note) note.textContent = "Could not load enough " + frame + " bars for " + symbol + ".";
+      if (banner) banner.textContent = "Need more history for Fibs on " + frame + ".";
+      renderFibLevels(null);
+      return;
+    }
+    const settled =
+      root.PaperFrames && PaperFrames.closedBars ? PaperFrames.closedBars(bars, false) : bars.slice(0, -1);
+    const use = settled && settled.length >= need ? settled : bars;
+    const swing = activeSwing(use, frame);
+    if (!swing) {
+      if (note) note.textContent = "No clear swing for Fibs yet. Try Manual and click two candles.";
+      if (banner) banner.textContent = "Waiting for a clean swing.";
+      renderFibLevels(null);
+      return;
+    }
+    fibState.last = { bars: use, swing, symbol, frame };
+    const localEntry = fibPreciseEntry(swing, use, frame);
+    paintFibSignal(localEntry);
+    const paint = () => {
+      paintFibChart($("fibs-chart"), use, swing, symbol, frame);
+      renderFibLevels(swing, use);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(paint));
+
+    const p618 = fibPriceAt(swing, 61.8);
+    const e127p = fibExtPrice(swing, TOS_FIB_EXT[0]);
+    const e127m = fibExtPrice(swing, TOS_FIB_EXT[4]);
+    const conf = fibConfluence(swing, use, visibleFibRows());
+    const near =
+      conf && conf.hits.length
+        ? " · Near " + conf.hits.slice(0, 2).map((h) => h.label).join(" · ")
+        : "";
+    if (banner) {
+      banner.textContent =
+        symbol +
+        " · " +
+        frame +
+        (swing.upswing ? " upswing" : " downswing") +
+        " · " +
+        (swing.method || "swing") +
+        " · 61.8 " +
+        p618.toFixed(2) +
+        " · 127.2+ " +
+        e127p.toFixed(2) +
+        " · 127.2− " +
+        e127m.toFixed(2) +
+        near +
+        " · " +
+        localEntry.call;
+    }
+    if (!(opts && opts.skipScan)) {
+      const scanned = await scanBestFibEntry(symbol, { quiet: true });
+      const best = scanned && scanned.best;
+      if (best && (best.call === "BUY" || best.call === "SELL")) {
+        paintFibSignal(best);
+        if (banner) {
+          banner.textContent =
+            best.call +
+            " · best entry " +
+            best.frame +
+            (best.level ? " · " + best.level : "") +
+            (best.entry != null ? " @ " + Number(best.entry).toFixed(2) : "") +
+            " · score " +
+            (best.score || 0) +
+            " · paper signal only";
+        }
+        if (note) {
+          note.textContent =
+            "Best entry across all timeframes signals " +
+            best.call +
+            " on " +
+            best.frame +
+            ". " +
+            (best.why || "") +
+            " Chart still shows " +
+            frame +
+            ".";
+        }
+        if (root.state) {
+          root.state.fibBest = best;
+          if (typeof root.renderLocalSignals === "function") root.renderLocalSignals();
+          else if (typeof root.loadSignals === "function" && !(root.state && root.state.offline)) {
+            root.loadSignals().catch(() => {});
+          }
+        }
+        return { local: localEntry, best, rows: scanned.rows };
+      }
+      if (best) paintFibSignal(best);
+    }
+    if (note) {
+      note.textContent =
+        fibState.mode === "manual"
+          ? "Manual Fibs · click two candles (high then low or low then high). Toggle levels above. Paper only."
+          : "Auto pivot Fibs on every timeframe · " +
+            symbol +
+            " · " +
+            frame +
+            ". Best entry scans 1m→1Q for a precise BUY / SELL. Paper only.";
+    }
+    return { local: localEntry, best: (fibState.scan && fibState.scan.best) || localEntry };
+  }
+
+  function openFibsLab(opts) {
+    bindFibsUi();
+    readFibPrefs();
+    if (!(opts && opts.keepManual) && fibState.mode !== "manual") {
+      fibState.mode = "auto";
+      saveFibPrefs();
+    }
+    const input = $("fibs-symbol");
+    const open =
+      (root.state && root.state.paper && root.state.paper.symbol) ||
+      (root.state && root.state.market && root.state.market.symbol) ||
+      "";
+    if (input && open && (!(input.value || "").trim() || opts && opts.useOpen)) {
+      input.value = String(open).toUpperCase();
+    }
+    ensureFibFrameButtons();
+    paintFibToggles();
+    return runFibsPage(opts);
+  }
+
+  function pickBarFromEvent(event) {
+    const map = fibState.map;
+    const canvas = $("fibs-chart");
+    if (!map || !canvas || !map.bars || !map.bars.length) return null;
+    const rect = canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / Math.max(1, rect.width)) * map.width;
+    const index = Math.max(0, Math.min(map.bars.length - 1, Math.floor((x - map.padLeft) / map.slot)));
+    const bar = map.bars[index];
+    if (!bar) return null;
+    const absIndex = map.dropped + index;
+    const mid = (Number(bar.high) + Number(bar.low)) / 2;
+    // Prefer extreme nearer the click Y for anchor price.
+    const yRatio = (event.clientY - rect.top) / Math.max(1, rect.height);
+    const priceGuess = map.high - yRatio * (map.high - map.low);
+    const price =
+      Math.abs(priceGuess - Number(bar.high)) <= Math.abs(priceGuess - Number(bar.low))
+        ? Number(bar.high)
+        : Number(bar.low);
+    return { index: absIndex, price: Number.isFinite(price) ? price : mid, bar };
+  }
+
+  function onFibChartClick(event) {
+    if (fibState.mode !== "manual") return;
+    const pick = pickBarFromEvent(event);
+    if (!pick) return;
+    if (!fibState.pick) {
+      fibState.pick = pick;
+      const note = $("fibs-note");
+      if (note) note.textContent = "First anchor set at " + pick.price.toFixed(2) + ". Click the second candle…";
+      runFibsPage({ quiet: true });
+      return;
+    }
+    const swing = swingFromAnchors(fibState.pick, pick);
+    fibState.pick = null;
+    if (!swing) {
+      const note = $("fibs-note");
+      if (note) note.textContent = "Need two different prices for a Fib swing. Try again.";
+      return;
+    }
+    fibState.manual = swing;
+    saveFibPrefs();
+    runFibsPage();
+  }
+
+  function useOpenMarket() {
+    const symbol =
+      (root.state && root.state.paper && root.state.paper.symbol) ||
+      (root.state && root.state.market && root.state.market.symbol) ||
+      "";
+    const input = $("fibs-symbol");
+    if (input && symbol) {
+      input.value = String(symbol).toUpperCase();
+      runFibsPage();
+    }
+  }
+
+  function bindFibsUi() {
+    ensureFibFrameButtons();
+    if (fibState.bound) {
+      paintFibToggles();
+      return;
+    }
+    fibState.bound = true;
+    if ($("fibs-run")) $("fibs-run").addEventListener("click", () => runFibsPage());
+    if ($("fibs-scan")) {
+      $("fibs-scan").addEventListener("click", async () => {
+        const input = $("fibs-symbol");
+        const symbol = ((input && input.value) || "AMD").trim().toUpperCase() || "AMD";
+        if (input) input.value = symbol;
+        await runFibsPage({ skipScan: false });
+      });
+    }
+    if ($("fibs-symbol")) {
+      $("fibs-symbol").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") runFibsPage();
+      });
+    }
+    if ($("fibs-use-market")) $("fibs-use-market").addEventListener("click", useOpenMarket);
+    if ($("fibs-ret-all")) $("fibs-ret-all").addEventListener("click", () => setToggleGroup("ret", true));
+    if ($("fibs-ret-none")) $("fibs-ret-none").addEventListener("click", () => setToggleGroup("ret", false));
+    if ($("fibs-ext-all")) $("fibs-ext-all").addEventListener("click", () => setToggleGroup("ext", true));
+    if ($("fibs-ext-none")) $("fibs-ext-none").addEventListener("click", () => setToggleGroup("ext", false));
+    if ($("fibs-mode-auto")) {
+      $("fibs-mode-auto").addEventListener("click", () => {
+        fibState.mode = "auto";
+        fibState.manual = null;
+        fibState.pick = null;
+        saveFibPrefs();
+        paintFibToggles();
+        runFibsPage();
+      });
+    }
+    if ($("fibs-mode-manual")) {
+      $("fibs-mode-manual").addEventListener("click", () => {
+        fibState.mode = "manual";
+        fibState.pick = null;
+        saveFibPrefs();
+        paintFibToggles();
+        const note = $("fibs-note");
+        if (note) note.textContent = "Manual mode · click two candles to set the Fib swing.";
+        runFibsPage({ quiet: true, forceManual: true });
+      });
+    }
+    const canvas = $("fibs-chart");
+    if (canvas && !canvas.dataset.fibClickBound) {
+      canvas.dataset.fibClickBound = "1";
+      canvas.style.cursor = "crosshair";
+      canvas.addEventListener("click", onFibChartClick);
+    }
+    const frames = $("fibs-frames");
+    if (frames && !frames.dataset.fibFrameBound) {
+      frames.dataset.fibFrameBound = "1";
+      frames.addEventListener("click", (event) => {
+        const btn = event.target && event.target.closest ? event.target.closest("button[data-fib-frame]") : null;
+        if (!btn || !frames.contains(btn)) return;
+        const next = btn.dataset.fibFrame || "1D";
+        if (!FIB_FRAMES.includes(next)) return;
+        fibState.frame = next;
+        // Keep Auto on when changing timeframe so every TF gets auto pivot Fibs.
+        if (fibState.mode !== "manual") fibState.mode = "auto";
+        fibState.manual = null;
+        fibState.pick = null;
+        saveFibPrefs();
+        paintFibToggles();
+        runFibsPage();
+      });
+    }
+    paintFibToggles();
+  }
+
+  // Exported for unit tests / app.js hooks
+  root.PaperFibs = {
+    runFibsPage,
+    openFibsLab,
+    bindFibsUi,
+    readFibPrefs,
+    fibSwingRead,
+    fibPriceAt,
+    fibExtPrice,
+    fibConfluence,
+    fibPreciseEntry,
+    scanBestFibEntry,
+    paintFibSignal,
+    fibPivots,
+    swingFromAnchors,
+    ensureFibFrameButtons,
+    FIB_FRAMES,
+    fibMinBars,
+    fibPivotWidth,
+    TOS_FIB_RETRACE,
+    TOS_FIB_EXT,
+    get state() {
+      return fibState;
+    },
+  };
+  if (root.document.readyState === "loading") {
+    root.document.addEventListener("DOMContentLoaded", bindFibsUi);
+  } else {
+    bindFibsUi();
+  }
+})(typeof window !== "undefined" ? window : globalThis);
 
 </script>
   <script>
@@ -11290,7 +12848,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.56";
+const VERSION = "1.10.72";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -11761,8 +13319,16 @@ async function paperCall(path, body) {
     return PaperEngine.trade(state.session, PAPER_SLIP_BPS, params.source === "auto" ? "auto" : "trade");
   }
   if (path === "/api/paper/mode") {
+    // VERY HARD LOCK — live refused; only paper exists offline.
     if (params.mode === "live") throw new Error(LIVE_NOTE);
-    return PaperEngine.view(state.session);
+    if (params.mode && params.mode !== "paper") throw new Error("This desk only runs in paper mode");
+    const view = PaperEngine.view(state.session);
+    view.paper = true;
+    view.mode = "paper";
+    view.live = false;
+    view.live_trading = false;
+    view.live_locked = true;
+    return view;
   }
   if (path === "/api/paper/halt") {
     try {
@@ -11900,14 +13466,8 @@ function withHooks(items) {
   );
   const foundSchwab = next.find((item) => item.name === "Schwab");
   if (foundSchwab) foundSchwab.tone = "strict";
-  setSignal(
-    next,
-    "Live",
-    true,
-    schwab && schwab.live_trading
-      ? "Trading preference on · orders still paper"
-      : "Locked. Paper only"
-  );
+  setSignal(next, "Live", true, "HARD-LOCKED off · paper only · no broker orders");
+  setSignal(next, "Paper", true, "HARD-LOCKED on · simulated fills only");
   const safe = state.safe;
   const safeOk = !!(safe && safe.safe);
   setSignal(
@@ -12506,7 +14066,48 @@ function fillText(paper) {
   return verb + " at " + formatPrice(fill.price) + " · last trade " + formatPrice(fill.quote) + " · " + Number(fill.slip_bps) + " bps slippage · " + Number(fill.fee_bps) + " bps fee · " + denverClock(fill.at) + ".";
 }
 const BREAKER_STOP = "The circuit breaker is on. Buys stop until tomorrow. Sells still work.";
-const LIVE_NOTE = "Live is locked. This desk has no broker or bank link, so every order stays paper.";
+const LIVE_NOTE = "LIVE is HARD-LOCKED off. This desk has no broker or bank link, so every order stays paper.";
+const PAPER_LOCK_NOTE = "Paper is HARD-LOCKED on. Orders stay simulated on this computer. LIVE cannot arm.";
+
+function hardLockPaperLive() {
+  // VERY HARD LOCK — Paper stays ON; Live / Schwab Live stay OFF and disabled.
+  const paperBtn = $("paper");
+  if (paperBtn) {
+    paperBtn.disabled = false;
+    paperBtn.setAttribute("aria-pressed", "true");
+    paperBtn.classList.add("paper-locked");
+    paperBtn.textContent = "Paper ON";
+    paperBtn.title = PAPER_LOCK_NOTE;
+  }
+  const liveBtn = $("live");
+  if (liveBtn) {
+    liveBtn.disabled = true;
+    liveBtn.setAttribute("aria-pressed", "false");
+    liveBtn.classList.add("locked");
+    liveBtn.textContent = "LIVE LOCKED";
+    liveBtn.title = LIVE_NOTE;
+  }
+  const schwabLive = $("schwab-live");
+  if (schwabLive) {
+    schwabLive.disabled = true;
+    schwabLive.setAttribute("aria-pressed", "false");
+    schwabLive.classList.add("locked");
+    schwabLive.textContent = "LIVE LOCKED";
+    schwabLive.title = LIVE_NOTE + " Schwab Live Trading cannot arm.";
+  }
+  if (state.paper && typeof state.paper === "object") {
+    state.paper.paper = true;
+    state.paper.mode = "paper";
+    state.paper.live = false;
+    state.paper.live_trading = false;
+    state.paper.live_locked = true;
+  }
+  if (state.schwab && typeof state.schwab === "object") {
+    state.schwab.live_trading = false;
+    state.schwab.live_locked = true;
+    state.schwab.paper_only = true;
+  }
+}
 
 function denverDay(when) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(when || new Date());
@@ -13067,22 +14668,25 @@ function paintSchwabButtons(status) {
     market.textContent = status && status.market_data ? "Market Data on" : "Market Data";
   }
   if (live) {
-    // Max Safe: Live Trading button stays visible but cannot arm — only confirms the lock.
-    live.disabled = false;
+    // VERY HARD LOCK — Schwab Live Trading never arms.
+    live.disabled = true;
     live.setAttribute("aria-pressed", "false");
-    live.textContent = "Live locked";
+    live.classList.add("locked");
+    live.textContent = "LIVE LOCKED";
+    live.title = LIVE_NOTE + " Schwab Live Trading cannot arm.";
   }
+  hardLockPaperLive();
   if (!note) return;
   if (!creds) {
-    note.textContent = "Paper stays the default. Live locked. Use Connect + Test like 1.10.40.";
+    note.textContent = "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Use Connect + Test like 1.10.40.";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
-      : "Paper stays the default. Live locked. Press Connect for the Schwab window, then Test.";
+      : "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Press Connect for the Schwab window, then Test.";
   } else if (status.market_data) {
-    note.textContent = "Market Data on · Live locked · paper only.";
+    note.textContent = "Market Data on · LIVE HARD-LOCKED · paper only.";
   } else {
-    note.textContent = "Connected · Market Data off · Live locked · paper only. Press Test anytime.";
+    note.textContent = "Connected · Market Data off · LIVE HARD-LOCKED · paper only. Press Test anytime.";
   }
 }
 
@@ -13370,8 +14974,7 @@ function render(paper) {
   $("trade").disabled = false;
   $("auto").disabled = false;
   $("auto").setAttribute("aria-pressed", state.auto ? "true" : "false");
-  $("paper").disabled = false;
-  $("paper").setAttribute("aria-pressed", paper.paper === true && paper.mode === "paper" ? "true" : "false");
+  hardLockPaperLive();
   renderAutoDesk();
   renderBreaker();
   renderWorking(paper);
@@ -17356,6 +18959,7 @@ function deskLearnPages() {
     "productscan",
     "squeeze",
     "scorecard",
+    "scout",
     "cycle",
     "forecast",
     "home",
@@ -18057,6 +19661,57 @@ function deskHookHealthItems() {
         ? "Desk Pool gates readable · Live locked · paper only"
         : "Desk Pool Live lock missing"
   );
+  const fibApi = typeof PaperFibs !== "undefined" && PaperFibs;
+  const fibFrames = $("fibs-frames");
+  const fibFrameCount = fibFrames
+    ? fibFrames.querySelectorAll("button[data-fib-frame]").length
+    : 0;
+  const fibWant = fibApi && Array.isArray(PaperFibs.FIB_FRAMES) ? PaperFibs.FIB_FRAMES.length : 10;
+  const fibControls = !!(
+    $("fibs-run") &&
+    $("fibs-scan") &&
+    $("fibs-signal") &&
+    $("fibs-mode-auto") &&
+    $("fibs-mode-manual") &&
+    $("fibs-use-market") &&
+    $("fibs-chart") &&
+    $("fibs-entry-body") &&
+    $("fibs-process-strip")
+  );
+  const fibFetch = typeof fetchFrameBars === "function" || typeof window.fetchFrameBars === "function";
+  const fibBest = state.fibBest || (fibApi && PaperFibs.state && PaperFibs.state.scan && PaperFibs.state.scan.best) || null;
+  const fibSignalOk = !!(fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL" || fibBest.call === "WAIT"));
+  const fibOk = !!(fibApi && fibControls && fibFetch && fibFrameCount >= fibWant);
+  add(
+    "Fibs Lab",
+    fibOk,
+    fibOk
+      ? "Auto pivot on all " +
+        fibFrameCount +
+        " TF · best entry signals BUY/SELL · hooks ready"
+      : !fibApi
+        ? "Fibs Lab script missing"
+        : !fibControls
+          ? "Fibs page controls missing"
+          : !fibFetch
+            ? "Frame bar feed hook missing"
+            : "Fib timeframes " + fibFrameCount + "/" + fibWant
+  );
+  if (fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL")) {
+    add(
+      "Fibs entry",
+      true,
+      fibBest.call +
+        " · " +
+        (fibBest.frame || "") +
+        (fibBest.level ? " · " + fibBest.level : "") +
+        (fibBest.entry != null ? " @ " + Number(fibBest.entry).toFixed(2) : "") +
+        " · score " +
+        (fibBest.score || 0)
+    );
+  } else {
+    add("Fibs entry", fibSignalOk || fibOk, fibBest && fibBest.why ? fibBest.why : "Scan Fibs Lab for precise BUY / SELL");
+  }
   return items;
 }
 
@@ -19700,6 +21355,7 @@ async function refreshDeskPoolFeeds() {
 
 
 state.sc = { busy: false, stop: false, result: null, at: 0, error: "", progress: "" };
+state.scout = { busy: false, stop: false, result: null, at: 0, error: "", progress: "" };
 state.tide = { result: null, fades: [], note: "", busy: false, at: 0 };
 state.outlook = { busy: false, result: null, at: 0, error: "", note: "" };
 
@@ -19788,11 +21444,11 @@ function renderScorecardCard() {
   if (!result || !result.day) {
     bias.className = "scorecard-bias";
     bias.textContent = state.sc && state.sc.busy
-      ? (state.sc.progress || "Reading scorecard…")
-      : "Press Run scorecard for rankings, A+ squeezes, Tide Alert, and day bias.";
+      ? (state.sc.progress || "Reading Rank Board…")
+      : "Press Run scorecard for rankings, Coil A+, Tide Alert, and day bias.";
     if (blurb) {
       blurb.textContent =
-        "Ranks the strongest indexes and sectors, lists A+ squeezes that meet this desk’s strict closed-bar rules, flags Tide Alert when sectors drain with no rotation, and says whether the day favors swing trades, day trades, or staying flat. Paper only. Not a forecast.";
+        "Ranks the strongest indexes and sectors, lists Coil A+ names that meet this desk’s strict closed-bar rules, flags Tide Alert when sectors drain with no rotation, and says whether the day favors swing trades, day trades, or staying flat. Paper only. Not a forecast.";
     }
     return;
   }
@@ -19813,8 +21469,8 @@ function renderScorecardCard() {
       topSector +
       ", " +
       aPlus +
-      " A+ squeeze" +
-      (aPlus === 1 ? "" : "s") +
+      " Coil A+" +
+      (aPlus === 1 ? " name" : " names") +
       ". Closed bars only.";
   }
 }
@@ -19898,7 +21554,7 @@ function renderScorecard() {
     const rows = (result && result.aPlus) || [];
     if (!rows.length) {
       const tr = document.createElement("tr");
-      addCells(tr, ["", "No A+ squeezes right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
+      addCells(tr, ["", "No Coil A+ names right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
       aBody.appendChild(tr);
     } else {
       rows.forEach((row, index) => {
@@ -19931,15 +21587,15 @@ function renderScorecard() {
     const fireN = ((result && result.aPlus) || []).filter((row) => row.edgeFire).length;
     aNote.textContent = result
       ? (result.aPlus || []).length +
-        " A+ squeeze" +
-        ((result.aPlus || []).length === 1 ? "" : "s") +
+        " Coil A+" +
+        ((result.aPlus || []).length === 1 ? "" : " names") +
         " after the strict desk filter (score 80+, rising bullish momentum, stacked averages, mid/high compression or five+ dots)" +
         (fireN ? "; " + fireN + " also Edge Fire on the same TMO · Squeeze · CCI gates" : "") +
         "."
-      : "Strict desk filter on the starter squeeze list. Empty is a normal answer.";
+      : "Strict desk filter on the starter coil list. Empty is a normal answer.";
   }
   if (note) {
-    if (state.sc && state.sc.busy) note.textContent = state.sc.progress || "Reading scorecard…";
+    if (state.sc && state.sc.busy) note.textContent = state.sc.progress || "Reading Rank Board…";
     else if (state.sc && state.sc.error) note.textContent = state.sc.error;
     else if (result) {
       const when = state.sc.at
@@ -19950,7 +21606,7 @@ function renderScorecard() {
           ? PaperFrames.nyseTapeSummary(state.breadth)
           : null;
       note.textContent =
-        "Scorecard ready" +
+        "Rank Board ready" +
         (result.asOf ? " as of " + result.asOf : "") +
         (when ? " · read " + when + " Denver" : "") +
         (tape && tape.ready ? " · " + tape.why : "") +
@@ -20076,6 +21732,287 @@ async function runScorecard() {
     const tideBars = box._tideBars || {};
     box._tideBars = null;
     applyTideFromScorecard(box.result, tideBars).catch(() => {});
+  }
+}
+
+function scoutPublish(box, indexes, sectors, bars, squeezes, progress) {
+  box.progress = progress || "";
+  box.result = PaperFrames.scoutSheetRead({
+    bars,
+    internals: state.int.result,
+    squeezes: squeezes || [],
+    indexSymbols: indexes,
+    sectorSymbols: sectors,
+    pinSymbols: PaperFrames.SCOUT_PIN_SYMBOLS,
+  });
+  box.at = Date.now();
+  // Keep Rank Board in sync when Scout Sheet finishes a full read.
+  if (state.sc && squeezes && squeezes.length) {
+    state.sc.result = PaperFrames.marketScorecard({
+      bars,
+      internals: state.int.result,
+      squeezes,
+      indexSymbols: indexes,
+      sectorSymbols: sectors,
+    });
+    state.sc.at = box.at;
+    renderScorecard();
+  }
+  renderScoutSheet();
+}
+
+function renderScoutSheet() {
+  const result = state.scout && state.scout.result;
+  const note = $("scout-note");
+  const stanceBias = $("scout-stance-bias");
+  const stanceWhy = $("scout-stance-why");
+  const nightBias = $("scout-night-bias");
+  const nightWhy = $("scout-night-why");
+  const tideBias = $("scout-tide-bias");
+  const tideWhy = $("scout-tide-why");
+  if (stanceBias) {
+    if (result && result.stance) {
+      stanceBias.className = "scorecard-bias " + scorecardBiasClass(result.stance.bias);
+      stanceBias.textContent = "Desk Stance · " + result.stance.bias;
+      if (stanceWhy) stanceWhy.textContent = result.stance.why || "";
+    } else {
+      stanceBias.className = "scorecard-bias";
+      stanceBias.textContent = state.scout && state.scout.busy ? "Desk Stance · reading…" : "Desk Stance · waiting";
+      if (stanceWhy) stanceWhy.textContent = "";
+    }
+  }
+  if (nightBias) {
+    const night = result && result.nightRule;
+    if (night) {
+      nightBias.className = "scorecard-bias " + (night.flat ? "flat" : "swing");
+      nightBias.textContent = "Night Rule · " + night.label;
+      if (nightWhy) nightWhy.textContent = night.why || "";
+    } else {
+      nightBias.className = "scorecard-bias";
+      nightBias.textContent = state.scout && state.scout.busy ? "Night Rule · reading…" : "Night Rule · waiting";
+      if (nightWhy) nightWhy.textContent = "";
+    }
+  }
+  if (tideBias) {
+    const tide = result && result.tide;
+    if (tide && tide.ready) {
+      tideBias.className = "scorecard-bias " + (tide.on ? "tide flat" : "");
+      tideBias.textContent =
+        "Tide Alert · " +
+        (tide.on ? "ON" : "off") +
+        " · Drain " +
+        (tide.drain ? "yes" : "no") +
+        " · Weekly " +
+        (tide.week && tide.week.on ? "on" : tide.week && tide.week.ready ? "off" : "—") +
+        " · Index Soft " +
+        (tide.indexSoft ? "yes" : "no");
+      if (tideWhy) tideWhy.textContent = tide.why || "";
+    } else {
+      tideBias.className = "scorecard-bias";
+      tideBias.textContent = state.scout && state.scout.busy ? "Tide Alert · reading…" : "Tide Alert · waiting";
+      if (tideWhy) {
+        tideWhy.textContent =
+          "Sector Drain plus Weekly Tide or Index Soft on closed bars. Fail closed when unread. Own desk process.";
+      }
+    }
+  }
+  fillScorecardRankBody("scout-leaders", (result && result.leaders) || []);
+  fillScorecardRankBody("scout-laggards", (result && result.laggards) || []);
+  const pinBody = $("scout-pins");
+  if (pinBody) {
+    pinBody.replaceChildren();
+    const pins = (result && result.pins) || [];
+    if (!pins.length) {
+      const tr = document.createElement("tr");
+      addCells(tr, ["", "No pin reads yet.", "", "", "", "", ""]);
+      pinBody.appendChild(tr);
+    } else {
+      pins.forEach((row) => {
+        const tr = document.createElement("tr");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "quiet";
+        open.textContent = "Open";
+        open.addEventListener("click", (event) => {
+          event.stopPropagation();
+          chooseSymbol(row.symbol);
+        });
+        const vs21 = row.above21 == null ? "—" : row.above21 ? "Above" : "Below";
+        const vs200 = row.above200 == null ? "—" : row.above200 ? "Above" : "Below";
+        addCells(tr, [
+          row.symbol,
+          PaperFrames.plainPrice(row.close),
+          row.ema21 != null ? PaperFrames.plainPrice(row.ema21) : "—",
+          { text: vs21, cls: row.above21 ? "up" : row.above21 === false ? "down" : "" },
+          row.ema200 != null ? PaperFrames.plainPrice(row.ema200) : "—",
+          { text: vs200, cls: row.above200 ? "up" : row.above200 === false ? "down" : "" },
+          open,
+        ]);
+        pinBody.appendChild(tr);
+      });
+    }
+  }
+  const coilBody = $("scout-coil");
+  if (coilBody) {
+    coilBody.replaceChildren();
+    const rows = (result && result.coilAPlus) || [];
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      addCells(tr, ["", "No Coil A+ names right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
+      coilBody.appendChild(tr);
+    } else {
+      rows.forEach((row, index) => {
+        const tr = document.createElement("tr");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.textContent = "Open";
+        open.addEventListener("click", (event) => {
+          event.stopPropagation();
+          chooseSymbol(row.symbol);
+        });
+        addCells(tr, [
+          String(index + 1),
+          row.symbol,
+          row.state || "—",
+          String(row.dots != null ? row.dots : "—"),
+          PaperFrames.squeezeName(row.level || 0),
+          row.triple ? "Yes" : "—",
+          { text: row.edgeFire ? "FIRE" : "—", cls: row.edgeFire ? "up" : "" },
+          String(row.score != null ? row.score : "—"),
+          open,
+        ]);
+        if (row.edgeFire) tr.classList.add("go");
+        coilBody.appendChild(tr);
+      });
+    }
+  }
+  const coilNote = $("scout-coil-note");
+  if (coilNote) {
+    const fireN = ((result && result.coilAPlus) || []).filter((row) => row.edgeFire).length;
+    coilNote.textContent = result
+      ? ((result.coilAPlus || []).length || 0) +
+        " Coil A+" +
+        ((result.coilAPlus || []).length === 1 ? " name" : " names") +
+        (fireN ? "; " + fireN + " Edge Fire" : "") +
+        "."
+      : "Strict desk filter. Empty is a normal answer.";
+  }
+  if (note) {
+    if (state.scout && state.scout.busy) note.textContent = state.scout.progress || "Reading Scout Sheet…";
+    else if (state.scout && state.scout.error) note.textContent = state.scout.error;
+    else if (result) {
+      const when = state.scout.at
+        ? new Date(state.scout.at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })
+        : "";
+      note.textContent =
+        "Scout Sheet ready" +
+        (result.asOf ? " as of " + result.asOf : "") +
+        (when ? " · read " + when + " Denver" : "") +
+        ". Closed bars only. Own desk names. Not a forecast.";
+    }
+  }
+}
+
+async function runScoutSheet() {
+  const box = state.scout;
+  if (box.busy) return;
+  box.busy = true;
+  box.stop = false;
+  box.error = "";
+  box.progress = "Reading indexes, sectors, and average pins…";
+  renderScoutSheet();
+  loadInternals(false).catch(() => {});
+  if (state.offline && window.PaperLive && PaperLive.pace) PaperLive.pace(5000);
+  try {
+    const indexes = PaperFrames.SCORECARD_INDEXES.slice();
+    const sectors = PaperFrames.SCORECARD_SECTORS.slice();
+    const pins = (PaperFrames.SCOUT_PIN_SYMBOLS || []).slice();
+    const squeezeList = SQ_LISTS.sectors.slice();
+    const primary = [];
+    const rest = [];
+    const seen = new Set();
+    indexes.concat(sectors).concat(pins).forEach((symbol) => {
+      if (!seen.has(symbol)) {
+        seen.add(symbol);
+        primary.push(symbol);
+      }
+    });
+    squeezeList.forEach((symbol) => {
+      if (!seen.has(symbol)) {
+        seen.add(symbol);
+        rest.push(symbol);
+      }
+    });
+    const need = primary.concat(rest);
+    const bars = {};
+    let next = 0;
+    let done = 0;
+    const workers = Math.min(deskScanLanes(3, 6), Math.max(1, need.length));
+    const worker = async () => {
+      while (!box.stop && next < need.length) {
+        const symbol = need[next];
+        next += 1;
+        try {
+          bars[symbol] = await sqDaily(symbol);
+        } catch (error) {
+          /* Missing quote stays out of the ranking. */
+        }
+        done += 1;
+        box.progress = "Reading daily bars: " + done + " of " + need.length + "…";
+        if (done === primary.length || done % 4 === 0 || done === need.length) {
+          scoutPublish(box, indexes, sectors, bars, [], box.progress);
+        } else {
+          if ($("scout-note")) $("scout-note").textContent = box.progress;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: workers }, () => worker()));
+    if (box.stop) {
+      box.progress = "Scout Sheet stopped.";
+      return;
+    }
+    const squeezes = [];
+    squeezeList.forEach((symbol) => {
+      const list = bars[symbol];
+      if (!list || !list.length) return;
+      const crypto = phoneCrypto(symbol, state.catalog.find((item) => item.symbol === symbol));
+      const live = PaperFrames.liveBar(list, crypto);
+      const read = PaperFrames.squeezeRead(list, { live });
+      if (!read || !read.ready || read.state === "OFF") return;
+      const sector = SQ_SECTOR[symbol];
+      const indexSym = sqIndexOf(symbol);
+      const sectorOn = !!(sector && bars[sector] && (() => {
+        const parent = PaperFrames.squeezeRead(bars[sector]);
+        return parent && parent.ready && parent.state === "ON";
+      })());
+      const indexOn = !!(indexSym && bars[indexSym] && (() => {
+        const parent = PaperFrames.squeezeRead(bars[indexSym]);
+        return parent && parent.ready && parent.state === "ON";
+      })());
+      const timing = PaperFrames.edge ? PaperFrames.edge(list, { live, vixBars: state.vixBars || [] }) : null;
+      const edgeFire = !!(timing && timing.ready && timing.call === "BUY" && timing.stage === "fire");
+      const scored = PaperFrames.squeezeScore(read, { sector: sectorOn, index: indexOn, edgeFire });
+      squeezes.push({
+        symbol,
+        read: Object.assign({}, read, { edgeFire }),
+        scored,
+        edgeFire,
+        sector: sector || "",
+        index: indexSym || "",
+      });
+    });
+    scoutPublish(box, indexes, sectors, bars, squeezes, "");
+    box.progress = "";
+    box._tideBars = bars;
+  } catch (error) {
+    box.error = error.message || String(error);
+  } finally {
+    box.busy = false;
+    applyDeskBooster(false);
+    renderScoutSheet();
+    const tideBars = box._tideBars || {};
+    box._tideBars = null;
+    if (box.result) applyTideFromScorecard(box.result, tideBars).catch(() => {});
   }
 }
 
@@ -21234,6 +23171,8 @@ async function fetchFrameBars(symbol, frameId) {
   }
   return (await getJSON("/api/bars?symbol=" + encodeURIComponent(symbol) + "&frame=" + encodeURIComponent(frameId))).bars || [];
 }
+window.fetchFrameBars = fetchFrameBars;
+window.barsForLearn = barsForLearn;
 
 async function loadEdgeFrames(force) {
   const ef = state.ef;
@@ -23518,6 +25457,12 @@ if ($("sc-stop")) {
     if (state.sc) state.sc.stop = true;
   });
 }
+if ($("scout-run")) $("scout-run").addEventListener("click", runScoutSheet);
+if ($("scout-stop")) {
+  $("scout-stop").addEventListener("click", () => {
+    if (state.scout) state.scout.stop = true;
+  });
+}
 if ($("cycle-scan")) $("cycle-scan").addEventListener("click", () => runCycleDesk());
 if ($("cycle-run")) $("cycle-run").addEventListener("click", () => runCycleDesk());
 if ($("cycle-stop")) {
@@ -23679,14 +25624,17 @@ $("halt").addEventListener("click", async () => {
   loadSignals().catch(() => {});
 });
 
-$("live").addEventListener("click", () => {
-  $("status").textContent = LIVE_NOTE + " To trade real money, use your broker's own app. Schwab Live Trading stays locked on this desk.";
+$("live").addEventListener("click", (event) => {
+  if (event && typeof event.preventDefault === "function") event.preventDefault();
+  hardLockPaperLive();
+  $("status").textContent = LIVE_NOTE + " To trade real money, use your broker's own app. LIVE cannot arm here.";
 });
 
 $("paper").addEventListener("click", () => withBusy(async () => {
   const paper = await paperCall("/api/paper/mode", { mode: "paper" });
   render(paper);
-  $("status").textContent = "Paper is on. Orders stay simulated on this computer.";
+  hardLockPaperLive();
+  $("status").textContent = PAPER_LOCK_NOTE;
 }));
 
 async function runSchwabConnect() {
@@ -23810,16 +25758,15 @@ $("schwab-market").addEventListener("click", () => withBusy(async () => {
 }));
 
 $("schwab-live").addEventListener("click", () => withBusy(async () => {
-  // Max Safe: refuse arming. Clear any stale preference, then report Live locked.
+  // VERY HARD LOCK — never arm; only confirm disarm + lock paint.
   try {
-    if (state.schwab && state.schwab.live_trading) {
-      const status = await postJSON("/api/schwab/live-trading", { enabled: false, confirmed: true });
-      paintSchwabButtons(status);
-      await loadSignals();
-    }
+    const status = await postJSON("/api/schwab/live-trading", { enabled: false, confirmed: true });
+    paintSchwabButtons(status);
+    await loadSignals();
   } catch (error) {
     /* disarm may 400 when already off — still locked */
   }
+  hardLockPaperLive();
   $("status").textContent = LIVE_NOTE + " Schwab Live Trading cannot arm on this desk. Paper only.";
 }));
 
@@ -24523,6 +26470,16 @@ function showDock(name, opts) {
   if (!name) name = "home";
   if (!document.querySelector('.dock-tab[data-dock="' + name + '"]')) name = "home";
   const skipRun = !!(opts && opts.skipRun);
+  if (name === "fibs") {
+    if (window.PaperFibs && typeof PaperFibs.openFibsLab === "function") {
+      PaperFibs.openFibsLab({ useOpen: true });
+    } else if (window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+      if (typeof PaperFibs.bindFibsUi === "function") PaperFibs.bindFibsUi();
+      PaperFibs.runFibsPage();
+    }
+    if (!state.offline) loadSignals().catch(() => {});
+    else renderLocalSignals();
+  }
   if (name === "internals") loadInternals(false);
   if (name === "scorecard") {
     renderScorecard();
@@ -25099,6 +27056,7 @@ bindVolumeWaveSettings();
 paintChartToolBoxes([]);
 
 boot().then(() => {
+  hardLockPaperLive();
   document.body.classList.add("ready");
   paintChartToolBoxes(state.market && state.market.history);
   loadBreadth();
