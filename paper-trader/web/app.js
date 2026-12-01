@@ -3506,30 +3506,75 @@ function paintTicketPreview() {
   node.textContent = "Sell preview · " + shares.toLocaleString(undefined, { maximumFractionDigits: 4 }) + " shares ≈ " + moneyText(proceeds) + " at about " + formatPrice(ref) + (pnl == null ? "" : " · open P/L " + moneyText(pnl)) + ". Nothing goes to a broker.";
 }
 
+function fillStampMs(item) {
+  const raw = Number(item && item.at);
+  if (!(raw > 0)) return 0;
+  return raw < 1e12 ? raw * 1000 : raw;
+}
+
+function journalDayPnlRows(book) {
+  const fills = (book && book.fills) || [];
+  const byDay = new Map();
+  const touch = (day) => {
+    let row = byDay.get(day);
+    if (!row) {
+      row = { day, buys: 0, sells: 0, closedPnl: 0, markets: new Set(), fromFills: false };
+      byDay.set(day, row);
+    }
+    return row;
+  };
+  fills.forEach((item) => {
+    const ms = fillStampMs(item);
+    if (!ms) return;
+    const day = denverDay(new Date(ms));
+    if (!day) return;
+    const row = touch(day);
+    row.fromFills = true;
+    if (item.symbol) row.markets.add(String(item.symbol).toUpperCase());
+    if (item.side === "buy") row.buys += 1;
+    if (item.side === "sell") {
+      row.sells += 1;
+      const pnl = Number(item.pnl);
+      if (Number.isFinite(pnl)) row.closedPnl += pnl;
+    }
+  });
+  ((book && book.trades) || []).forEach((trade) => {
+    const day = String((trade && (trade.exit_date || trade.exitDate)) || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    const row = touch(day);
+    if (row.fromFills) return;
+    if (trade.symbol) row.markets.add(String(trade.symbol).toUpperCase());
+    const pnl = Number(trade.pnl);
+    if (Number.isFinite(pnl)) {
+      row.closedPnl += pnl;
+      row.sells += 1;
+    }
+  });
+  return Array.from(byDay.values()).sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+}
+
+function openBookPnl(book) {
+  return ((book && book.positions) || []).reduce((sum, item) => {
+    const pnl = Number(item && item.pnl);
+    return sum + (Number.isFinite(pnl) ? pnl : 0);
+  }, 0);
+}
+
 function paintDayStrip(book) {
   const strip = $("day-strip");
   if (!strip) return;
   const day = denverDay();
-  const fills = (book && book.fills) || [];
-  let buys = 0;
-  let sells = 0;
-  let pnl = 0;
-  fills.forEach((item) => {
-    const stamp = item.at > 0 ? denverDay(new Date(item.at * 1000)) : "";
-    if (stamp !== day) return;
-    if (item.side === "buy") buys += 1;
-    if (item.side === "sell") {
-      sells += 1;
-      if (Number.isFinite(Number(item.pnl))) pnl += Number(item.pnl);
-    }
-  });
+  const days = journalDayPnlRows(book);
+  const today = days.find((row) => row.day === day) || { day, buys: 0, sells: 0, closedPnl: 0 };
   const open = ((book && book.positions) || []).length;
   const working = ((book && book.working) || []).length;
+  const openPnl = openBookPnl(book);
+  const fillsToday = today.buys + today.sells;
   strip.replaceChildren();
   [
-    ["Today's fills", String(buys + sells), buys + sells ? (buys + " buy · " + sells + " sell") : "None yet", ""],
-    ["Closed P/L today", moneyText(pnl), day + " Denver", pnl > 0 ? "up" : pnl < 0 ? "down" : ""],
-    ["Open now", open + " pos · " + working + " wrk", (book && book.markets ? book.markets + " market" + (book.markets === 1 ? "" : "s") : "Quiet"), ""],
+    ["Today's fills", String(fillsToday), fillsToday ? today.buys + " buy · " + today.sells + " sell" : "None yet", ""],
+    ["Closed P/L today", moneyText(today.closedPnl), day + " Denver", today.closedPnl > 0 ? "up" : today.closedPnl < 0 ? "down" : ""],
+    ["Open P/L now", moneyText(openPnl), open + " pos · " + working + " wrk", openPnl > 0 ? "up" : openPnl < 0 ? "down" : ""],
   ].forEach(([label, value, note, tone]) => {
     const card = document.createElement("div");
     card.className = "day-card" + (tone ? " " + tone : "");
@@ -3542,6 +3587,51 @@ function paintDayStrip(book) {
     card.append(name, strong, hint);
     strip.appendChild(card);
   });
+  paintJournalDayPnl(book, days);
+}
+
+function paintJournalDayPnl(book, rows) {
+  const box = $("journal-day-pnl");
+  const note = $("journal-day-pnl-note");
+  if (!box) return;
+  const list = Array.isArray(rows) ? rows : journalDayPnlRows(book);
+  const today = denverDay();
+  box.replaceChildren();
+  if (!list.length) {
+    const empty = document.createElement("div");
+    empty.className = "day-card";
+    empty.innerHTML = "<span>No closed days yet</span><strong>—</strong><span>Fills land here by Denver day</span>";
+    box.appendChild(empty);
+    if (note) note.textContent = "Closed paper P/L by Denver day. No closed fills yet. Paper only.";
+    return;
+  }
+  let totalClosed = 0;
+  list.forEach((row) => {
+    totalClosed += Number(row.closedPnl) || 0;
+    const card = document.createElement("div");
+    const tone = row.closedPnl > 0 ? "up" : row.closedPnl < 0 ? "down" : "";
+    card.className = "day-card" + (tone ? " " + tone : "");
+    const name = document.createElement("span");
+    name.textContent = row.day === today ? row.day + " · today" : row.day;
+    const strong = document.createElement("strong");
+    strong.textContent = moneyText(row.closedPnl);
+    const hint = document.createElement("span");
+    const markets = row.markets && row.markets.size ? row.markets.size + " mkt" : "—";
+    hint.textContent = row.buys + " buy · " + row.sells + " sell · " + markets;
+    card.append(name, strong, hint);
+    box.appendChild(card);
+  });
+  if (note) {
+    note.textContent =
+      list.length +
+      " Denver day" +
+      (list.length === 1 ? "" : "s") +
+      " · closed paper P/L " +
+      moneyText(totalClosed) +
+      " · open P/L " +
+      moneyText(openBookPnl(book)) +
+      ". Paper only.";
+  }
 }
 
 function showRead(text) {
