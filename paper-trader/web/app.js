@@ -6947,6 +6947,57 @@ function deskHookHealthItems() {
         ? "Desk Pool gates readable · Live locked · paper only"
         : "Desk Pool Live lock missing"
   );
+  const fibApi = typeof PaperFibs !== "undefined" && PaperFibs;
+  const fibFrames = $("fibs-frames");
+  const fibFrameCount = fibFrames
+    ? fibFrames.querySelectorAll("button[data-fib-frame]").length
+    : 0;
+  const fibWant = fibApi && Array.isArray(PaperFibs.FIB_FRAMES) ? PaperFibs.FIB_FRAMES.length : 10;
+  const fibControls = !!(
+    $("fibs-run") &&
+    $("fibs-scan") &&
+    $("fibs-signal") &&
+    $("fibs-mode-auto") &&
+    $("fibs-mode-manual") &&
+    $("fibs-use-market") &&
+    $("fibs-chart") &&
+    $("fibs-entry-body") &&
+    $("fibs-process-strip")
+  );
+  const fibFetch = typeof fetchFrameBars === "function" || typeof window.fetchFrameBars === "function";
+  const fibBest = state.fibBest || (fibApi && PaperFibs.state && PaperFibs.state.scan && PaperFibs.state.scan.best) || null;
+  const fibSignalOk = !!(fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL" || fibBest.call === "WAIT"));
+  const fibOk = !!(fibApi && fibControls && fibFetch && fibFrameCount >= fibWant);
+  add(
+    "Fibs Lab",
+    fibOk,
+    fibOk
+      ? "Auto pivot on all " +
+        fibFrameCount +
+        " TF · best entry signals BUY/SELL · hooks ready"
+      : !fibApi
+        ? "Fibs Lab script missing"
+        : !fibControls
+          ? "Fibs page controls missing"
+          : !fibFetch
+            ? "Frame bar feed hook missing"
+            : "Fib timeframes " + fibFrameCount + "/" + fibWant
+  );
+  if (fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL")) {
+    add(
+      "Fibs entry",
+      true,
+      fibBest.call +
+        " · " +
+        (fibBest.frame || "") +
+        (fibBest.level ? " · " + fibBest.level : "") +
+        (fibBest.entry != null ? " @ " + Number(fibBest.entry).toFixed(2) : "") +
+        " · score " +
+        (fibBest.score || 0)
+    );
+  } else {
+    add("Fibs entry", fibSignalOk || fibOk, fibBest && fibBest.why ? fibBest.why : "Scan Fibs Lab for precise BUY / SELL");
+  }
   return items;
 }
 
@@ -13704,7 +13755,14 @@ function showDock(name, opts) {
   if (!document.querySelector('.dock-tab[data-dock="' + name + '"]')) name = "home";
   const skipRun = !!(opts && opts.skipRun);
   if (name === "fibs") {
-    if (window.PaperFibs && typeof PaperFibs.runFibsPage === "function") PaperFibs.runFibsPage();
+    if (window.PaperFibs && typeof PaperFibs.openFibsLab === "function") {
+      PaperFibs.openFibsLab({ useOpen: true });
+    } else if (window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+      if (typeof PaperFibs.bindFibsUi === "function") PaperFibs.bindFibsUi();
+      PaperFibs.runFibsPage();
+    }
+    if (!state.offline) loadSignals().catch(() => {});
+    else renderLocalSignals();
   }
   if (name === "internals") loadInternals(false);
   if (name === "scorecard") {

@@ -3581,24 +3581,97 @@
       id: "stockfire",
       name: "Stock Fire Card",
       kind: "equity",
-      floor: 80,
+      floor: 88,
       needBig4: true,
       needLaneOpen: true,
       seats: ["mid", "high"],
-      idea: "Equities · ETF · futures Auto confirm: Edge FIRE + big4 bull + Lane Open + Seat Mid/High + Fire Precision ≥ 80.",
+      idea: "Equities · ETF · futures Auto confirm: Edge FIRE + big4 bull + Lane Open + Seat Mid/High + Fire Precision ≥ 88 (precise entry).",
     },
     coinseat: {
       id: "coinseat",
       name: "Coin Seat Card",
       kind: "crypto",
-      floor: 75,
+      floor: 82,
       needBig4: false,
       needLaneOpen: false,
       seats: ["mid", "high"],
       preferSeatTrail: true,
-      idea: "Crypto Auto confirm: Edge FIRE + Seat Mid/High + Fire Precision ≥ 75. Seat Trail armed lifts the rank. Paper only.",
+      idea: "Crypto Auto confirm: Edge FIRE + Seat Mid/High + Fire Precision ≥ 82 (precise entry). Seat Trail armed lifts the rank. Paper only.",
     },
   };
+
+  /**
+   * Scan Edge on every timeframe and return the single best precise BUY/SELL.
+   * BUY only on FIRE with high precision; SELL when Edge exit arms.
+   */
+  function bestStudyEntry(barsByFrame, options) {
+    const opts = options || {};
+    const frames = FRAMES.slice();
+    const rows = [];
+    frames.forEach((frame) => {
+      const bars = barsByFrame && barsByFrame[frame.id];
+      if (!bars || bars.length < 52) {
+        rows.push({ frame: frame.id, call: "WAIT", score: 0, why: "Need 52 " + frame.id + " bars", precision: 0 });
+        return;
+      }
+      const timing = edge(bars, {
+        live: liveBar(bars, !!opts.crypto),
+        vixBars: opts.vixBars || [],
+      });
+      if (!timing || !timing.ready) {
+        rows.push({ frame: frame.id, call: "WAIT", score: 0, why: "Edge not ready", precision: 0 });
+        return;
+      }
+      const precision = firePrecision({
+        score: timing.score,
+        checks: timing.checks,
+        call: timing.call,
+        stage: timing.stage,
+        big4: timing.big4 && timing.big4.bias,
+        big4Ok: timing.big4 && timing.big4.ok,
+        lane: opts.lane,
+        seat: opts.seat,
+        freshFire: fireFreshFlip(timing),
+        parts: timing.parts,
+        seatTrail: !!opts.seatTrail,
+      });
+      let call = "WAIT";
+      let why = "Edge " + (timing.call || "WAIT") + " · " + (timing.stage || "—");
+      let score = precision;
+      if (timing.call === "BUY" && timing.stage === "fire" && precision >= (opts.floor || 88)) {
+        call = "BUY";
+        why = "Precise FIRE BUY · " + frame.id + " · Precision " + precision;
+        score = precision + (fireFreshFlip(timing) ? 6 : 0) + (frame.kind === "day" || frame.kind === "week" ? 4 : 0);
+      } else if (timing.call === "SELL") {
+        call = "SELL";
+        why = "Precise Edge SELL · " + frame.id + " · " + (timing.reason || "exit");
+        score = Math.max(precision, 70) + (frame.kind === "day" || frame.kind === "week" ? 4 : 0);
+      } else {
+        score = Math.min(precision, 60);
+      }
+      rows.push({
+        frame: frame.id,
+        call,
+        score,
+        precision,
+        why,
+        stage: timing.stage,
+        edge: timing.call,
+        entry: bars[bars.length - 1] && bars[bars.length - 1].close,
+      });
+    });
+    rows.sort(
+      (a, b) =>
+        (b.call === "BUY" || b.call === "SELL" ? 1 : 0) - (a.call === "BUY" || a.call === "SELL" ? 1 : 0) ||
+        (b.score || 0) - (a.score || 0)
+    );
+    const actionable = rows.filter((row) => row.call === "BUY" || row.call === "SELL");
+    const best = actionable[0] || rows[0] || { call: "WAIT", score: 0, frame: "1D", why: "No precise study entry" };
+    rows.forEach((row) => {
+      row.best = row === best;
+    });
+    return { best, rows };
+  }
 
   function resolveDeskCard(cardId, crypto) {
     const id = cardId || "auto";
@@ -5753,6 +5826,7 @@
     DESK_CARDS,
     resolveDeskCard,
     confirmLock,
+    bestStudyEntry,
     drawEdgeCalls,
     describeBar,
     showTip,

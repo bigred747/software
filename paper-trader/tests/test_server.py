@@ -517,7 +517,20 @@ class ServerTests(unittest.TestCase):
             self.assertIn(name, tabs)
         self.assertIn("fibs", tabs)
         self.assertIn('id="fibs-mode-auto"', page)
-        self.assertIn("mode: \"auto\"", (root / "fibs.js").read_text(encoding="utf-8"))
+        self.assertIn('id="fibs-scan"', page)
+        self.assertIn('id="fibs-signal"', page)
+        self.assertIn('id="fibs-entry-body"', page)
+        self.assertIn('id="fibs-process-strip"', page)
+        self.assertIn('data-fib-frame="1Q"', page)
+        fibs = (root / "fibs.js").read_text(encoding="utf-8")
+        self.assertIn('mode: "auto"', fibs)
+        self.assertIn('FIB_FRAMES', fibs)
+        self.assertIn('"1Q"', fibs)
+        self.assertIn("openFibsLab", fibs)
+        self.assertIn("scanBestFibEntry", fibs)
+        self.assertIn("fibPreciseEntry", fibs)
+        frames = (root / "frames.js").read_text(encoding="utf-8")
+        self.assertIn("bestStudyEntry", frames)
 
     def test_internal_gauges_are_readable_without_being_in_the_market_list(self) -> None:
         from paper_trader import quotes

@@ -818,13 +818,16 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Home</button>
           <h2>Fibs Lab</h2>
         </div>
-        <p class="muted">Own Tools page (not on the main Chart). Thinkorswim retracements + extensions. Auto uses pivot swings; Manual lets you click two candles. ★ marks confluence near the last close. This Fibs Lab desk stays separate from your working bot.</p>
+        <p class="muted">Own Tools page (not on the main Chart). Thinkorswim retracements + extensions. Auto pivot Fibs on every timeframe (1m · 5m · 15m · 30m · 1h · 4h · 1D · 1W · 1M · 1Q). Manual lets you click two candles. ★ marks confluence near the last close. Hooks into Signals · Booster · open market. This Fibs Lab desk stays separate from your working bot.</p>
         <div class="strat-orb-inputs">
           <label for="fibs-symbol">Market</label>
           <input id="fibs-symbol" maxlength="16" value="AMD" autocomplete="off">
           <button id="fibs-run" type="button">Draw Fibs</button>
+          <button id="fibs-scan" type="button">Scan all TF · best entry</button>
           <button id="fibs-use-market" type="button" class="quiet">Use open market</button>
         </div>
+        <p id="fibs-signal" class="fibs-signal wait" data-call="WAIT" aria-live="polite">WAIT · press Scan all TF · best entry</p>
+        <ul id="fibs-process-strip" class="signal-strip fibs-process-strip" aria-label="Fibs process checks"></ul>
         <div class="fibs-frame-bar" role="group" aria-label="Fib swing mode">
           <button type="button" id="fibs-mode-auto" class="on">Auto pivot</button>
           <button type="button" id="fibs-mode-manual">Manual click</button>
@@ -840,6 +843,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" data-fib-frame="1D" class="on">1D</button>
           <button type="button" data-fib-frame="1W">1W</button>
           <button type="button" data-fib-frame="1M">1M</button>
+          <button type="button" data-fib-frame="1Q">1Q</button>
         </div>
         <p class="fibs-ext-head">Retracements (on/off)
           <button type="button" id="fibs-ret-all" class="quiet fibs-mini">All</button>
@@ -851,9 +855,19 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" id="fibs-ext-none" class="quiet fibs-mini">None</button>
         </p>
         <div id="fibs-ext-toggles" class="fibs-toggles"></div>
-        <p id="fibs-note" class="muted">Press Draw Fibs.</p>
+        <p id="fibs-note" class="muted">Press Draw Fibs — Auto scans every timeframe and the best precise entry signals BUY or SELL.</p>
         <p id="fibs-banner" class="fibs-banner" aria-live="polite">Waiting for AMD…</p>
         <div class="fibs-chart-box"><canvas id="fibs-chart" width="800" height="400" aria-label="Fibonacci chart"></canvas></div>
+        <section class="scorecard-panel" aria-label="Best Fib entry by timeframe">
+          <h3>Best entry by timeframe</h3>
+          <p class="muted">Scans 1m→1Q. Only a tight Fib touch with swing agree becomes BUY or SELL. Top score wins and paints the signal.</p>
+          <div class="table-wrap">
+            <table class="fibs-levels">
+              <thead><tr><th>TF</th><th>Signal</th><th>Level</th><th>Entry</th><th>Score</th><th>Why</th></tr></thead>
+              <tbody id="fibs-entry-body"></tbody>
+            </table>
+          </div>
+        </section>
         <section class="scorecard-panel" aria-label="Fib levels">
           <h3>Visible levels</h3>
           <div class="table-wrap">

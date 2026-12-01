@@ -24,14 +24,17 @@
   ];
 
   const FIB_PREF_KEY = "paperTraderFibPrefsLab71";
+  // Same 10 desk timeframes as PaperFrames — Auto pivot runs on every one.
+  const FIB_FRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M", "1Q"];
   const fibState = {
     frame: "1D",
     on: {},
-    mode: "auto", // auto | manual
+    mode: "auto", // auto | manual — Auto is the default on every timeframe
     manual: null, // { high, low, from, to, upswing }
     pick: null, // first click while setting manual anchors
     last: null, // { bars, swing, symbol, frame }
     map: null, // last paint hit-test map
+    bound: false,
   };
 
   function $(id) {
@@ -103,16 +106,35 @@
     return { highs, lows };
   }
 
+  function fibPivotWidth(frameId) {
+    const id = String(frameId || fibState.frame || "1D");
+    if (id === "1m" || id === "5m") return 5;
+    if (id === "15m" || id === "30m") return 4;
+    if (id === "1M" || id === "1Q") return 2;
+    return 3;
+  }
+
+  function fibMinBars(frameId) {
+    const id = String(frameId || fibState.frame || "1D");
+    if (id === "1M" || id === "1Q") return 16;
+    if (id === "1W") return 20;
+    if (id === "1m" || id === "5m") return 40;
+    return 24;
+  }
+
   /**
    * Thinkorswim-style swing: most recent significant pivot high + pivot low.
    * Prefers the latest completed swing (low→high or high→low) with enough range.
+   * Auto pivot works on every Fib timeframe (1m → 1Q).
    */
-  function fibSwingRead(bars) {
+  function fibSwingRead(bars, frameId) {
     const list = (bars || []).slice();
-    if (list.length < 30) return null;
-    const window = list.slice(-160);
+    const need = fibMinBars(frameId);
+    if (list.length < need) return null;
+    const take = frameId === "1M" || frameId === "1Q" ? 80 : frameId === "1m" || frameId === "5m" ? 240 : 160;
+    const window = list.slice(-take);
     const base = list.length - window.length;
-    const piv = fibPivots(window, 3);
+    const piv = fibPivots(window, fibPivotWidth(frameId));
     let hi = null;
     let lo = null;
     if (piv.highs.length && piv.lows.length) {
@@ -223,21 +245,18 @@
     return { role: "Level", use: "Watch", klass: "" };
   }
 
-  /** How close last close is to a level (ATR-normalized when possible). */
-  function fibConfluence(swing, bars, rows) {
-    if (!swing || !bars || !bars.length || !rows || !rows.length) return null;
-    const close = Number(bars[bars.length - 1].close);
-    if (!(close > 0)) return null;
-    let atr = swing.span / 14;
-    if (bars.length > 20) {
+  function fibAtr(bars, swing) {
+    let atr = swing && swing.span ? swing.span / 14 : 0;
+    const list = bars || [];
+    if (list.length > 20) {
       let sum = 0;
       let n = 0;
-      for (let i = bars.length - 14; i < bars.length; i += 1) {
+      for (let i = list.length - 14; i < list.length; i += 1) {
         if (i < 1) continue;
         const tr = Math.max(
-          Number(bars[i].high) - Number(bars[i].low),
-          Math.abs(Number(bars[i].high) - Number(bars[i - 1].close)),
-          Math.abs(Number(bars[i].low) - Number(bars[i - 1].close))
+          Number(list[i].high) - Number(list[i].low),
+          Math.abs(Number(list[i].high) - Number(list[i - 1].close)),
+          Math.abs(Number(list[i].low) - Number(list[i - 1].close))
         );
         if (tr > 0) {
           sum += tr;
@@ -246,7 +265,17 @@
       }
       if (n) atr = sum / n;
     }
-    const band = Math.max(atr * 0.35, swing.span * 0.004);
+    return atr > 0 ? atr : swing && swing.span ? swing.span / 14 : 0;
+  }
+
+  /** How close last close is to a level (tight ATR band for precise entries). */
+  function fibConfluence(swing, bars, rows) {
+    if (!swing || !bars || !bars.length || !rows || !rows.length) return null;
+    const close = Number(bars[bars.length - 1].close);
+    if (!(close > 0)) return null;
+    const atr = fibAtr(bars, swing);
+    // Tight band: precise entries only — ~0.18 ATR or 0.25% of swing.
+    const band = Math.max(atr * 0.18, swing.span * 0.0025);
     const hits = [];
     rows.forEach((row) => {
       const price = row.kind === "ext" ? fibExtPrice(swing, row) : fibPriceAt(swing, row.pct);
@@ -257,6 +286,8 @@
           label: row.label,
           price,
           dist,
+          pct: row.pct,
+          kind: row.kind,
           side: close >= price ? "above" : "below",
           color: row.color,
         });
@@ -264,6 +295,278 @@
     });
     hits.sort((a, b) => a.dist - b.dist);
     return { close, atr, band, hits };
+  }
+
+  const ENTRY_LEVEL_SCORE = {
+    61.8: 42,
+    50: 28,
+    38.2: 22,
+    78.6: 16,
+    23.6: 8,
+  };
+
+  const FRAME_WEIGHT = {
+    "1m": 0.72,
+    "5m": 0.8,
+    "15m": 0.88,
+    "30m": 0.92,
+    "1h": 1,
+    "4h": 1.06,
+    "1D": 1.12,
+    "1W": 1.18,
+    "1M": 1.1,
+    "1Q": 1.05,
+  };
+
+  /**
+   * Precise Fib entry on one timeframe. BUY/SELL only when price is tight to a
+   * key retracement with swing direction agreement — otherwise WAIT.
+   */
+  function fibPreciseEntry(swing, bars, frameId) {
+    const frame = frameId || fibState.frame || "1D";
+    if (!swing || !bars || !bars.length) {
+      return { call: "WAIT", score: 0, frame, why: "No swing", entry: null, level: null };
+    }
+    const rows = TOS_FIB_RETRACE.filter((row) => row.pct !== 0 && row.pct !== 100);
+    const conf = fibConfluence(swing, bars, rows);
+    const close = Number(bars[bars.length - 1].close);
+    const prev = bars.length > 1 ? Number(bars[bars.length - 2].close) : close;
+    if (!conf || !conf.hits.length) {
+      return {
+        call: "WAIT",
+        score: 0,
+        frame,
+        why: "Price not tight to a Fib level",
+        entry: close,
+        level: null,
+        atr: conf && conf.atr,
+      };
+    }
+    const hit = conf.hits[0];
+    const levelPts = ENTRY_LEVEL_SCORE[hit.pct] || 6;
+    const bounce =
+      swing.upswing && hit.side === "above" && close >= prev
+        ? 18
+        : !swing.upswing && hit.side === "below" && close <= prev
+          ? 18
+          : 0;
+    const touch =
+      swing.upswing && close <= hit.price + conf.band && close >= hit.price - conf.band * 0.35
+        ? 12
+        : !swing.upswing && close >= hit.price - conf.band && close <= hit.price + conf.band * 0.35
+          ? 12
+          : hit.dist <= conf.band * 0.45
+            ? 8
+            : 0;
+    const golden = hit.pct === 61.8 ? 10 : hit.pct === 50 ? 4 : 0;
+    let raw = levelPts + bounce + touch + golden;
+    raw = Math.round(raw * (FRAME_WEIGHT[frame] || 1));
+    let call = "WAIT";
+    let why = "Near " + hit.label + " · need bounce align";
+    if (swing.upswing && (bounce || touch) && levelPts >= 16) {
+      call = "BUY";
+      why = "Precise BUY · " + frame + " · " + hit.label + " bounce on upswing";
+    } else if (!swing.upswing && (bounce || touch) && levelPts >= 16) {
+      call = "SELL";
+      why = "Precise SELL · " + frame + " · " + hit.label + " reject on downswing";
+    }
+    if (call === "WAIT") raw = Math.min(raw, 34);
+    return {
+      call,
+      score: Math.max(0, Math.min(100, raw)),
+      frame,
+      why,
+      entry: hit.price,
+      level: hit.label,
+      close,
+      atr: conf.atr,
+      band: conf.band,
+      dist: hit.dist,
+      upswing: !!swing.upswing,
+    };
+  }
+
+  function fibProcessHealth(best) {
+    const framesBox = $("fibs-frames");
+    const frameCount = framesBox ? framesBox.querySelectorAll("button[data-fib-frame]").length : 0;
+    const framesOk = frameCount >= FIB_FRAMES.length;
+    const apiOk = typeof root.fetchFrameBars === "function" || typeof root.barsForLearn === "function";
+    const autoOk = fibState.mode !== "manual";
+    const chartOk = !!(fibState.last && fibState.last.bars && fibState.last.swing);
+    const scanOk = !!(fibState.scan && Array.isArray(fibState.scan.rows) && fibState.scan.rows.length);
+    const signalOk = !!(best && (best.call === "BUY" || best.call === "SELL" || best.call === "WAIT"));
+    const hooksOk = !!(
+      $("fibs-run") &&
+      $("fibs-scan") &&
+      $("fibs-signal") &&
+      $("fibs-mode-auto") &&
+      $("fibs-entry-body")
+    );
+    const boosterOk = !!(root.state && root.state.booster && (root.state.booster.applied || root.state.booster.mode));
+    return [
+      { name: "Process", ok: true, detail: "Fibs Lab running" },
+      { name: "Auto Fib", ok: autoOk, detail: autoOk ? "on every TF" : "manual anchors" },
+      { name: "Timeframes", ok: framesOk, detail: framesOk ? frameCount + "/" + FIB_FRAMES.length + " green" : frameCount + "/" + FIB_FRAMES.length },
+      { name: "Frame feed", ok: apiOk, detail: apiOk ? "fetchFrameBars hooked" : "feed missing" },
+      { name: "Hooks", ok: hooksOk, detail: hooksOk ? "controls · scan · signal" : "controls missing" },
+      { name: "Booster", ok: boosterOk || !root.state, detail: boosterOk ? "paced" : "desk booster idle" },
+      { name: "Chart", ok: chartOk, detail: chartOk ? "swing painted" : "press Draw Fibs" },
+      { name: "All-TF scan", ok: scanOk || chartOk, detail: scanOk ? fibState.scan.rows.length + " frames ranked" : "will scan on draw" },
+      {
+        name: "Best entry",
+        ok: signalOk,
+        detail:
+          best && (best.call === "BUY" || best.call === "SELL")
+            ? best.call + " · " + (best.frame || "") + (best.level ? " · " + best.level : "")
+            : "WAIT until precise touch",
+      },
+    ];
+  }
+
+  function paintFibProcessStrip(best) {
+    const list = $("fibs-process-strip");
+    if (!list) return;
+    const items = fibProcessHealth(best || (fibState.scan && fibState.scan.best) || null);
+    const allGreen = items.every((item) => item.ok);
+    list.replaceChildren();
+    const head = root.document.createElement("li");
+    head.className = allGreen ? "fibs-process-head ok" : "fibs-process-head";
+    const headDot = root.document.createElement("span");
+    headDot.className = allGreen ? "dot on" : "dot";
+    const headText = root.document.createElement("span");
+    headText.textContent = allGreen
+      ? "ALL PROCESSES GREEN · " + items.length + " checks"
+      : "PROCESSES · " + items.filter((item) => item.ok).length + "/" + items.length + " green";
+    head.append(headDot, headText);
+    list.appendChild(head);
+    items.forEach((item) => {
+      const li = root.document.createElement("li");
+      if (item.ok) li.classList.add("ok");
+      const dot = root.document.createElement("span");
+      dot.className = item.ok ? "dot on" : "dot";
+      const text = root.document.createElement("span");
+      text.textContent = item.name + " · " + item.detail;
+      li.append(dot, text);
+      list.appendChild(li);
+    });
+  }
+
+  function paintFibSignal(best) {
+    const el = $("fibs-signal");
+    if (!el) return;
+    const call = best && best.call ? best.call : "WAIT";
+    el.dataset.call = call;
+    el.className = "fibs-signal " + String(call).toLowerCase();
+    if (!best || !best.call) {
+      el.textContent = "WAIT · scanning…";
+      paintFibProcessStrip(best);
+      return;
+    }
+    const px = best.entry != null && Number.isFinite(Number(best.entry)) ? Number(best.entry).toFixed(2) : "—";
+    el.textContent =
+      call +
+      (call === "BUY" || call === "SELL" ? " · best entry" : "") +
+      " · " +
+      (best.frame || "") +
+      (best.level ? " · " + best.level : "") +
+      " @ " +
+      px +
+      " · score " +
+      (best.score || 0);
+    paintFibProcessStrip(best);
+  }
+
+  function paintFibEntryBoard(rows) {
+    const body = $("fibs-entry-body");
+    if (!body) return;
+    body.replaceChildren();
+    (rows || []).forEach((row) => {
+      const tr = root.document.createElement("tr");
+      if (row.best) tr.className = "best";
+      const call = row.call || "WAIT";
+      const cells = [
+        row.frame || "—",
+        call,
+        row.level || "—",
+        row.entry != null ? Number(row.entry).toFixed(2) : "—",
+        String(row.score || 0),
+        row.why || "",
+      ];
+      cells.forEach((text, index) => {
+        const td = root.document.createElement("td");
+        td.textContent = text;
+        if (index === 1) td.className = String(call).toLowerCase();
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+  }
+
+  /**
+   * Scan every Fib timeframe, rank precise entries, and return the single best
+   * BUY or SELL (WAIT if none are precise enough).
+   */
+  async function scanBestFibEntry(symbol, opts) {
+    const quiet = !!(opts && opts.quiet);
+    const note = $("fibs-note");
+    const banner = $("fibs-banner");
+    const rows = [];
+    if (!quiet && note) note.textContent = "Scanning all timeframes for the precise Fib entry…";
+    if (!quiet && banner) banner.textContent = "Scanning 1m→1Q for best BUY / SELL…";
+    for (let i = 0; i < FIB_FRAMES.length; i += 1) {
+      const frame = FIB_FRAMES[i];
+      try {
+        const bars = await barsForFibs(symbol, frame);
+        const need = fibMinBars(frame);
+        if (!bars || bars.length < need) {
+          rows.push({ frame, call: "WAIT", score: 0, why: "Not enough " + frame + " bars", level: null, entry: null });
+          continue;
+        }
+        const settled =
+          root.PaperFrames && PaperFrames.closedBars ? PaperFrames.closedBars(bars, false) : bars.slice(0, -1);
+        const use = settled && settled.length >= need ? settled : bars;
+        const swing = fibState.mode === "manual" && fibState.manual ? activeSwing(use, frame) : fibSwingRead(use, frame);
+        if (!swing) {
+          rows.push({ frame, call: "WAIT", score: 0, why: "No clean " + frame + " swing", level: null, entry: null });
+          continue;
+        }
+        const entry = fibPreciseEntry(swing, use, frame);
+        rows.push(Object.assign({ swing }, entry));
+      } catch (error) {
+        rows.push({
+          frame,
+          call: "WAIT",
+          score: 0,
+          why: (error && error.message) || "Frame read failed",
+          level: null,
+          entry: null,
+        });
+      }
+    }
+    rows.sort(
+      (a, b) =>
+        (b.call === "BUY" || b.call === "SELL" ? 1 : 0) - (a.call === "BUY" || a.call === "SELL" ? 1 : 0) ||
+        (b.score || 0) - (a.score || 0)
+    );
+    const actionable = rows.filter((row) => row.call === "BUY" || row.call === "SELL");
+    const best =
+      actionable[0] ||
+      rows[0] || {
+        call: "WAIT",
+        score: 0,
+        frame: fibState.frame,
+        why: "No precise Fib entry yet",
+        entry: null,
+        level: null,
+      };
+    rows.forEach((row) => {
+      row.best = row === best;
+    });
+    fibState.scan = { symbol, at: Date.now(), rows, best };
+    if (root.state) root.state.fibBest = best;
+    paintFibEntryBoard(rows);
+    paintFibSignal(best);
+    return { best, rows };
   }
 
   function visibleFibRows() {
@@ -500,7 +803,16 @@
   }
 
   async function barsForFibs(symbol, frameId) {
-    const frame = frameId || fibState.frame || "1D";
+    const frame = FIB_FRAMES.includes(frameId) ? frameId : fibState.frame || "1D";
+    const cached =
+      root.state &&
+      root.state.ef &&
+      root.state.ef.bars &&
+      Array.isArray(root.state.ef.bars[frame])
+        ? root.state.ef.bars[frame]
+        : null;
+    if (cached && cached.length >= fibMinBars(frame)) return cached;
+
     if (typeof root.fetchFrameBars === "function") {
       try {
         const bars = await root.fetchFrameBars(symbol, frame);
@@ -509,9 +821,27 @@
         /* fall through */
       }
     }
-    if (typeof root.barsForLearn === "function" && frame === "1D") {
+
+    if (root.state && root.state.offline && root.PaperLive && typeof root.PaperLive.frame === "function") {
       try {
-        return (await root.barsForLearn(symbol)) || [];
+        const entry =
+          (root.state.catalog || []).find((item) => item.symbol === symbol) || null;
+        const bars = await root.PaperLive.frame(symbol, entry ? entry.category : "", frame);
+        if (bars && bars.length) return bars;
+      } catch (error) {
+        /* fall through */
+      }
+    }
+
+    if (typeof root.barsForLearn === "function") {
+      try {
+        const daily = (await root.barsForLearn(symbol)) || [];
+        if (!daily.length) return [];
+        if (frame === "1D") return daily;
+        if (root.PaperFrames && typeof PaperFrames.barsFor === "function" && typeof PaperFrames.frameById === "function") {
+          const built = PaperFrames.barsFor(daily, PaperFrames.frameById(frame));
+          if (built && built.length) return built;
+        }
       } catch (error) {
         return [];
       }
@@ -519,40 +849,70 @@
     return [];
   }
 
-  function activeSwing(bars) {
+  function ensureFibFrameButtons() {
+    const box = $("fibs-frames");
+    if (!box) return;
+    const have = Array.from(box.querySelectorAll("button[data-fib-frame]")).map((btn) => btn.dataset.fibFrame);
+    const missing = FIB_FRAMES.some((id) => !have.includes(id)) || have.length !== FIB_FRAMES.length;
+    if (!missing) return;
+    box.replaceChildren();
+    FIB_FRAMES.forEach((id) => {
+      const btn = root.document.createElement("button");
+      btn.type = "button";
+      btn.dataset.fibFrame = id;
+      btn.textContent = id;
+      if (id === (fibState.frame || "1D")) btn.classList.add("on");
+      box.appendChild(btn);
+    });
+    // Parent click delegation survives rebuild — do not rebind whole UI.
+  }
+
+  function activeSwing(bars, frameId) {
     if (fibState.mode === "manual" && fibState.manual) {
       const swing = Object.assign({}, fibState.manual);
       swing.close = Number(bars[bars.length - 1].close) || swing.high;
       return swing;
     }
-    return fibSwingRead(bars);
+    return fibSwingRead(bars, frameId || fibState.frame);
   }
 
   async function runFibsPage(opts) {
     const quiet = !!(opts && opts.quiet);
+    const keepAuto = !(opts && opts.forceManual);
     readFibPrefs();
+    if (keepAuto && fibState.mode !== "manual") fibState.mode = "auto";
+    ensureFibFrameButtons();
     paintFibToggles();
     const input = $("fibs-symbol");
     const note = $("fibs-note");
     const banner = $("fibs-banner");
-    const symbol = ((input && input.value) || "AMD").trim().toUpperCase() || "AMD";
+    let symbol = ((input && input.value) || "").trim().toUpperCase();
+    if (!symbol) {
+      symbol =
+        (root.state && root.state.paper && root.state.paper.symbol) ||
+        (root.state && root.state.market && root.state.market.symbol) ||
+        "AMD";
+      symbol = String(symbol).trim().toUpperCase() || "AMD";
+    }
     if (input) input.value = symbol;
-    const frame = fibState.frame || "1D";
+    const frame = FIB_FRAMES.includes(fibState.frame) ? fibState.frame : "1D";
+    fibState.frame = frame;
     if (!quiet) {
       if (note) note.textContent = "Reading " + symbol + " · " + frame + "…";
       if (banner) banner.textContent = "Loading " + symbol + " · " + frame + "…";
     }
     const bars = await barsForFibs(symbol, frame);
-    if (!bars || bars.length < 20) {
+    const need = fibMinBars(frame);
+    if (!bars || bars.length < need) {
       if (note) note.textContent = "Could not load enough " + frame + " bars for " + symbol + ".";
-      if (banner) banner.textContent = "Need more history for Fibs.";
+      if (banner) banner.textContent = "Need more history for Fibs on " + frame + ".";
       renderFibLevels(null);
       return;
     }
     const settled =
       root.PaperFrames && PaperFrames.closedBars ? PaperFrames.closedBars(bars, false) : bars.slice(0, -1);
-    const use = settled && settled.length >= 20 ? settled : bars;
-    const swing = activeSwing(use);
+    const use = settled && settled.length >= need ? settled : bars;
+    const swing = activeSwing(use, frame);
     if (!swing) {
       if (note) note.textContent = "No clear swing for Fibs yet. Try Manual and click two candles.";
       if (banner) banner.textContent = "Waiting for a clean swing.";
@@ -560,13 +920,15 @@
       return;
     }
     fibState.last = { bars: use, swing, symbol, frame };
+    const localEntry = fibPreciseEntry(swing, use, frame);
+    paintFibSignal(localEntry);
     const paint = () => {
       paintFibChart($("fibs-chart"), use, swing, symbol, frame);
       renderFibLevels(swing, use);
     };
     requestAnimationFrame(() => requestAnimationFrame(paint));
 
-    const best = fibPriceAt(swing, 61.8);
+    const p618 = fibPriceAt(swing, 61.8);
     const e127p = fibExtPrice(swing, TOS_FIB_EXT[0]);
     const e127m = fibExtPrice(swing, TOS_FIB_EXT[4]);
     const conf = fibConfluence(swing, use, visibleFibRows());
@@ -583,23 +945,85 @@
         " · " +
         (swing.method || "swing") +
         " · 61.8 " +
-        best.toFixed(2) +
+        p618.toFixed(2) +
         " · 127.2+ " +
         e127p.toFixed(2) +
         " · 127.2− " +
         e127m.toFixed(2) +
-        near;
+        near +
+        " · " +
+        localEntry.call;
+    }
+    if (!(opts && opts.skipScan)) {
+      const scanned = await scanBestFibEntry(symbol, { quiet: true });
+      const best = scanned && scanned.best;
+      if (best && (best.call === "BUY" || best.call === "SELL")) {
+        paintFibSignal(best);
+        if (banner) {
+          banner.textContent =
+            best.call +
+            " · best entry " +
+            best.frame +
+            (best.level ? " · " + best.level : "") +
+            (best.entry != null ? " @ " + Number(best.entry).toFixed(2) : "") +
+            " · score " +
+            (best.score || 0) +
+            " · paper signal only";
+        }
+        if (note) {
+          note.textContent =
+            "Best entry across all timeframes signals " +
+            best.call +
+            " on " +
+            best.frame +
+            ". " +
+            (best.why || "") +
+            " Chart still shows " +
+            frame +
+            ".";
+        }
+        if (root.state) {
+          root.state.fibBest = best;
+          if (typeof root.renderLocalSignals === "function") root.renderLocalSignals();
+          else if (typeof root.loadSignals === "function" && !(root.state && root.state.offline)) {
+            root.loadSignals().catch(() => {});
+          }
+        }
+        return { local: localEntry, best, rows: scanned.rows };
+      }
+      if (best) paintFibSignal(best);
     }
     if (note) {
       note.textContent =
         fibState.mode === "manual"
           ? "Manual Fibs · click two candles (high then low or low then high). Toggle levels above. Paper only."
-          : "Auto pivot Fibs · " +
+          : "Auto pivot Fibs on every timeframe · " +
             symbol +
             " · " +
             frame +
-            ". Toggle levels · switch to Manual to set your own swing. Paper only.";
+            ". Best entry scans 1m→1Q for a precise BUY / SELL. Paper only.";
     }
+    return { local: localEntry, best: (fibState.scan && fibState.scan.best) || localEntry };
+  }
+
+  function openFibsLab(opts) {
+    bindFibsUi();
+    readFibPrefs();
+    if (!(opts && opts.keepManual) && fibState.mode !== "manual") {
+      fibState.mode = "auto";
+      saveFibPrefs();
+    }
+    const input = $("fibs-symbol");
+    const open =
+      (root.state && root.state.paper && root.state.paper.symbol) ||
+      (root.state && root.state.market && root.state.market.symbol) ||
+      "";
+    if (input && open && (!(input.value || "").trim() || opts && opts.useOpen)) {
+      input.value = String(open).toUpperCase();
+    }
+    ensureFibFrameButtons();
+    paintFibToggles();
+    return runFibsPage(opts);
   }
 
   function pickBarFromEvent(event) {
@@ -659,7 +1083,21 @@
   }
 
   function bindFibsUi() {
+    ensureFibFrameButtons();
+    if (fibState.bound) {
+      paintFibToggles();
+      return;
+    }
+    fibState.bound = true;
     if ($("fibs-run")) $("fibs-run").addEventListener("click", () => runFibsPage());
+    if ($("fibs-scan")) {
+      $("fibs-scan").addEventListener("click", async () => {
+        const input = $("fibs-symbol");
+        const symbol = ((input && input.value) || "AMD").trim().toUpperCase() || "AMD";
+        if (input) input.value = symbol;
+        await runFibsPage({ skipScan: false });
+      });
+    }
     if ($("fibs-symbol")) {
       $("fibs-symbol").addEventListener("keydown", (event) => {
         if (event.key === "Enter") runFibsPage();
@@ -673,6 +1111,7 @@
     if ($("fibs-mode-auto")) {
       $("fibs-mode-auto").addEventListener("click", () => {
         fibState.mode = "auto";
+        fibState.manual = null;
         fibState.pick = null;
         saveFibPrefs();
         paintFibToggles();
@@ -687,7 +1126,7 @@
         paintFibToggles();
         const note = $("fibs-note");
         if (note) note.textContent = "Manual mode · click two candles to set the Fib swing.";
-        runFibsPage({ quiet: true });
+        runFibsPage({ quiet: true, forceManual: true });
       });
     }
     const canvas = $("fibs-chart");
@@ -697,34 +1136,50 @@
       canvas.addEventListener("click", onFibChartClick);
     }
     const frames = $("fibs-frames");
-    if (frames) {
-      frames.querySelectorAll("button[data-fib-frame]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          fibState.frame = btn.dataset.fibFrame || "1D";
-          fibState.manual = null;
-          fibState.pick = null;
-          saveFibPrefs();
-          paintFibToggles();
-          runFibsPage();
-        });
+    if (frames && !frames.dataset.fibFrameBound) {
+      frames.dataset.fibFrameBound = "1";
+      frames.addEventListener("click", (event) => {
+        const btn = event.target && event.target.closest ? event.target.closest("button[data-fib-frame]") : null;
+        if (!btn || !frames.contains(btn)) return;
+        const next = btn.dataset.fibFrame || "1D";
+        if (!FIB_FRAMES.includes(next)) return;
+        fibState.frame = next;
+        // Keep Auto on when changing timeframe so every TF gets auto pivot Fibs.
+        if (fibState.mode !== "manual") fibState.mode = "auto";
+        fibState.manual = null;
+        fibState.pick = null;
+        saveFibPrefs();
+        paintFibToggles();
+        runFibsPage();
       });
     }
     paintFibToggles();
   }
 
-  // Exported for unit tests / app.js
+  // Exported for unit tests / app.js hooks
   root.PaperFibs = {
     runFibsPage,
+    openFibsLab,
     bindFibsUi,
     readFibPrefs,
     fibSwingRead,
     fibPriceAt,
     fibExtPrice,
     fibConfluence,
+    fibPreciseEntry,
+    scanBestFibEntry,
+    paintFibSignal,
     fibPivots,
     swingFromAnchors,
+    ensureFibFrameButtons,
+    FIB_FRAMES,
+    fibMinBars,
+    fibPivotWidth,
     TOS_FIB_RETRACE,
     TOS_FIB_EXT,
+    get state() {
+      return fibState;
+    },
   };
   if (root.document.readyState === "loading") {
     root.document.addEventListener("DOMContentLoaded", bindFibsUi);

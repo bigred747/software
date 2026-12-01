@@ -35,10 +35,21 @@ for (let i = 0; i < 20; i += 1) {
   px = c;
 }
 
-const swing = Fibs.fibSwingRead(bars);
+const swing = Fibs.fibSwingRead(bars, "1D");
 assert.ok(swing, "swing exists");
 assert.ok(swing.high >= peak - 5, "captures the rise");
 assert.ok(swing.span > 10, "meaningful span");
+
+assert.equal(
+  JSON.stringify(Array.from(Fibs.FIB_FRAMES || [])),
+  JSON.stringify(["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M", "1Q"])
+);
+for (const frame of Array.from(Fibs.FIB_FRAMES || [])) {
+  const auto = Fibs.fibSwingRead(bars, frame);
+  assert.ok(auto, "auto pivot works on " + frame);
+  assert.ok(Fibs.fibPivotWidth(frame) >= 2, "pivot width for " + frame);
+  assert.ok(Fibs.fibMinBars(frame) >= 16, "min bars for " + frame);
+}
 
 const p618 = Fibs.fibPriceAt(swing, 61.8);
 const expected = swing.high - swing.span * 0.618;
@@ -66,5 +77,10 @@ nearBars[nearBars.length - 1] = {
 };
 const conf = Fibs.fibConfluence(swing, nearBars, Fibs.TOS_FIB_RETRACE);
 assert.ok(conf && conf.hits.some((h) => h.label === "61.8%"), "confluence marks 61.8");
+
+const entry = Fibs.fibPreciseEntry(swing, nearBars, "1D");
+assert.ok(entry, "precise entry object");
+assert.ok(["BUY", "SELL", "WAIT"].includes(String(entry.call)), "entry call");
+assert.ok(entry.score >= 0, "entry score");
 
 console.log("fibs.test.mjs ok");
