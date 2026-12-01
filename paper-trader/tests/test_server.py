@@ -497,7 +497,13 @@ class ServerTests(unittest.TestCase):
         import re
 
         root = Path(__file__).resolve().parents[1] / "web"
-        script = (root / "app.js").read_text(encoding="utf-8")
+        # Desk scripts: app.js plus Fibs Lab (auto/manual) and Booster helpers.
+        script_parts = [
+            (root / "app.js").read_text(encoding="utf-8"),
+            (root / "fibs.js").read_text(encoding="utf-8"),
+            (root / "booster.js").read_text(encoding="utf-8"),
+        ]
+        script = "\n".join(script_parts)
         page = (root / "index.html").read_text(encoding="utf-8")
         used = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', script))
         present = set(re.findall(r'\bid="([^"]+)"', page))
@@ -509,6 +515,9 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(sorted(tabs), sorted(pages))
         for name in ("strategies", "squeeze", "journal"):
             self.assertIn(name, tabs)
+        self.assertIn("fibs", tabs)
+        self.assertIn('id="fibs-mode-auto"', page)
+        self.assertIn("mode: \"auto\"", (root / "fibs.js").read_text(encoding="utf-8"))
 
     def test_internal_gauges_are_readable_without_being_in_the_market_list(self) -> None:
         from paper_trader import quotes
