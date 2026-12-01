@@ -976,11 +976,24 @@ test("Gate Print · Desk Call · Fire Precision · Confirm Lock", () => {
     fire: true,
     call: "BUY",
     stage: "fire",
-    precision: 78,
+    precision: 82,
     lane: "closed",
     seat: "mid",
   });
   assert.equal(coin.ok, true);
+
+  const coinLow = confirmLock({
+    cardId: "coinseat",
+    crypto: true,
+    fire: true,
+    call: "BUY",
+    stage: "fire",
+    precision: 78,
+    lane: "closed",
+    seat: "mid",
+  });
+  assert.equal(coinLow.ok, false);
+  assert.match(coinLow.why, /82/);
 
   assert.equal(typeof fireFreshFlip, "function");
 });

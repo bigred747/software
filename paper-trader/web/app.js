@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.71";
+const VERSION = "1.10.72";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -650,8 +650,16 @@ async function paperCall(path, body) {
     return PaperEngine.trade(state.session, PAPER_SLIP_BPS, params.source === "auto" ? "auto" : "trade");
   }
   if (path === "/api/paper/mode") {
+    // VERY HARD LOCK — live refused; only paper exists offline.
     if (params.mode === "live") throw new Error(LIVE_NOTE);
-    return PaperEngine.view(state.session);
+    if (params.mode && params.mode !== "paper") throw new Error("This desk only runs in paper mode");
+    const view = PaperEngine.view(state.session);
+    view.paper = true;
+    view.mode = "paper";
+    view.live = false;
+    view.live_trading = false;
+    view.live_locked = true;
+    return view;
   }
   if (path === "/api/paper/halt") {
     try {
@@ -789,14 +797,8 @@ function withHooks(items) {
   );
   const foundSchwab = next.find((item) => item.name === "Schwab");
   if (foundSchwab) foundSchwab.tone = "strict";
-  setSignal(
-    next,
-    "Live",
-    true,
-    schwab && schwab.live_trading
-      ? "Trading preference on · orders still paper"
-      : "Locked. Paper only"
-  );
+  setSignal(next, "Live", true, "HARD-LOCKED off · paper only · no broker orders");
+  setSignal(next, "Paper", true, "HARD-LOCKED on · simulated fills only");
   const safe = state.safe;
   const safeOk = !!(safe && safe.safe);
   setSignal(
@@ -1395,7 +1397,48 @@ function fillText(paper) {
   return verb + " at " + formatPrice(fill.price) + " · last trade " + formatPrice(fill.quote) + " · " + Number(fill.slip_bps) + " bps slippage · " + Number(fill.fee_bps) + " bps fee · " + denverClock(fill.at) + ".";
 }
 const BREAKER_STOP = "The circuit breaker is on. Buys stop until tomorrow. Sells still work.";
-const LIVE_NOTE = "Live is locked. This desk has no broker or bank link, so every order stays paper.";
+const LIVE_NOTE = "LIVE is HARD-LOCKED off. This desk has no broker or bank link, so every order stays paper.";
+const PAPER_LOCK_NOTE = "Paper is HARD-LOCKED on. Orders stay simulated on this computer. LIVE cannot arm.";
+
+function hardLockPaperLive() {
+  // VERY HARD LOCK — Paper stays ON; Live / Schwab Live stay OFF and disabled.
+  const paperBtn = $("paper");
+  if (paperBtn) {
+    paperBtn.disabled = false;
+    paperBtn.setAttribute("aria-pressed", "true");
+    paperBtn.classList.add("paper-locked");
+    paperBtn.textContent = "Paper ON";
+    paperBtn.title = PAPER_LOCK_NOTE;
+  }
+  const liveBtn = $("live");
+  if (liveBtn) {
+    liveBtn.disabled = true;
+    liveBtn.setAttribute("aria-pressed", "false");
+    liveBtn.classList.add("locked");
+    liveBtn.textContent = "LIVE LOCKED";
+    liveBtn.title = LIVE_NOTE;
+  }
+  const schwabLive = $("schwab-live");
+  if (schwabLive) {
+    schwabLive.disabled = true;
+    schwabLive.setAttribute("aria-pressed", "false");
+    schwabLive.classList.add("locked");
+    schwabLive.textContent = "LIVE LOCKED";
+    schwabLive.title = LIVE_NOTE + " Schwab Live Trading cannot arm.";
+  }
+  if (state.paper && typeof state.paper === "object") {
+    state.paper.paper = true;
+    state.paper.mode = "paper";
+    state.paper.live = false;
+    state.paper.live_trading = false;
+    state.paper.live_locked = true;
+  }
+  if (state.schwab && typeof state.schwab === "object") {
+    state.schwab.live_trading = false;
+    state.schwab.live_locked = true;
+    state.schwab.paper_only = true;
+  }
+}
 
 function denverDay(when) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(when || new Date());
@@ -1956,22 +1999,25 @@ function paintSchwabButtons(status) {
     market.textContent = status && status.market_data ? "Market Data on" : "Market Data";
   }
   if (live) {
-    // Max Safe: Live Trading button stays visible but cannot arm — only confirms the lock.
-    live.disabled = false;
+    // VERY HARD LOCK — Schwab Live Trading never arms.
+    live.disabled = true;
     live.setAttribute("aria-pressed", "false");
-    live.textContent = "Live locked";
+    live.classList.add("locked");
+    live.textContent = "LIVE LOCKED";
+    live.title = LIVE_NOTE + " Schwab Live Trading cannot arm.";
   }
+  hardLockPaperLive();
   if (!note) return;
   if (!creds) {
-    note.textContent = "Paper stays the default. Live locked. Use Connect + Test like 1.10.40.";
+    note.textContent = "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Use Connect + Test like 1.10.40.";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
-      : "Paper stays the default. Live locked. Press Connect for the Schwab window, then Test.";
+      : "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Press Connect for the Schwab window, then Test.";
   } else if (status.market_data) {
-    note.textContent = "Market Data on · Live locked · paper only.";
+    note.textContent = "Market Data on · LIVE HARD-LOCKED · paper only.";
   } else {
-    note.textContent = "Connected · Market Data off · Live locked · paper only. Press Test anytime.";
+    note.textContent = "Connected · Market Data off · LIVE HARD-LOCKED · paper only. Press Test anytime.";
   }
 }
 
@@ -2259,8 +2305,7 @@ function render(paper) {
   $("trade").disabled = false;
   $("auto").disabled = false;
   $("auto").setAttribute("aria-pressed", state.auto ? "true" : "false");
-  $("paper").disabled = false;
-  $("paper").setAttribute("aria-pressed", paper.paper === true && paper.mode === "paper" ? "true" : "false");
+  hardLockPaperLive();
   renderAutoDesk();
   renderBreaker();
   renderWorking(paper);
@@ -12910,14 +12955,17 @@ $("halt").addEventListener("click", async () => {
   loadSignals().catch(() => {});
 });
 
-$("live").addEventListener("click", () => {
-  $("status").textContent = LIVE_NOTE + " To trade real money, use your broker's own app. Schwab Live Trading stays locked on this desk.";
+$("live").addEventListener("click", (event) => {
+  if (event && typeof event.preventDefault === "function") event.preventDefault();
+  hardLockPaperLive();
+  $("status").textContent = LIVE_NOTE + " To trade real money, use your broker's own app. LIVE cannot arm here.";
 });
 
 $("paper").addEventListener("click", () => withBusy(async () => {
   const paper = await paperCall("/api/paper/mode", { mode: "paper" });
   render(paper);
-  $("status").textContent = "Paper is on. Orders stay simulated on this computer.";
+  hardLockPaperLive();
+  $("status").textContent = PAPER_LOCK_NOTE;
 }));
 
 async function runSchwabConnect() {
@@ -13041,16 +13089,15 @@ $("schwab-market").addEventListener("click", () => withBusy(async () => {
 }));
 
 $("schwab-live").addEventListener("click", () => withBusy(async () => {
-  // Max Safe: refuse arming. Clear any stale preference, then report Live locked.
+  // VERY HARD LOCK — never arm; only confirm disarm + lock paint.
   try {
-    if (state.schwab && state.schwab.live_trading) {
-      const status = await postJSON("/api/schwab/live-trading", { enabled: false, confirmed: true });
-      paintSchwabButtons(status);
-      await loadSignals();
-    }
+    const status = await postJSON("/api/schwab/live-trading", { enabled: false, confirmed: true });
+    paintSchwabButtons(status);
+    await loadSignals();
   } catch (error) {
     /* disarm may 400 when already off — still locked */
   }
+  hardLockPaperLive();
   $("status").textContent = LIVE_NOTE + " Schwab Live Trading cannot arm on this desk. Paper only.";
 }));
 
@@ -14340,6 +14387,7 @@ bindVolumeWaveSettings();
 paintChartToolBoxes([]);
 
 boot().then(() => {
+  hardLockPaperLive();
   document.body.classList.add("ready");
   paintChartToolBoxes(state.market && state.market.history);
   loadBreadth();

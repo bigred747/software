@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.10.71">
+  <meta name="paper-build" content="1.10.72">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.71</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.72</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -348,9 +348,9 @@
       <p id="result" class="result">—</p>
       <p id="last-fill" class="last-fill">Market orders fill at the latest real trade plus 5 bps slippage and the fee, like a live market order.</p>
       <div class="modes" role="group" aria-label="Trading controls">
-        <button id="paper" type="button" aria-pressed="false">Paper</button>
+        <button id="paper" type="button" aria-pressed="true" title="Paper is hard-locked on. Orders stay simulated.">Paper ON</button>
         <button id="auto" type="button" aria-pressed="false">Auto</button>
-        <button id="live" type="button" aria-pressed="false" class="locked">Live</button>
+        <button id="live" type="button" aria-pressed="false" class="locked" disabled title="LIVE is hard-locked off. No broker orders from this desk.">LIVE LOCKED</button>
         <button id="trade" type="button">Trade</button>
         <button id="voice" type="button" aria-pressed="true">Voice</button>
       </div>
@@ -415,7 +415,7 @@
           </div>
           <div class="schwab-actions" role="group" aria-label="Schwab market and live">
             <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
-            <button id="schwab-live" type="button" aria-pressed="false" disabled>Live Trading</button>
+            <button id="schwab-live" type="button" aria-pressed="false" class="locked" disabled title="LIVE Trading is hard-locked off. Paper only.">LIVE LOCKED</button>
           </div>
           <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
         </div>
@@ -1475,12 +1475,12 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=11071"></script>
-  <script src="engine.js?v=11071"></script>
-  <script src="study.js?v=11071"></script>
-  <script src="frames.js?v=11071"></script>
-  <script src="fibs.js?v=11071"></script>
-  <script src="booster.js?v=11071"></script>
-  <script src="app.js?v=11071"></script>
+  <script src="live.js?v=11072"></script>
+  <script src="engine.js?v=11072"></script>
+  <script src="study.js?v=11072"></script>
+  <script src="frames.js?v=11072"></script>
+  <script src="fibs.js?v=11072"></script>
+  <script src="booster.js?v=11072"></script>
+  <script src="app.js?v=11072"></script>
 </body>
 </html>
