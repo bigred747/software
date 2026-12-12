@@ -357,16 +357,29 @@ function deskRthOpen(now) {
   }
 }
 
+function staleQuoteThresholdMs() {
+  const boost = state.booster || {};
+  const wait = Number(boost.quoteWait);
+  if (window.PaperBooster && typeof PaperBooster.staleThresholdMs === "function") {
+    return PaperBooster.staleThresholdMs(wait);
+  }
+  return Math.max(15000, Number.isFinite(wait) && wait > 0 ? wait : 14000);
+}
+
 function quoteIsStale() {
   const asOf = state.market && Number(state.market.as_of);
+  if (window.PaperBooster && typeof PaperBooster.quoteIsStale === "function") {
+    return PaperBooster.quoteIsStale(asOf, state.booster && state.booster.quoteWait);
+  }
   if (!(asOf > 0)) return true;
-  return Date.now() / 1000 - asOf > 90;
+  return Date.now() - asOf * 1000 > staleQuoteThresholdMs();
 }
 
 function ensurePaperBooster() {
   if (typeof PaperBooster !== "undefined" && PaperBooster) return PaperBooster;
   // Inline Fast·Safe booster so a missing booster.js never leaves the desk stuck on "module missing".
   const KEY = "paper_trader_booster_v1";
+  const STALE_FLOOR_MS = 15000;
   const PROFILES = {
     safe: { id: "safe", label: "Safe", why: "Slowest quotes when Auto or stress is on.", quoteWait: 14000, quoteGap: 420, learnGap: 12000, batch: 1, lanesOffline: 2, lanesOnline: 3 },
     balanced: { id: "balanced", label: "Balanced", why: "Default desk pace.", quoteWait: 9000, quoteGap: 220, learnGap: 8000, batch: 2, lanesOffline: 3, lanesOnline: 6 },
@@ -376,6 +389,7 @@ function ensurePaperBooster() {
   const api = {
     KEY,
     PROFILES,
+    STALE_FLOOR_MS,
     load() {
       try {
         const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
@@ -427,6 +441,15 @@ function ensurePaperBooster() {
       settings.paperOnly = true;
       return settings;
     },
+    staleThresholdMs(quoteWaitMs) {
+      const wait = Number(quoteWaitMs);
+      return Math.max(STALE_FLOOR_MS, Number.isFinite(wait) && wait > 0 ? wait : 14000);
+    },
+    quoteIsStale(asOfSec, quoteWaitMs) {
+      const asOf = Number(asOfSec);
+      if (!(asOf > 0)) return true;
+      return Date.now() - asOf * 1000 > api.staleThresholdMs(quoteWaitMs);
+    },
   };
   window.PaperBooster = api;
   return api;
@@ -452,50 +475,90 @@ function hydrateDeskBooster() {
   const booster = ensurePaperBooster();
   const book = booster.load();
   state.booster.mode = book.mode || "auto";
+  state.booster.pendingMode = null;
+  state.booster.dirty = false;
   return applyDeskBooster(false);
+}
+
+function previewBoosterLevels(mode) {
+  const booster = ensurePaperBooster();
+  const book = { mode: mode || "auto" };
+  return booster.resolve(book, boosterContext());
 }
 
 function applyDeskBooster(manual) {
   if (!state.booster) state.booster = { mode: "auto" };
   const booster = ensurePaperBooster();
+  if (state.booster.pendingMode) {
+    state.booster.mode = state.booster.pendingMode;
+  }
   const book = { mode: state.booster.mode || "auto" };
   const settings = booster.resolve(book, boosterContext());
   booster.applyLive(settings);
   booster.save({ mode: settings.mode, at: Date.now() });
   const row = booster.profile(settings.applied);
+  const appliedNote = settings.auto
+    ? "Applied · Auto → " + row.label
+    : "Applied · " + row.label;
   state.booster = Object.assign({}, settings, {
     appliedLabel: row.label,
+    pendingMode: null,
+    dirty: false,
     note: settings.auto
       ? "Auto → " + row.label + " · " + row.why
       : row.label + " · " + row.why,
+    appliedStatus: appliedNote,
     at: Date.now(),
   });
   paintBoosterPanel();
   if (manual && $("status")) {
-    $("status").textContent = "Booster " + state.booster.note;
+    $("status").textContent = "Booster " + state.booster.appliedStatus;
   }
   return state.booster;
 }
 
 function paintBoosterPanel() {
   const boost = state.booster || hydrateDeskBooster();
+  const pending = boost.pendingMode || null;
+  const dirty = !!(pending && pending !== boost.mode);
+  const preview = dirty ? previewBoosterLevels(pending) : boost;
+  const previewRow = ensurePaperBooster().profile(preview.applied || preview.mode);
   const note = $("booster-note");
-  if (note) note.textContent = boost.note || "Pick a booster pace.";
+  if (note) {
+    note.textContent = dirty
+      ? "Preview · " + (pending === "auto" ? "Auto → " + previewRow.label : previewRow.label) + " · click Apply booster"
+      : boost.appliedStatus || boost.note || "Pick a booster pace.";
+  }
   document.querySelectorAll(".booster-mode").forEach((button) => {
     const id = button.getAttribute("data-booster");
-    button.classList.toggle("on", id === boost.mode);
-    button.setAttribute("aria-pressed", id === boost.mode ? "true" : "false");
+    const active = dirty ? id === pending : id === boost.mode;
+    button.classList.toggle("on", id === boost.mode && !dirty);
+    button.classList.toggle("pending", dirty && id === pending);
+    button.setAttribute("aria-pressed", active ? "true" : "false");
   });
+  const dirtyNode = $("booster-dirty");
+  if (dirtyNode) {
+    dirtyNode.hidden = !dirty;
+    dirtyNode.textContent = dirty ? "Unsaved changes — click Apply booster" : "";
+  }
+  const applyBtn = $("booster-apply");
+  if (applyBtn) {
+    applyBtn.classList.toggle("dirty", dirty);
+    applyBtn.disabled = false;
+  }
   const levels = $("booster-levels");
   if (levels) {
     levels.replaceChildren();
+    const modeLabel = preview.auto || (dirty && pending === "auto")
+      ? "Auto → " + (previewRow.label || preview.applied || "—")
+      : previewRow.label || preview.appliedLabel || preview.applied || "—";
     [
-      ["Mode", (boost.auto ? "Auto → " : "") + (boost.appliedLabel || boost.applied || "—")],
-      ["Quote wait", (boost.quoteWait || 12000) + " ms"],
-      ["Quote gap", (boost.quoteGap || 300) + " ms"],
-      ["Learn gap", Math.round((boost.learnGap || SCAN_LEARN_GAP_MS) / 1000) + " s"],
-      ["Learn batch", String(boost.batch || SCAN_LEARN_BATCH)],
-      ["Scan lanes", (boost.lanesOffline || 3) + " phone / " + (boost.lanesOnline || 6) + " computer"],
+      ["Mode", modeLabel + (dirty ? " (preview)" : "")],
+      ["Quote wait", (preview.quoteWait || 12000) + " ms"],
+      ["Quote gap", (preview.quoteGap || 300) + " ms"],
+      ["Learn gap", Math.round((preview.learnGap || SCAN_LEARN_GAP_MS) / 1000) + " s"],
+      ["Learn batch", String(preview.batch || SCAN_LEARN_BATCH)],
+      ["Scan lanes", (preview.lanesOffline || 3) + " phone / " + (preview.lanesOnline || 6) + " computer"],
     ].forEach((pair) => {
       const dt = document.createElement("dt");
       dt.textContent = pair[0];
@@ -507,18 +570,29 @@ function paintBoosterPanel() {
 }
 
 function setBoosterMode(mode) {
-  if (!state.booster) state.booster = {};
-  state.booster.mode = mode;
-  applyDeskBooster(true);
-  if (!state.offline) loadSignals().catch(() => {});
-  else renderLocalSignals();
+  if (!state.booster) state.booster = { mode: "auto" };
+  // Option A: stage pending selection — Apply commits to live pace + localStorage.
+  if (mode === state.booster.mode && !state.booster.pendingMode) {
+    paintBoosterPanel();
+    return;
+  }
+  state.booster.pendingMode = mode;
+  state.booster.dirty = mode !== state.booster.mode;
+  paintBoosterPanel();
 }
 
 async function runDeskGreenScan() {
   const final = $("desk-green-final");
   const note = $("desk-green-note");
+  const scanBtn = $("desk-green-scan");
   if (state.deskGreenBusy) return;
   state.deskGreenBusy = true;
+  if (scanBtn) {
+    scanBtn.disabled = true;
+    scanBtn.setAttribute("aria-busy", "true");
+    scanBtn.dataset.label = scanBtn.dataset.label || scanBtn.textContent || "Scan · test entire desk";
+    scanBtn.textContent = "Scanning…";
+  }
   if (final) {
     final.textContent = "Desk green · scanning…";
     final.className = "scorecard-bias";
@@ -548,11 +622,9 @@ async function runDeskGreenScan() {
         })
       : [];
     const safeOk = !!(state.safe && state.safe.safe);
-    // Schwab optional · Desk green is the result of this scan (never blocks itself).
     const badSignals = signalItems.filter(
       (item) => signalBlocksDesk(item) && !/^Desk green$/i.test(item.name || "")
     );
-    // Schwab missing keys is expected on paper-only desks — not a desk-red.
     const ok = safeOk && badSignals.length === 0;
     const detail = ok
       ? "GREEN · Safe passed · all desk signals green · Live locked · paper only · " +
@@ -571,8 +643,6 @@ async function runDeskGreenScan() {
         ? "Entire desk scanned. One last GREEN is on. Booster still paces quotes and learn."
         : "Desk scan finished with open checks. Press again after you fix them.";
     }
-    if (state.offline) renderLocalSignals();
-    else await loadSignals();
   } catch (error) {
     state.deskGreen = {
       ok: false,
@@ -583,8 +653,14 @@ async function runDeskGreenScan() {
       final.textContent = state.deskGreen.detail;
       final.className = "scorecard-bias down";
     }
+    if (note) note.textContent = "Desk scan failed. Fix the error, then press Scan again.";
   } finally {
     state.deskGreenBusy = false;
+    if (scanBtn) {
+      scanBtn.disabled = false;
+      scanBtn.removeAttribute("aria-busy");
+      scanBtn.textContent = scanBtn.dataset.label || "Scan · test entire desk";
+    }
     paintBoosterPanel();
   }
 }
@@ -1210,8 +1286,11 @@ function drawMoodClock(score, label) {
   ctx.fillText(value == null ? "—" : String(value), cx, cy);
   const word = $("mood-clock-label");
   if (word) {
-    word.textContent = value == null ? "" : String(label || "");
-    word.className = "mood-clock-label " + (label ? String(label).toLowerCase() : "");
+    // Keep empty — Fear/Greed word+score lives only in #quote-mood (no duplicate).
+    word.textContent = "";
+    word.hidden = true;
+    word.setAttribute("aria-hidden", "true");
+    word.className = "mood-clock-label";
   }
 }
 
@@ -3655,6 +3734,32 @@ function quoteAgeText(asOf) {
   return Math.floor(seconds / 86400) + "d ago";
 }
 
+/** Lightweight 1s tick: age text + .stale only. Never redraws mood clock or deltas. */
+function paintQuoteAge() {
+  const quote = $("quote");
+  const asofNode = $("quote-asof");
+  if (!quote || !asofNode) return;
+  const asOf = state.market && Number(state.market.as_of);
+  if (!(asOf > 0)) {
+    if (asofNode.dataset.asOf) delete asofNode.dataset.asOf;
+    quote.classList.remove("stale");
+    return;
+  }
+  const stamp = new Date(asOf * 1000).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const age = quoteAgeText(asOf);
+  const next = "Market quote · " + stamp + (age ? " · " + age : "");
+  if (asofNode.textContent !== next) asofNode.textContent = next;
+  asofNode.dataset.asOf = String(asOf);
+  const stale = quoteIsStale();
+  quote.classList.toggle("stale", stale);
+}
+
 function paintChartRead(paper) {
   const node = $("chart-read");
   if (!node || !paper) return;
@@ -4184,16 +4289,6 @@ function renderQuote(paper) {
     priceNode.classList.add("moved");
   }
   $("quote-change").textContent = sign + formatPrice(change) + "  " + sign + percent.toFixed(2) + "%";
-  const asOf = sameMarket && state.market.as_of;
-  const age = asOf ? quoteAgeText(asOf) : "";
-  const stamp = asOf
-    ? new Date(asOf * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" })
-    : (last.date || "");
-  $("quote-asof").textContent = asOf
-    ? "Market quote · " + stamp + (age ? " · " + age : "")
-    : "Market quote · " + stamp;
-  const stale = asOf ? (Date.now() / 1000 - asOf) > 120 : false;
-  quote.className = "quote " + (change > 0 ? "up" : change < 0 ? "down" : "flat") + (stale ? " stale" : "");
   const tone = currentMood(bars);
   const badge = $("quote-mood");
   if (badge) {
@@ -4201,6 +4296,9 @@ function renderQuote(paper) {
     badge.className = "mood " + (tone && tone.label ? tone.label.toLowerCase() : "");
   }
   drawMoodClock(tone && tone.score, tone && tone.label);
+  const toneClass = change > 0 ? "up" : change < 0 ? "down" : "flat";
+  quote.className = "quote " + toneClass + (quoteIsStale() ? " stale" : "");
+  paintQuoteAge();
   if (paper.symbol && tone && tone.score != null) state.moods[paper.symbol] = tone;
   paintPositionChip(paper);
   paintTicketPreview();
@@ -13266,7 +13364,13 @@ document.querySelectorAll(".booster-mode").forEach((button) => {
     if (mode) setBoosterMode(mode);
   });
 });
-if ($("booster-apply")) $("booster-apply").addEventListener("click", () => applyDeskBooster(true));
+if ($("booster-apply")) {
+  $("booster-apply").addEventListener("click", () => {
+    applyDeskBooster(true);
+    if (!state.offline) loadSignals().catch(() => {});
+    else renderLocalSignals();
+  });
+}
 if ($("desk-green-scan")) $("desk-green-scan").addEventListener("click", () => runDeskGreenScan());
 $("win-startup").addEventListener("change", (event) => setWindows("startup", event.target));
 $("win-desktop").addEventListener("change", (event) => setWindows("desktop", event.target));
@@ -13367,7 +13471,10 @@ $("sq-stop").addEventListener("click", () => {
 $("sq-side").addEventListener("change", renderSqueeze);
 setInterval(() => runSafe(false), 60000);
 setInterval(() => {
-  if (state.booster && state.booster.mode === "auto") applyDeskBooster(false);
+  // Re-resolve Auto pacing only when there is no unsaved pending mode.
+  if (state.booster && state.booster.mode === "auto" && !state.booster.pendingMode) {
+    applyDeskBooster(false);
+  }
 }, 20000);
 
 
@@ -14447,6 +14554,11 @@ function showDock(name, opts) {
   document.querySelectorAll(".dock-page").forEach((page) => {
     page.classList.toggle("on", page.dataset.dockPage === name);
   });
+  document.querySelectorAll("[data-open-dock]").forEach((button) => {
+    const active = button.dataset.openDock === name;
+    button.classList.toggle("on", active);
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+  });
   try {
     localStorage.setItem(DOCK_KEY, name);
   } catch (error) {
@@ -15001,7 +15113,7 @@ boot().then(() => {
   refreshIndexTape().catch(() => {});
   setInterval(() => refreshIndexTape().catch(() => {}), 30000);
   setInterval(() => {
-    if (state.paper) renderQuote(state.paper);
+    paintQuoteAge();
     syncDeskStatus();
   }, 1000);
   hydrateProductScan();

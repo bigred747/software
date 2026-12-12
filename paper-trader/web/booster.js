@@ -5,6 +5,7 @@
   "use strict";
 
   const KEY = "paper_trader_booster_v1";
+  const STALE_FLOOR_MS = 15000;
 
   const PROFILES = {
     safe: {
@@ -121,14 +122,31 @@
     return settings;
   }
 
+  /** Stale when age exceeds active quoteWait, with a 15s floor so Max does not false-alarm. */
+  function quoteIsStale(asOfSec, quoteWaitMs) {
+    const asOf = Number(asOfSec);
+    if (!(asOf > 0)) return true;
+    const wait = Number(quoteWaitMs);
+    const thresholdMs = Math.max(STALE_FLOOR_MS, Number.isFinite(wait) && wait > 0 ? wait : 14000);
+    return Date.now() - asOf * 1000 > thresholdMs;
+  }
+
+  function staleThresholdMs(quoteWaitMs) {
+    const wait = Number(quoteWaitMs);
+    return Math.max(STALE_FLOOR_MS, Number.isFinite(wait) && wait > 0 ? wait : 14000);
+  }
+
   root.PaperBooster = {
     KEY,
     PROFILES,
+    STALE_FLOOR_MS,
     load,
     save,
     profile,
     pickAuto,
     applyLive,
     resolve,
+    quoteIsStale,
+    staleThresholdMs,
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);

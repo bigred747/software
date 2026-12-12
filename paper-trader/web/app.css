@@ -145,7 +145,12 @@ body {
 
 .mood-clock { display: flex; flex-direction: column; align-items: center; grid-column: 3; grid-row: 2; }
 #mood-clock { width: 112px; height: 112px; margin: 0; background: transparent; }
-.mood-clock-label { font-size: 12px; font-weight: 650; min-height: 1em; }
+.mood-clock-label {
+  display: none !important; /* Fear word lives only in #quote-mood — no desktop duplicate */
+  font-size: 12px;
+  font-weight: 650;
+  min-height: 0;
+}
 .mood-clock-label.fear { color: var(--down); }
 .mood-clock-label.greed { color: var(--up); }
 .mood-clock-label.neutral, .mood-clock-label.waiting { color: var(--muted); }
@@ -249,19 +254,25 @@ body {
   grid-column: 2;
   grid-row: 1;
   justify-self: end;
+  min-width: 5.5ch;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.1;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .index-chip-chg {
   grid-column: 2;
   grid-row: 2;
   justify-self: end;
+  min-width: 6.5ch;
   font-size: 11px;
   font-weight: 700;
   line-height: 1.1;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .index-chip.up .index-chip-last,
 .index-chip.up .index-chip-chg,
@@ -417,6 +428,17 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
+.study-pages-group {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.study-pages-group:first-child { margin-top: 0; }
 .study-pages button {
   width: 100%;
   min-height: 40px;
@@ -424,6 +446,29 @@ body {
   font-size: 12px;
   font-weight: 650;
   background: #151c24;
+}
+.study-pages button.on,
+.study-pages button[aria-pressed="true"] {
+  border-color: var(--fast);
+  color: var(--text);
+  background: var(--panel-2);
+}
+.booster-dirty {
+  margin: 0 0 8px;
+  color: var(--warn, #ffd166) !important;
+}
+.booster-mode.pending {
+  border-color: var(--warn, #ffd166);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn, #ffd166) 50%, transparent);
+}
+#booster-apply.dirty {
+  border-color: var(--warn, #ffd166);
+  color: var(--text);
+  background: color-mix(in srgb, var(--warn, #ffd166) 18%, var(--button, #182028));
+}
+#desk-green-scan[disabled] {
+  opacity: 0.65;
+  cursor: wait;
 }
 
 .eyebrow {
