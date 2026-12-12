@@ -417,14 +417,46 @@
     return true;
   }
 
+  function atr14(bars) {
+    if (!bars || bars.length < 15) return null;
+    let prevClose = bars[0].close;
+    const ranges = [];
+    bars.forEach((bar, index) => {
+      const span = bar.high - bar.low;
+      if (index === 0) ranges.push(span);
+      else ranges.push(Math.max(span, Math.abs(bar.high - prevClose), Math.abs(bar.low - prevClose)));
+      prevClose = bar.close;
+    });
+    const window = ranges.slice(-14);
+    const sum = window.reduce((total, value) => total + value, 0);
+    return sum / window.length;
+  }
+
+  function sizeShares(session, price, slipBps) {
+    // PRO_RISK 1% / EDGE_TRAIL 2.5 ATR, capped at 20% NAV and cash.
+    const equity = session.cash + session.shares * price;
+    const atr = atr14(session.bars.slice(0, session.cursor));
+    const slip = (Number(slipBps) || 0) / 10000;
+    const fee = session.params.fee_bps / 10000;
+    const pEst = price * (1 + slip);
+    const riskCash = equity * 0.01;
+    const stopDist = atr && atr > 0 ? 2.5 * atr : null;
+    const byRisk = stopDist ? riskCash / stopDist : 0;
+    const byConc = (0.2 * equity) / pEst;
+    const byCash = session.cash / (pEst * (1 + fee));
+    const raw = byRisk > 0 ? Math.min(byRisk, byConc, byCash) : Math.min(byConc, byCash);
+    return Math.max(0, raw);
+  }
+
   function fill(session, side, slipBps, exactPrice, reason) {
     const bar = session.bars[Math.max(0, session.cursor - 1)];
     if (!bar) return view(session);
     const fee = session.params.fee_bps / 10000;
     const slip = (Number(slipBps) || 0) / 10000;
-    const price = exactPrice > 0 ? exactPrice : side === "buy" ? bar.close * (1 + slip) : bar.close * (1 - slip);
+    // Prefer next-open fill: when exactPrice omitted, use bar.open ± slip (not last close).
+    const price = exactPrice > 0 ? exactPrice : side === "buy" ? bar.open * (1 + slip) : bar.open * (1 - slip);
     if (side === "buy" && session.shares <= 0) {
-      const shares = session.cash / (price * (1 + fee));
+      const shares = sizeShares(session, price, slipBps);
       const notional = shares * price;
       const cost = notional * (1 + fee);
       session.cash -= cost;

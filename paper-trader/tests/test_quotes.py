@@ -69,10 +69,10 @@ class QuoteParseTests(unittest.TestCase):
             intraday=False,
         )
         self.assertEqual([bar.date for bar in bars], ["2024-01-02", "2024-01-03", "2024-01-05", "2024-01-06"])
-        self.assertEqual(bars[-1].close, 15.5)
-        self.assertGreaterEqual(bars[-1].high, 15.5)
-        self.assertLessEqual(bars[-1].low, bars[-1].open)
+        # Closed historical bars must keep their OHLC; live print is meta-only.
+        self.assertEqual(bars[-1].close, 15)
         self.assertEqual(meta["price"], 15.5)
+        self.assertEqual(meta.get("live_price"), 15.5)
         self.assertEqual(meta["as_of"], stamps[-1] + 3600)
         self.assertEqual(meta["exchange"], "NMS")
 
@@ -96,7 +96,9 @@ class QuoteParseTests(unittest.TestCase):
         bars, parsed = quotes.parse_chart(payload, intraday=False)
         self.assertEqual(parsed["price"], 12)
         self.assertEqual(parsed["as_of"], 1_700_003_600)
-        self.assertEqual(bars[-1].close, 12)
+        # Historical bar is not forming → close stays chart OHLC; live is meta price.
+        self.assertEqual(bars[-1].close, 10.5)
+        self.assertEqual(parsed.get("live_price"), 12)
         self.assertEqual(len(bars), 1)
 
     def test_yahoo_symbols_follow_the_catalog(self) -> None:
@@ -140,7 +142,10 @@ class QuoteParseTests(unittest.TestCase):
         quotes._request = fake
         bars = quotes.load_bars("AAPL", refresh=True)
         self.assertEqual(len(bars), 45)
-        self.assertEqual(bars[-1].close, closes[-1] + 3)
+        # Live print must not rewrite closed history; price lives in quote meta.
+        self.assertEqual(bars[-1].close, closes[-1])
+        payload = quotes.fetch_frame("AAPL", "1D", refresh=True)
+        self.assertEqual(payload["price"], closes[-1] + 3)
         self.assertEqual(bars[0].date, "2024-01-02")
 
     def test_a_short_history_is_an_error(self) -> None:

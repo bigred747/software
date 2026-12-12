@@ -28,6 +28,7 @@ class ServerTests(unittest.TestCase):
         from paper_trader import quotes
         from paper_trader.samples import load_symbol
 
+        os.environ["PAPER_TRADER_TEST_HARNESS"] = "1"
         self._quotes = quotes.load_bars
         quotes.load_bars = lambda symbol, refresh=False: load_symbol(symbol)
         self.folder = tempfile.TemporaryDirectory()
@@ -108,7 +109,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b'id="chart-read"', page)
         self.assertIn(b">Auto<", page)
         self.assertIn(b">Trade<", page)
-        self.assertIn(b">Paper<", page)
+        self.assertIn(b"Paper ", page)  # seal: Paper <span id="build-tag">…
         self.assertNotIn(b"deposit", page.lower())
 
     def test_paper_button_engages_paper_and_rejects_another_mode(self) -> None:
@@ -431,7 +432,7 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(payload["paper"])
         self.assertTrue(payload["breaker"]["tripped"])
         status, page = self.open("/")
-        for marker in (b'id="halt"', b'id="live"', b">Live<", b"Sell all", b'id="breaker-note"'):
+        for marker in (b'id="halt"', b'id="live"', b"LIVE LOCKED", b"Sell all", b'id="breaker-note"'):
             self.assertIn(marker, page)
 
     def _flat_bars(self, last: float = 100.0, low: float | None = None):
@@ -497,7 +498,15 @@ class ServerTests(unittest.TestCase):
         import re
 
         root = Path(__file__).resolve().parents[1] / "web"
-        script = (root / "app.js").read_text(encoding="utf-8")
+        # Desk scripts: app.js plus Fibs / 401(k) / Options / Booster helpers.
+        script_parts = [
+            (root / "app.js").read_text(encoding="utf-8"),
+            (root / "fibs.js").read_text(encoding="utf-8"),
+            (root / "f401k.js").read_text(encoding="utf-8"),
+            (root / "options_desk.js").read_text(encoding="utf-8"),
+            (root / "booster.js").read_text(encoding="utf-8"),
+        ]
+        script = "\n".join(script_parts)
         page = (root / "index.html").read_text(encoding="utf-8")
         used = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', script))
         present = set(re.findall(r'\bid="([^"]+)"', page))
@@ -509,6 +518,22 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(sorted(tabs), sorted(pages))
         for name in ("strategies", "squeeze", "journal"):
             self.assertIn(name, tabs)
+        self.assertIn("fibs", tabs)
+        self.assertIn('id="fibs-mode-auto"', page)
+        self.assertIn('id="fibs-scan"', page)
+        self.assertIn('id="fibs-signal"', page)
+        self.assertIn('id="fibs-entry-body"', page)
+        self.assertIn('id="fibs-process-strip"', page)
+        self.assertIn('data-fib-frame="1Q"', page)
+        fibs = (root / "fibs.js").read_text(encoding="utf-8")
+        self.assertIn('mode: "auto"', fibs)
+        self.assertIn('FIB_FRAMES', fibs)
+        self.assertIn('"1Q"', fibs)
+        self.assertIn("openFibsLab", fibs)
+        self.assertIn("scanBestFibEntry", fibs)
+        self.assertIn("fibPreciseEntry", fibs)
+        frames = (root / "frames.js").read_text(encoding="utf-8")
+        self.assertIn("bestStudyEntry", frames)
 
     def test_internal_gauges_are_readable_without_being_in_the_market_list(self) -> None:
         from paper_trader import quotes
@@ -879,6 +904,21 @@ class ServerTests(unittest.TestCase):
         for marker in (b"/api/paper/ticket", b"/api/paper/cancel", b"PaperEngine.place"):
             self.assertIn(marker, script)
 
+    def test_desk_helper_scripts_are_served(self) -> None:
+        # Fibs / 401(k) / Options / Booster must not 404 — index.html loads them on the computer desk.
+        for path, needle in (
+            ("/fibs.js", b"PaperFibs"),
+            ("/f401k.js", b"PaperF401k"),
+            ("/options_desk.js", b"PaperOptionsDesk"),
+            ("/booster.js", b"PaperBooster"),
+        ):
+            status, body = self.open(path)
+            self.assertEqual(status, 200, path)
+            self.assertIn(needle, body, path)
+            status_q, body_q = self.open(path + "?v=11077")
+            self.assertEqual(status_q, 200, path + "?v=")
+            self.assertEqual(body_q, body, path + " cache-bust mismatch")
+
     def test_step_and_backtest(self) -> None:
         status, raw = self.open("/api/paper")
         self.assertEqual(status, 200)
@@ -967,33 +1007,50 @@ class ServerTests(unittest.TestCase):
         self.assertIn("launch.py", bat)
         self.assertIn("serve", bat)
         self.assertIn("if not errorlevel 1", bat)
-        self.assertIn("force-upgrade", bat)
-        self.assertIn("papertrader-setup-%random%%random%", bat)
-        self.assertIn("learn.lock", bat)
+        self.assertIn("rescue", bat)
+        self.assertIn("desktop-link", bat)
+        self.assertIn("starting paper trader", bat)
+        self.assertIn("desktop shortcut", bat)
+        self.assertIn("1.9.", bat)
+        self.assertIn("1.10.40", bat)
+        self.assertIn("paper-trader-pick-zip.py", bat)
         self.assertNotIn("goto badinstall", bat)
-        self.assertIn("unblock", bat)
+        # One-click Start serves THIS folder - no auto force-upgrade, no Explorer popup.
+        self.assertNotIn("force-upgrade", bat)
+        self.assertNotIn("start \"\" explorer", bat)
+        self.assertNotIn("explorer \"", bat)
         self.assertIn("documents\\iphone", bat)
         self.assertIn("papertrader.html", bat)
-        self.assertIn("explorer", bat)
         self.assertIn("paper trader.bat", bat)
+        self.assertIn("start-paper-trader.bat", bat)
         self.assertNotIn("pip", bat)
         self.assertNotIn("requirements", bat)
         allow = (ROOT / "1 Allow Paper Trader.bat").read_text(encoding="utf-8").lower()
         opener = (ROOT / "2 Open Paper Trader.bat").read_text(encoding="utf-8").lower()
+        install = (ROOT / "1 INSTALL Paper Trader.bat").read_text(encoding="utf-8").lower()
         self.assertIn("force-upgrade", allow)
         self.assertIn("install", allow)
-        self.assertIn("papertrader-setup-%random%%random%", allow)
+        self.assertIn("extract_zip.py", allow)
+        self.assertIn("extract_zip.py", install)
+        self.assertIn("one-click", install)
+        self.assertIn("start-paper-trader.bat", opener)
+        for name in ("1 Allow Paper Trader.bat", "1 INSTALL Paper Trader.bat"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            self.assertIn("extract_zip.py", text)
+            self.assertNotIn('Temp\\"', text)
+            lowered = text.lower()
+            for blocked in ("powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs", "taskkill"):
+                self.assertNotIn(blocked, lowered)
         for name in ("Start-Paper-Trader.bat", "1 Allow Paper Trader.bat", "2 Open Paper Trader.bat"):
             text = (ROOT / name).read_text(encoding="utf-8")
-            self.assertIn("tar -xf", text)
-            self.assertIn('.zip.', text)
-            self.assertIn("PaperTrader-setup", text)
-            self.assertNotIn('Temp\\"', text)
+            self.assertIn(".zip.", text)
             lowered = text.lower()
             for blocked in ("powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs", "taskkill"):
                 self.assertNotIn(blocked, lowered)
         self.assertIn("force-upgrade.bat", allow)
         self.assertIn("start-paper-trader.bat", opener)
+        self.assertIn("papertrader-install", install)
+        self.assertIn("papertrader-install", allow)
         for blocked in ("add-mpexclusion", "set-mppreference", "exclusionpath", "reg add", "netsh"):
             self.assertNotIn(blocked, allow)
 
@@ -1027,7 +1084,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"/api/checks", script)
         self.assertIn(b">Auto<", page)
         self.assertIn(b">Trade<", page)
-        self.assertIn(b">Paper<", page)
+        self.assertIn(b"Paper ", page)
         self.assertIn(b'id="signals"', page)
         self.assertIn(b"big4indicator", page)
         self.assertIn(b"drawArrow", script)
@@ -1039,14 +1096,21 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"Install study", page)
         self.assertIn(b"Open all 10 windows", page)
         self.assertIn(b"..", path_file)
-        self.assertIn(b"1.10.41", script)
+        from paper_trader import __version__ as desk_version
+
+        self.assertIn(f'const VERSION = "{desk_version}"'.encode(), script)
+        self.assertIn(desk_version.encode(), script)
         self.assertIn(b"studyLineColor", script)
         self.assertIn(b"STUDY_RAIL_COLORS", script)
         self.assertIn(b"#f4f7fb", script)
         self.assertIn(b"#facc15", script)
         self.assertIn(b"#1e5aa8", script)
         self.assertIn(b"#c62828", script)
-        self.assertIn(b"paperTraderLayers70", script)
+        self.assertIn(b"paperTraderLayers75", script)
+        self.assertIn(b"runSchwabConnect", script)
+        self.assertIn(b"runSchwabTest", script)
+        self.assertIn(b"Scout Sheet", page)
+        self.assertIn(b"Rank Board", page)
         self.assertIn(b"pulseband", script)
         self.assertIn(b"rangeflip", script)
         self.assertIn(b"anchorvwap", script)
@@ -1174,8 +1238,14 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b'id="journal-filled"', page)
         self.assertIn(b"Today's check", page)
         self.assertIn(b"function marketScorecard", Path(__file__).resolve().parents[1].joinpath("web", "frames.js").read_bytes())
-        self.assertIn(b"Big 3 Market Scorecard", page)
+        self.assertIn(b"function scoutSheetRead", Path(__file__).resolve().parents[1].joinpath("web", "frames.js").read_bytes())
+        self.assertIn(b"Rank Board", page)
+        self.assertIn(b"Scout Sheet", page)
         self.assertIn(b'data-dock="scorecard"', page)
+        self.assertIn(b'data-dock="scout"', page)
+        self.assertNotIn(b"Big 3", page)
+        self.assertNotIn(b"Squeeze Pro", page)
+        self.assertNotIn(b"Moxie", page)
         self.assertIn(b"No invented breadth", script)
         self.assertIn(b"Live locked", script)
         self.assertIn(b"Foreign bots kept out", script)
@@ -1206,7 +1276,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"Civic Trades", page)
         self.assertIn(b"function bigPrintRead", frames)
         self.assertIn(b"function scanDeskPool", script)
-        self.assertIn(b"will not paint fake numbers", page)
+        self.assertIn(b"never invent", page)
         self.assertIn(b'class="seal"', page)
         self.assertNotIn(b"LuxeTrendsetters", page)
         self.assertNotIn(b"logo.png", page)
@@ -1371,15 +1441,15 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"Five squeeze dots", script)
         self.assertEqual(((journal.external_attr >> 16) & 0o170000), 0o100000)
         self.assertNotEqual(journal.date_time, (1980, 1, 1, 0, 0, 0))
-        self.assertIn("paper-trader/", names)
-        self.assertIn("paper-trader/paper_trader/", names)
-        self.assertIn("paper-trader/web/", names)
+        self.assertTrue(any(name.startswith("paper-trader/") for name in names))
+        self.assertTrue(any(name.startswith("paper-trader/paper_trader/") for name in names))
+        self.assertTrue(any(name.startswith("paper-trader/web/") for name in names))
         self.assertIn(b"Fear and greed", script)
         self.assertIn(b"Zoom in", page)
         self.assertIn(b"quote-mood", page)
         self.assertIn(b"mood-clock", page)
         self.assertIn(b"true momentum", page)
-        self.assertIn(b"big4indicator on, candles paint all green", page)
+        self.assertIn(b"With big4indicator on, candles paint green (bull)", page)
         self.assertIn("Ready · Aim · Fire".encode("utf-8"), page)
         self.assertIn(b"Desk is working.", script)
         self.assertIn(b'id="signal-strip"', page)
