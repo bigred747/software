@@ -203,7 +203,12 @@ def view_journal(journal: Journal) -> dict:
     payload = present(result, journal.symbol, len(bars), journal.params, journal.cursor)
     payload["quote"] = "market"
     payload["working"] = [dict(item) for item in journal.working]
+    # VERY HARD LOCK — journal views are paper-only forever.
     payload["live"] = False
+    payload["paper"] = True
+    payload["mode"] = "paper"
+    payload["live_trading"] = False
+    payload["live_locked"] = True
     settled = closed_bars(bars, journal.symbol)
     payload["signal_bar"] = settled[-1].date if settled else None
     if len(settled) < len(bars) and len(settled) > journal.params.slow + 1:
