@@ -362,12 +362,17 @@ def set_market_data(enabled: bool, path: Path | None = None) -> dict[str, Any]:
 
 
 def set_live_trading(enabled: bool, *, confirmed: bool = False, path: Path | None = None) -> dict[str, Any]:
-    """Live Trading stays locked off. Enabling is refused; only disarm is allowed."""
-    del confirmed  # kept for API shape; ON is never allowed
+    """Live cannot arm through this endpoint alone.
+
+    Sovereign arming requires ALLOW_LIVE_TRADING=true, Green Signals, Schwab OAuth,
+    and POST /api/system/arm-live with phrase ARM LIVE DESK + session token.
+    """
+    del confirmed
     if enabled:
         raise ValueError(
-            "Live Trading is locked. This desk stays paper only. No broker orders. "
-            "Use your broker's own app for real money."
+            "Live Trading is locked from this switch. Set ALLOW_LIVE_TRADING=true, "
+            "unlock paper, confirm all Green Signals, then POST /api/system/arm-live "
+            "with phrase 'ARM LIVE DESK' and a local session token."
         )
     store = load_store(path)
     store["live_trading"] = False

@@ -1,17 +1,27 @@
-# Paper Trader — institutional paper OMS invariants
+# Paper Trader — institutional paper OMS + sovereign operator invariants
 
 These rules are binding for every future edit. Violating them is a regression.
 
-## Live refusal (never weaken)
+## Sovereign execution (Phase 6)
 
-- `paper_trader/schwab_auth.py` `set_live_trading(True)` MUST raise and keep `live_trading=False`.
-- `paper_trader/server.py` `mode_guard("live")` MUST raise. Only `mode == "paper"` is accepted.
-- `force_paper_payload` MUST stamp every desk view as paper-only (`live_trading=False`, `live_locked=True`).
-- No broker order WebSocket. No path may place real broker orders from this desk.
+- Boot / crash recovery default is always `LOCKED` (zero paper or live orders leave the OMS until unlock).
+- Modes: `LOCKED` | `PAPER_ACTIVE` | `LIVE_ARMED`. Only `ExecutionControl` may change mode.
+- `LIVE_ARMED` requires all of: `ALLOW_LIVE_TRADING=true`, valid Schwab OAuth, all 6 Green Signals GREEN, exact phrase `ARM LIVE DESK`, and a valid local session token. Legacy `/api/paper/mode` live and `set_live_trading(True)` must refuse and point operators at `/api/system/arm-live`.
+- Any RED critical Green Signal, RiskGate trip, kill-switch, or process restart disarms to `LOCKED`.
+- Authority: `MANUAL_ONLY` (no auto transmit) | `SEMI_AUTO` (1-click / confirmed Yes; preserve `strat.acted` non-burn) | `FULL_AUTO` (RiskGate-bounded auto) with instant kill-switch.
+- `POST /api/system/kill-switch` cancels working orders, optional flatten, drops to `LOCKED`.
+- Live broker path is `SchwabAdapter` only: same OMS interface as `MatchingSimulator`, `client_order_id` idempotency, limit / stop / stop-limit only (never unbounded market), partial-fill reconcile, position sync on `RECOVERING → READY`. Dry-run unless `LIVE_ARMED`.
+
+## Live refusal defaults (never weaken without ceremony)
+
+- Without the full LIVE arming ceremony the desk stays paper / locked.
+- `force_paper_payload` reflects `ExecutionControl` (not a hard-coded eternal refuse once properly armed).
+- No unbounded market orders to the broker. Secrets only from env / OS keyring; redact tokens from logs.
 
 ## OMS / EventLog
 
 - Append-only `EventLog` (`event_log.jsonl`) is the recovery source of truth.
+- Every event is chained: `prev_hash` → `entry_hash` (SHA-256). Tamper on `RECOVERING` boot raises and keeps the desk `LOCKED`.
 - Cold start boots `RECOVERING`, replays the log, then `READY`. Never invent flat when open orders/positions exist.
 - Orders use unique `client_order_id`. Duplicate NEW with the same id is rejected; never re-POST NEW without a new id.
 - States: `PENDING_NEW` → `OPEN` → `PARTIALLY_FILLED` → `FILLED` | `REJECTED` | `CANCEL_*` | `UNKNOWN` → `RECONCILE`.
@@ -25,9 +35,27 @@ These rules are binding for every future edit. Violating them is a regression.
 
 ## RiskGate & sizing
 
-- Every order intent passes `RiskGate` before OMS entry (peak DD, day loss, concentration, vol spike, stale quote, spread/slip caps, API error rate, max open orders, live-attempt refuse).
+- Every order intent passes `RiskGate` before OMS entry (peak DD, day loss, concentration, vol spike, stale quote, spread/slip caps, API error rate, max open orders, live-attempt refuse unless LIVE_ARMED).
 - Default sizing is ATR vol-normalized: `q = min(0.01*E/(2.5*ATR14), W_max*E/P)` with fees/slip — not all-cash.
 - Edge 7/7 is a candidate generator only; `SHOCK` regime blocks new entries.
+
+## Green Signals (fail-closed)
+
+- Expose `/api/system/green-signals` and the UI readiness banner.
+- Six lights: Data Feed Integrity; OMS & EventLog Sync; RiskGate & Breakers; Model & Process Drift; Security & Lock Posture; Master Composite.
+- Master RED blocks new entries and disarms `FULL_AUTO` / `LIVE_ARMED`.
+
+## Monthly ML (Champion / Challenger)
+
+- `ml_pipeline/` only — isolated from live capital.
+- Process learning calibrates slippage from `event_log.jsonl`.
+- Purged / embargoed walk-forward for TREND/RANGE/SHOCK + edge weights (`backtest.py` helpers).
+- Challengers are `challenger_v{timestamp}.pkl` with SHA-256. Auto-promote to `champion.pkl` only if OOS Calmar beats champion, MaxDD ≤ baseline, ReplayHarness A–F pass, and SHA verifies. Never heal a corrupt SHA to promote. Else quarantine and keep champion.
+
+## Local API & UI security
+
+- Bind strictly to `127.0.0.1`. Mutating endpoints require rotating session bearer + CSRF (`X-Paper-Session`, `X-Paper-CSRF`): `/trade`, `/ticket`, unlock/arm/authority/kill-switch/retrain, etc.
+- Strict JSON schema for bodies; sanitize UI text against XSS. `PAPER_TRADER_TEST_HARNESS=1` may unlock paper + bypass session for unit tests only.
 
 ## Quotes & UI
 
@@ -36,4 +64,5 @@ These rules are binding for every future edit. Violating them is a regression.
 
 ## Verification
 
-- `tests/replay_harness.py` / `tests/test_replay_harness.py` Suites A–F must stay green before strategy changes.
+- ReplayHarness Suites A–I in `tests/test_replay_harness.py` must stay green before strategy / lock / ML / security changes.
+- Package releases as `paper-trader/trading_bot_upgraded.zip`.

@@ -179,7 +179,115 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.11.0";
+const VERSION = "1.12.0";
+const SESSION_KEY = "paperTraderSessionV1";
+let deskSession = { bearer: "", csrf: "", expires_at: 0 };
+
+function loadDeskSession() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "{}");
+    if (raw && typeof raw.bearer === "string" && typeof raw.csrf === "string") {
+      deskSession = {
+        bearer: raw.bearer,
+        csrf: raw.csrf,
+        expires_at: Number(raw.expires_at) || 0,
+      };
+    }
+  } catch (error) {
+    deskSession = { bearer: "", csrf: "", expires_at: 0 };
+  }
+}
+
+function saveDeskSession(tokens) {
+  deskSession = {
+    bearer: String(tokens.bearer || ""),
+    csrf: String(tokens.csrf || ""),
+    expires_at: Number(tokens.expires_at) || 0,
+  };
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+      bearer: deskSession.bearer,
+      csrf: deskSession.csrf,
+      expires_at: deskSession.expires_at,
+    }));
+  } catch (error) {
+    /* memory only */
+  }
+}
+
+function escapeText(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+async function ensureDeskSession(forceRotate) {
+  if (state.offline) return deskSession;
+  const stale = !deskSession.bearer || !deskSession.csrf || (deskSession.expires_at && Date.now() / 1000 > deskSession.expires_at - 120);
+  if (!forceRotate && !stale) return deskSession;
+  const path = forceRotate || stale ? "/api/system/session?rotate=1" : "/api/system/session";
+  const tokens = await getJSON(path);
+  saveDeskSession(tokens);
+  return deskSession;
+}
+
+function sessionHeaders() {
+  const headers = { "Content-Type": "application/json" };
+  if (deskSession.bearer) headers["X-Paper-Session"] = deskSession.bearer;
+  if (deskSession.csrf) headers["X-Paper-CSRF"] = deskSession.csrf;
+  return headers;
+}
+
+function paintGreenBanner(report) {
+  const pills = $("green-pills");
+  const master = $("green-master");
+  const lockBadge = $("desk-lock-badge");
+  const authBadge = $("authority-badge");
+  const authSelect = $("authority-select");
+  if (!pills || !report) return;
+  const signals = Array.isArray(report.signals) ? report.signals : [];
+  pills.innerHTML = signals.map((row) => {
+    const level = escapeText(row.level || "RED");
+    const name = escapeText(row.name || "");
+    const detail = escapeText(row.detail || "");
+    return '<li class="green-pill ' + level + '" title="' + detail + '">' + name + "</li>";
+  }).join("");
+  if (master) {
+    const go = report.master === "GREEN" || report.all_green;
+    master.textContent = go ? (report.master_label || "ALL SYSTEMS GO") : (report.master_label || "FAIL CLOSED");
+    master.classList.toggle("go", !!go);
+  }
+  const mode = String(report.mode || "LOCKED");
+  const authority = String(report.authority || "MANUAL_ONLY");
+  if (lockBadge) {
+    lockBadge.textContent = mode;
+    lockBadge.className = "lock-badge " + (mode === "LIVE_ARMED" ? "live" : mode === "PAPER_ACTIVE" ? "paper" : "locked");
+  }
+  if (authBadge) authBadge.textContent = authority;
+  if (authSelect && authSelect.value !== authority) authSelect.value = authority;
+}
+
+async function refreshGreenSignals() {
+  if (state.offline) return null;
+  try {
+    await ensureDeskSession(false);
+    const report = await getJSON("/api/system/green-signals");
+    paintGreenBanner(report);
+    return report;
+  } catch (error) {
+    paintGreenBanner({
+      signals: [],
+      master: "RED",
+      master_label: "TELEMETRY DOWN",
+      mode: "LOCKED",
+      authority: "MANUAL_ONLY",
+    });
+    return null;
+  }
+}
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -2004,10 +2112,16 @@ async function boot() {
   if (help) help.hidden = true;
   deskLine("Starting the desk…");
   restoreStudies();
+  loadDeskSession();
   state.offline = !(await probeDesk());
   if (state.offline) {
     await bootOffline();
     return;
+  }
+  try {
+    await ensureDeskSession(true);
+  } catch (error) {
+    /* greens will show telemetry down */
   }
   restoreType();
   // Online desk used to skip the catalog — Squeeze / Desk Pool "All stocks" then scanned an empty list.
@@ -2020,12 +2134,14 @@ async function boot() {
   await loadMarket(paper.symbol);
   render(paper);
   await loadSignals();
+  await refreshGreenSignals();
   deskLine("Desk is working.");
   refreshOutlook().catch(() => {});
   refreshIndexTape().catch(() => {});
   // Stagger heavy Tools scanners so the chart quote and tape stay snappy on open.
   setTimeout(() => runCycleDesk().catch(() => {}), 900);
   setTimeout(() => runForecast().catch(() => {}), 2200);
+  setInterval(() => refreshGreenSignals().catch(() => {}), 5000);
   if (paper.paper === true) {
     state.auto = true;
     render(paper);
@@ -2291,11 +2407,25 @@ async function loadSignals() {
 }
 
 async function postJSON(url, body) {
-  return getJSON(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  await ensureDeskSession(false);
+  try {
+    return await getJSON(url, {
+      method: "POST",
+      headers: sessionHeaders(),
+      body: JSON.stringify(body || {}),
+    });
+  } catch (error) {
+    const msg = String((error && error.message) || error || "");
+    if (/session|CSRF|401|Unauthorized/i.test(msg)) {
+      await ensureDeskSession(true);
+      return getJSON(url, {
+        method: "POST",
+        headers: sessionHeaders(),
+        body: JSON.stringify(body || {}),
+      });
+    }
+    throw error;
+  }
 }
 
 function paintZoom(count) {
@@ -14525,6 +14655,65 @@ if ($("lean-stop")) $("lean-stop").addEventListener("click", () => {
 
 const buildTag = $("build-tag");
 if (buildTag) buildTag.textContent = VERSION;
+
+if ($("unlock-paper")) {
+  $("unlock-paper").addEventListener("click", async () => {
+    const phrase = window.prompt("Type UNLOCK PAPER DESK to unlock paper trading:", "UNLOCK PAPER DESK");
+    if (!phrase) return;
+    try {
+      await postJSON("/api/system/unlock", { phrase: phrase.trim() });
+      await refreshGreenSignals();
+      deskLine("Paper desk unlocked (PAPER_ACTIVE).");
+    } catch (error) {
+      deskLine(String((error && error.message) || error));
+    }
+  });
+}
+if ($("arm-live")) {
+  $("arm-live").addEventListener("click", async () => {
+    const phrase = window.prompt(
+      "Arm LIVE only after ALLOW_LIVE_TRADING=true, Schwab OAuth, and all Green Signals. Type ARM LIVE DESK:",
+      ""
+    );
+    if (!phrase) return;
+    try {
+      await postJSON("/api/system/arm-live", { phrase: phrase.trim() });
+      await refreshGreenSignals();
+      deskLine("LIVE_ARMED — broker adapter may transmit limit/stop-limit only.");
+    } catch (error) {
+      deskLine(String((error && error.message) || error));
+    }
+  });
+}
+if ($("authority-select")) {
+  $("authority-select").addEventListener("change", async (event) => {
+    const authority = event.target.value;
+    try {
+      await postJSON("/api/system/authority", { authority });
+      await refreshGreenSignals();
+      deskLine("Authority set to " + authority + ".");
+    } catch (error) {
+      deskLine(String((error && error.message) || error));
+      refreshGreenSignals().catch(() => {});
+    }
+  });
+}
+if ($("kill-switch")) {
+  $("kill-switch").addEventListener("click", async () => {
+    const flatten = window.confirm("Emergency KILL. OK = cancel working + flatten; Cancel = cancel working + freeze (stay LOCKED).");
+    try {
+      await postJSON("/api/system/kill-switch", {
+        phrase: "KILL SWITCH",
+        flatten: !!flatten,
+        reason: "ui_kill",
+      });
+      await refreshGreenSignals();
+      deskLine("Kill-switch tripped — desk LOCKED.");
+    } catch (error) {
+      deskLine(String((error && error.message) || error));
+    }
+  });
+}
 
 window.addEventListener("resize", () => {
   if (state.market && state.paper) {

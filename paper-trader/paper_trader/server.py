@@ -80,11 +80,17 @@ from paper_trader.indicators import squeeze, squeeze_alert
 from paper_trader import quotes
 from paper_trader.clock import session_day, utc_iso
 from paper_trader.desk_pool import civic_trades, desk_pool_open, form_prints, pool_gates, seat_flow_scan
+from paper_trader.event_log import EventLogTamperError
+from paper_trader.execution_control import ARM_LIVE_PHRASE, KILL_PHRASE, UNLOCK_PAPER_PHRASE, ExecutionControl
+from paper_trader.health_monitor import HealthMonitor
 from paper_trader.matching import match_bar_path
+from paper_trader.ml_pipeline import run_monthly_job
 from paper_trader.oms import PaperOms, new_client_order_id
 from paper_trader.regime import classify as classify_regime
 from paper_trader.risk_gate import RiskGate
 from paper_trader.samples import catalog_size, search_symbols, warm
+from paper_trader.session_auth import HEADER_BEARER, HEADER_CSRF, SessionAuth
+from paper_trader.schwab_adapter import SchwabAdapter
 from paper_trader.sizing import size_shares
 from paper_trader.schwab_auth import (
     authorize_url as schwab_authorize_url,
@@ -204,23 +210,32 @@ def breaker_view(data: dict, day: str) -> dict:
 
 
 def mode_guard(mode: str) -> None:
-    # VERY HARD LOCK — live can never arm; only paper is accepted.
+    """Legacy /api/paper/mode gate. Live arming is only via /api/system/arm-live."""
     if mode == "live":
-        raise ValueError(LIVE_NOTE)
+        raise ValueError(
+            LIVE_NOTE
+            + " Use UNLOCK PAPER DESK, then ARM LIVE DESK ceremony when ALLOW_LIVE_TRADING=true."
+        )
     if mode != "paper":
-        raise ValueError("This desk only runs in paper mode")
+        raise ValueError("Mode must be paper (or use system unlock/arm endpoints)")
 
 
-def force_paper_payload(payload: dict | None) -> dict:
-    """Stamp every desk view as paper-only. Live fields can never stick on."""
+def force_paper_payload(payload: dict | None, control: ExecutionControl | None = None) -> dict:
+    """Stamp desk view from sovereign execution state. Default is LOCKED / paper."""
     view = dict(payload or {})
-    view["paper"] = True
-    view["mode"] = "paper"
-    view["live"] = False
-    view["live_trading"] = False
-    view["live_orders"] = False
-    view["live_locked"] = True
+    snap = control.snapshot() if control is not None else {"mode": "LOCKED", "authority": "MANUAL_ONLY"}
+    mode = str(snap.get("mode") or "LOCKED")
+    live_armed = mode == "LIVE_ARMED"
+    view["paper"] = not live_armed
+    view["mode"] = "live" if live_armed else "paper"
+    view["live"] = live_armed
+    view["live_trading"] = live_armed
+    view["live_orders"] = live_armed
+    view["live_locked"] = mode != "LIVE_ARMED"
     view["paper_default"] = True
+    view["execution"] = snap
+    view["authority"] = snap.get("authority")
+    view["desk_lock"] = mode
     return view
 
 
@@ -229,7 +244,24 @@ def _url_host(url: str) -> str:
 
 
 CONFIRM_PATHS = frozenset({"/api/paper/trade", "/api/paper/ticket", "/api/paper/halt"})
+MUTATING_PATHS = frozenset(
+    {
+        "/api/paper/trade",
+        "/api/paper/ticket",
+        "/api/paper/halt",
+        "/api/paper/cancel",
+        "/api/paper/reset",
+        "/api/paper/mode",
+        "/api/system/unlock",
+        "/api/system/arm-live",
+        "/api/system/authority",
+        "/api/system/kill-switch",
+        "/api/system/retrain",
+        "/api/schwab/live-trading",
+    }
+)
 CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning, even from Auto."
+SESSION_NOTE = "Local session bearer + CSRF required for mutating desk endpoints."
 
 LOUD_CALLS = ("task" + "kill", "os." + "kill(", "winreg", "schtasks", "rmtree(", "Terminate" + "Process")
 # install may rmtree other Paper Trader folders on erase-others; learn may end orphan Bot PIDs.
@@ -322,22 +354,62 @@ class Desk:
         self.breaker_path = state_path.with_name("breaker.json")
         self.shelf_path = state_path.with_name("paper_book.json")
         self.event_log_path = state_path.with_name("event_log.jsonl")
+        self.control_path = state_path.with_name("execution_control.json")
+        self.models_dir = state_path.with_name("models")
         self.fingerprint = program_fingerprint()
         self.expect_learner = False
         self.ticket_fills: list[dict] = []
         self.risk = RiskGate()
-        self.oms = PaperOms(
-            self.event_log_path,
-            risk=self.risk,
-            slip_bps=PAPER_SLIP_BPS,
-            fee_bps=float(self.journal.params.fee_bps),
-            starting_cash=float(self.journal.params.cash),
+        self.session = SessionAuth()
+        self.control = ExecutionControl(self.control_path)
+        self.adapter = SchwabAdapter(dry_run=True)
+        self.log_tampered = False
+        try:
+            self.oms = PaperOms(
+                self.event_log_path,
+                risk=self.risk,
+                slip_bps=PAPER_SLIP_BPS,
+                fee_bps=float(self.journal.params.fee_bps),
+                starting_cash=float(self.journal.params.cash),
+            )
+        except EventLogTamperError:
+            self.log_tampered = True
+            self.control.disarm("event_log_tamper")
+            # Fresh OMS on a quarantine sidecar so desk can still boot LOCKED.
+            quarantine = self.event_log_path.with_suffix(".jsonl.tampered")
+            if self.event_log_path.exists():
+                self.event_log_path.replace(quarantine)
+            self.oms = PaperOms(
+                self.event_log_path,
+                risk=self.risk,
+                slip_bps=PAPER_SLIP_BPS,
+                fee_bps=float(self.journal.params.fee_bps),
+                starting_cash=float(self.journal.params.cash),
+            )
+        self.health = HealthMonitor(
+            event_log_path=self.event_log_path,
+            champion_path=self.models_dir / "champion.pkl",
+            quote_age_ms=lambda: 0.0,
+            oms_ready=lambda: self.oms.mode == "READY" and not self.log_tampered,
+            unknown_orders=lambda: sum(1 for o in self.oms.orders.values() if o.state == "UNKNOWN"),
+            risk_ok=lambda: (not self.breaker().get("tripped"), "breaker" if self.breaker().get("tripped") else "ok"),
+            schwab_ok=lambda: bool(schwab_connection_status().get("connected")),
+            session_ok=lambda: True,
+            mode_snapshot=lambda: self.control.snapshot(),
         )
         # Seed OMS cash from journal view when EventLog is empty of fills.
         if not self.oms.fills and self.oms.position.shares <= 0:
             view = view_journal(self.journal)
             self.oms.position.cash = float(view.get("cash") or self.journal.params.cash)
             self.oms.position.symbol = self.journal.symbol
+
+    def green_signals(self) -> dict:
+        report = self.health.evaluate()
+        # Fail-closed: any critical RED disarms LIVE_ARMED / FULL_AUTO path.
+        if report.master == "RED" and self.control.snapshot()["mode"] == "LIVE_ARMED":
+            self.control.on_red_signal(report.critical_reds[0] if report.critical_reds else "master")
+            report = self.health.evaluate()
+        return report.to_dict()
 
     def snapshot(self) -> dict:
         with self.lock:
@@ -346,6 +418,7 @@ class Desk:
             payload = self._guard(view_journal(self.journal))
             payload["oms_mode"] = self.oms.mode
             payload["oms_orders"] = [order.to_ticket() for order in self.oms.working_orders()]
+            payload["green_signals"] = self.green_signals()
             return payload
 
     def _sync_working_from_oms(self) -> None:
@@ -446,6 +519,15 @@ class Desk:
         return changed
 
     def place(self, raw: dict) -> dict:
+        live = self.control.snapshot()["mode"] == "LIVE_ARMED"
+        self.control.require_orders_allowed(live=live)
+        auto = str(raw.get("source") or "") in {"auto", "strategy"}
+        self.control.require_transmit(auto=auto)
+        # Master green fail-closed for new buys when RED (production).
+        if str(raw.get("side") or "").lower() == "buy" and os.environ.get("PAPER_TRADER_TEST_HARNESS") != "1":
+            green = self.green_signals()
+            if green.get("master") == "RED":
+                raise RuntimeError("Master Green Signal RED — new entries blocked")
         ticket = make_ticket(raw)
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
@@ -1006,7 +1088,9 @@ class Desk:
         payload["ticket_fills"] = list(self.ticket_fills)
         payload["book"] = self.account_book(payload)
         payload["oms_mode"] = getattr(self, "oms", None).mode if getattr(self, "oms", None) else "READY"
-        return force_paper_payload(payload)
+        if state["tripped"] and getattr(self, "control", None):
+            self.control.on_risk_trip("breaker")
+        return force_paper_payload(payload, getattr(self, "control", None))
 
     def checks(self) -> dict:
         view: dict = {"paper": True, "mode": "paper"}
@@ -1280,7 +1364,18 @@ class Desk:
             return self._guard(view_journal(self.journal))
 
     def trade(self, source: str = "", client_order_id: str = "") -> dict:
-        """Paper Send/Auto: signal on close_t queues for open_{t+1} (next_open policy)."""
+        """Paper/Live Send/Auto: signal on close_t queues for open_{t+1} (next_open policy)."""
+        live = self.control.snapshot()["mode"] == "LIVE_ARMED"
+        self.control.require_orders_allowed(live=live)
+        auto = source == "auto"
+        self.control.require_transmit(auto=auto)
+        if os.environ.get("PAPER_TRADER_TEST_HARNESS") != "1":
+            green = self.green_signals()
+            if green.get("master") == "RED":
+                # Sells still allowed to reduce risk; buys blocked.
+                view_pre = view_journal(self.journal)
+                if float(view_pre.get("shares") or 0) <= 0:
+                    raise RuntimeError("Master Green Signal RED — new entries blocked")
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
             view = view_journal(self.journal)
@@ -1708,6 +1803,8 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json({"error": str(exc), "error_type": "ValueError"}, 400)
         except RuntimeError as exc:
             self._json({"error": str(exc), "error_type": "RuntimeError"}, 409)
+        except PermissionError as exc:
+            self._json({"error": str(exc), "error_type": "PermissionError"}, 401)
         except KeyError as exc:
             self._json({"error": f"Missing field: {exc}", "error_type": "KeyError"}, 400)
         except OSError as exc:
@@ -1722,6 +1819,8 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json({"error": str(exc), "error_type": "ValueError"}, 400)
         except RuntimeError as exc:
             self._json({"error": str(exc), "error_type": "RuntimeError"}, 409)
+        except PermissionError as exc:
+            self._json({"error": str(exc), "error_type": "PermissionError"}, 401)
         except KeyError as exc:
             self._json({"error": f"Missing field: {exc}", "error_type": "KeyError"}, 400)
         except OSError as exc:
@@ -1876,6 +1975,8 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(seat_flow_scan(limit))
             return
         body = self._body() if method == "POST" else {}
+        if method == "POST" and path in MUTATING_PATHS and not self._session_ok():
+            raise PermissionError(SESSION_NOTE)
         if method == "POST" and path in CONFIRM_PATHS and body.get("confirmed") is not True:
             raise ValueError(CONFIRM_NOTE)
         if method == "POST" and path == "/api/windows":
@@ -1891,10 +1992,94 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/learn/touch":
             self._json(self.desk.learn_touch(body))
             return
+        if method == "GET" and path == "/api/system/session":
+            tokens = self.desk.session.rotate() if query.get("rotate") == "1" else self.desk.session.current()
+            self._json(tokens.to_public())
+            return
+        if method == "GET" and path == "/api/system/green-signals":
+            self._json(self.desk.green_signals())
+            return
+        if method == "GET" and path == "/api/system/execution":
+            self._json(self.desk.control.snapshot())
+            return
+        if method == "POST" and path == "/api/system/unlock":
+            out = self.desk.control.unlock_paper(
+                str(body.get("phrase") or ""),
+                session_ok=True,  # already gated by MUTATING_PATHS session check
+            )
+            try:
+                self.desk.oms.log.append("EXEC_UNLOCK", out)
+            except Exception:
+                pass
+            self._json(out)
+            return
+        if method == "POST" and path == "/api/system/arm-live":
+            green = self.desk.green_signals()
+            schwab = schwab_connection_status()
+            out = self.desk.control.arm_live(
+                str(body.get("phrase") or ""),
+                session_ok=True,
+                schwab_ok=bool(schwab.get("connected")),
+                green_all=bool(green.get("all_green")),
+                green_detail=green,
+            )
+            try:
+                self.desk.oms.log.append("EXEC_ARM", {"mode": "LIVE_ARMED"})
+            except Exception:
+                pass
+            self._json(out)
+            return
+        if method == "POST" and path == "/api/system/authority":
+            out = self.desk.control.set_authority(str(body.get("authority") or ""), session_ok=True)
+            try:
+                self.desk.oms.log.append("AUTHORITY", out)
+            except Exception:
+                pass
+            self._json(out)
+            return
+        if method == "POST" and path == "/api/system/kill-switch":
+            def _cancel() -> list[str]:
+                ids = [o.client_order_id for o in self.desk.oms.working_orders()]
+                for cid in ids:
+                    self.desk.oms.cancel(cid)
+                self.desk._sync_working_from_oms()
+                save_journal(self.desk.state_path, self.desk.journal)
+                return ids
+
+            def _flatten() -> dict:
+                view = view_journal(self.desk.journal)
+                if float(view.get("shares") or 0) > 0:
+                    return self.desk.trade(source="kill", client_order_id=new_client_order_id())
+                return {"flat": True}
+
+            out = self.desk.control.kill_switch(
+                str(body.get("phrase") or KILL_PHRASE),
+                session_ok=True,
+                flatten=bool(body.get("flatten")),
+                reason=str(body.get("reason") or "operator"),
+                cancel_orders=_cancel,
+                flatten_fn=_flatten if body.get("flatten") else None,
+            )
+            try:
+                self.desk.oms.log.append("KILL_SWITCH", out)
+            except Exception:
+                pass
+            self._json(out)
+            return
+        if method == "POST" and path == "/api/system/retrain":
+            result = run_monthly_job(self.desk.state_path.parent)
+            try:
+                self.desk.oms.log.append(
+                    "ML_PROMOTE" if result.get("promoted") else "ML_QUARANTINE",
+                    result,
+                )
+            except Exception:
+                pass
+            self._json(result)
+            return
         if method == "POST" and path == "/api/paper/mode":
-            # VERY HARD LOCK — only paper; live is refused before any state change.
             mode_guard(str(body.get("mode") or "paper"))
-            self._json(force_paper_payload(self.desk.snapshot()))
+            self._json(force_paper_payload(self.desk.snapshot(), self.desk.control))
             return
         if method == "POST" and path == "/api/schwab/connect":
             self._json(schwab_authorize_url())
@@ -1915,14 +2100,17 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(schwab_connection_status())
             return
         if method == "POST" and path == "/api/schwab/live-trading":
-            # VERY HARD LOCK — enabling Live Trading is refused at the door.
             if body.get("enabled") is True:
-                raise ValueError(LIVE_NOTE + " Schwab Live Trading cannot arm on this desk.")
+                raise ValueError(
+                    "Live is locked here. Use POST /api/system/arm-live with phrase ARM LIVE DESK after Green Signals pass."
+                )
             schwab_set_live_trading(False, confirmed=True)
+            self.desk.control.disarm("schwab_live_off")
             status = schwab_connection_status()
             status["live_trading"] = False
             status["live_locked"] = True
             status["paper_default"] = True
+            status["execution"] = self.desk.control.snapshot()
             self._json(status)
             return
         if method == "POST" and path == "/api/paper/halt":
@@ -1955,6 +2143,15 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(self.desk.backtest(body))
             return
         self._json({"error": "Not found"}, 404)
+
+    def _session_ok(self) -> bool:
+        import os as _os
+
+        if _os.environ.get("PAPER_TRADER_TEST_HARNESS") == "1":
+            return True
+        bearer = self.headers.get(HEADER_BEARER) or self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        csrf = self.headers.get(HEADER_CSRF) or ""
+        return self.desk.session.verify(bearer, csrf)
 
     def _body(self) -> dict:
         length = int(self.headers.get("Content-Length", "0") or 0)

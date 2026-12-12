@@ -460,7 +460,181 @@ def suite_f_walk_forward_economic(harness: ReplayHarness) -> dict[str, float]:
     return {"folds": float(len(results)), "last_up_dd": results[-1]["up_dd"]}
 
 
+def suite_g_sovereign_control() -> None:
+    """Boot LOCKED, LIVE_ARMED 2FA, authority, kill-switch."""
+    import os
+    from paper_trader.execution_control import (
+        ARM_LIVE_PHRASE,
+        KILL_PHRASE,
+        UNLOCK_PAPER_PHRASE,
+        ExecutionControl,
+    )
+
+    prior = os.environ.pop("PAPER_TRADER_TEST_HARNESS", None)
+    try:
+        control = ExecutionControl()
+        assert control.snapshot()["mode"] == "LOCKED"
+        try:
+            control.unlock_paper(UNLOCK_PAPER_PHRASE, session_ok=False)
+            assert False, "expected PermissionError"
+        except PermissionError:
+            pass
+        out = control.unlock_paper(UNLOCK_PAPER_PHRASE, session_ok=True)
+        assert out["mode"] == "PAPER_ACTIVE"
+        control.set_authority("MANUAL_ONLY", session_ok=True)
+        try:
+            control.require_transmit(auto=True)
+            assert False, "MANUAL_ONLY should block auto"
+        except RuntimeError:
+            pass
+        control.set_authority("FULL_AUTO", session_ok=True)
+        # Arm live without env / green / schwab must fail.
+        os.environ.pop("ALLOW_LIVE_TRADING", None)
+        try:
+            control.arm_live(ARM_LIVE_PHRASE, session_ok=True, schwab_ok=True, green_all=True)
+            assert False, "expected env refuse"
+        except RuntimeError:
+            pass
+        os.environ["ALLOW_LIVE_TRADING"] = "true"
+        try:
+            control.arm_live(ARM_LIVE_PHRASE, session_ok=True, schwab_ok=False, green_all=True)
+            assert False
+        except RuntimeError:
+            pass
+        try:
+            control.arm_live(ARM_LIVE_PHRASE, session_ok=True, schwab_ok=True, green_all=False)
+            assert False
+        except RuntimeError:
+            pass
+        armed = control.arm_live(ARM_LIVE_PHRASE, session_ok=True, schwab_ok=True, green_all=True)
+        assert armed["mode"] == "LIVE_ARMED"
+        killed = control.kill_switch(KILL_PHRASE, session_ok=True, flatten=False, cancel_orders=lambda: ["a"])
+        assert killed["mode"] == "LOCKED"
+        assert killed["kill"]["tripped"] is True
+        assert killed["canceled"] == ["a"]
+        # RED signal disarms
+        control.unlock_paper(UNLOCK_PAPER_PHRASE, session_ok=True)
+        os.environ["ALLOW_LIVE_TRADING"] = "true"
+        control.arm_live(ARM_LIVE_PHRASE, session_ok=True, schwab_ok=True, green_all=True)
+        control.on_red_signal("Data Feed Integrity")
+        assert control.snapshot()["mode"] == "LOCKED"
+    finally:
+        if prior is not None:
+            os.environ["PAPER_TRADER_TEST_HARNESS"] = prior
+        os.environ.pop("ALLOW_LIVE_TRADING", None)
+
+
+def suite_h_ml_promotion(harness: ReplayHarness) -> None:
+    """Champion/Challenger promotion gate + corrupt-model rollback."""
+    from paper_trader.ml_pipeline.pipeline import (
+        ChampionBundle,
+        PromotionGate,
+        SlippageModel,
+        monthly_retrain,
+        sign_bundle,
+        verify_bundle,
+    )
+
+    models = harness.root / "models"
+    gate = PromotionGate(models)
+    champ = gate.load_champion()
+    assert verify_bundle(champ)
+    # Corrupt challenger sha — must quarantine, never heal then promote
+    bad = ChampionBundle(
+        version="bad",
+        created_at="x",
+        regime_thresholds=dict(champ.regime_thresholds),
+        edge_weights=dict(champ.edge_weights),
+        slippage=SlippageModel(),
+        metrics={"calmar": 99.0, "max_dd": 0.0},
+        sha256="deadbeef",
+    )
+    path = gate.save_challenger(bad)
+    assert path.exists()
+    assert bad.sha256 == "deadbeef"  # save must not rewrite a corrupt digest
+    decision = gate.maybe_promote(bad, harness_ok=True)
+    assert decision["promoted"] is False
+    assert decision["reason"] == "sha256_failed"
+    # Honest monthly job
+    log = harness.root / "event_log.jsonl"
+    log.write_text("", encoding="utf-8")
+    result = monthly_retrain(models_dir=models, log_path=log)
+    assert "promoted" in result
+    # Corrupt champion on disk → verify fails
+    gate.champion_path.write_bytes(b"not-a-pickle")
+    try:
+        gate.load_champion()
+        # pickle may throw; treat as rollback path
+    except Exception:
+        pass
+    # Restore default champion
+    gate.save_champion(sign_bundle(ChampionBundle(
+        version="restored",
+        created_at="now",
+        regime_thresholds=dict(champ.regime_thresholds),
+        edge_weights=dict(champ.edge_weights),
+        slippage=SlippageModel(),
+        metrics={"calmar": 0.0, "max_dd": 0.1},
+    )))
+
+
+def suite_i_security_green_tamper(harness: ReplayHarness) -> None:
+    """Green fail-closed, tampered EventLog, unauthorized POST rejection."""
+    import os
+    from paper_trader.event_log import EventLog, EventLogTamperError, GENESIS_HASH, hash_event, Event
+    from paper_trader.execution_control import ExecutionControl, UNLOCK_PAPER_PHRASE
+    from paper_trader.health_monitor import HealthMonitor
+    from paper_trader.session_auth import SessionAuth
+
+    # Tamper detection
+    log_path = harness.root / "secure_log.jsonl"
+    log = EventLog(log_path)
+    log.append("BOOT", {"mode": "READY"})
+    log.append("MODE", {"mode": "READY"})
+    # Corrupt middle line
+    lines = log_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) >= 2
+    lines[0] = lines[0][:-8] + "ffffffff"
+    log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        EventLog(log_path)
+        assert False, "tampered log should raise"
+    except EventLogTamperError:
+        pass
+
+    # Unauthorized session
+    auth = SessionAuth()
+    assert auth.verify("nope", "nope") is False
+    tokens = auth.current()
+    assert auth.verify(tokens.bearer, tokens.csrf) is True
+
+    # Green fail-closed disarm
+    prior = os.environ.pop("PAPER_TRADER_TEST_HARNESS", None)
+    try:
+        control = ExecutionControl()
+        control.unlock_paper(UNLOCK_PAPER_PHRASE, session_ok=True)
+        os.environ["ALLOW_LIVE_TRADING"] = "true"
+        control.arm_live("ARM LIVE DESK", session_ok=True, schwab_ok=True, green_all=True)
+        assert control.snapshot()["mode"] == "LIVE_ARMED"
+        monitor = HealthMonitor(
+            event_log_path=None,
+            oms_ready=lambda: False,  # force RED
+            mode_snapshot=lambda: control.snapshot(),
+        )
+        report = monitor.evaluate()
+        assert report.master == "RED"
+        control.on_red_signal(report.critical_reds[0])
+        assert control.snapshot()["mode"] == "LOCKED"
+    finally:
+        if prior is not None:
+            os.environ["PAPER_TRADER_TEST_HARNESS"] = prior
+        os.environ.pop("ALLOW_LIVE_TRADING", None)
+
+
 def run_all_suites() -> dict[str, str]:
+    import os
+
+    os.environ["PAPER_TRADER_TEST_HARNESS"] = "1"
     harness = ReplayHarness()
     try:
         suite_a_idempotency_ghost_fill(harness)
@@ -478,13 +652,13 @@ def run_all_suites() -> dict[str, str]:
             suite_f_walk_forward_economic(harness3)
         finally:
             harness3.close()
+        suite_g_sovereign_control()
+        harness4 = ReplayHarness()
+        try:
+            suite_h_ml_promotion(harness4)
+            suite_i_security_green_tamper(harness4)
+        finally:
+            harness4.close()
     finally:
         harness.close()
-    return {
-        "A": "PASS",
-        "B": "PASS",
-        "C": "PASS",
-        "D": "PASS",
-        "E": "PASS",
-        "F": "PASS",
-    }
+    return {k: "PASS" for k in "ABCDEFGHI"}

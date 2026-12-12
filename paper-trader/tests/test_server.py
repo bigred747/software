@@ -28,6 +28,7 @@ class ServerTests(unittest.TestCase):
         from paper_trader import quotes
         from paper_trader.samples import load_symbol
 
+        os.environ["PAPER_TRADER_TEST_HARNESS"] = "1"
         self._quotes = quotes.load_bars
         quotes.load_bars = lambda symbol, refresh=False: load_symbol(symbol)
         self.folder = tempfile.TemporaryDirectory()

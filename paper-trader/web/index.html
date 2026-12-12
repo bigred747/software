@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.11.0">
+  <meta name="paper-build" content="1.12.0">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,10 +19,30 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.11.0</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.0</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
+      </div>
+    </div>
+    <div id="green-banner" class="green-banner" aria-label="System readiness">
+      <div id="green-lock-badges" class="green-lock-badges">
+        <span id="desk-lock-badge" class="lock-badge locked">LOCKED</span>
+        <span id="authority-badge" class="lock-badge">MANUAL_ONLY</span>
+      </div>
+      <ul id="green-pills" class="green-pills" aria-label="Green signals"></ul>
+      <p id="green-master" class="green-master">FAIL CLOSED</p>
+      <div class="desk-ops" aria-label="Desk operator controls">
+        <button id="unlock-paper" type="button" class="desk-ops-btn" title="Unlock paper desk">Unlock</button>
+        <button id="arm-live" type="button" class="desk-ops-btn desk-ops-warn" title="Arm live desk (2FA ceremony)">Arm Live</button>
+        <label class="desk-ops-auth" for="authority-select">Auth
+          <select id="authority-select" aria-label="Execution authority">
+            <option value="MANUAL_ONLY">Manual</option>
+            <option value="SEMI_AUTO">Semi</option>
+            <option value="FULL_AUTO">Full</option>
+          </select>
+        </label>
+        <button id="kill-switch" type="button" class="kill-switch" title="Emergency kill-switch">KILL</button>
       </div>
     </div>
     <button id="open-tools" type="button" class="top-tools-btn" aria-pressed="false">Tools</button>

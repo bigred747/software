@@ -8,6 +8,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import os
+
+os.environ["PAPER_TRADER_TEST_HARNESS"] = "1"
+
 from paper_trader.replay_harness import (
     ReplayHarness,
     run_all_suites,
@@ -17,6 +21,9 @@ from paper_trader.replay_harness import (
     suite_d_next_open_and_bar_burn,
     suite_e_session_boundaries,
     suite_f_walk_forward_economic,
+    suite_g_sovereign_control,
+    suite_h_ml_promotion,
+    suite_i_security_green_tamper,
 )
 from paper_trader.oms import PaperOms, new_client_order_id
 from paper_trader.regime import classify
@@ -59,9 +66,26 @@ class ReplayHarnessTests(unittest.TestCase):
         finally:
             harness.close()
 
+    def test_suite_g_sovereign(self) -> None:
+        suite_g_sovereign_control()
+
+    def test_suite_h_ml(self) -> None:
+        harness = ReplayHarness()
+        try:
+            suite_h_ml_promotion(harness)
+        finally:
+            harness.close()
+
+    def test_suite_i_security(self) -> None:
+        harness = ReplayHarness()
+        try:
+            suite_i_security_green_tamper(harness)
+        finally:
+            harness.close()
+
     def test_run_all(self) -> None:
         result = run_all_suites()
-        self.assertEqual(set(result), {"A", "B", "C", "D", "E", "F"})
+        self.assertEqual(set(result), set("ABCDEFGHI"))
         self.assertTrue(all(value == "PASS" for value in result.values()))
 
     def test_atr_sizing_not_all_in(self) -> None:
