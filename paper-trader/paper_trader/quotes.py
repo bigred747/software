@@ -73,7 +73,7 @@ def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
     interval, span = _FRAMES[frame]
     yahoo = yahoo_symbol(symbol)
     raw = _request(yahoo, interval, span, refresh=refresh)
-    bars, meta = parse_chart(raw, intraday=interval not in {"1d", "1wk", "1mo"})
+    bars, meta = parse_chart(raw, intraday=interval not in {"1d", "1wk", "1mo"}, symbol=symbol)
     if frame == "4h":
         bars = aggregate_hours(bars, 4)
     elif frame == "1Q":
@@ -87,11 +87,12 @@ def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
         "as_of": meta["as_of"],
         "price": meta["price"],
         "exchange": meta["exchange"],
+        "live_price": meta.get("live_price"),
         "note": "Market quote. Paper orders stay on this device.",
     }
 
 
-def parse_chart(payload: dict, intraday: bool) -> tuple[list[Bar], dict]:
+def parse_chart(payload: dict, intraday: bool, symbol: str = "") -> tuple[list[Bar], dict]:
     chart = payload.get("chart") or {}
     rows = chart.get("result") or []
     if not rows:
@@ -134,21 +135,28 @@ def parse_chart(payload: dict, intraday: bool) -> tuple[list[Bar], dict]:
         bars.append(Bar(label, open_, high, low, close, volume))
         previous = label
     as_of, live = _latest_price(meta, stamps)
+    # Only overlay a live print onto today's *forming* bar. Never mutate a closed
+    # historical bar (that was a lookahead / history-corruption leak).
     if bars and live > 0 and not intraday:
+        from paper_trader.clock import bar_is_forming
+
         last = bars[-1]
-        bars[-1] = Bar(
-            last.date,
-            last.open,
-            max(last.high, live, last.open),
-            min(last.low, live, last.open),
-            live,
-            last.volume,
-        )
+        probe = symbol or str(meta.get("symbol") or "SPY")
+        if bar_is_forming(probe, last.date):
+            bars[-1] = Bar(
+                last.date,
+                last.open,
+                max(last.high, live, last.open),
+                min(last.low, live, last.open),
+                live,
+                last.volume,
+            )
     shown = live if live > 0 else (bars[-1].close if bars else 0.0)
     return bars, {
         "as_of": as_of,
         "price": shown,
         "exchange": str(meta.get("exchangeName") or ""),
+        "live_price": live if live > 0 else None,
     }
 
 

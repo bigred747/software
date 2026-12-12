@@ -70,7 +70,7 @@ def stamp(version: str) -> None:
     )
     replace_file(
         ROOT / "web" / "index.html",
-        r'(src="(?:live|engine|study|frames|booster|app)\.js)\?v=[^"]*"',
+        r'(src="(?:live|engine|study|frames|booster|fibs|f401k|options_desk|app)\.js)\?v=[^"]*"',
         rf'\1?v={tag}"',
     )
     replace_file(ROOT / "paper_trader" / "install.py", r'KEEP_VERSION = "[^"]*"', f'KEEP_VERSION = "{version}"')
@@ -158,6 +158,11 @@ def build_zips(version: str) -> None:
     update = [
         "web/frames.js",
         "web/app.js",
+        "web/fibs.js",
+        "web/f401k.js",
+        "web/options_desk.js",
+        "web/fibs.test.mjs",
+        "web/booster.test.mjs",
         "web/index.html",
         "web/app.css",
         "web/booster.js",
@@ -170,11 +175,14 @@ def build_zips(version: str) -> None:
         "paper_trader/cli.py",
         "paper_trader/sync.py",
         "paper_trader/desk_pool.py",
+        "paper_trader/schwab_env.py",
         "VERSION",
+        # FIBS-LAB.txt is Lab-only — never ship it in the working computer zip (keeps port 8765).
         "tools/build_phone.py",
         "tools/stamp_version.py",
         "tools/pick_upgrade_zip.py",
         "1 Allow Paper Trader.bat",
+        "1 INSTALL Paper Trader.bat",
         "2 Open Paper Trader.bat",
         "FORCE-UPGRADE.bat",
         "CHECK-SEAL.bat",
@@ -185,7 +193,18 @@ def build_zips(version: str) -> None:
         "CLOSE-THEN-EXTRACT.txt",
         "Erase-Other-Paper-Traders.bat",
         "Start-Paper-Trader.bat",
+        "Stop-Paper-Trader.bat",
+        "Stop-Fibs-Lab.bat",
+        "tools/extract_zip.py",
+        "tools/pick_upgrade_zip.py",
     ]
+    # Main desk pack must never include the Fibs Lab marker or lab starter.
+    main_strip = {
+        "paper-trader/FIBS-LAB.txt",
+        "paper-trader/Start-Fibs-Lab.bat",
+        "paper-trader/Stop-Fibs-Lab.bat",
+        "paper-trader/FIBS-LAB-README.txt",
+    }
 
     def refresh(zip_path: Path, slim: bool, base: Path | None = None) -> None:
         source = base if base and base.exists() else zip_path
@@ -193,6 +212,7 @@ def build_zips(version: str) -> None:
             raise FileNotFoundError(f"Missing zip base: {source}")
         tmp = zip_path.with_suffix(zip_path.suffix + ".tmp")
         skip = {("paper-trader/" + rel).replace("\\", "/") for rel in update}
+        skip |= main_strip
         with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zout:
             for info in zin.infolist():
                 name = info.filename.replace("\\", "/")
@@ -205,6 +225,8 @@ def build_zips(version: str) -> None:
                     continue
                 zout.writestr(info, zin.read(info.filename))
             for rel in update:
+                if ("paper-trader/" + rel).replace("\\", "/") in main_strip:
+                    continue
                 path = ROOT / rel
                 if path.exists():
                     zout.write(path, "paper-trader/" + rel)
@@ -223,6 +245,77 @@ def build_zips(version: str) -> None:
             base_slim = path
             break
     refresh(slim_zip, True, base_slim or full_zip)
+    build_fibs_lab_zip(version, full_zip)
+
+
+def build_fibs_lab_zip(version: str, full_zip: Path) -> None:
+    """Copy the full zip to a Fibs Lab download that always carries FIBS-LAB.txt."""
+    lab_zip = REPO / "Paper-Trader-Fibs-Lab.zip"
+    if not full_zip.is_file():
+        raise FileNotFoundError(full_zip)
+    tmp = lab_zip.with_suffix(".zip.tmp")
+    with zipfile.ZipFile(full_zip, "r") as zin, zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            name = info.filename.replace("\\", "/")
+            if (
+                name.endswith("FIBS-LAB.txt")
+                or name.endswith("Start-Fibs-Lab.bat")
+                or name.endswith("web/fibs.js")
+            ):
+                continue
+            zout.writestr(info, zin.read(info.filename))
+        marker = ROOT / "tools" / "fibs_lab" / "FIBS-LAB.txt"
+        if not marker.is_file():
+            marker_text = (
+                "Paper Trader Fibs Lab\n"
+                "SIDE-BY-SIDE lab desk. Port 8787. Never replaces Documents\\Paper Trader.\n"
+            )
+            zout.writestr("paper-trader/FIBS-LAB.txt", marker_text)
+        else:
+            zout.write(marker, "paper-trader/FIBS-LAB.txt")
+        for rel in ("Start-Fibs-Lab.bat", "web/fibs.js"):
+            path = ROOT / rel
+            if path.is_file():
+                zout.write(path, "paper-trader/" + rel)
+        readme = (
+            f"Paper Trader Fibs Lab {version}\n"
+            "Extract All → open paper-trader\\Start-Fibs-Lab.bat\n"
+            "Lands in Documents\\PaperTrader-Fibs-Lab (separate from your working desk).\n"
+            "Desktop shortcut: Paper Trader Fibs Lab.bat\n"
+            "Port 8787. Never overwrites Paper Trader.bat or Documents\\Paper Trader.\n"
+        )
+        zout.writestr("paper-trader/FIBS-LAB-README.txt", readme)
+    tmp.replace(lab_zip)
+    print(lab_zip.name, lab_zip.stat().st_size)
+
+
+def prune_old_slim_zips(keep: int = 2) -> None:
+    """Repo hygiene: keep only the newest N Computer slim packages (+ matching .txt notes)."""
+    slims = sorted(
+        ROOT.glob("Paper-Trader-*-slim.zip"),
+        key=lambda path: path.name,
+    )
+    # Natural version order via parse of the version segment.
+    def ver_key(path: Path) -> tuple[int, ...]:
+        name = path.name
+        mid = name.removeprefix("Paper-Trader-").removesuffix("-slim.zip")
+        try:
+            return tuple(int(part) for part in mid.split("."))
+        except ValueError:
+            return (0,)
+
+    ordered = sorted(slims, key=ver_key)
+    drop = ordered[:-keep] if keep > 0 else ordered
+    for path in drop:
+        note = path.with_suffix(".txt")
+        # Paper-Trader-1.10.74-slim.zip → sibling .txt uses same stem before .zip
+        alt_note = ROOT / (path.name.removesuffix(".zip") + ".txt")
+        path.unlink(missing_ok=True)
+        if alt_note.exists():
+            alt_note.unlink(missing_ok=True)
+        elif note.exists():
+            note.unlink(missing_ok=True)
+        print("pruned", path.name)
 
 
 def verify(version: str) -> None:
@@ -280,8 +373,10 @@ def main(argv: list[str] | None = None) -> int:
     build_phone()
     if not args.no_zip:
         build_zips(version)
+        prune_old_slim_zips(keep=2)
     verify(version)
     print("computer:", REPO / "Paper-Trader.zip")
+    print("fibs-lab:", REPO / "Paper-Trader-Fibs-Lab.zip")
     print("slim:", ROOT / f"Paper-Trader-{version}-slim.zip")
     print("iphone:", ROOT / "iphone" / "index.html")
     return 0
