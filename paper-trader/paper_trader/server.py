@@ -517,9 +517,19 @@ class Desk:
 
     @staticmethod
     def _position_source(fills: list) -> str:
-        """A logged buy means you or Auto opened it. Otherwise the history replay did."""
+        """Tag how the open long was opened: auto, ticket/manual, strategy, or replay."""
         rows = [item for item in fills if isinstance(item, dict)]
-        return "fill" if rows and rows[-1].get("side") == "buy" else "replay"
+        buys = [item for item in rows if str(item.get("side") or "").lower() == "buy"]
+        if not buys:
+            return "replay"
+        reason = str(buys[-1].get("reason") or "").strip().lower()
+        if reason == "auto":
+            return "auto"
+        if reason in ("strategy", "working order"):
+            return "strategy" if reason == "strategy" else "working"
+        if reason in ("ticket", "trade", "sell all"):
+            return "ticket"
+        return "fill"
 
     def _phone_session(self, journal, view: dict) -> dict:
         """Shape one market's paper account so the phone page can load it."""

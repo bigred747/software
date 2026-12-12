@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.10.72">
+  <meta name="paper-build" content="1.10.74">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.72</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.74</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -242,6 +242,8 @@
           <button type="button" data-open-dock="readings">big4indicator</button>
           <button type="button" data-open-dock="deskpool">Desk Pool</button>
           <button type="button" data-open-dock="leanbook">Lean Book</button>
+          <button type="button" data-open-dock="f401k">401(k)</button>
+          <button type="button" data-open-dock="optionsdesk">Options Desk</button>
           <button type="button" data-open-dock="journal">Journal</button>
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
@@ -418,6 +420,7 @@
             <button id="schwab-live" type="button" aria-pressed="false" class="locked" disabled title="LIVE Trading is hard-locked off. Paper only.">LIVE LOCKED</button>
           </div>
           <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
+          <p class="breaker-note muted tiny">Real-time quotes need signed Exchange Agreements (Non-Professional) on Schwab.com. Access tokens refresh about every 30 minutes; refresh tokens need a browser login about weekly. TICK · ADD · TRIN · VOLD paint when Market Data is on. LIVE stays HARD-LOCKED · paper only.</p>
         </div>
         <div class="breaker" id="breaker">
           <button id="halt" type="button" class="halt">Sell all · Stop buys</button>
@@ -474,6 +477,8 @@
         <button type="button" class="dock-tab" data-dock="readings">big4indicator</button>
         <button type="button" class="dock-tab" data-dock="deskpool">Desk Pool</button>
         <button type="button" class="dock-tab" data-dock="leanbook">Lean Book</button>
+        <button type="button" class="dock-tab" data-dock="f401k">401(k)</button>
+        <button type="button" class="dock-tab" data-dock="optionsdesk">Options Desk</button>
         <button type="button" class="dock-tab" data-dock="journal">Journal</button>
         <button type="button" class="dock-tab" data-dock="backtest">Backtest</button>
         <button type="button" class="dock-tab" data-dock="signals">Signals and Booster</button>
@@ -499,6 +504,8 @@
           <button type="button" data-open-dock="readings">big4indicator</button>
           <button type="button" data-open-dock="deskpool">Desk Pool</button>
           <button type="button" data-open-dock="leanbook">Lean Book</button>
+          <button type="button" data-open-dock="f401k">401(k)</button>
+          <button type="button" data-open-dock="optionsdesk">Options Desk</button>
           <button type="button" data-open-dock="journal">Journal</button>
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
@@ -855,7 +862,8 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" id="fibs-ext-none" class="quiet fibs-mini">None</button>
         </p>
         <div id="fibs-ext-toggles" class="fibs-toggles"></div>
-        <p id="fibs-note" class="muted">Press Draw Fibs — Auto scans every timeframe and the best precise entry signals BUY or SELL.</p>
+        <p id="fibs-note" class="muted">Press Draw Fibs — Auto scans every timeframe and the best precise entry signals BUY or SELL. Changing a timeframe reloads that window's Fib prices immediately.</p>
+        <p id="fibs-forecast" class="fibs-forecast wait" data-call="WAIT" aria-live="polite">Change timeframe to refresh Fib prices for this market.</p>
         <p id="fibs-banner" class="fibs-banner" aria-live="polite">Waiting for AMD…</p>
         <div class="fibs-chart-box"><canvas id="fibs-chart" width="800" height="400" aria-label="Fibonacci chart"></canvas></div>
         <section class="scorecard-panel" aria-label="Best Fib entry by timeframe">
@@ -1077,6 +1085,88 @@ AddOrder(Sell, sellFire);</textarea>
         </div>
       </div>
 
+      <div class="dock-page" data-dock-page="f401k">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Fidelity 401(k) Command</h2>
+        </div>
+        <p class="muted">Paper Tools module · growth signal board · exact whole-share tickets · 80/20 dividend ratchet · Federal &amp; Colorado tax / raise-to-401(k) optimizer · checklist. Uses closed daily bars when available. Guidance only · Live locked · not a forecast.</p>
+        <details class="f401k-config" open>
+          <summary>Configure 401(k) balance, raise, tax profile &amp; webhook</summary>
+          <div class="strat-orb-inputs">
+            <label>Balance $<input id="f401k_balance" type="number" step="1000" value="185000"></label>
+            <label>Age<input id="f401k_age" type="number" min="50" max="80" value="65"></label>
+            <label>Growth yrs<input id="f401k_years_growth" type="number" min="1" max="8" value="3"></label>
+            <label>Retire yrs<input id="f401k_years_retire" type="number" min="10" max="30" value="20"></label>
+            <label>Monthly draw $<input id="f401k_monthly_draw" type="number" step="50" value="1450"></label>
+            <label>Reinvest %<input id="f401k_reinvest_pct" type="number" min="10" max="50" step="5" value="20"></label>
+            <label>Tax year
+              <select id="f401k_tax_year"><option value="2027" selected>2027</option><option value="2026">2026</option></select>
+            </label>
+            <label>Filing
+              <select id="f401k_filing_status"><option value="Single" selected>Single</option><option value="MFJ">Married Filing Jointly</option></select>
+            </label>
+            <label>Pay periods
+              <select id="f401k_pay_periods"><option value="26" selected>26</option><option value="24">24</option><option value="52">52</option><option value="12">12</option></select>
+            </label>
+            <label>Salary $<input id="f401k_current_salary" type="number" step="1000" value="85000"></label>
+            <label>Raise %<input id="f401k_raise_pct" type="number" min="0" max="25" step="0.5" value="5"></label>
+            <label>Current 401(k) $<input id="f401k_current_401k" type="number" step="500" value="24000"></label>
+            <label>Fed withheld $<input id="f401k_current_fed_withheld" type="number" step="100" value="6200"></label>
+            <label>CO withheld $<input id="f401k_current_co_withheld" type="number" step="100" value="2200"></label>
+            <label>Refund cushion $<input id="f401k_desired_refund" type="number" step="100" value="600"></label>
+            <label>Webhook<input id="f401k_webhook_url" type="password" autocomplete="off" placeholder="Discord webhook (optional)"></label>
+          </div>
+          <div class="study-actions">
+            <button id="f401k_save" type="button">Save settings</button>
+            <button id="f401k_run" type="button" class="quiet">Run engine</button>
+            <button id="f401k_webhook_test" type="button" class="quiet">Test webhook</button>
+            <button id="f401k_ledger_csv" type="button" class="quiet">Download ledger CSV</button>
+          </div>
+        </details>
+        <p id="f401k-note" class="muted">Press Run engine after saving your profile. Paper guidance only.</p>
+        <div id="f401k-board" class="f401k-board" aria-label="Master process lights"></div>
+        <div id="f401k-metrics" class="f401k-metrics" aria-label="401k metrics"></div>
+        <h3 class="journal-check-head">Stage 1 · Growth &amp; share tickets</h3>
+        <div id="f401k-growth" class="table-wrap"></div>
+        <h3 class="journal-check-head">Stage 2 · Ever-growing rolling vaults</h3>
+        <div id="f401k-retire" class="table-wrap"></div>
+        <h3 class="journal-check-head">Raise-to-401(k) &amp; tax optimizer</h3>
+        <div id="f401k-tax" class="table-wrap"></div>
+        <h3 class="journal-check-head">Stochastic forecast</h3>
+        <div id="f401k-forecast"></div>
+        <h3 class="journal-check-head">Year-end checklist</h3>
+        <div id="f401k-check">
+          <label class="strat-switch"><input id="f401k_chk_1" type="checkbox"> Saved tool profile &amp; packages</label>
+          <label class="strat-switch"><input id="f401k_chk_2" type="checkbox"> Mounted inside Tools with live telemetry</label>
+          <label class="strat-switch"><input id="f401k_chk_3" type="checkbox"> Opened BrokerageLink / migrated legacy funds</label>
+          <label class="strat-switch"><input id="f401k_chk_4" type="checkbox"> Updated NetBenefits deferral for tax year</label>
+        </div>
+      </div>
+
+      <div class="dock-page" data-dock-page="optionsdesk">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Options Desk · MAP + SOAP</h2>
+        </div>
+        <p class="muted">Paper research only · DRY_RUN always · Live locked. Closed-bar MAP / Fisher SOAP confluence with Expected-Move strike hints for Long Call/Put, credit spreads, and butterflies. Never places broker orders. Not a forecast.</p>
+        <div class="strat-orb-inputs">
+          <label for="opt-desk-symbol">Market</label>
+          <input id="opt-desk-symbol" maxlength="16" value="SPY" autocomplete="off">
+          <button id="opt-desk-run" type="button">Scan options setup</button>
+          <button type="button" class="quiet" data-open-dock="fibs">Open Fibs</button>
+          <a class="quiet" href="https://coinmarketcap.com/" target="_blank" rel="noopener noreferrer">CoinMarketCap</a>
+        </div>
+        <p id="opt-desk-note" class="muted">Enter a liquid name (SPY · QQQ · NVDA · AAPL …) and press Scan.</p>
+        <div id="opt-desk-board" class="readings" aria-label="Options process greens"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Strategy</th><th>Signal</th><th>Strikes</th><th>Why</th></tr></thead>
+            <tbody id="opt-desk-rows"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="dock-page" data-dock-page="journal">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
@@ -1121,11 +1211,28 @@ AddOrder(Sell, sellFire);</textarea>
         </div>
         <p id="sync-code-note" class="muted tiny">Opt-in only: set PAPER_SYNC_URL + PAPER_SYNC_TOKEN in .env (computer) or paste both here (phone). Create the token in Paper Desk Sync signed into Cursor. Share / Load never leaves this device.</p>
         <div class="strat-orb-inputs">
+          <button id="book-save" type="button">Save paper book</button>
           <button id="book-share" type="button">Share paper book</button>
           <button id="book-copy" type="button" class="quiet">Copy paper book</button>
           <label class="quiet book-load">Load paper book<input id="book-file" type="file" accept="application/json,.json,text/plain" hidden></label>
         </div>
         <p id="book-share-note" class="muted"></p>
+        <h3 class="journal-check-head">Auto trades</h3>
+        <p class="muted tiny">Fills tagged Auto (Fire / Best setup / Journal Auto / followed strategy Auto). Paper only.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares</th><th>Price</th><th>Why</th><th>Result</th></tr></thead>
+            <tbody id="fills-auto-body"></tbody>
+          </table>
+        </div>
+        <h3 class="journal-check-head">Manual trades</h3>
+        <p class="muted tiny">Ticket buys/sells you confirmed by hand (plus working-order fills). Paper only.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares</th><th>Price</th><th>Why</th><th>Result</th></tr></thead>
+            <tbody id="fills-manual-body"></tbody>
+          </table>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1478,12 +1585,14 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=11072"></script>
-  <script src="engine.js?v=11072"></script>
-  <script src="study.js?v=11072"></script>
-  <script src="frames.js?v=11072"></script>
-  <script src="fibs.js?v=11072"></script>
-  <script src="booster.js?v=11072"></script>
-  <script src="app.js?v=11072"></script>
+  <script src="live.js?v=11074"></script>
+  <script src="engine.js?v=11074"></script>
+  <script src="study.js?v=11074"></script>
+  <script src="frames.js?v=11074"></script>
+  <script src="fibs.js?v=11074"></script>
+  <script src="f401k.js?v=11074"></script>
+  <script src="options_desk.js?v=11074"></script>
+  <script src="booster.js?v=11074"></script>
+  <script src="app.js?v=11074"></script>
 </body>
 </html>

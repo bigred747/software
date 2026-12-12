@@ -70,7 +70,7 @@ def stamp(version: str) -> None:
     )
     replace_file(
         ROOT / "web" / "index.html",
-        r'(src="(?:live|engine|study|frames|booster|fibs|app)\.js)\?v=[^"]*"',
+        r'(src="(?:live|engine|study|frames|booster|fibs|f401k|options_desk|app)\.js)\?v=[^"]*"',
         rf'\1?v={tag}"',
     )
     replace_file(ROOT / "paper_trader" / "install.py", r'KEEP_VERSION = "[^"]*"', f'KEEP_VERSION = "{version}"')
@@ -159,6 +159,8 @@ def build_zips(version: str) -> None:
         "web/frames.js",
         "web/app.js",
         "web/fibs.js",
+        "web/f401k.js",
+        "web/options_desk.js",
         "web/fibs.test.mjs",
         "web/index.html",
         "web/app.css",

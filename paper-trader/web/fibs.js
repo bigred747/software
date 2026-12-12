@@ -26,6 +26,7 @@
   const FIB_PREF_KEY = "paperTraderFibPrefsLab71";
   // Same 10 desk timeframes as PaperFrames — Auto pivot runs on every one.
   const FIB_FRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M", "1Q"];
+  const fibBarCache = Object.create(null); // keyed by SYMBOL|frame — never mix markets
   const fibState = {
     frame: "1D",
     on: {},
@@ -35,7 +36,27 @@
     last: null, // { bars, swing, symbol, frame }
     map: null, // last paint hit-test map
     bound: false,
+    forecast: null, // last TF price forecast { frame, levels, call, entry }
+    scan: null,
   };
+
+  function fibCacheKey(symbol, frameId) {
+    return String(symbol || "").trim().toUpperCase() + "|" + String(frameId || "1D");
+  }
+
+  function rememberFibBars(symbol, frameId, bars) {
+    if (!bars || !bars.length) return;
+    fibBarCache[fibCacheKey(symbol, frameId)] = { at: Date.now(), bars };
+  }
+
+  function cachedFibBars(symbol, frameId) {
+    const hit = fibBarCache[fibCacheKey(symbol, frameId)];
+    if (!hit || !hit.bars || !hit.bars.length) return null;
+    // Fresh enough for intraday (45s) / swing (3m) — TF changes must re-price.
+    const maxAge = /m$|h$/.test(String(frameId || "")) ? 45000 : 180000;
+    if (Date.now() - (hit.at || 0) > maxAge) return null;
+    return hit.bars;
+  }
 
   function $(id) {
     return root.document.getElementById(id);
@@ -802,21 +823,42 @@
       .join("");
   }
 
-  async function barsForFibs(symbol, frameId) {
+  async function barsForFibs(symbol, frameId, opts) {
     const frame = FIB_FRAMES.includes(frameId) ? frameId : fibState.frame || "1D";
-    const cached =
-      root.state &&
-      root.state.ef &&
-      root.state.ef.bars &&
-      Array.isArray(root.state.ef.bars[frame])
-        ? root.state.ef.bars[frame]
-        : null;
-    if (cached && cached.length >= fibMinBars(frame)) return cached;
+    const sym = String(symbol || "").trim().toUpperCase();
+    const force = !!(opts && opts.force);
+    if (!force) {
+      const own = cachedFibBars(sym, frame);
+      if (own && own.length >= fibMinBars(frame)) return own;
+      // Only reuse desk EF cache when it matches THIS symbol (never cross-market).
+      const openSym =
+        (root.state && root.state.paper && root.state.paper.symbol) ||
+        (root.state && root.state.market && root.state.market.symbol) ||
+        "";
+      const efBars =
+        root.state &&
+        root.state.ef &&
+        root.state.ef.bars &&
+        Array.isArray(root.state.ef.bars[frame])
+          ? root.state.ef.bars[frame]
+          : null;
+      if (
+        efBars &&
+        efBars.length >= fibMinBars(frame) &&
+        String(openSym).trim().toUpperCase() === sym
+      ) {
+        rememberFibBars(sym, frame, efBars);
+        return efBars;
+      }
+    }
 
     if (typeof root.fetchFrameBars === "function") {
       try {
-        const bars = await root.fetchFrameBars(symbol, frame);
-        if (bars && bars.length) return bars;
+        const bars = await root.fetchFrameBars(sym, frame);
+        if (bars && bars.length) {
+          rememberFibBars(sym, frame, bars);
+          return bars;
+        }
       } catch (error) {
         /* fall through */
       }
@@ -825,9 +867,12 @@
     if (root.state && root.state.offline && root.PaperLive && typeof root.PaperLive.frame === "function") {
       try {
         const entry =
-          (root.state.catalog || []).find((item) => item.symbol === symbol) || null;
-        const bars = await root.PaperLive.frame(symbol, entry ? entry.category : "", frame);
-        if (bars && bars.length) return bars;
+          (root.state.catalog || []).find((item) => item.symbol === sym) || null;
+        const bars = await root.PaperLive.frame(sym, entry ? entry.category : "", frame);
+        if (bars && bars.length) {
+          rememberFibBars(sym, frame, bars);
+          return bars;
+        }
       } catch (error) {
         /* fall through */
       }
@@ -835,18 +880,76 @@
 
     if (typeof root.barsForLearn === "function") {
       try {
-        const daily = (await root.barsForLearn(symbol)) || [];
+        const daily = (await root.barsForLearn(sym)) || [];
         if (!daily.length) return [];
-        if (frame === "1D") return daily;
+        if (frame === "1D") {
+          rememberFibBars(sym, frame, daily);
+          return daily;
+        }
         if (root.PaperFrames && typeof PaperFrames.barsFor === "function" && typeof PaperFrames.frameById === "function") {
           const built = PaperFrames.barsFor(daily, PaperFrames.frameById(frame));
-          if (built && built.length) return built;
+          if (built && built.length) {
+            rememberFibBars(sym, frame, built);
+            return built;
+          }
         }
       } catch (error) {
         return [];
       }
     }
     return [];
+  }
+
+  /** Price forecast strip for the active timeframe — updates every TF change. */
+  function paintFibForecast(swing, bars, frameId, localEntry) {
+    const strip = $("fibs-forecast");
+    if (!strip) return;
+    if (!swing) {
+      strip.textContent = "Change timeframe to refresh Fib prices for this market.";
+      fibState.forecast = null;
+      return;
+    }
+    const close = Number(bars && bars.length ? bars[bars.length - 1].close : swing.close) || swing.high;
+    const p382 = fibPriceAt(swing, 38.2);
+    const p50 = fibPriceAt(swing, 50);
+    const p618 = fibPriceAt(swing, 61.8);
+    const e127 = fibExtPrice(swing, TOS_FIB_EXT[0]);
+    const e162 = fibExtPrice(swing, TOS_FIB_EXT[1]);
+    const call = (localEntry && localEntry.call) || "WAIT";
+    const entry = localEntry && localEntry.entry != null ? Number(localEntry.entry) : null;
+    const fmt = (px) => (Number.isFinite(px) ? px.toFixed(px >= 100 ? 2 : 3) : "—");
+    fibState.forecast = {
+      frame: frameId,
+      close,
+      p382,
+      p50,
+      p618,
+      e127,
+      e162,
+      call,
+      entry,
+      upswing: !!swing.upswing,
+    };
+    strip.innerHTML =
+      "<strong>" +
+      String(frameId || "1D") +
+      " forecast</strong> · last " +
+      fmt(close) +
+      " · 38.2 " +
+      fmt(p382) +
+      " · 50 " +
+      fmt(p50) +
+      " · 61.8 " +
+      fmt(p618) +
+      " · 127.2+ " +
+      fmt(e127) +
+      " · 161.8+ " +
+      fmt(e162) +
+      (entry != null ? " · " + call + " @ " + fmt(entry) : " · " + call) +
+      " · paper only";
+    strip.dataset.call = call;
+    strip.className =
+      "fibs-forecast" + (call === "BUY" ? " buy" : call === "SELL" ? " sell" : " wait");
   }
 
   function ensureFibFrameButtons() {
@@ -901,12 +1004,14 @@
       if (note) note.textContent = "Reading " + symbol + " · " + frame + "…";
       if (banner) banner.textContent = "Loading " + symbol + " · " + frame + "…";
     }
-    const bars = await barsForFibs(symbol, frame);
+    // Always force a fresh read when the user changes TF so prices re-forecast.
+    const bars = await barsForFibs(symbol, frame, { force: !!(opts && opts.forceBars) });
     const need = fibMinBars(frame);
     if (!bars || bars.length < need) {
       if (note) note.textContent = "Could not load enough " + frame + " bars for " + symbol + ".";
       if (banner) banner.textContent = "Need more history for Fibs on " + frame + ".";
       renderFibLevels(null);
+      paintFibForecast(null);
       return;
     }
     const settled =
@@ -917,11 +1022,14 @@
       if (note) note.textContent = "No clear swing for Fibs yet. Try Manual and click two candles.";
       if (banner) banner.textContent = "Waiting for a clean swing.";
       renderFibLevels(null);
+      paintFibForecast(null);
       return;
     }
     fibState.last = { bars: use, swing, symbol, frame };
     const localEntry = fibPreciseEntry(swing, use, frame);
+    // TF switch always paints THIS frame's signal + forecast prices first.
     paintFibSignal(localEntry);
+    paintFibForecast(swing, use, frame, localEntry);
     const paint = () => {
       paintFibChart($("fibs-chart"), use, swing, symbol, frame);
       renderFibLevels(swing, use);
@@ -944,6 +1052,8 @@
         (swing.upswing ? " upswing" : " downswing") +
         " · " +
         (swing.method || "swing") +
+        " · last " +
+        Number(use[use.length - 1].close).toFixed(2) +
         " · 61.8 " +
         p618.toFixed(2) +
         " · 127.2+ " +
@@ -952,33 +1062,31 @@
         e127m.toFixed(2) +
         near +
         " · " +
-        localEntry.call;
+        localEntry.call +
+        (localEntry.entry != null ? " @ " + Number(localEntry.entry).toFixed(2) : "");
     }
+    if (root.state) {
+      root.state.fibFrame = { symbol, frame, call: localEntry.call, entry: localEntry.entry, score: localEntry.score };
+    }
+    // Full multi-TF scan only when asked (Scan button / Draw Fibs). TF clicks stay fast.
     if (!(opts && opts.skipScan)) {
       const scanned = await scanBestFibEntry(symbol, { quiet: true });
       const best = scanned && scanned.best;
+      // Keep chart/forecast on the selected TF; only promote best into signal strip when actionable.
+      paintFibForecast(swing, use, frame, localEntry);
       if (best && (best.call === "BUY" || best.call === "SELL")) {
         paintFibSignal(best);
-        if (banner) {
-          banner.textContent =
-            best.call +
-            " · best entry " +
-            best.frame +
-            (best.level ? " · " + best.level : "") +
-            (best.entry != null ? " @ " + Number(best.entry).toFixed(2) : "") +
-            " · score " +
-            (best.score || 0) +
-            " · paper signal only";
-        }
         if (note) {
           note.textContent =
-            "Best entry across all timeframes signals " +
+            frame +
+            " prices refreshed · best entry across 1m→1Q: " +
             best.call +
             " on " +
             best.frame +
+            (best.entry != null ? " @ " + Number(best.entry).toFixed(2) : "") +
             ". " +
             (best.why || "") +
-            " Chart still shows " +
+            " Chart shows " +
             frame +
             ".";
         }
@@ -991,17 +1099,16 @@
         }
         return { local: localEntry, best, rows: scanned.rows };
       }
-      if (best) paintFibSignal(best);
+      if (best) paintFibSignal(localEntry.call !== "WAIT" ? localEntry : best);
     }
     if (note) {
       note.textContent =
         fibState.mode === "manual"
           ? "Manual Fibs · click two candles (high then low or low then high). Toggle levels above. Paper only."
-          : "Auto pivot Fibs on every timeframe · " +
+          : frame +
+            " Fib prices refreshed for " +
             symbol +
-            " · " +
-            frame +
-            ". Best entry scans 1m→1Q for a precise BUY / SELL. Paper only.";
+            ". Press Scan all TF for the best precise BUY / SELL across 1m→1Q. Paper only.";
     }
     return { local: localEntry, best: (fibState.scan && fibState.scan.best) || localEntry };
   }
@@ -1150,7 +1257,8 @@
         fibState.pick = null;
         saveFibPrefs();
         paintFibToggles();
-        runFibsPage();
+        // Skip full multi-TF scan on every click — re-price THIS frame immediately.
+        runFibsPage({ skipScan: true, forceBars: true, quiet: false });
       });
     }
     paintFibToggles();
@@ -1169,9 +1277,11 @@
     fibPreciseEntry,
     scanBestFibEntry,
     paintFibSignal,
+    paintFibForecast,
     fibPivots,
     swingFromAnchors,
     ensureFibFrameButtons,
+    barsForFibs,
     FIB_FRAMES,
     fibMinBars,
     fibPivotWidth,

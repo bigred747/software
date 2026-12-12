@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.72";
+const VERSION = "1.10.74";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -2008,16 +2008,23 @@ function paintSchwabButtons(status) {
   }
   hardLockPaperLive();
   if (!note) return;
+  const realtimeHint =
+    " Real-time needs Exchange Agreements (Non-Professional) on Schwab.com · access token ~30m · refresh login ~weekly.";
   if (!creds) {
-    note.textContent = "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Use Connect + Test like 1.10.40.";
+    note.textContent =
+      "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Use Connect + Test like 1.10.40." + realtimeHint;
   } else if (!linked) {
-    note.textContent = status && status.detail
-      ? String(status.detail)
-      : "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Press Connect for the Schwab window, then Test.";
+    note.textContent =
+      (status && status.detail
+        ? String(status.detail)
+        : "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Press Connect for the Schwab window, then Test.") +
+      realtimeHint;
   } else if (status.market_data) {
-    note.textContent = "Market Data on · LIVE HARD-LOCKED · paper only.";
+    note.textContent =
+      "Market Data on · LIVE HARD-LOCKED · paper only · TICK/ADD/TRIN/VOLD when painted." + realtimeHint;
   } else {
-    note.textContent = "Connected · Market Data off · LIVE HARD-LOCKED · paper only. Press Test anytime.";
+    note.textContent =
+      "Connected · Market Data off · LIVE HARD-LOCKED · paper only. Press Test anytime." + realtimeHint;
   }
 }
 
@@ -3811,6 +3818,19 @@ function statusLooksLikeOpen() {
   return /^(Opening |Opened )/i.test(current);
 }
 
+function syncProductToFibs(symbol) {
+  const sym = String(symbol || "").trim().toUpperCase();
+  if (!sym) return;
+  const fibInput = $("fibs-symbol");
+  if (fibInput) fibInput.value = sym;
+  const optInput = $("opt-desk-symbol");
+  if (optInput) optInput.value = sym;
+  // If Fibs Lab is already open, reprice this product on the active TF.
+  if (document.body.dataset.tools === "fibs" && window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+    PaperFibs.runFibsPage({ skipScan: true, forceBars: true, quiet: true }).catch(() => {});
+  }
+}
+
 function chooseSymbol(symbol) {
   if (!symbol) return;
   // Hold this market immediately so Auto cannot jump the chart back mid-load.
@@ -3819,6 +3839,7 @@ function chooseSymbol(symbol) {
   paintOpeningSymbol(symbol);
   softStopAuto();
   applyProductWinnerForSymbol(symbol);
+  syncProductToFibs(symbol);
   const token = state.switchToken + 1;
   state.switchToken = token;
   state.switching = true;
@@ -3843,6 +3864,7 @@ function chooseSymbol(symbol) {
         }
         if (state.switchToken !== token || chartHeld() !== symbol) return;
         applyProductWinnerForSymbol(symbol);
+        syncProductToFibs(symbol);
         showChart();
         showRead(symbol + " is on the chart.");
         return;
@@ -3859,6 +3881,7 @@ function chooseSymbol(symbol) {
         refreshSymbols().catch(() => {});
         rerunStudy();
         applyProductWinnerForSymbol(symbol);
+        syncProductToFibs(symbol);
         render(state.paper);
         renderLocalSignals();
         showChart();
@@ -3878,6 +3901,7 @@ function chooseSymbol(symbol) {
       if (state.paper) state.paper = Object.assign({}, state.paper, { symbol });
       paintOpeningSymbol(symbol);
       applyProductWinnerForSymbol(symbol);
+      syncProductToFibs(symbol);
       showChart();
       redrawStudies();
       const paper = await paperPromise;
@@ -3891,6 +3915,7 @@ function chooseSymbol(symbol) {
       state.paper = paper;
       refreshSymbols().catch(() => {});
       applyProductWinnerForSymbol(symbol);
+      syncProductToFibs(symbol);
       render(paper);
       showChart();
       if (paper.paper === true) {
@@ -4907,6 +4932,36 @@ function moneyText(value) {
   return (number < 0 ? "-$" : "$") + Math.abs(number).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function fillLane(reason) {
+  const why = String(reason || "").toLowerCase();
+  if (why === "auto" || why.indexOf("auto") === 0) return "auto";
+  if (why === "strategy" || why.indexOf("strategy") >= 0 || why.indexOf("opening") >= 0) return "strategy";
+  if (why === "working order" || why.indexOf("working") >= 0) return "working";
+  if (why === "replay" || why.indexOf("history") >= 0) return "replay";
+  return "manual";
+}
+
+function openedByLabel(item) {
+  const source = String((item && item.source) || "").toLowerCase();
+  const opened = item && item.opened ? " · " + item.opened : "";
+  if (source === "auto") return "Auto" + opened;
+  if (source === "strategy") return "Strategy / ORB" + opened;
+  if (source === "working") return "Working order fill" + opened;
+  if (source === "ticket" || source === "fill") return "Manual ticket" + opened;
+  if (source === "replay") return "History replay" + opened;
+  return (source === "replay" ? "History replay" : "Your fill or Auto") + opened;
+}
+
+function fillWhyLabel(item) {
+  const base = item.process ? (item.reason || "trade") + " · " + item.process : (item.reason || "trade");
+  const lane = fillLane(item.reason);
+  if (lane === "auto") return "Auto · " + base;
+  if (lane === "strategy") return "Strategy · " + base;
+  if (lane === "working") return "Working · " + base;
+  if (lane === "manual") return "Manual · " + base;
+  return base;
+}
+
 function addCells(row, values) {
   values.forEach((value) => {
     const cell = document.createElement("td");
@@ -4923,6 +4978,8 @@ function addCells(row, values) {
 function renderBook(paper) {
   const positions = $("positions-body");
   const fills = $("fills-body");
+  const fillsAuto = $("fills-auto-body");
+  const fillsManual = $("fills-manual-body");
   const workingBody = $("journal-working-body");
   if (!positions || !fills) return;
   const book = state.offline ? phoneBook() : (paper && paper.book) || null;
@@ -4932,17 +4989,30 @@ function renderBook(paper) {
   if (sameStamp(positions, stamp)) return;
   positions.replaceChildren();
   fills.replaceChildren();
+  if (fillsAuto) fillsAuto.replaceChildren();
+  if (fillsManual) fillsManual.replaceChildren();
   if (workingBody) workingBody.replaceChildren();
   book.positions.forEach((item) => {
     const row = document.createElement("tr");
     const tone = item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "";
+    const opened = openedByLabel(item);
     addCells(row, [
       item.symbol + (item.current ? "" : " · saved"),
       Number(item.shares).toFixed(4),
       item.entry != null ? formatPrice(item.entry) : "—",
       item.last != null ? formatPrice(item.last) : "—",
       { text: moneyText(item.pnl), cls: tone },
-      (item.source === "replay" ? "History replay" : "Your fill or Auto") + (item.opened ? " · " + item.opened : ""),
+      {
+        text: opened,
+        cls:
+          String(item.source || "") === "auto"
+            ? "journal-fill-auto"
+            : String(item.source || "") === "ticket" || String(item.source || "") === "fill"
+              ? "journal-fill-manual"
+              : String(item.source || "") === "strategy"
+                ? "journal-fill-strategy"
+                : "",
+      },
       "",
     ]);
     if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
@@ -4990,27 +5060,61 @@ function renderBook(paper) {
       workingBody.appendChild(row);
     }
   }
-  book.fills.forEach((item) => {
+  const paintFillRow = (body, item, withOpen) => {
+    if (!body) return;
     const row = document.createElement("tr");
     const tone = item.side === "sell" ? (item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "") : "";
-    const why = item.process ? (item.reason || "trade") + " · " + item.process : (item.reason || "trade");
+    const why = fillWhyLabel(item);
+    const lane = fillLane(item.reason);
     addCells(row, [
       denverStamp(item.at),
       item.symbol,
       { text: item.side === "buy" ? "Buy" : "Sell", cls: item.side === "buy" ? "up" : "down" },
       Number(item.qty).toFixed(4),
       formatPrice(item.price),
-      why,
+      {
+        text: why,
+        cls:
+          lane === "auto"
+            ? "journal-fill-auto"
+            : lane === "manual"
+              ? "journal-fill-manual"
+              : lane === "strategy"
+                ? "journal-fill-strategy"
+                : "",
+      },
       item.side === "sell" ? { text: moneyText(item.pnl), cls: tone } : "—",
-      "",
-    ]);
-    if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
-    fills.appendChild(row);
-  });
+      withOpen ? "" : undefined,
+    ].filter((cell) => cell !== undefined));
+    if (withOpen && item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
+    body.appendChild(row);
+  };
+  book.fills.forEach((item) => paintFillRow(fills, item, true));
   if (!book.fills.length) {
     const row = document.createElement("tr");
     addCells(row, ["No fills yet. Every buy, sell, ticket fill and Sell all is listed here with its time.", "", "", "", "", "", "", ""]);
     fills.appendChild(row);
+  }
+  const autoFills = book.fills.filter((item) => fillLane(item.reason) === "auto");
+  const manualFills = book.fills.filter((item) => {
+    const lane = fillLane(item.reason);
+    return lane === "manual" || lane === "working" || lane === "strategy";
+  });
+  if (fillsAuto) {
+    autoFills.forEach((item) => paintFillRow(fillsAuto, item, false));
+    if (!autoFills.length) {
+      const row = document.createElement("tr");
+      addCells(row, ["No Auto fills yet.", "", "", "", "", "", ""]);
+      fillsAuto.appendChild(row);
+    }
+  }
+  if (fillsManual) {
+    manualFills.forEach((item) => paintFillRow(fillsManual, item, false));
+    if (!manualFills.length) {
+      const row = document.createElement("tr");
+      addCells(row, ["No manual / strategy ticket fills yet.", "", "", "", "", "", ""]);
+      fillsManual.appendChild(row);
+    }
   }
   const total = $("book-total");
   if (total) {
@@ -5752,7 +5856,16 @@ function cardLine(row) {
     const zone = row.zoomUp ? "Zoom up" : row.zoomDown ? "Zoom down" : "Outside zoom";
     const ready = row.readyUp ? " · snap-back up ready" : row.readyDown ? " · snap-back down ready" : "";
     const fire = row.fireUp ? " · snap-back up fired" : row.fireDown ? " · snap-back down fired" : "";
-    return zone + ready + fire + "." + stop;
+    const days =
+      row.trades != null
+        ? " · " +
+          row.trades +
+          " past snap day" +
+          (row.trades === 1 ? "" : "s") +
+          (row.winRate != null ? " · " + Math.round(row.winRate * 100) + "% won" : "")
+        : "";
+    const gap = row.gap != null && Number.isFinite(Number(row.gap)) ? " · gap " + Number(row.gap).toFixed(0) : "";
+    return zone + ready + fire + days + gap + "." + stop;
   }
   if (row.call === "HOLD") return "In since " + formatPrice(row.entry) + " · " + signedPercent(row.openPct) + "." + stop;
   if (row.call === "BUY") return "Buy signal on the last closed bar. A paper buy fills at the next open." + stop;
@@ -6919,6 +7032,7 @@ function renderOrb() {
   const box = $("strat-orb-state");
   if (!box) return;
   if (!state.orb || !state.paper || state.orb.symbol !== state.paper.symbol) {
+    box.className = "muted";
     box.textContent = "Press Load to read the real 15-minute bars for " + ((state.paper && state.paper.symbol) || "this market") + ".";
     state.orbResult = null;
     $("strat-orb-levels").replaceChildren();
@@ -6933,11 +7047,19 @@ function renderOrb() {
   levels.replaceChildren();
   record.replaceChildren();
   if (!result.ready) {
+    box.className = "muted orb-red";
     box.textContent = result.reason;
     $("strat-orb-plan").textContent = "";
     return;
   }
   const latest = result.latest;
+  const orbClass =
+    latest.state === "ARMED" || latest.state === "LONG" || latest.state === "TARGET"
+      ? "orb-green"
+      : latest.state === "FORMING"
+        ? "orb-amber"
+        : "orb-red";
+  box.className = "muted " + orbClass;
   box.textContent = latest.state.replace("_", " ") + " · " + (ORB_TEXT[latest.state] || "") + (latest.fallback ? " No bar at that clock time today, so the first bar of the day was used." : "");
   const fill = (target, items) => items.forEach(([name, value]) => {
     const cell = document.createElement("div");
@@ -7101,22 +7223,32 @@ function deskHookHealthItems() {
   );
   const fibFetch = typeof fetchFrameBars === "function" || typeof window.fetchFrameBars === "function";
   const fibBest = state.fibBest || (fibApi && PaperFibs.state && PaperFibs.state.scan && PaperFibs.state.scan.best) || null;
+  const fibForecast = $("fibs-forecast");
+  const fibForecastOk = !!(
+    fibForecast &&
+    fibApi &&
+    PaperFibs.state &&
+    PaperFibs.state.forecast &&
+    PaperFibs.state.forecast.frame
+  );
   const fibSignalOk = !!(fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL" || fibBest.call === "WAIT"));
-  const fibOk = !!(fibApi && fibControls && fibFetch && fibFrameCount >= fibWant);
+  const fibOk = !!(fibApi && fibControls && fibFetch && fibFrameCount >= fibWant && fibForecast);
   add(
     "Fibs Lab",
     fibOk,
     fibOk
       ? "Auto pivot on all " +
         fibFrameCount +
-        " TF · best entry signals BUY/SELL · hooks ready"
+        " TF · TF price forecast strip · best entry signals BUY/SELL · hooks ready"
       : !fibApi
         ? "Fibs Lab script missing"
         : !fibControls
           ? "Fibs page controls missing"
           : !fibFetch
             ? "Frame bar feed hook missing"
-            : "Fib timeframes " + fibFrameCount + "/" + fibWant
+            : !fibForecast
+              ? "Fibs TF forecast strip missing"
+              : "Fib timeframes " + fibFrameCount + "/" + fibWant
   );
   if (fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL")) {
     add(
@@ -7133,6 +7265,50 @@ function deskHookHealthItems() {
   } else {
     add("Fibs entry", fibSignalOk || fibOk, fibBest && fibBest.why ? fibBest.why : "Scan Fibs Lab for precise BUY / SELL");
   }
+  add(
+    "Fibs TF forecast",
+    fibForecastOk || (fibOk && !!fibForecast),
+    fibForecastOk
+      ? (PaperFibs.state.forecast.frame || "") +
+        " · last " +
+        Number(PaperFibs.state.forecast.close || 0).toFixed(2) +
+        " · 38.2/50/61.8 + 127.2/161.8 · " +
+        (PaperFibs.state.forecast.call || "WAIT")
+      : "Open Fibs Lab and change timeframe to refresh prices"
+  );
+  const f401kOk = !!(
+    window.PaperF401k &&
+    typeof PaperF401k.runF401kEngine === "function" &&
+    $("f401k_run") &&
+    $("f401k-board")
+  );
+  add("401(k) Tools", f401kOk, f401kOk ? "Native Tools dock · paper guidance · Live locked" : "401(k) dock missing");
+  const optOk = !!(
+    window.PaperOptionsDesk &&
+    typeof PaperOptionsDesk.runOptionsDesk === "function" &&
+    $("opt-desk-run") &&
+    $("opt-desk-board")
+  );
+  add(
+    "Options Desk",
+    optOk,
+    optOk ? "MAP + SOAP research · DRY_RUN · Live locked" : "Options Desk dock missing"
+  );
+  const schwab = state.schwab;
+  const schwabLinked = !!(schwab && schwab.connected);
+  const schwabMd = !!(schwab && schwab.market_data);
+  const liveLocked = !(schwab && schwab.live_trading === true);
+  add(
+    "Schwab Connect",
+    schwabLinked || state.offline,
+    state.offline
+      ? "Phone · no broker link · paper only"
+      : schwabLinked
+        ? (schwabMd ? "Connected · Market Data on" : "Connected · Market Data off") +
+          " · token refresh ~30m · weekly login · Exchange Agreements on Schwab.com · LIVE LOCKED"
+        : "Not connected · Connect + Test · paper stays locked"
+  );
+  add("Schwab Live lock", liveLocked, liveLocked ? "LIVE HARD-LOCKED · paper only" : "Live trading must stay locked");
   return items;
 }
 
@@ -12788,6 +12964,33 @@ if (syncTokenInput) {
     void refreshSyncCode();
   });
 }
+const bookSave = $("book-save");
+if (bookSave) {
+  bookSave.addEventListener("click", () => {
+    const note = $("book-share-note");
+    try {
+      if (state.offline) {
+        // Phone book already lives in localStorage via phoneBook writes.
+        const book = phoneBook();
+        const markets = book && book.positions ? book.positions.length : 0;
+        if (note) {
+          note.textContent =
+            "Saved on this device · " +
+            markets +
+            " open position" +
+            (markets === 1 ? "" : "s") +
+            ". Use Share / Load to move a file, or Push / Pull with your sync bridge.";
+        }
+        setStatus("Paper book saved on this device.");
+        return;
+      }
+      // Computer: download a durable JSON copy (same payload as Share).
+      void sharePaperBook(true);
+    } catch (error) {
+      if (note) note.textContent = (error && error.message) || "Could not save the paper book.";
+    }
+  });
+}
 const bookShare = $("book-share");
 if (bookShare) bookShare.addEventListener("click", () => sharePaperBook(true));
 const bookCopy = $("book-copy");
@@ -13900,6 +14103,25 @@ function showDock(name, opts) {
     }
     if (!state.offline) loadSignals().catch(() => {});
     else renderLocalSignals();
+  }
+  if (name === "f401k") {
+    if (window.PaperF401k) {
+      if (typeof PaperF401k.bindF401kUi === "function") PaperF401k.bindF401kUi();
+      if (typeof PaperF401k.renderF401kToolsTab === "function") PaperF401k.renderF401kToolsTab();
+      else if (typeof PaperF401k.runF401kEngine === "function") PaperF401k.runF401kEngine();
+    }
+  }
+  if (name === "optionsdesk") {
+    if (window.PaperOptionsDesk) {
+      if (typeof PaperOptionsDesk.bindOptionsDeskUi === "function") PaperOptionsDesk.bindOptionsDeskUi();
+      const symEl = $("opt-desk-symbol");
+      const openSym =
+        (state.paper && state.paper.symbol) ||
+        (state.market && state.market.symbol) ||
+        "";
+      if (symEl && openSym) symEl.value = String(openSym).toUpperCase();
+      if (typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
+    }
   }
   if (name === "internals") loadInternals(false);
   if (name === "scorecard") {

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.10.72">
+  <meta name="paper-build" content="1.10.74">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2180,6 +2180,14 @@ body.ready #mood-clock { width: 88px; height: 88px; }
   margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--line);
   border-radius: var(--radius); background: var(--panel-ink); font-size: 13px;
 }
+.fibs-forecast {
+  margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--panel-2); font-size: 13px;
+  line-height: 1.45;
+}
+.fibs-forecast.buy { border-color: #2fbf7f; color: #04140c; background: rgba(61, 220, 151, 0.18); }
+.fibs-forecast.sell { border-color: #e25566; color: #1a0508; background: rgba(255, 107, 122, 0.16); }
+.fibs-forecast.wait { color: var(--muted); background: var(--panel-ink); }
 .fibs-signal {
   margin: 8px 0; padding: 12px 14px; border: 1px solid var(--line);
   border-radius: var(--radius); font-weight: 800; letter-spacing: 0.04em;
@@ -2188,6 +2196,36 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 .fibs-signal.buy { color: #04140c; background: #3ddc97; border-color: #2fbf7f; }
 .fibs-signal.sell { color: #1a0508; background: #ff6b7a; border-color: #e25566; }
 .fibs-signal.wait { color: var(--muted); background: var(--panel-ink); }
+#strat-orb-state.orb-green {
+  color: #04140c; background: #3ddc97; border: 1px solid #2fbf7f;
+  border-radius: var(--radius); padding: 10px 12px; font-weight: 700;
+}
+#strat-orb-state.orb-amber {
+  color: #1a1405; background: #fbbf24; border: 1px solid #d97706;
+  border-radius: var(--radius); padding: 10px 12px; font-weight: 700;
+}
+#strat-orb-state.orb-red {
+  color: #1a0508; background: #ff6b7a; border: 1px solid #e25566;
+  border-radius: var(--radius); padding: 10px 12px; font-weight: 700;
+}
+.f401k-board { display: grid; gap: 8px; margin: 10px 0; }
+.f401k-board .f401k-row {
+  display: grid; grid-template-columns: 1.4fr 0.9fr 1.6fr; gap: 8px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel-ink); font-size: 13px;
+}
+.f401k-board .ok { border-color: #2fbf7f; }
+.f401k-board .warn { border-color: #d97706; }
+.f401k-board .bad { border-color: #e25566; }
+.f401k-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }
+.f401k-metrics div {
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel-2);
+}
+.f401k-metrics strong { display: block; font-size: 16px; margin-top: 4px; }
+.journal-fill-auto { color: #3ddc97; font-weight: 700; }
+.journal-fill-manual { color: #60a5fa; font-weight: 700; }
+.journal-fill-strategy { color: #fbbf24; font-weight: 700; }
 .fibs-process-strip {
   list-style: none; margin: 0 0 10px; padding: 0;
   display: flex; flex-wrap: wrap; gap: 6px 12px;
@@ -2224,7 +2262,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.72</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.74</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2447,6 +2485,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="readings">big4indicator</button>
           <button type="button" data-open-dock="deskpool">Desk Pool</button>
           <button type="button" data-open-dock="leanbook">Lean Book</button>
+          <button type="button" data-open-dock="f401k">401(k)</button>
+          <button type="button" data-open-dock="optionsdesk">Options Desk</button>
           <button type="button" data-open-dock="journal">Journal</button>
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
@@ -2623,6 +2663,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
             <button id="schwab-live" type="button" aria-pressed="false" class="locked" disabled title="LIVE Trading is hard-locked off. Paper only.">LIVE LOCKED</button>
           </div>
           <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
+          <p class="breaker-note muted tiny">Real-time quotes need signed Exchange Agreements (Non-Professional) on Schwab.com. Access tokens refresh about every 30 minutes; refresh tokens need a browser login about weekly. TICK · ADD · TRIN · VOLD paint when Market Data is on. LIVE stays HARD-LOCKED · paper only.</p>
         </div>
         <div class="breaker" id="breaker">
           <button id="halt" type="button" class="halt">Sell all · Stop buys</button>
@@ -2679,6 +2720,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <button type="button" class="dock-tab" data-dock="readings">big4indicator</button>
         <button type="button" class="dock-tab" data-dock="deskpool">Desk Pool</button>
         <button type="button" class="dock-tab" data-dock="leanbook">Lean Book</button>
+        <button type="button" class="dock-tab" data-dock="f401k">401(k)</button>
+        <button type="button" class="dock-tab" data-dock="optionsdesk">Options Desk</button>
         <button type="button" class="dock-tab" data-dock="journal">Journal</button>
         <button type="button" class="dock-tab" data-dock="backtest">Backtest</button>
         <button type="button" class="dock-tab" data-dock="signals">Signals and Booster</button>
@@ -2704,6 +2747,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="readings">big4indicator</button>
           <button type="button" data-open-dock="deskpool">Desk Pool</button>
           <button type="button" data-open-dock="leanbook">Lean Book</button>
+          <button type="button" data-open-dock="f401k">401(k)</button>
+          <button type="button" data-open-dock="optionsdesk">Options Desk</button>
           <button type="button" data-open-dock="journal">Journal</button>
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
@@ -3060,7 +3105,8 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" id="fibs-ext-none" class="quiet fibs-mini">None</button>
         </p>
         <div id="fibs-ext-toggles" class="fibs-toggles"></div>
-        <p id="fibs-note" class="muted">Press Draw Fibs — Auto scans every timeframe and the best precise entry signals BUY or SELL.</p>
+        <p id="fibs-note" class="muted">Press Draw Fibs — Auto scans every timeframe and the best precise entry signals BUY or SELL. Changing a timeframe reloads that window's Fib prices immediately.</p>
+        <p id="fibs-forecast" class="fibs-forecast wait" data-call="WAIT" aria-live="polite">Change timeframe to refresh Fib prices for this market.</p>
         <p id="fibs-banner" class="fibs-banner" aria-live="polite">Waiting for AMD…</p>
         <div class="fibs-chart-box"><canvas id="fibs-chart" width="800" height="400" aria-label="Fibonacci chart"></canvas></div>
         <section class="scorecard-panel" aria-label="Best Fib entry by timeframe">
@@ -3282,6 +3328,88 @@ AddOrder(Sell, sellFire);</textarea>
         </div>
       </div>
 
+      <div class="dock-page" data-dock-page="f401k">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Fidelity 401(k) Command</h2>
+        </div>
+        <p class="muted">Paper Tools module · growth signal board · exact whole-share tickets · 80/20 dividend ratchet · Federal &amp; Colorado tax / raise-to-401(k) optimizer · checklist. Uses closed daily bars when available. Guidance only · Live locked · not a forecast.</p>
+        <details class="f401k-config" open>
+          <summary>Configure 401(k) balance, raise, tax profile &amp; webhook</summary>
+          <div class="strat-orb-inputs">
+            <label>Balance $<input id="f401k_balance" type="number" step="1000" value="185000"></label>
+            <label>Age<input id="f401k_age" type="number" min="50" max="80" value="65"></label>
+            <label>Growth yrs<input id="f401k_years_growth" type="number" min="1" max="8" value="3"></label>
+            <label>Retire yrs<input id="f401k_years_retire" type="number" min="10" max="30" value="20"></label>
+            <label>Monthly draw $<input id="f401k_monthly_draw" type="number" step="50" value="1450"></label>
+            <label>Reinvest %<input id="f401k_reinvest_pct" type="number" min="10" max="50" step="5" value="20"></label>
+            <label>Tax year
+              <select id="f401k_tax_year"><option value="2027" selected>2027</option><option value="2026">2026</option></select>
+            </label>
+            <label>Filing
+              <select id="f401k_filing_status"><option value="Single" selected>Single</option><option value="MFJ">Married Filing Jointly</option></select>
+            </label>
+            <label>Pay periods
+              <select id="f401k_pay_periods"><option value="26" selected>26</option><option value="24">24</option><option value="52">52</option><option value="12">12</option></select>
+            </label>
+            <label>Salary $<input id="f401k_current_salary" type="number" step="1000" value="85000"></label>
+            <label>Raise %<input id="f401k_raise_pct" type="number" min="0" max="25" step="0.5" value="5"></label>
+            <label>Current 401(k) $<input id="f401k_current_401k" type="number" step="500" value="24000"></label>
+            <label>Fed withheld $<input id="f401k_current_fed_withheld" type="number" step="100" value="6200"></label>
+            <label>CO withheld $<input id="f401k_current_co_withheld" type="number" step="100" value="2200"></label>
+            <label>Refund cushion $<input id="f401k_desired_refund" type="number" step="100" value="600"></label>
+            <label>Webhook<input id="f401k_webhook_url" type="password" autocomplete="off" placeholder="Discord webhook (optional)"></label>
+          </div>
+          <div class="study-actions">
+            <button id="f401k_save" type="button">Save settings</button>
+            <button id="f401k_run" type="button" class="quiet">Run engine</button>
+            <button id="f401k_webhook_test" type="button" class="quiet">Test webhook</button>
+            <button id="f401k_ledger_csv" type="button" class="quiet">Download ledger CSV</button>
+          </div>
+        </details>
+        <p id="f401k-note" class="muted">Press Run engine after saving your profile. Paper guidance only.</p>
+        <div id="f401k-board" class="f401k-board" aria-label="Master process lights"></div>
+        <div id="f401k-metrics" class="f401k-metrics" aria-label="401k metrics"></div>
+        <h3 class="journal-check-head">Stage 1 · Growth &amp; share tickets</h3>
+        <div id="f401k-growth" class="table-wrap"></div>
+        <h3 class="journal-check-head">Stage 2 · Ever-growing rolling vaults</h3>
+        <div id="f401k-retire" class="table-wrap"></div>
+        <h3 class="journal-check-head">Raise-to-401(k) &amp; tax optimizer</h3>
+        <div id="f401k-tax" class="table-wrap"></div>
+        <h3 class="journal-check-head">Stochastic forecast</h3>
+        <div id="f401k-forecast"></div>
+        <h3 class="journal-check-head">Year-end checklist</h3>
+        <div id="f401k-check">
+          <label class="strat-switch"><input id="f401k_chk_1" type="checkbox"> Saved tool profile &amp; packages</label>
+          <label class="strat-switch"><input id="f401k_chk_2" type="checkbox"> Mounted inside Tools with live telemetry</label>
+          <label class="strat-switch"><input id="f401k_chk_3" type="checkbox"> Opened BrokerageLink / migrated legacy funds</label>
+          <label class="strat-switch"><input id="f401k_chk_4" type="checkbox"> Updated NetBenefits deferral for tax year</label>
+        </div>
+      </div>
+
+      <div class="dock-page" data-dock-page="optionsdesk">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Options Desk · MAP + SOAP</h2>
+        </div>
+        <p class="muted">Paper research only · DRY_RUN always · Live locked. Closed-bar MAP / Fisher SOAP confluence with Expected-Move strike hints for Long Call/Put, credit spreads, and butterflies. Never places broker orders. Not a forecast.</p>
+        <div class="strat-orb-inputs">
+          <label for="opt-desk-symbol">Market</label>
+          <input id="opt-desk-symbol" maxlength="16" value="SPY" autocomplete="off">
+          <button id="opt-desk-run" type="button">Scan options setup</button>
+          <button type="button" class="quiet" data-open-dock="fibs">Open Fibs</button>
+          <a class="quiet" href="https://coinmarketcap.com/" target="_blank" rel="noopener noreferrer">CoinMarketCap</a>
+        </div>
+        <p id="opt-desk-note" class="muted">Enter a liquid name (SPY · QQQ · NVDA · AAPL …) and press Scan.</p>
+        <div id="opt-desk-board" class="readings" aria-label="Options process greens"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Strategy</th><th>Signal</th><th>Strikes</th><th>Why</th></tr></thead>
+            <tbody id="opt-desk-rows"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="dock-page" data-dock-page="journal">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
@@ -3309,6 +3437,9 @@ AddOrder(Sell, sellFire);</textarea>
         <h3 class="journal-check-head">Filled today</h3>
         <div id="journal-filled" class="pins" aria-label="Filled today"></div>
         <div id="day-strip" class="day-strip" aria-label="Today on this desk"></div>
+        <h3 class="journal-check-head">Each day · paper profit &amp; loss</h3>
+        <p id="journal-day-pnl-note" class="muted tiny">Closed paper P/L by Denver day from every fill. Open positions are listed under Open P/L separately. Paper only.</p>
+        <div id="journal-day-pnl" class="day-strip" aria-label="Paper profit and loss by day"></div>
         <h2>Open positions</h2>
         <p id="book-device" class="muted">This device keeps its own paper book. Sync is off by default — no hardcoded sync host. Set your bridge URL + token to Push / Pull, or Share / Load a local file.</p>
         <div class="strat-orb-inputs">
@@ -3323,11 +3454,28 @@ AddOrder(Sell, sellFire);</textarea>
         </div>
         <p id="sync-code-note" class="muted tiny">Opt-in only: set PAPER_SYNC_URL + PAPER_SYNC_TOKEN in .env (computer) or paste both here (phone). Create the token in Paper Desk Sync signed into Cursor. Share / Load never leaves this device.</p>
         <div class="strat-orb-inputs">
+          <button id="book-save" type="button">Save paper book</button>
           <button id="book-share" type="button">Share paper book</button>
           <button id="book-copy" type="button" class="quiet">Copy paper book</button>
           <label class="quiet book-load">Load paper book<input id="book-file" type="file" accept="application/json,.json,text/plain" hidden></label>
         </div>
         <p id="book-share-note" class="muted"></p>
+        <h3 class="journal-check-head">Auto trades</h3>
+        <p class="muted tiny">Fills tagged Auto (Fire / Best setup / Journal Auto / followed strategy Auto). Paper only.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares</th><th>Price</th><th>Why</th><th>Result</th></tr></thead>
+            <tbody id="fills-auto-body"></tbody>
+          </table>
+        </div>
+        <h3 class="journal-check-head">Manual trades</h3>
+        <p class="muted tiny">Ticket buys/sells you confirmed by hand (plus working-order fills). Paper only.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares</th><th>Price</th><th>Why</th><th>Result</th></tr></thead>
+            <tbody id="fills-manual-body"></tbody>
+          </table>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -11376,6 +11524,7 @@ AddOrder(Sell, sellFire);</textarea>
   const FIB_PREF_KEY = "paperTraderFibPrefsLab71";
   // Same 10 desk timeframes as PaperFrames — Auto pivot runs on every one.
   const FIB_FRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M", "1Q"];
+  const fibBarCache = Object.create(null); // keyed by SYMBOL|frame — never mix markets
   const fibState = {
     frame: "1D",
     on: {},
@@ -11385,7 +11534,27 @@ AddOrder(Sell, sellFire);</textarea>
     last: null, // { bars, swing, symbol, frame }
     map: null, // last paint hit-test map
     bound: false,
+    forecast: null, // last TF price forecast { frame, levels, call, entry }
+    scan: null,
   };
+
+  function fibCacheKey(symbol, frameId) {
+    return String(symbol || "").trim().toUpperCase() + "|" + String(frameId || "1D");
+  }
+
+  function rememberFibBars(symbol, frameId, bars) {
+    if (!bars || !bars.length) return;
+    fibBarCache[fibCacheKey(symbol, frameId)] = { at: Date.now(), bars };
+  }
+
+  function cachedFibBars(symbol, frameId) {
+    const hit = fibBarCache[fibCacheKey(symbol, frameId)];
+    if (!hit || !hit.bars || !hit.bars.length) return null;
+    // Fresh enough for intraday (45s) / swing (3m) — TF changes must re-price.
+    const maxAge = /m$|h$/.test(String(frameId || "")) ? 45000 : 180000;
+    if (Date.now() - (hit.at || 0) > maxAge) return null;
+    return hit.bars;
+  }
 
   function $(id) {
     return root.document.getElementById(id);
@@ -12152,21 +12321,42 @@ AddOrder(Sell, sellFire);</textarea>
       .join("");
   }
 
-  async function barsForFibs(symbol, frameId) {
+  async function barsForFibs(symbol, frameId, opts) {
     const frame = FIB_FRAMES.includes(frameId) ? frameId : fibState.frame || "1D";
-    const cached =
-      root.state &&
-      root.state.ef &&
-      root.state.ef.bars &&
-      Array.isArray(root.state.ef.bars[frame])
-        ? root.state.ef.bars[frame]
-        : null;
-    if (cached && cached.length >= fibMinBars(frame)) return cached;
+    const sym = String(symbol || "").trim().toUpperCase();
+    const force = !!(opts && opts.force);
+    if (!force) {
+      const own = cachedFibBars(sym, frame);
+      if (own && own.length >= fibMinBars(frame)) return own;
+      // Only reuse desk EF cache when it matches THIS symbol (never cross-market).
+      const openSym =
+        (root.state && root.state.paper && root.state.paper.symbol) ||
+        (root.state && root.state.market && root.state.market.symbol) ||
+        "";
+      const efBars =
+        root.state &&
+        root.state.ef &&
+        root.state.ef.bars &&
+        Array.isArray(root.state.ef.bars[frame])
+          ? root.state.ef.bars[frame]
+          : null;
+      if (
+        efBars &&
+        efBars.length >= fibMinBars(frame) &&
+        String(openSym).trim().toUpperCase() === sym
+      ) {
+        rememberFibBars(sym, frame, efBars);
+        return efBars;
+      }
+    }
 
     if (typeof root.fetchFrameBars === "function") {
       try {
-        const bars = await root.fetchFrameBars(symbol, frame);
-        if (bars && bars.length) return bars;
+        const bars = await root.fetchFrameBars(sym, frame);
+        if (bars && bars.length) {
+          rememberFibBars(sym, frame, bars);
+          return bars;
+        }
       } catch (error) {
         /* fall through */
       }
@@ -12175,9 +12365,12 @@ AddOrder(Sell, sellFire);</textarea>
     if (root.state && root.state.offline && root.PaperLive && typeof root.PaperLive.frame === "function") {
       try {
         const entry =
-          (root.state.catalog || []).find((item) => item.symbol === symbol) || null;
-        const bars = await root.PaperLive.frame(symbol, entry ? entry.category : "", frame);
-        if (bars && bars.length) return bars;
+          (root.state.catalog || []).find((item) => item.symbol === sym) || null;
+        const bars = await root.PaperLive.frame(sym, entry ? entry.category : "", frame);
+        if (bars && bars.length) {
+          rememberFibBars(sym, frame, bars);
+          return bars;
+        }
       } catch (error) {
         /* fall through */
       }
@@ -12185,18 +12378,76 @@ AddOrder(Sell, sellFire);</textarea>
 
     if (typeof root.barsForLearn === "function") {
       try {
-        const daily = (await root.barsForLearn(symbol)) || [];
+        const daily = (await root.barsForLearn(sym)) || [];
         if (!daily.length) return [];
-        if (frame === "1D") return daily;
+        if (frame === "1D") {
+          rememberFibBars(sym, frame, daily);
+          return daily;
+        }
         if (root.PaperFrames && typeof PaperFrames.barsFor === "function" && typeof PaperFrames.frameById === "function") {
           const built = PaperFrames.barsFor(daily, PaperFrames.frameById(frame));
-          if (built && built.length) return built;
+          if (built && built.length) {
+            rememberFibBars(sym, frame, built);
+            return built;
+          }
         }
       } catch (error) {
         return [];
       }
     }
     return [];
+  }
+
+  /** Price forecast strip for the active timeframe — updates every TF change. */
+  function paintFibForecast(swing, bars, frameId, localEntry) {
+    const strip = $("fibs-forecast");
+    if (!strip) return;
+    if (!swing) {
+      strip.textContent = "Change timeframe to refresh Fib prices for this market.";
+      fibState.forecast = null;
+      return;
+    }
+    const close = Number(bars && bars.length ? bars[bars.length - 1].close : swing.close) || swing.high;
+    const p382 = fibPriceAt(swing, 38.2);
+    const p50 = fibPriceAt(swing, 50);
+    const p618 = fibPriceAt(swing, 61.8);
+    const e127 = fibExtPrice(swing, TOS_FIB_EXT[0]);
+    const e162 = fibExtPrice(swing, TOS_FIB_EXT[1]);
+    const call = (localEntry && localEntry.call) || "WAIT";
+    const entry = localEntry && localEntry.entry != null ? Number(localEntry.entry) : null;
+    const fmt = (px) => (Number.isFinite(px) ? px.toFixed(px >= 100 ? 2 : 3) : "—");
+    fibState.forecast = {
+      frame: frameId,
+      close,
+      p382,
+      p50,
+      p618,
+      e127,
+      e162,
+      call,
+      entry,
+      upswing: !!swing.upswing,
+    };
+    strip.innerHTML =
+      "<strong>" +
+      String(frameId || "1D") +
+      " forecast</strong> · last " +
+      fmt(close) +
+      " · 38.2 " +
+      fmt(p382) +
+      " · 50 " +
+      fmt(p50) +
+      " · 61.8 " +
+      fmt(p618) +
+      " · 127.2+ " +
+      fmt(e127) +
+      " · 161.8+ " +
+      fmt(e162) +
+      (entry != null ? " · " + call + " @ " + fmt(entry) : " · " + call) +
+      " · paper only";
+    strip.dataset.call = call;
+    strip.className =
+      "fibs-forecast" + (call === "BUY" ? " buy" : call === "SELL" ? " sell" : " wait");
   }
 
   function ensureFibFrameButtons() {
@@ -12251,12 +12502,14 @@ AddOrder(Sell, sellFire);</textarea>
       if (note) note.textContent = "Reading " + symbol + " · " + frame + "…";
       if (banner) banner.textContent = "Loading " + symbol + " · " + frame + "…";
     }
-    const bars = await barsForFibs(symbol, frame);
+    // Always force a fresh read when the user changes TF so prices re-forecast.
+    const bars = await barsForFibs(symbol, frame, { force: !!(opts && opts.forceBars) });
     const need = fibMinBars(frame);
     if (!bars || bars.length < need) {
       if (note) note.textContent = "Could not load enough " + frame + " bars for " + symbol + ".";
       if (banner) banner.textContent = "Need more history for Fibs on " + frame + ".";
       renderFibLevels(null);
+      paintFibForecast(null);
       return;
     }
     const settled =
@@ -12267,11 +12520,14 @@ AddOrder(Sell, sellFire);</textarea>
       if (note) note.textContent = "No clear swing for Fibs yet. Try Manual and click two candles.";
       if (banner) banner.textContent = "Waiting for a clean swing.";
       renderFibLevels(null);
+      paintFibForecast(null);
       return;
     }
     fibState.last = { bars: use, swing, symbol, frame };
     const localEntry = fibPreciseEntry(swing, use, frame);
+    // TF switch always paints THIS frame's signal + forecast prices first.
     paintFibSignal(localEntry);
+    paintFibForecast(swing, use, frame, localEntry);
     const paint = () => {
       paintFibChart($("fibs-chart"), use, swing, symbol, frame);
       renderFibLevels(swing, use);
@@ -12294,6 +12550,8 @@ AddOrder(Sell, sellFire);</textarea>
         (swing.upswing ? " upswing" : " downswing") +
         " · " +
         (swing.method || "swing") +
+        " · last " +
+        Number(use[use.length - 1].close).toFixed(2) +
         " · 61.8 " +
         p618.toFixed(2) +
         " · 127.2+ " +
@@ -12302,33 +12560,31 @@ AddOrder(Sell, sellFire);</textarea>
         e127m.toFixed(2) +
         near +
         " · " +
-        localEntry.call;
+        localEntry.call +
+        (localEntry.entry != null ? " @ " + Number(localEntry.entry).toFixed(2) : "");
     }
+    if (root.state) {
+      root.state.fibFrame = { symbol, frame, call: localEntry.call, entry: localEntry.entry, score: localEntry.score };
+    }
+    // Full multi-TF scan only when asked (Scan button / Draw Fibs). TF clicks stay fast.
     if (!(opts && opts.skipScan)) {
       const scanned = await scanBestFibEntry(symbol, { quiet: true });
       const best = scanned && scanned.best;
+      // Keep chart/forecast on the selected TF; only promote best into signal strip when actionable.
+      paintFibForecast(swing, use, frame, localEntry);
       if (best && (best.call === "BUY" || best.call === "SELL")) {
         paintFibSignal(best);
-        if (banner) {
-          banner.textContent =
-            best.call +
-            " · best entry " +
-            best.frame +
-            (best.level ? " · " + best.level : "") +
-            (best.entry != null ? " @ " + Number(best.entry).toFixed(2) : "") +
-            " · score " +
-            (best.score || 0) +
-            " · paper signal only";
-        }
         if (note) {
           note.textContent =
-            "Best entry across all timeframes signals " +
+            frame +
+            " prices refreshed · best entry across 1m→1Q: " +
             best.call +
             " on " +
             best.frame +
+            (best.entry != null ? " @ " + Number(best.entry).toFixed(2) : "") +
             ". " +
             (best.why || "") +
-            " Chart still shows " +
+            " Chart shows " +
             frame +
             ".";
         }
@@ -12341,17 +12597,16 @@ AddOrder(Sell, sellFire);</textarea>
         }
         return { local: localEntry, best, rows: scanned.rows };
       }
-      if (best) paintFibSignal(best);
+      if (best) paintFibSignal(localEntry.call !== "WAIT" ? localEntry : best);
     }
     if (note) {
       note.textContent =
         fibState.mode === "manual"
           ? "Manual Fibs · click two candles (high then low or low then high). Toggle levels above. Paper only."
-          : "Auto pivot Fibs on every timeframe · " +
+          : frame +
+            " Fib prices refreshed for " +
             symbol +
-            " · " +
-            frame +
-            ". Best entry scans 1m→1Q for a precise BUY / SELL. Paper only.";
+            ". Press Scan all TF for the best precise BUY / SELL across 1m→1Q. Paper only.";
     }
     return { local: localEntry, best: (fibState.scan && fibState.scan.best) || localEntry };
   }
@@ -12500,7 +12755,8 @@ AddOrder(Sell, sellFire);</textarea>
         fibState.pick = null;
         saveFibPrefs();
         paintFibToggles();
-        runFibsPage();
+        // Skip full multi-TF scan on every click — re-price THIS frame immediately.
+        runFibsPage({ skipScan: true, forceBars: true, quiet: false });
       });
     }
     paintFibToggles();
@@ -12519,9 +12775,11 @@ AddOrder(Sell, sellFire);</textarea>
     fibPreciseEntry,
     scanBestFibEntry,
     paintFibSignal,
+    paintFibForecast,
     fibPivots,
     swingFromAnchors,
     ensureFibFrameButtons,
+    barsForFibs,
     FIB_FRAMES,
     fibMinBars,
     fibPivotWidth,
@@ -12538,6 +12796,1402 @@ AddOrder(Sell, sellFire);</textarea>
   }
 })(typeof window !== "undefined" ? window : globalThis);
 
+</script>
+  <script>
+/* Paper Trader · F401k Tools tab. Paper math + optional closed daily bars only.
+   Live trading stays HARD-LOCKED. Not tax advice. Not a forecast. Guidance only. */
+(function (root) {
+  "use strict";
+
+  const PROFILE_KEY = "paperTraderF401kProfile";
+  const LEDGER_KEY = "paperTraderF401kLedger";
+  const GROWTH_SYMBOLS = ["VOO", "QQQM", "SCHG", "SMH", "AVUV"];
+  const RETIRE_SLEEVE = [
+    { sym: "AOD", pct: 10 },
+    { sym: "JEPI", pct: 15 },
+    { sym: "JEPQ", pct: 10 },
+    { sym: "SCHD", pct: 15 },
+    { sym: "O", pct: 10 },
+    { sym: "VOO", pct: 22 },
+    { sym: "QQQM", pct: 13 },
+    { sym: "SGOV", pct: 5 },
+  ];
+
+  const DEFAULT_PROFILE = {
+    balance: 185000,
+    age: 65,
+    years_growth: 3,
+    years_retire: 20,
+    monthly_draw: 1450,
+    reinvest_pct: 20,
+    tax_year: 2027,
+    filing_status: "Single",
+    pay_periods: 26,
+    current_salary: 85000,
+    raise_pct: 5,
+    current_401k: 24000,
+    current_fed_withheld: 6200,
+    current_co_withheld: 2200,
+    desired_refund: 600,
+    webhook_url: "",
+    chk_1: false,
+    chk_2: false,
+    chk_3: false,
+    chk_4: false,
+  };
+
+  const FED = {
+    2026: {
+      Single: {
+        brackets: [
+          [0, 12200, 0.1],
+          [12200, 49400, 0.12],
+          [49400, 105700, 0.22],
+          [105700, 201775, 0.24],
+          [201775, 256225, 0.32],
+          [256225, 641975, 0.35],
+          [641975, Infinity, 0.37],
+        ],
+        std: 15750,
+        senior_bonus: 2000,
+      },
+      MFJ: {
+        brackets: [
+          [0, 24400, 0.1],
+          [24400, 98800, 0.12],
+          [98800, 211400, 0.22],
+          [211400, 403550, 0.24],
+          [403550, 512450, 0.32],
+          [512450, 768700, 0.35],
+          [768700, Infinity, 0.37],
+        ],
+        std: 31500,
+        senior_bonus: 1600,
+      },
+    },
+    2027: {
+      Single: {
+        brackets: [
+          [0, 12550, 0.1],
+          [12550, 50800, 0.12],
+          [50800, 108600, 0.22],
+          [108600, 207350, 0.24],
+          [207350, 263250, 0.32],
+          [263250, 659050, 0.35],
+          [659050, Infinity, 0.37],
+        ],
+        std: 16150,
+        senior_bonus: 2050,
+      },
+      MFJ: {
+        brackets: [
+          [0, 25100, 0.1],
+          [25100, 101600, 0.12],
+          [101600, 217200, 0.22],
+          [217200, 414700, 0.24],
+          [414700, 526500, 0.32],
+          [526500, 789800, 0.35],
+          [789800, Infinity, 0.37],
+        ],
+        std: 32300,
+        senior_bonus: 1650,
+      },
+    },
+  };
+
+  const CO_TAX = {
+    2026: { mode: "flat", rate: 0.044 },
+    2027: {
+      mode: "grad",
+      brackets: [
+        [0, 52000, 0.04],
+        [52000, 105000, 0.045],
+        [105000, 210000, 0.048],
+        [210000, Infinity, 0.049],
+      ],
+    },
+  };
+
+  const DEFERRAL_LIMIT = { 2026: 24500, 2027: 25000 };
+  const CATCH_UP_50 = { 2026: 7500, 2027: 7500 };
+  const CATCH_UP_60_63 = { 2026: 11250, 2027: 11500 };
+
+  const engineState = { profile: null, last: null, bound: false };
+
+  function $(id) {
+    return root.document && root.document.getElementById(id);
+  }
+
+  function money(n) {
+    if (n == null || !Number.isFinite(n)) return "—";
+    return "$" + Math.round(n).toLocaleString("en-US");
+  }
+
+  function pct(n, digits) {
+    if (n == null || !Number.isFinite(n)) return "—";
+    return (digits != null ? n.toFixed(digits) : String(Math.round(n * 1000) / 10)) + "%";
+  }
+
+  function num(v, fallback) {
+    const x = Number(v);
+    return Number.isFinite(x) ? x : fallback;
+  }
+
+  function readProfile() {
+    const base = Object.assign({}, DEFAULT_PROFILE);
+    try {
+      const saved = JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}");
+      if (saved && typeof saved === "object") {
+        Object.keys(base).forEach((key) => {
+          if (saved[key] !== undefined) base[key] = saved[key];
+        });
+      }
+    } catch (error) {
+      /* defaults */
+    }
+    base.balance = num(base.balance, DEFAULT_PROFILE.balance);
+    base.age = Math.max(18, Math.min(100, Math.round(num(base.age, DEFAULT_PROFILE.age))));
+    base.tax_year = base.tax_year === 2026 ? 2026 : 2027;
+    base.filing_status = base.filing_status === "MFJ" ? "MFJ" : "Single";
+    base.pay_periods = Math.max(1, Math.round(num(base.pay_periods, 26)));
+    [1, 2, 3, 4].forEach((i) => {
+      base["chk_" + i] = !!base["chk_" + i];
+    });
+    engineState.profile = base;
+    return base;
+  }
+
+  function saveProfile(profile) {
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile || readProfile()));
+    } catch (error) {
+      /* page still runs */
+    }
+  }
+
+  function profileFromDom() {
+    const p = readProfile();
+    const map = {
+      f401k_balance: "balance",
+      f401k_age: "age",
+      f401k_years_growth: "years_growth",
+      f401k_years_retire: "years_retire",
+      f401k_monthly_draw: "monthly_draw",
+      f401k_reinvest_pct: "reinvest_pct",
+      f401k_tax_year: "tax_year",
+      f401k_filing_status: "filing_status",
+      f401k_pay_periods: "pay_periods",
+      f401k_current_salary: "current_salary",
+      f401k_raise_pct: "raise_pct",
+      f401k_current_401k: "current_401k",
+      f401k_current_fed_withheld: "current_fed_withheld",
+      f401k_current_co_withheld: "current_co_withheld",
+      f401k_desired_refund: "desired_refund",
+      f401k_webhook_url: "webhook_url",
+    };
+    Object.keys(map).forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      const key = map[id];
+      if (el.type === "number" || el.type === "range") p[key] = num(el.value, p[key]);
+      else if (key === "tax_year") p[key] = Number(el.value) === 2026 ? 2026 : 2027;
+      else if (key === "filing_status") p[key] = String(el.value).toUpperCase() === "MFJ" ? "MFJ" : "Single";
+      else p[key] = el.value;
+    });
+    [1, 2, 3, 4].forEach((i) => {
+      const box = $("f401k_chk_" + i) || $("chk_" + i);
+      if (box && box.type === "checkbox") p["chk_" + i] = !!box.checked;
+    });
+    engineState.profile = p;
+    return p;
+  }
+
+  function pushProfileToDom(profile) {
+    const p = profile || readProfile();
+    const map = {
+      f401k_balance: "balance",
+      f401k_age: "age",
+      f401k_years_growth: "years_growth",
+      f401k_years_retire: "years_retire",
+      f401k_monthly_draw: "monthly_draw",
+      f401k_reinvest_pct: "reinvest_pct",
+      f401k_tax_year: "tax_year",
+      f401k_filing_status: "filing_status",
+      f401k_pay_periods: "pay_periods",
+      f401k_current_salary: "current_salary",
+      f401k_raise_pct: "raise_pct",
+      f401k_current_401k: "current_401k",
+      f401k_current_fed_withheld: "current_fed_withheld",
+      f401k_current_co_withheld: "current_co_withheld",
+      f401k_desired_refund: "desired_refund",
+      f401k_webhook_url: "webhook_url",
+    };
+    Object.keys(map).forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.value = p[map[id]];
+    });
+    [1, 2, 3, 4].forEach((i) => {
+      const box = $("f401k_chk_" + i) || $("chk_" + i);
+      if (box && box.type === "checkbox") box.checked = !!p["chk_" + i];
+    });
+  }
+
+  function federalTax(taxable, year, status) {
+    const table = FED[year] && FED[year][status];
+    if (!table || !(taxable > 0)) return 0;
+    let tax = 0;
+    table.brackets.forEach((row) => {
+      const [lo, hi, rate] = row;
+      if (taxable <= lo) return;
+      const amount = Math.min(taxable, hi) - lo;
+      if (amount > 0) tax += amount * rate;
+    });
+    return Math.max(0, tax);
+  }
+
+  function coloradoTax(taxable, year) {
+    if (!(taxable > 0)) return 0;
+    const row = CO_TAX[year] || CO_TAX[2027];
+    if (row.mode === "flat") return taxable * row.rate;
+    let tax = 0;
+    let prev = 0;
+    row.brackets.forEach(([lo, hi, rate]) => {
+      const chunk = Math.max(0, Math.min(taxable, hi) - Math.max(prev, lo));
+      tax += chunk * rate;
+      prev = hi;
+    });
+    return tax;
+  }
+
+  function standardDeduction(profile) {
+    const year = profile.tax_year;
+    const status = profile.filing_status;
+    const table = FED[year] && FED[year][status];
+    if (!table) return 0;
+    let ded = table.std;
+    if (profile.age >= 65) {
+      ded += status === "MFJ" ? table.senior_bonus * 2 : table.senior_bonus;
+    }
+    return ded;
+  }
+
+  function deferralCeiling(profile) {
+    const year = profile.tax_year;
+    let limit = DEFERRAL_LIMIT[year] || DEFERRAL_LIMIT[2027];
+    if (profile.age >= 60 && profile.age <= 63) limit += CATCH_UP_60_63[year] || 0;
+    else if (profile.age >= 50) limit += CATCH_UP_50[year] || 0;
+    return limit;
+  }
+
+  function salaryProjection(profile, years) {
+    const periods = profile.pay_periods;
+    const span = years == null ? 1 : years;
+    const gross = profile.current_salary * Math.pow(1 + profile.raise_pct / 100, span);
+    const perPeriod = gross / periods;
+    return { gross, perPeriod, periods, years: span };
+  }
+
+  function raiseDeferralMath(profile) {
+    const ceiling = deferralCeiling(profile);
+    const periods = profile.pay_periods;
+    const yearGross = salaryProjection(profile, 1).gross;
+    const perPayCap = ceiling / periods;
+    const currentPerPay = profile.current_401k / periods;
+    const raiseHeadroom = Math.max(0, perPayCap - currentPerPay);
+    const maxByYearEnd = Math.min(ceiling, profile.current_401k + raiseHeadroom * periods);
+    return {
+      ceiling,
+      perPayCap,
+      currentPerPay,
+      raiseHeadroom,
+      suggestedAnnual: Math.round(maxByYearEnd),
+      yearGross: Math.round(yearGross),
+    };
+  }
+
+  function withholdingPlan(profile) {
+    const ded = standardDeduction(profile);
+    const proj = salaryProjection(profile);
+    const deferralMax = deferralCeiling(profile);
+    const deferral = Math.min(Math.max(0, profile.current_401k), deferralMax);
+    const taxable = Math.max(0, proj.gross - deferral - ded);
+    const fed = federalTax(taxable, profile.tax_year, profile.filing_status);
+    const co = coloradoTax(taxable, profile.tax_year);
+    const projectedRefund = profile.current_fed_withheld + profile.current_co_withheld - (fed + co);
+    const gap = profile.desired_refund - projectedRefund;
+    const perPeriodFedAdj = gap / profile.pay_periods;
+    return {
+      ded,
+      deferral,
+      deferralMax,
+      taxable,
+      fed,
+      co,
+      totalTax: fed + co,
+      projectedRefund,
+      gap,
+      perPeriodFedAdj,
+      gross: proj.gross,
+    };
+  }
+
+  function closedDaily(bars) {
+    if (!bars || !bars.length) return [];
+    if (root.PaperFrames && typeof PaperFrames.closedBars === "function") {
+      return PaperFrames.closedBars(bars, false);
+    }
+    return bars.length > 1 ? bars.slice(0, -1) : bars;
+  }
+
+  function closesFromBars(bars) {
+    return closedDaily(bars).map((b) => b.close).filter((c) => c > 0);
+  }
+
+  function sma(closes, len) {
+    if (closes.length < len) return null;
+    let sum = 0;
+    for (let i = closes.length - len; i < closes.length; i += 1) sum += closes[i];
+    return sum / len;
+  }
+
+  function rsi(closes, len) {
+    if (closes.length < len + 1) return null;
+    let gain = 0;
+    let loss = 0;
+    for (let i = closes.length - len; i < closes.length; i += 1) {
+      const diff = closes[i] - closes[i - 1];
+      if (diff >= 0) gain += diff;
+      else loss -= diff;
+    }
+    if (loss === 0) return 100;
+    const rs = gain / loss;
+    return 100 - 100 / (1 + rs);
+  }
+
+  function atrPct(bars, len) {
+    const list = closedDaily(bars);
+    if (list.length < len + 1) return null;
+    const trs = [];
+    for (let i = 1; i < list.length; i += 1) {
+      const cur = list[i];
+      const prev = list[i - 1];
+      const tr = Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close));
+      trs.push(tr);
+    }
+    if (trs.length < len) return null;
+    let sum = 0;
+    for (let i = trs.length - len; i < trs.length; i += 1) sum += trs[i];
+    const atr = sum / len;
+    const last = list[list.length - 1].close;
+    return last > 0 ? (atr / last) * 100 : null;
+  }
+
+  function velocityScore(closes) {
+    if (closes.length < 21) return null;
+    const c = closes[closes.length - 1];
+    const c5 = closes[closes.length - 6];
+    const c20 = closes[closes.length - 21];
+    if (!(c > 0 && c5 > 0 && c20 > 0)) return null;
+    const r5 = c / c5 - 1;
+    const r20 = c / c20 - 1;
+    return r5 * 0.6 + r20 * 0.4;
+  }
+
+  function lightFromSignal(row) {
+    if (!row || row.call === "WAIT") return "warn";
+    if (row.light === "green") return "ok";
+    if (row.light === "red") return "bad";
+    return "warn";
+  }
+
+  function signalForSymbol(sym, bars) {
+    const closes = closesFromBars(bars);
+    if (closes.length < 210) {
+      return {
+        sym,
+        call: "WAIT",
+        light: "amber",
+        why: "Need closed daily bars (≈210). Desk will not invent prices.",
+        price: null,
+      };
+    }
+    const price = closes[closes.length - 1];
+    const s50 = sma(closes, 50);
+    const s200 = sma(closes, 200);
+    const r = rsi(closes, 14);
+    const atrp = atrPct(bars, 14);
+    const vel = velocityScore(closes);
+    let light = "amber";
+    let call = "WAIT";
+    const trendUp = s50 > s200 && price > s50;
+    const trendDown = s50 < s200 && price < s50;
+    if (trendUp && r != null && r >= 45 && r <= 70 && vel != null && vel > 0) {
+      light = "green";
+      call = "ADD";
+    } else if (trendDown || (r != null && r > 78) || (vel != null && vel < -0.08)) {
+      light = "red";
+      call = "TRIM";
+    } else if (trendUp) {
+      light = "amber";
+      call = "HOLD";
+    }
+    return {
+      sym,
+      call,
+      light,
+      price,
+      s50,
+      s200,
+      rsi: r,
+      atrPct: atrp,
+      velocity: vel,
+      vol: atrp != null ? atrp : 20,
+      why:
+        call +
+        " · SMA50/200 " +
+        (trendUp ? "up" : trendDown ? "down" : "mixed") +
+        " · RSI " +
+        (r != null ? Math.round(r) : "—") +
+        " · ATR% " +
+        (atrp != null ? atrp.toFixed(2) : "—"),
+    };
+  }
+
+  async function fetchBars(sym) {
+    const fn = typeof root.fetchFrameBars === "function" ? root.fetchFrameBars : null;
+    if (!fn) return null;
+    try {
+      const bars = await fn(sym, "1D");
+      return bars && bars.length ? bars : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function invVolAllocate(rows, budget) {
+    const ready = rows.filter((r) => r.call !== "WAIT" && r.price > 0 && r.vol > 0);
+    if (!ready.length) return [];
+    const invSum = ready.reduce((s, r) => s + 1 / r.vol, 0);
+    const alloc = ready
+      .map((r) => {
+        const w = 1 / r.vol / invSum;
+        const dollars = budget * w;
+        const shares = Math.floor(dollars / r.price);
+        return { sym: r.sym, weight: w, dollars, shares, price: r.price };
+      })
+      .sort((a, b) => b.weight - a.weight);
+    return alloc.slice(0, 3);
+  }
+
+  function loadLedger() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LEDGER_KEY) || "[]");
+      return Array.isArray(raw) ? raw.slice(-12) : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function saveLedger(rows) {
+    try {
+      localStorage.setItem(LEDGER_KEY, JSON.stringify((rows || []).slice(-12)));
+    } catch (error) {
+      /* ok */
+    }
+  }
+
+  function ratchetLedger(profile, growthValue, retireValue) {
+    const ledger = loadLedger();
+    const total = growthValue + retireValue;
+    const equityPct = total > 0 ? (growthValue + retireValue * 0.8) / total : 0.8;
+    const target = 0.8;
+    const floor = ledger.length ? Math.max(...ledger.map((r) => r.floor || 0)) : target * 0.95;
+    const nextFloor = Math.max(floor, Math.min(target, equityPct));
+    const row = {
+      at: new Date().toISOString().slice(0, 10),
+      total: Math.round(total),
+      growth: Math.round(growthValue),
+      retire: Math.round(retireValue),
+      equityPct: Math.round(equityPct * 1000) / 10,
+      target: 80,
+      floor: Math.round(nextFloor * 1000) / 10,
+      action: equityPct < nextFloor - 0.02 ? "Raise cash sleeve" : equityPct > target + 0.03 ? "Trim to 80/20" : "Hold ratchet",
+    };
+    const merged = ledger.filter((r) => r.at !== row.at).concat([row]).slice(-12);
+    saveLedger(merged);
+    return merged;
+  }
+
+  function mulberry32(seed) {
+    let t = seed >>> 0;
+    return function rand() {
+      t += 0x6d2b79f5;
+      let r = Math.imul(t ^ (t >>> 15), 1 | t);
+      r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function monteCarloRetire(profile, startBalance) {
+    const paths = 200;
+    const months = profile.years_retire * 12;
+    const draw = profile.monthly_draw;
+    const reinvest = profile.reinvest_pct / 100;
+    const mu = 0.005;
+    const sigma = 0.035;
+    const rand = mulberry32(42);
+    let success = 0;
+    let medianEnd = 0;
+    const ends = [];
+    for (let p = 0; p < paths; p += 1) {
+      let bal = startBalance;
+      for (let m = 0; m < months; m += 1) {
+        const shock = mu + sigma * (Math.sqrt(-2 * Math.log(rand() + 1e-9)) * Math.cos(2 * Math.PI * rand()));
+        bal = bal * (1 + shock) - draw + bal * reinvest * 0.01;
+        if (bal < 0) {
+          bal = 0;
+          break;
+        }
+      }
+      if (bal > 0) success += 1;
+      ends.push(bal);
+    }
+    ends.sort((a, b) => a - b);
+    medianEnd = ends[Math.floor(ends.length / 2)] || 0;
+    return {
+      paths,
+      successPct: Math.round((success / paths) * 1000) / 10,
+      medianEnd: Math.round(medianEnd),
+      note: "Light Monte Carlo on paper assumptions only · seed 42 · not a forecast",
+    };
+  }
+
+  function masterLights(parts) {
+    const vals = parts.map((p) => p.light);
+    if (vals.every((v) => v === "green")) return { light: "green", label: "All paper checks green" };
+    if (vals.some((v) => v === "red")) return { light: "red", label: "At least one red — slow down" };
+    return { light: "amber", label: "Mixed — paper guidance only" };
+  }
+
+  function paintBoard(el, rows) {
+    if (!el) return;
+    el.className = "f401k-board";
+    el.innerHTML = rows
+      .map(
+        (r) =>
+          '<div class="f401k-row ' +
+          lightFromSignal(r) +
+          '"><span>' +
+          escapeHtml(r.title) +
+          '</span><span>' +
+          escapeHtml(r.status) +
+          '</span><span class="muted">' +
+          escapeHtml(r.detail || "") +
+          "</span></div>"
+      )
+      .join("");
+  }
+
+  function paintMetrics(el, tiles) {
+    if (!el) return;
+    el.className = "f401k-metrics";
+    el.innerHTML = tiles
+      .map((t) => "<div><span class=\"muted\">" + escapeHtml(t.label) + "</span><strong>" + escapeHtml(t.value) + "</strong></div>")
+      .join("");
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function ledgerCsv(rows) {
+    const header = ["date", "total", "growth", "retire", "equity_pct", "target_pct", "floor_pct", "action"];
+    const lines = [header.join(",")];
+    (rows || []).forEach((r) => {
+      lines.push([r.at, r.total, r.growth, r.retire, r.equityPct, r.target, r.floor, JSON.stringify(r.action || "")].join(","));
+    });
+    return lines.join("\n");
+  }
+
+  function downloadCsv(name, text) {
+    const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = root.document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function runF401kEngine() {
+    const profile = profileFromDom();
+    saveProfile(profile);
+    const tax = withholdingPlan(profile);
+    const deferralRaise = raiseDeferralMath(profile);
+    const growthSignals = [];
+    for (let i = 0; i < GROWTH_SYMBOLS.length; i += 1) {
+      const sym = GROWTH_SYMBOLS[i];
+      const bars = await fetchBars(sym);
+      growthSignals.push(bars ? signalForSymbol(sym, bars) : { sym, call: "WAIT", light: "amber", why: "No bars", price: null, vol: 20 });
+    }
+    const retireSignals = [];
+    for (let j = 0; j < RETIRE_SLEEVE.length; j += 1) {
+      const row = RETIRE_SLEEVE[j];
+      const bars = await fetchBars(row.sym);
+      retireSignals.push(
+        bars
+          ? Object.assign(signalForSymbol(row.sym, bars), { sleevePct: row.pct })
+          : { sym: row.sym, sleevePct: row.pct, call: "WAIT", light: "amber", why: "No bars", price: null, vol: 15 }
+      );
+    }
+    const growthBudget = profile.balance * (profile.years_growth > 0 ? 0.55 : 0.35);
+    const top3 = invVolAllocate(growthSignals, growthBudget);
+    const retireValue = profile.balance - growthBudget;
+    const ledger = ratchetLedger(profile, growthBudget, retireValue);
+    const mc = monteCarloRetire(profile, profile.balance);
+    const allGreen = growthSignals.every((g) => g.light === "green");
+    const master = masterLights([
+      { light: allGreen ? "green" : growthSignals.some((g) => g.light === "red") ? "red" : "amber" },
+      { light: tax.gap > -500 && tax.gap < 1500 ? "green" : "amber" },
+      { light: mc.successPct >= 70 ? "green" : mc.successPct >= 50 ? "amber" : "red" },
+    ]);
+
+    const result = {
+      profile,
+      tax,
+      deferralRaise,
+      growthSignals,
+      retireSignals,
+      top3,
+      ledger,
+      mc,
+      master,
+    };
+    engineState.last = result;
+
+    paintBoard($("f401k-board"), [
+      { title: "Live desk", status: "LOCKED", detail: "Paper F401k tools only — no broker routing" },
+      { title: "Master", status: master.label, detail: "Process lights from growth · tax · Monte Carlo" },
+      { title: "Bars feed", status: growthSignals.some((g) => g.call !== "WAIT") ? "Closed daily OK" : "WAIT", detail: "Fails closed when fetchFrameBars has no history" },
+      { title: "80/20 ratchet", status: ledger.length ? ledger[ledger.length - 1].action : "—", detail: "12-month paper ledger in localStorage" },
+    ]);
+
+    paintMetrics($("f401k-metrics"), [
+      { label: "Paper balance", value: money(profile.balance) },
+      { label: "Growth sleeve (model)", value: money(growthBudget) },
+      { label: "Retire sleeve (model)", value: money(retireValue) },
+      { label: "MC success", value: mc.successPct.toFixed(1) + "%" },
+      { label: "Projected refund", value: money(tax.projectedRefund) },
+      { label: "Deferral room", value: money(tax.deferralMax - tax.deferral) },
+    ]);
+
+    const growthEl = $("f401k-growth");
+    if (growthEl) {
+      growthEl.innerHTML =
+        "<p class=\"muted\">Growth basket · paper signals on closed dailies. Not a forecast.</p><div class=\"table-wrap\"><table><thead><tr><th>Symbol</th><th>Signal</th><th>Light</th><th>Last</th><th>RSI</th><th>ATR%</th></tr></thead><tbody>" +
+        growthSignals
+          .map(
+            (g) =>
+              "<tr><td>" +
+              g.sym +
+              "</td><td>" +
+              g.call +
+              "</td><td>" +
+              g.light +
+              "</td><td>" +
+              (g.price != null ? g.price.toFixed(2) : "—") +
+              "</td><td>" +
+              (g.rsi != null ? Math.round(g.rsi) : "—") +
+              "</td><td>" +
+              (g.atrPct != null ? g.atrPct.toFixed(2) : "—") +
+              "</td></tr>"
+          )
+          .join("") +
+        "</tbody></table></div>" +
+        (top3.length
+          ? "<p><strong>Top-3 inv-vol (whole shares)</strong>: " +
+            top3.map((t) => t.sym + " × " + t.shares + " @ ~" + t.price.toFixed(2)).join(" · ") +
+            "</p>"
+          : "<p class=\"muted\">Top-3 allocation waiting on green closed-bar signals.</p>");
+    }
+
+    const retireEl = $("f401k-retire");
+    if (retireEl) {
+      retireEl.innerHTML =
+        "<p class=\"muted\">Fidelity-style income sleeve weights (paper). Live locked.</p><div class=\"table-wrap\"><table><thead><tr><th>Symbol</th><th>Weight</th><th>Signal</th><th>Light</th></tr></thead><tbody>" +
+        retireSignals
+          .map(
+            (r) =>
+              "<tr><td>" +
+              r.sym +
+              "</td><td>" +
+              r.sleevePct +
+              "%</td><td>" +
+              r.call +
+              "</td><td>" +
+              r.light +
+              "</td></tr>"
+          )
+          .join("") +
+        "</tbody></table></div>";
+    }
+
+    const taxEl = $("f401k-tax");
+    if (taxEl) {
+      taxEl.innerHTML =
+        "<p class=\"muted\">Federal " +
+        profile.tax_year +
+        " " +
+        profile.filing_status +
+        " · Colorado " +
+        (CO_TAX[profile.tax_year].mode === "flat" ? "flat" : "graduated") +
+        ". Illustration only — not tax advice.</p>" +
+        "<ul>" +
+        "<li>Standard deduction (incl. senior): " +
+        money(tax.ded) +
+        "</li>" +
+        "<li>401(k) deferral vs ceiling: " +
+        money(tax.deferral) +
+        " / " +
+        money(tax.deferralMax) +
+        "</li>" +
+        "<li>Raise path (" +
+        profile.raise_pct +
+        "%): per-pay headroom " +
+        money(deferralRaise.raiseHeadroom) +
+        " · suggested annual " +
+        money(deferralRaise.suggestedAnnual) +
+        "</li>" +
+        "<li>Estimated taxable wages: " +
+        money(tax.taxable) +
+        "</li>" +
+        "<li>Est. federal: " +
+        money(tax.fed) +
+        " · Colorado: " +
+        money(tax.co) +
+        "</li>" +
+        "<li>Refund gap vs desired " +
+        money(profile.desired_refund) +
+        ": " +
+        money(tax.gap) +
+        " (per-pay fed tweak ≈ " +
+        money(tax.perPeriodFedAdj) +
+        ")</li>" +
+        "</ul>";
+    }
+
+    const forecastEl = $("f401k-forecast");
+    if (forecastEl) {
+      forecastEl.innerHTML =
+        "<p><strong>Monte Carlo</strong> · " +
+        mc.paths +
+        " paths · median ending " +
+        money(mc.medianEnd) +
+        " · success " +
+        mc.successPct.toFixed(1) +
+        "%" +
+        "</p>" +
+        "<p class=\"muted\">" +
+        mc.note +
+        "</p>";
+    }
+
+    const checkEl = $("f401k-check");
+    if (checkEl) {
+      const items = [
+        { id: 1, text: "Review deferral vs IRS ceiling" },
+        { id: 2, text: "Confirm filing status & tax year" },
+        { id: 3, text: "Re-read growth WAIT rows before paper rebalance" },
+        { id: 4, text: "Export ratchet ledger CSV for your records" },
+      ];
+      checkEl.innerHTML = items
+        .map(
+          (it) =>
+            '<label><input type="checkbox" id="f401k_chk_' +
+            it.id +
+            '" ' +
+            (profile["chk_" + it.id] ? "checked" : "") +
+            "> " +
+            escapeHtml(it.text) +
+            "</label>"
+        )
+        .join("<br>");
+    }
+
+    const noteEl = $("f401k-note");
+    if (noteEl) {
+      noteEl.textContent =
+        "Paper Trader F401k desk · optional Discord webhook posts summary text only when you save a URL. Live trading stays locked. This is planning math on closed bars — not a forecast or tax filing.";
+    }
+
+    return result;
+  }
+
+  function renderF401kToolsTab() {
+    pushProfileToDom(readProfile());
+    return runF401kEngine();
+  }
+
+  async function testWebhook(profile) {
+    const url = String((profile && profile.webhook_url) || "").trim();
+    if (!url) return { ok: false, why: "No webhook URL saved" };
+    const body = {
+      content:
+        "Paper Trader F401k · paper ping · balance " +
+        money(profile.balance) +
+        " · Live locked · not a forecast · " +
+        new Date().toISOString(),
+    };
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { ok: res.ok, why: res.ok ? "Discord webhook accepted" : "HTTP " + res.status };
+    } catch (error) {
+      return { ok: false, why: error.message || "Network blocked" };
+    }
+  }
+
+  function bindF401kUi() {
+    if (engineState.bound) return;
+    engineState.bound = true;
+    pushProfileToDom(readProfile());
+
+    const saveBtn = $("f401k_save") || $("f401k-save");
+    if (saveBtn) {
+      saveBtn.addEventListener("click", () => {
+        saveProfile(profileFromDom());
+        runF401kEngine();
+      });
+    }
+
+    const runBtn = $("f401k_run") || $("f401k-run");
+    if (runBtn) runBtn.addEventListener("click", () => runF401kEngine());
+
+    const hookBtn = $("f401k_webhook_test") || $("f401k-webhook-test");
+    if (hookBtn) {
+      hookBtn.addEventListener("click", async () => {
+        const p = profileFromDom();
+        saveProfile(p);
+        const out = await testWebhook(p);
+        const note = $("f401k-note");
+        if (note) note.textContent = out.ok ? out.why : "Webhook test: " + out.why;
+      });
+    }
+
+    const csvBtn = $("f401k_ledger_csv") || $("f401k-ledger-csv");
+    if (csvBtn) {
+      csvBtn.addEventListener("click", () => {
+        downloadCsv("paper-f401k-ratchet-ledger.csv", ledgerCsv(loadLedger()));
+      });
+    }
+
+    root.document.addEventListener("change", (ev) => {
+      const t = ev.target;
+      if (!t || !t.id) return;
+      if (/^f401k_chk_[1-4]$/.test(t.id) || /^chk_[1-4]$/.test(t.id)) {
+        const p = profileFromDom();
+        saveProfile(p);
+      }
+    });
+  }
+
+  root.PaperF401k = {
+    PROFILE_KEY,
+    LEDGER_KEY,
+    GROWTH_SYMBOLS,
+    RETIRE_SLEEVE,
+    DEFAULT_PROFILE,
+    readProfile,
+    saveProfile,
+    profileFromDom,
+    pushProfileToDom,
+    federalTax,
+    coloradoTax,
+    standardDeduction,
+    deferralCeiling,
+    withholdingPlan,
+    raiseDeferralMath,
+    signalForSymbol,
+    invVolAllocate,
+    monteCarloRetire,
+    ratchetLedger,
+    ledgerCsv,
+    renderF401kToolsTab,
+    bindF401kUi,
+    runF401kEngine,
+    testWebhook,
+    state: engineState,
+  };
+})(typeof globalThis !== "undefined" ? globalThis : window);
+</script>
+  <script>
+/* Paper Trader · Options research desk. MAP + Fisher-style SOAP on closed dailies only.
+   DRY_RUN always · Live HARD-LOCKED · never routes orders. Research labels only. */
+(function (root) {
+  "use strict";
+
+  const DRY_RUN = true;
+  const STRATS = ["LONG_CALL", "PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD", "CALL_BUTTERFLY", "LONG_PUT"];
+
+  const deskState = { symbol: "SPY", last: null, bound: false, busy: false };
+
+  function $(id) {
+    return root.document && root.document.getElementById(id);
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function closedDaily(bars) {
+    if (!bars || !bars.length) return [];
+    if (root.PaperFrames && typeof PaperFrames.closedBars === "function") {
+      return PaperFrames.closedBars(bars, false);
+    }
+    return bars.length > 1 ? bars.slice(0, -1) : bars;
+  }
+
+  function closes(list) {
+    return list.map((b) => b.close).filter((c) => c > 0);
+  }
+
+  function emaSeries(vals, len) {
+    const out = new Array(vals.length).fill(null);
+    if (vals.length < len) return out;
+    const k = 2 / (len + 1);
+    let prev = vals[0];
+    for (let i = 0; i < vals.length; i += 1) {
+      prev = i === 0 ? vals[0] : vals[i] * k + prev * (1 - k);
+      if (i >= len - 1) out[i] = prev;
+    }
+    return out;
+  }
+
+  function sma(vals, len) {
+    if (vals.length < len) return null;
+    let sum = 0;
+    for (let i = vals.length - len; i < vals.length; i += 1) sum += vals[i];
+    return sum / len;
+  }
+
+  function rsi(vals, len) {
+    if (vals.length < len + 1) return null;
+    let gain = 0;
+    let loss = 0;
+    for (let i = vals.length - len; i < vals.length; i += 1) {
+      const d = vals[i] - vals[i - 1];
+      if (d >= 0) gain += d;
+      else loss -= d;
+    }
+    if (loss === 0) return 100;
+    return 100 - 100 / (1 + gain / loss);
+  }
+
+  function trueRanges(list) {
+    const tr = [];
+    for (let i = 1; i < list.length; i += 1) {
+      const c = list[i];
+      const p = list[i - 1];
+      tr.push(Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close)));
+    }
+    return tr;
+  }
+
+  function atr(list, len) {
+    const tr = trueRanges(list);
+    if (tr.length < len) return null;
+    let sum = 0;
+    for (let i = tr.length - len; i < tr.length; i += 1) sum += tr[i];
+    return sum / len;
+  }
+
+  function adxLite(list, len) {
+    if (list.length < len + 2) return null;
+    let plus = 0;
+    let minus = 0;
+    let trSum = 0;
+    for (let i = list.length - len; i < list.length; i += 1) {
+      const cur = list[i];
+      const prev = list[i - 1];
+      const up = cur.high - prev.high;
+      const down = prev.low - cur.low;
+      plus += up > down && up > 0 ? up : 0;
+      minus += down > up && down > 0 ? down : 0;
+      trSum += Math.max(cur.high - cur.low, Math.abs(cur.high - prev.close), Math.abs(cur.low - prev.close));
+    }
+    if (!(trSum > 0)) return null;
+    const diP = (100 * plus) / trSum;
+    const diM = (100 * minus) / trSum;
+    const dx = (100 * Math.abs(diP - diM)) / (diP + diM + 1e-9);
+    return { adx: dx, diP, diM };
+  }
+
+  function vwapApprox(list) {
+    let pv = 0;
+    let vol = 0;
+    const slice = list.slice(-20);
+    slice.forEach((b) => {
+      const tp = (b.high + b.low + b.close) / 3;
+      const v = Math.max(0, b.volume || 0);
+      pv += tp * v;
+      vol += v;
+    });
+    if (vol <= 0) {
+      const last = list[list.length - 1];
+      return (last.high + last.low + last.close) / 3;
+    }
+    return pv / vol;
+  }
+
+  function fvgSweepLite(list) {
+    if (list.length < 4) return { bias: 0, note: "need bars" };
+    const a = list[list.length - 3];
+    const b = list[list.length - 2];
+    const c = list[list.length - 1];
+    const bullGap = a.high < c.low ? c.low - a.high : 0;
+    const bearGap = a.low > c.high ? a.low - c.high : 0;
+  const sweepLow = c.low < b.low && c.close > b.low;
+    const sweepHigh = c.high > b.high && c.close < b.high;
+    let bias = 0;
+    if (bullGap > 0 || sweepLow) bias += 1;
+    if (bearGap > 0 || sweepHigh) bias -= 1;
+    return {
+      bias,
+      note: sweepLow ? "sweep low" : sweepHigh ? "sweep high" : bullGap > 0 ? "bull FVG" : bearGap > 0 ? "bear FVG" : "none",
+    };
+  }
+
+  function fisherSoap(vals, len) {
+    const slice = vals.slice(-Math.max(len * 3, 30));
+    if (slice.length < len + 2) return null;
+    const raw = [];
+    for (let i = 0; i < slice.length; i += 1) {
+      const lo = Math.min(...slice.slice(Math.max(0, i - len + 1), i + 1));
+      const hi = Math.max(...slice.slice(Math.max(0, i - len + 1), i + 1));
+      const x = hi === lo ? 0 : (2 * ((slice[i] - lo) / (hi - lo)) - 1);
+      raw.push(Math.max(-0.999, Math.min(0.999, x)));
+    }
+    let fish = 0;
+    let prev = 0;
+    raw.forEach((v) => {
+      const val = 0.33 * 2 * ((v - 0.5) / 0.5) + 0.67 * prev;
+      prev = val;
+      fish = 0.5 * Math.log((1 + val) / (1 - val + 1e-9)) + 0.5 * fish;
+    });
+    const soap = rsi(slice, len) || 50;
+    return { fisher: fish, soap };
+  }
+
+  function mapScore(closes) {
+    if (closes.length < 120) return null;
+    const e8 = emaSeries(closes, 8);
+    const e21 = emaSeries(closes, 21);
+    const e55 = emaSeries(closes, 55);
+    const i = closes.length - 1;
+    const stack =
+      (e8[i] > e21[i] ? 1 : -1) + (e21[i] > e55[i] ? 1 : -1) + (closes[i] > e21[i] ? 1 : -1);
+    const slope = e21[i] - e21[i - 5];
+    return { stack, slope, agree: stack > 0 ? "bull" : stack < 0 ? "bear" : "mixed" };
+  }
+
+  function realizedVol(closes, len) {
+    if (closes.length < len + 1) return null;
+    const rets = [];
+    for (let i = closes.length - len; i < closes.length; i += 1) {
+      if (closes[i - 1] > 0) rets.push(Math.log(closes[i] / closes[i - 1]));
+    }
+    if (!rets.length) return null;
+    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+    const varr = rets.reduce((s, r) => s + (r - mean) * (r - mean), 0) / rets.length;
+    return Math.sqrt(varr) * Math.sqrt(252);
+  }
+
+  function volZScore(closes, shortLen, longLen) {
+    if (closes.length < longLen + 5) return null;
+    const short = realizedVol(closes, shortLen);
+    const history = [];
+    for (let end = closes.length - longLen; end < closes.length; end += 1) {
+      const sub = closes.slice(0, end + 1);
+      const rv = realizedVol(sub, shortLen);
+      if (rv != null) history.push(rv);
+    }
+    if (history.length < 8 || short == null) return null;
+    const mean = history.reduce((a, b) => a + b, 0) / history.length;
+    const sd = Math.sqrt(history.reduce((s, v) => s + (v - mean) * (v - mean), 0) / history.length) || 1e-9;
+    return { rv: short, z: (short - mean) / sd, vrp: short - mean };
+  }
+
+  function confluenceFive(list, closes) {
+    const price = closes[closes.length - 1];
+    const e21 = emaSeries(closes, 21);
+    const i = closes.length - 1;
+    const emaPts = price > e21[i] ? 1 : price < e21[i] ? -1 : 0;
+    const adx = adxLite(list, 14);
+    const adxPts = adx && adx.adx >= 22 ? (adx.diP > adx.diM ? 1 : -1) : 0;
+    const r = rsi(closes, 14);
+    const rsiPts = r == null ? 0 : r > 55 ? 1 : r < 45 ? -1 : 0;
+    const vw = vwapApprox(list);
+    const vwapPts = price > vw ? 1 : price < vw ? -1 : 0;
+    const fvg = fvgSweepLite(list);
+    const fvgPts = fvg.bias;
+    const score = emaPts + adxPts + rsiPts + vwapPts + fvgPts;
+    return {
+      score,
+      max: 5,
+      parts: { ema: emaPts, adx: adxPts, rsi: rsiPts, vwap: vwapPts, fvg: fvgPts },
+      adx,
+      rsi: r,
+      vwap: vw,
+      fvg,
+    };
+  }
+
+  function expectedMove(price, atrVal) {
+    if (!(price > 0) || !(atrVal > 0)) return null;
+    const move = atrVal * Math.sqrt(30 / 21);
+    return { low: price - move, high: price + move, pct: (move / price) * 100 };
+  }
+
+  function strikeStep(price) {
+    if (price >= 200) return 5;
+    if (price >= 50) return 1;
+    return 0.5;
+  }
+
+  function roundStrike(price, bias) {
+    const step = strikeStep(price);
+    const base = Math.round(price / step) * step;
+    if (bias === "up") return base + step;
+    if (bias === "down") return base - step;
+    return base;
+  }
+
+  function adviseStrikes(sym, price, em, strat, conf) {
+    const step = strikeStep(price);
+    const atm = roundStrike(price, "flat");
+    const bias = conf && conf.score > 0 ? "bull" : conf && conf.score < 0 ? "bear" : "flat";
+    if (!em) return sym + " · waiting on ATR for expected-move strikes.";
+    const lines = [];
+    lines.push(sym + " · last " + price.toFixed(2) + " · EM ±" + em.pct.toFixed(1) + "% (" + em.low.toFixed(2) + "–" + em.high.toFixed(2) + ")");
+    if (strat === "LONG_CALL" || strat === "LONG_PUT") {
+      const k = bias === "bull" ? atm : bias === "bear" ? atm + step : atm;
+      lines.push("Long " + (strat === "LONG_CALL" ? "call" : "put") + " near " + k.toFixed(2) + " · paper research · DRY_RUN");
+    } else if (strat === "PUT_CREDIT_SPREAD") {
+      const short = roundStrike(em.low, "down");
+      lines.push("Sell put near " + short.toFixed(2) + " · buy put " + (short - 5 * step).toFixed(2) + " · credit spread (paper)");
+    } else if (strat === "CALL_CREDIT_SPREAD") {
+      const short = roundStrike(em.high, "up");
+      lines.push("Sell call near " + short.toFixed(2) + " · buy call " + (short + 5 * step).toFixed(2) + " · credit spread (paper)");
+    } else if (strat === "CALL_BUTTERFLY") {
+      const body = roundStrike(price, "flat");
+      lines.push("Call fly body " + body.toFixed(2) + " · wings ±" + (3 * step).toFixed(2) + " · neutral paper template");
+    }
+    return lines.join(" · ");
+  }
+
+  function stratVerdict(strat, conf, map, vol) {
+    let label = "RED";
+    let why = "Confluence weak";
+    const bullish = conf.score >= 2 || (map && map.agree === "bull");
+    const bearish = conf.score <= -2 || (map && map.agree === "bear");
+    const neutral = !bullish && !bearish;
+    if (strat === "LONG_CALL") {
+      label = bullish ? "GREEN" : "RED";
+      why = bullish ? "Trend + confluence support long call" : "No bull stack";
+    } else if (strat === "LONG_PUT") {
+      label = bearish ? "GREEN" : "RED";
+      why = bearish ? "Bear MAP / SOAP agrees" : "No bear stack";
+    } else if (strat === "PUT_CREDIT_SPREAD") {
+      label = bullish || neutral ? "GREEN" : "RED";
+      why = "Sell put credit when tape not bearish";
+    } else if (strat === "CALL_CREDIT_SPREAD") {
+      label = bearish || neutral ? "GREEN" : "RED";
+      why = "Sell call credit when tape not bullish";
+    } else if (strat === "CALL_BUTTERFLY") {
+      label = neutral && vol && vol.z != null && vol.z < 0 ? "GREEN" : "RED";
+      why = "Fly works when vol compressed & range-bound";
+    }
+    return { strat, label, why, dryRun: DRY_RUN };
+  }
+
+  async function fetchDaily(sym) {
+    const fn = typeof root.fetchFrameBars === "function" ? root.fetchFrameBars : null;
+    if (!fn) return null;
+    try {
+      const bars = await fn(sym, "1D");
+      return bars && bars.length ? bars : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function readSymbol() {
+    const el = $("opt-desk-symbol");
+    const v = el && el.value ? String(el.value).trim().toUpperCase() : "";
+    return v || deskState.symbol;
+  }
+
+  async function analyzeSymbol(sym) {
+    const bars = await fetchDaily(sym);
+    if (!bars) {
+      return {
+        ready: false,
+        sym,
+        why: "No closed daily bars — desk stays WAIT (no invented prices).",
+      };
+    }
+    const list = closedDaily(bars);
+    const cls = closes(list);
+    if (cls.length < 60) {
+      return { ready: false, sym, why: "Need more closed dailies for MAP/SOAP." };
+    }
+    const price = cls[cls.length - 1];
+    const map = mapScore(cls);
+    const fish = fisherSoap(cls, 14);
+    const conf = confluenceFive(list, cls);
+    const atrVal = atr(list, 14);
+    const em = expectedMove(price, atrVal);
+    const vol = volZScore(cls, 10, 60);
+    const rows = STRATS.map((strat) => {
+      const verdict = stratVerdict(strat, conf, map, vol);
+      return Object.assign({ strikes: adviseStrikes(sym, price, em, strat, conf) }, verdict);
+    });
+    return {
+      ready: true,
+      sym,
+      price,
+      map,
+      fish,
+      conf,
+      em,
+      vol,
+      rows,
+      hud: adviseStrikes(sym, price, em, rows.find((r) => r.label === "GREEN")?.strat || "LONG_CALL", conf),
+    };
+  }
+
+  function paintBoard(box, data) {
+    if (!box) return;
+    if (!data || !data.ready) {
+      box.innerHTML =
+        '<p class="muted">' +
+        escapeHtml((data && data.why) || "Press Run or change symbol — paper options research only.") +
+        "</p>";
+      return;
+    }
+    box.innerHTML =
+      '<p><strong>' +
+      escapeHtml(data.sym) +
+      "</strong> · " +
+      data.price.toFixed(2) +
+      " · MAP " +
+      escapeHtml((data.map && data.map.agree) || "—") +
+      " · Fisher " +
+      (data.fish ? data.fish.fisher.toFixed(2) : "—") +
+      " · SOAP RSI " +
+      (data.fish ? data.fish.soap.toFixed(1) : "—") +
+      "</p>" +
+      "<p>Confluence " +
+      data.conf.score +
+      "/" +
+      data.conf.max +
+      " · VRP z " +
+      (data.vol ? data.vol.z.toFixed(2) : "—") +
+      " · <span class=\"muted\">DRY_RUN · Live locked</span></p>" +
+      "<p class=\"muted\">" +
+      escapeHtml(data.hud) +
+      "</p>";
+  }
+
+  function paintRows(body, data) {
+    if (!body) return;
+    if (!data || !data.ready) {
+      body.innerHTML = "";
+      return;
+    }
+    body.innerHTML = data.rows
+      .map(
+        (r) =>
+          "<tr><td>" +
+          r.strat +
+          '</td><td class="' +
+          (r.label === "GREEN" ? "buy" : "sell") +
+          '">' +
+          r.label +
+          "</td><td>" +
+          escapeHtml(r.why) +
+          "</td><td class=\"muted\">" +
+          escapeHtml(r.strikes) +
+          "</td></tr>"
+      )
+      .join("");
+  }
+
+  function paintNote(note, data) {
+    if (!note) return;
+    note.textContent =
+      data && data.ready
+        ? "Paper options desk · closed-bar MAP + Fisher SOAP research · strategies are GREEN/RED labels only · never places orders."
+        : "Live locked · paper research only · load daily bars via fetchFrameBars.";
+  }
+
+  async function runOptionsDesk() {
+    if (deskState.busy) return deskState.last;
+    deskState.busy = true;
+    const sym = readSymbol();
+    deskState.symbol = sym;
+    try {
+      const data = await analyzeSymbol(sym);
+      deskState.last = data;
+      paintBoard($("opt-desk-board"), data);
+      paintRows($("opt-desk-rows"), data);
+      paintNote($("opt-desk-note"), data);
+      return data;
+    } finally {
+      deskState.busy = false;
+    }
+  }
+
+  function bindOptionsDeskUi() {
+    if (deskState.bound) return;
+    deskState.bound = true;
+    const symEl = $("opt-desk-symbol");
+    if (symEl && !symEl.value) symEl.value = deskState.symbol;
+    const runBtn = $("opt-desk-run");
+    if (runBtn) runBtn.addEventListener("click", () => runOptionsDesk());
+    if (symEl) {
+      symEl.addEventListener("change", () => runOptionsDesk());
+      symEl.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") runOptionsDesk();
+      });
+    }
+  }
+
+  root.PaperOptionsDesk = {
+    DRY_RUN,
+    STRATS,
+    runOptionsDesk,
+    bindOptionsDeskUi,
+    analyzeSymbol,
+    confluenceFive,
+    mapScore,
+    fisherSoap,
+    expectedMove,
+    stratVerdict,
+    state: deskState,
+  };
+})(typeof globalThis !== "undefined" ? globalThis : window);
 </script>
   <script>
 /* Paper Trader desk booster — pace, lanes, and learn gap.
@@ -12848,7 +14502,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.72";
+const VERSION = "1.10.74";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -14677,16 +16331,23 @@ function paintSchwabButtons(status) {
   }
   hardLockPaperLive();
   if (!note) return;
+  const realtimeHint =
+    " Real-time needs Exchange Agreements (Non-Professional) on Schwab.com · access token ~30m · refresh login ~weekly.";
   if (!creds) {
-    note.textContent = "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Use Connect + Test like 1.10.40.";
+    note.textContent =
+      "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Use Connect + Test like 1.10.40." + realtimeHint;
   } else if (!linked) {
-    note.textContent = status && status.detail
-      ? String(status.detail)
-      : "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Press Connect for the Schwab window, then Test.";
+    note.textContent =
+      (status && status.detail
+        ? String(status.detail)
+        : "Paper HARD-LOCKED on · LIVE HARD-LOCKED off. Press Connect for the Schwab window, then Test.") +
+      realtimeHint;
   } else if (status.market_data) {
-    note.textContent = "Market Data on · LIVE HARD-LOCKED · paper only.";
+    note.textContent =
+      "Market Data on · LIVE HARD-LOCKED · paper only · TICK/ADD/TRIN/VOLD when painted." + realtimeHint;
   } else {
-    note.textContent = "Connected · Market Data off · LIVE HARD-LOCKED · paper only. Press Test anytime.";
+    note.textContent =
+      "Connected · Market Data off · LIVE HARD-LOCKED · paper only. Press Test anytime." + realtimeHint;
   }
 }
 
@@ -16175,30 +17836,75 @@ function paintTicketPreview() {
   node.textContent = "Sell preview · " + shares.toLocaleString(undefined, { maximumFractionDigits: 4 }) + " shares ≈ " + moneyText(proceeds) + " at about " + formatPrice(ref) + (pnl == null ? "" : " · open P/L " + moneyText(pnl)) + ". Nothing goes to a broker.";
 }
 
+function fillStampMs(item) {
+  const raw = Number(item && item.at);
+  if (!(raw > 0)) return 0;
+  return raw < 1e12 ? raw * 1000 : raw;
+}
+
+function journalDayPnlRows(book) {
+  const fills = (book && book.fills) || [];
+  const byDay = new Map();
+  const touch = (day) => {
+    let row = byDay.get(day);
+    if (!row) {
+      row = { day, buys: 0, sells: 0, closedPnl: 0, markets: new Set(), fromFills: false };
+      byDay.set(day, row);
+    }
+    return row;
+  };
+  fills.forEach((item) => {
+    const ms = fillStampMs(item);
+    if (!ms) return;
+    const day = denverDay(new Date(ms));
+    if (!day) return;
+    const row = touch(day);
+    row.fromFills = true;
+    if (item.symbol) row.markets.add(String(item.symbol).toUpperCase());
+    if (item.side === "buy") row.buys += 1;
+    if (item.side === "sell") {
+      row.sells += 1;
+      const pnl = Number(item.pnl);
+      if (Number.isFinite(pnl)) row.closedPnl += pnl;
+    }
+  });
+  ((book && book.trades) || []).forEach((trade) => {
+    const day = String((trade && (trade.exit_date || trade.exitDate)) || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    const row = touch(day);
+    if (row.fromFills) return;
+    if (trade.symbol) row.markets.add(String(trade.symbol).toUpperCase());
+    const pnl = Number(trade.pnl);
+    if (Number.isFinite(pnl)) {
+      row.closedPnl += pnl;
+      row.sells += 1;
+    }
+  });
+  return Array.from(byDay.values()).sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+}
+
+function openBookPnl(book) {
+  return ((book && book.positions) || []).reduce((sum, item) => {
+    const pnl = Number(item && item.pnl);
+    return sum + (Number.isFinite(pnl) ? pnl : 0);
+  }, 0);
+}
+
 function paintDayStrip(book) {
   const strip = $("day-strip");
   if (!strip) return;
   const day = denverDay();
-  const fills = (book && book.fills) || [];
-  let buys = 0;
-  let sells = 0;
-  let pnl = 0;
-  fills.forEach((item) => {
-    const stamp = item.at > 0 ? denverDay(new Date(item.at * 1000)) : "";
-    if (stamp !== day) return;
-    if (item.side === "buy") buys += 1;
-    if (item.side === "sell") {
-      sells += 1;
-      if (Number.isFinite(Number(item.pnl))) pnl += Number(item.pnl);
-    }
-  });
+  const days = journalDayPnlRows(book);
+  const today = days.find((row) => row.day === day) || { day, buys: 0, sells: 0, closedPnl: 0 };
   const open = ((book && book.positions) || []).length;
   const working = ((book && book.working) || []).length;
+  const openPnl = openBookPnl(book);
+  const fillsToday = today.buys + today.sells;
   strip.replaceChildren();
   [
-    ["Today's fills", String(buys + sells), buys + sells ? (buys + " buy · " + sells + " sell") : "None yet", ""],
-    ["Closed P/L today", moneyText(pnl), day + " Denver", pnl > 0 ? "up" : pnl < 0 ? "down" : ""],
-    ["Open now", open + " pos · " + working + " wrk", (book && book.markets ? book.markets + " market" + (book.markets === 1 ? "" : "s") : "Quiet"), ""],
+    ["Today's fills", String(fillsToday), fillsToday ? today.buys + " buy · " + today.sells + " sell" : "None yet", ""],
+    ["Closed P/L today", moneyText(today.closedPnl), day + " Denver", today.closedPnl > 0 ? "up" : today.closedPnl < 0 ? "down" : ""],
+    ["Open P/L now", moneyText(openPnl), open + " pos · " + working + " wrk", openPnl > 0 ? "up" : openPnl < 0 ? "down" : ""],
   ].forEach(([label, value, note, tone]) => {
     const card = document.createElement("div");
     card.className = "day-card" + (tone ? " " + tone : "");
@@ -16211,6 +17917,51 @@ function paintDayStrip(book) {
     card.append(name, strong, hint);
     strip.appendChild(card);
   });
+  paintJournalDayPnl(book, days);
+}
+
+function paintJournalDayPnl(book, rows) {
+  const box = $("journal-day-pnl");
+  const note = $("journal-day-pnl-note");
+  if (!box) return;
+  const list = Array.isArray(rows) ? rows : journalDayPnlRows(book);
+  const today = denverDay();
+  box.replaceChildren();
+  if (!list.length) {
+    const empty = document.createElement("div");
+    empty.className = "day-card";
+    empty.innerHTML = "<span>No closed days yet</span><strong>—</strong><span>Fills land here by Denver day</span>";
+    box.appendChild(empty);
+    if (note) note.textContent = "Closed paper P/L by Denver day. No closed fills yet. Paper only.";
+    return;
+  }
+  let totalClosed = 0;
+  list.forEach((row) => {
+    totalClosed += Number(row.closedPnl) || 0;
+    const card = document.createElement("div");
+    const tone = row.closedPnl > 0 ? "up" : row.closedPnl < 0 ? "down" : "";
+    card.className = "day-card" + (tone ? " " + tone : "");
+    const name = document.createElement("span");
+    name.textContent = row.day === today ? row.day + " · today" : row.day;
+    const strong = document.createElement("strong");
+    strong.textContent = moneyText(row.closedPnl);
+    const hint = document.createElement("span");
+    const markets = row.markets && row.markets.size ? row.markets.size + " mkt" : "—";
+    hint.textContent = row.buys + " buy · " + row.sells + " sell · " + markets;
+    card.append(name, strong, hint);
+    box.appendChild(card);
+  });
+  if (note) {
+    note.textContent =
+      list.length +
+      " Denver day" +
+      (list.length === 1 ? "" : "s") +
+      " · closed paper P/L " +
+      moneyText(totalClosed) +
+      " · open P/L " +
+      moneyText(openBookPnl(book)) +
+      ". Paper only.";
+  }
 }
 
 function showRead(text) {
@@ -16390,6 +18141,19 @@ function statusLooksLikeOpen() {
   return /^(Opening |Opened )/i.test(current);
 }
 
+function syncProductToFibs(symbol) {
+  const sym = String(symbol || "").trim().toUpperCase();
+  if (!sym) return;
+  const fibInput = $("fibs-symbol");
+  if (fibInput) fibInput.value = sym;
+  const optInput = $("opt-desk-symbol");
+  if (optInput) optInput.value = sym;
+  // If Fibs Lab is already open, reprice this product on the active TF.
+  if (document.body.dataset.tools === "fibs" && window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+    PaperFibs.runFibsPage({ skipScan: true, forceBars: true, quiet: true }).catch(() => {});
+  }
+}
+
 function chooseSymbol(symbol) {
   if (!symbol) return;
   // Hold this market immediately so Auto cannot jump the chart back mid-load.
@@ -16398,6 +18162,7 @@ function chooseSymbol(symbol) {
   paintOpeningSymbol(symbol);
   softStopAuto();
   applyProductWinnerForSymbol(symbol);
+  syncProductToFibs(symbol);
   const token = state.switchToken + 1;
   state.switchToken = token;
   state.switching = true;
@@ -16422,6 +18187,7 @@ function chooseSymbol(symbol) {
         }
         if (state.switchToken !== token || chartHeld() !== symbol) return;
         applyProductWinnerForSymbol(symbol);
+        syncProductToFibs(symbol);
         showChart();
         showRead(symbol + " is on the chart.");
         return;
@@ -16438,6 +18204,7 @@ function chooseSymbol(symbol) {
         refreshSymbols().catch(() => {});
         rerunStudy();
         applyProductWinnerForSymbol(symbol);
+        syncProductToFibs(symbol);
         render(state.paper);
         renderLocalSignals();
         showChart();
@@ -16457,6 +18224,7 @@ function chooseSymbol(symbol) {
       if (state.paper) state.paper = Object.assign({}, state.paper, { symbol });
       paintOpeningSymbol(symbol);
       applyProductWinnerForSymbol(symbol);
+      syncProductToFibs(symbol);
       showChart();
       redrawStudies();
       const paper = await paperPromise;
@@ -16470,6 +18238,7 @@ function chooseSymbol(symbol) {
       state.paper = paper;
       refreshSymbols().catch(() => {});
       applyProductWinnerForSymbol(symbol);
+      syncProductToFibs(symbol);
       render(paper);
       showChart();
       if (paper.paper === true) {
@@ -17486,6 +19255,36 @@ function moneyText(value) {
   return (number < 0 ? "-$" : "$") + Math.abs(number).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function fillLane(reason) {
+  const why = String(reason || "").toLowerCase();
+  if (why === "auto" || why.indexOf("auto") === 0) return "auto";
+  if (why === "strategy" || why.indexOf("strategy") >= 0 || why.indexOf("opening") >= 0) return "strategy";
+  if (why === "working order" || why.indexOf("working") >= 0) return "working";
+  if (why === "replay" || why.indexOf("history") >= 0) return "replay";
+  return "manual";
+}
+
+function openedByLabel(item) {
+  const source = String((item && item.source) || "").toLowerCase();
+  const opened = item && item.opened ? " · " + item.opened : "";
+  if (source === "auto") return "Auto" + opened;
+  if (source === "strategy") return "Strategy / ORB" + opened;
+  if (source === "working") return "Working order fill" + opened;
+  if (source === "ticket" || source === "fill") return "Manual ticket" + opened;
+  if (source === "replay") return "History replay" + opened;
+  return (source === "replay" ? "History replay" : "Your fill or Auto") + opened;
+}
+
+function fillWhyLabel(item) {
+  const base = item.process ? (item.reason || "trade") + " · " + item.process : (item.reason || "trade");
+  const lane = fillLane(item.reason);
+  if (lane === "auto") return "Auto · " + base;
+  if (lane === "strategy") return "Strategy · " + base;
+  if (lane === "working") return "Working · " + base;
+  if (lane === "manual") return "Manual · " + base;
+  return base;
+}
+
 function addCells(row, values) {
   values.forEach((value) => {
     const cell = document.createElement("td");
@@ -17502,6 +19301,8 @@ function addCells(row, values) {
 function renderBook(paper) {
   const positions = $("positions-body");
   const fills = $("fills-body");
+  const fillsAuto = $("fills-auto-body");
+  const fillsManual = $("fills-manual-body");
   const workingBody = $("journal-working-body");
   if (!positions || !fills) return;
   const book = state.offline ? phoneBook() : (paper && paper.book) || null;
@@ -17511,17 +19312,30 @@ function renderBook(paper) {
   if (sameStamp(positions, stamp)) return;
   positions.replaceChildren();
   fills.replaceChildren();
+  if (fillsAuto) fillsAuto.replaceChildren();
+  if (fillsManual) fillsManual.replaceChildren();
   if (workingBody) workingBody.replaceChildren();
   book.positions.forEach((item) => {
     const row = document.createElement("tr");
     const tone = item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "";
+    const opened = openedByLabel(item);
     addCells(row, [
       item.symbol + (item.current ? "" : " · saved"),
       Number(item.shares).toFixed(4),
       item.entry != null ? formatPrice(item.entry) : "—",
       item.last != null ? formatPrice(item.last) : "—",
       { text: moneyText(item.pnl), cls: tone },
-      (item.source === "replay" ? "History replay" : "Your fill or Auto") + (item.opened ? " · " + item.opened : ""),
+      {
+        text: opened,
+        cls:
+          String(item.source || "") === "auto"
+            ? "journal-fill-auto"
+            : String(item.source || "") === "ticket" || String(item.source || "") === "fill"
+              ? "journal-fill-manual"
+              : String(item.source || "") === "strategy"
+                ? "journal-fill-strategy"
+                : "",
+      },
       "",
     ]);
     if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
@@ -17569,27 +19383,61 @@ function renderBook(paper) {
       workingBody.appendChild(row);
     }
   }
-  book.fills.forEach((item) => {
+  const paintFillRow = (body, item, withOpen) => {
+    if (!body) return;
     const row = document.createElement("tr");
     const tone = item.side === "sell" ? (item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "") : "";
-    const why = item.process ? (item.reason || "trade") + " · " + item.process : (item.reason || "trade");
+    const why = fillWhyLabel(item);
+    const lane = fillLane(item.reason);
     addCells(row, [
       denverStamp(item.at),
       item.symbol,
       { text: item.side === "buy" ? "Buy" : "Sell", cls: item.side === "buy" ? "up" : "down" },
       Number(item.qty).toFixed(4),
       formatPrice(item.price),
-      why,
+      {
+        text: why,
+        cls:
+          lane === "auto"
+            ? "journal-fill-auto"
+            : lane === "manual"
+              ? "journal-fill-manual"
+              : lane === "strategy"
+                ? "journal-fill-strategy"
+                : "",
+      },
       item.side === "sell" ? { text: moneyText(item.pnl), cls: tone } : "—",
-      "",
-    ]);
-    if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
-    fills.appendChild(row);
-  });
+      withOpen ? "" : undefined,
+    ].filter((cell) => cell !== undefined));
+    if (withOpen && item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
+    body.appendChild(row);
+  };
+  book.fills.forEach((item) => paintFillRow(fills, item, true));
   if (!book.fills.length) {
     const row = document.createElement("tr");
     addCells(row, ["No fills yet. Every buy, sell, ticket fill and Sell all is listed here with its time.", "", "", "", "", "", "", ""]);
     fills.appendChild(row);
+  }
+  const autoFills = book.fills.filter((item) => fillLane(item.reason) === "auto");
+  const manualFills = book.fills.filter((item) => {
+    const lane = fillLane(item.reason);
+    return lane === "manual" || lane === "working" || lane === "strategy";
+  });
+  if (fillsAuto) {
+    autoFills.forEach((item) => paintFillRow(fillsAuto, item, false));
+    if (!autoFills.length) {
+      const row = document.createElement("tr");
+      addCells(row, ["No Auto fills yet.", "", "", "", "", "", ""]);
+      fillsAuto.appendChild(row);
+    }
+  }
+  if (fillsManual) {
+    manualFills.forEach((item) => paintFillRow(fillsManual, item, false));
+    if (!manualFills.length) {
+      const row = document.createElement("tr");
+      addCells(row, ["No manual / strategy ticket fills yet.", "", "", "", "", "", ""]);
+      fillsManual.appendChild(row);
+    }
   }
   const total = $("book-total");
   if (total) {
@@ -18331,7 +20179,16 @@ function cardLine(row) {
     const zone = row.zoomUp ? "Zoom up" : row.zoomDown ? "Zoom down" : "Outside zoom";
     const ready = row.readyUp ? " · snap-back up ready" : row.readyDown ? " · snap-back down ready" : "";
     const fire = row.fireUp ? " · snap-back up fired" : row.fireDown ? " · snap-back down fired" : "";
-    return zone + ready + fire + "." + stop;
+    const days =
+      row.trades != null
+        ? " · " +
+          row.trades +
+          " past snap day" +
+          (row.trades === 1 ? "" : "s") +
+          (row.winRate != null ? " · " + Math.round(row.winRate * 100) + "% won" : "")
+        : "";
+    const gap = row.gap != null && Number.isFinite(Number(row.gap)) ? " · gap " + Number(row.gap).toFixed(0) : "";
+    return zone + ready + fire + days + gap + "." + stop;
   }
   if (row.call === "HOLD") return "In since " + formatPrice(row.entry) + " · " + signedPercent(row.openPct) + "." + stop;
   if (row.call === "BUY") return "Buy signal on the last closed bar. A paper buy fills at the next open." + stop;
@@ -19498,6 +21355,7 @@ function renderOrb() {
   const box = $("strat-orb-state");
   if (!box) return;
   if (!state.orb || !state.paper || state.orb.symbol !== state.paper.symbol) {
+    box.className = "muted";
     box.textContent = "Press Load to read the real 15-minute bars for " + ((state.paper && state.paper.symbol) || "this market") + ".";
     state.orbResult = null;
     $("strat-orb-levels").replaceChildren();
@@ -19512,11 +21370,19 @@ function renderOrb() {
   levels.replaceChildren();
   record.replaceChildren();
   if (!result.ready) {
+    box.className = "muted orb-red";
     box.textContent = result.reason;
     $("strat-orb-plan").textContent = "";
     return;
   }
   const latest = result.latest;
+  const orbClass =
+    latest.state === "ARMED" || latest.state === "LONG" || latest.state === "TARGET"
+      ? "orb-green"
+      : latest.state === "FORMING"
+        ? "orb-amber"
+        : "orb-red";
+  box.className = "muted " + orbClass;
   box.textContent = latest.state.replace("_", " ") + " · " + (ORB_TEXT[latest.state] || "") + (latest.fallback ? " No bar at that clock time today, so the first bar of the day was used." : "");
   const fill = (target, items) => items.forEach(([name, value]) => {
     const cell = document.createElement("div");
@@ -19680,22 +21546,32 @@ function deskHookHealthItems() {
   );
   const fibFetch = typeof fetchFrameBars === "function" || typeof window.fetchFrameBars === "function";
   const fibBest = state.fibBest || (fibApi && PaperFibs.state && PaperFibs.state.scan && PaperFibs.state.scan.best) || null;
+  const fibForecast = $("fibs-forecast");
+  const fibForecastOk = !!(
+    fibForecast &&
+    fibApi &&
+    PaperFibs.state &&
+    PaperFibs.state.forecast &&
+    PaperFibs.state.forecast.frame
+  );
   const fibSignalOk = !!(fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL" || fibBest.call === "WAIT"));
-  const fibOk = !!(fibApi && fibControls && fibFetch && fibFrameCount >= fibWant);
+  const fibOk = !!(fibApi && fibControls && fibFetch && fibFrameCount >= fibWant && fibForecast);
   add(
     "Fibs Lab",
     fibOk,
     fibOk
       ? "Auto pivot on all " +
         fibFrameCount +
-        " TF · best entry signals BUY/SELL · hooks ready"
+        " TF · TF price forecast strip · best entry signals BUY/SELL · hooks ready"
       : !fibApi
         ? "Fibs Lab script missing"
         : !fibControls
           ? "Fibs page controls missing"
           : !fibFetch
             ? "Frame bar feed hook missing"
-            : "Fib timeframes " + fibFrameCount + "/" + fibWant
+            : !fibForecast
+              ? "Fibs TF forecast strip missing"
+              : "Fib timeframes " + fibFrameCount + "/" + fibWant
   );
   if (fibBest && (fibBest.call === "BUY" || fibBest.call === "SELL")) {
     add(
@@ -19712,6 +21588,50 @@ function deskHookHealthItems() {
   } else {
     add("Fibs entry", fibSignalOk || fibOk, fibBest && fibBest.why ? fibBest.why : "Scan Fibs Lab for precise BUY / SELL");
   }
+  add(
+    "Fibs TF forecast",
+    fibForecastOk || (fibOk && !!fibForecast),
+    fibForecastOk
+      ? (PaperFibs.state.forecast.frame || "") +
+        " · last " +
+        Number(PaperFibs.state.forecast.close || 0).toFixed(2) +
+        " · 38.2/50/61.8 + 127.2/161.8 · " +
+        (PaperFibs.state.forecast.call || "WAIT")
+      : "Open Fibs Lab and change timeframe to refresh prices"
+  );
+  const f401kOk = !!(
+    window.PaperF401k &&
+    typeof PaperF401k.runF401kEngine === "function" &&
+    $("f401k_run") &&
+    $("f401k-board")
+  );
+  add("401(k) Tools", f401kOk, f401kOk ? "Native Tools dock · paper guidance · Live locked" : "401(k) dock missing");
+  const optOk = !!(
+    window.PaperOptionsDesk &&
+    typeof PaperOptionsDesk.runOptionsDesk === "function" &&
+    $("opt-desk-run") &&
+    $("opt-desk-board")
+  );
+  add(
+    "Options Desk",
+    optOk,
+    optOk ? "MAP + SOAP research · DRY_RUN · Live locked" : "Options Desk dock missing"
+  );
+  const schwab = state.schwab;
+  const schwabLinked = !!(schwab && schwab.connected);
+  const schwabMd = !!(schwab && schwab.market_data);
+  const liveLocked = !(schwab && schwab.live_trading === true);
+  add(
+    "Schwab Connect",
+    schwabLinked || state.offline,
+    state.offline
+      ? "Phone · no broker link · paper only"
+      : schwabLinked
+        ? (schwabMd ? "Connected · Market Data on" : "Connected · Market Data off") +
+          " · token refresh ~30m · weekly login · Exchange Agreements on Schwab.com · LIVE LOCKED"
+        : "Not connected · Connect + Test · paper stays locked"
+  );
+  add("Schwab Live lock", liveLocked, liveLocked ? "LIVE HARD-LOCKED · paper only" : "Live trading must stay locked");
   return items;
 }
 
@@ -25367,6 +27287,33 @@ if (syncTokenInput) {
     void refreshSyncCode();
   });
 }
+const bookSave = $("book-save");
+if (bookSave) {
+  bookSave.addEventListener("click", () => {
+    const note = $("book-share-note");
+    try {
+      if (state.offline) {
+        // Phone book already lives in localStorage via phoneBook writes.
+        const book = phoneBook();
+        const markets = book && book.positions ? book.positions.length : 0;
+        if (note) {
+          note.textContent =
+            "Saved on this device · " +
+            markets +
+            " open position" +
+            (markets === 1 ? "" : "s") +
+            ". Use Share / Load to move a file, or Push / Pull with your sync bridge.";
+        }
+        setStatus("Paper book saved on this device.");
+        return;
+      }
+      // Computer: download a durable JSON copy (same payload as Share).
+      void sharePaperBook(true);
+    } catch (error) {
+      if (note) note.textContent = (error && error.message) || "Could not save the paper book.";
+    }
+  });
+}
 const bookShare = $("book-share");
 if (bookShare) bookShare.addEventListener("click", () => sharePaperBook(true));
 const bookCopy = $("book-copy");
@@ -26479,6 +28426,25 @@ function showDock(name, opts) {
     }
     if (!state.offline) loadSignals().catch(() => {});
     else renderLocalSignals();
+  }
+  if (name === "f401k") {
+    if (window.PaperF401k) {
+      if (typeof PaperF401k.bindF401kUi === "function") PaperF401k.bindF401kUi();
+      if (typeof PaperF401k.renderF401kToolsTab === "function") PaperF401k.renderF401kToolsTab();
+      else if (typeof PaperF401k.runF401kEngine === "function") PaperF401k.runF401kEngine();
+    }
+  }
+  if (name === "optionsdesk") {
+    if (window.PaperOptionsDesk) {
+      if (typeof PaperOptionsDesk.bindOptionsDeskUi === "function") PaperOptionsDesk.bindOptionsDeskUi();
+      const symEl = $("opt-desk-symbol");
+      const openSym =
+        (state.paper && state.paper.symbol) ||
+        (state.market && state.market.symbol) ||
+        "";
+      if (symEl && openSym) symEl.value = String(openSym).toUpperCase();
+      if (typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
+    }
   }
   if (name === "internals") loadInternals(false);
   if (name === "scorecard") {
