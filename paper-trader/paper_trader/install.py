@@ -411,10 +411,10 @@ def desktop_folders(home: Path) -> list[Path]:
 
 
 def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) -> list[Path]:
-    """Write desktop Start + Stop one-click bats for THIS folder only.
+    """Write loud desktop Start + Stop controls for THIS folder only.
 
-    Fibs Lab writes "Paper Trader Fibs Lab.bat" / "Stop Paper Trader Fibs Lab.bat"
-    and never overwrites the main desk shortcuts.
+    Main desk: Desktop\\!!! PAPER TRADER\\ folder + !!! START/STOP bats on the Desktop
+    (sort to the top). Fibs Lab uses its own names and never overwrites the main desk.
     """
     install = install.resolve()
     lab = is_fibs_lab(install)
@@ -435,20 +435,75 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
     if (not lab) and link_name == LAB_OPENER_NAME:
         link_name = OPENER_NAME
     stop_name = stopper_name_for(install)
+    control_folder = LAB_CONTROL_FOLDER if lab else CONTROL_FOLDER
     start_script = (
         "@echo off\r\n"
+        "color 0A\r\n"
         f'cd /d "{install}"\r\n'
-        f"title {title}\r\n"
+        f"title START {title}\r\n"
+        "echo.\r\n"
+        f"echo  STARTING {title}\r\n"
+        "echo.\r\n"
         f'call "{start_bat.name}"\r\n'
     )
     stop_script = (
         "@echo off\r\n"
+        "color 0C\r\n"
         f'cd /d "{install}"\r\n'
-        f"title Stop {title}\r\n"
+        f"title STOP {title}\r\n"
+        "echo.\r\n"
+        f"echo  STOPPING {title}\r\n"
+        "echo.\r\n"
         f'call "{stop_bat.name}"\r\n'
     )
+    readme = (
+        "PAPER TRADER — LOOK HERE\r\n"
+        "========================\r\n"
+        "\r\n"
+        "1) Double-click:  !!! START Paper Trader.bat\r\n"
+        "2) To shut down:  !!! STOP Paper Trader.bat\r\n"
+        "\r\n"
+        "These icons also sit on your Desktop (names start with !!! so they float to the top).\r\n"
+        "Leave the black window open while trading paper.\r\n"
+        "Live stays locked. Paper only.\r\n"
+    )
+    if lab:
+        readme = (
+            "PAPER TRADER FIBS LAB — LOOK HERE\r\n"
+            "=================================\r\n"
+            "\r\n"
+            f"1) Double-click:  {LAB_OPENER_NAME}\r\n"
+            f"2) To shut down:  {LAB_STOPPER_NAME}\r\n"
+            "\r\n"
+            "Main Paper Trader desk is separate.\r\n"
+            "Live stays locked. Paper only.\r\n"
+        )
     written: list[Path] = []
     for folder in desktop_folders(home):
+        # Drop quiet old names so the loud ones are what you see.
+        for old in LEGACY_DESKTOP_NAMES:
+            if lab and "Fibs" not in old:
+                continue  # Lab never deletes main-desk shortcuts.
+            if (not lab) and "Fibs" in old:
+                continue
+            old_path = folder / old
+            try:
+                if old_path.is_file():
+                    text = old_path.read_text(encoding="utf-8", errors="ignore")
+                    if any(
+                        marker in text
+                        for marker in (
+                            "Start-Paper-Trader.bat",
+                            "2 Open Paper Trader.bat",
+                            "Stop-Paper-Trader.bat",
+                            "Stop-Fibs-Lab.bat",
+                            "Start-Fibs-Lab.bat",
+                        )
+                    ):
+                        old_path.unlink()
+            except OSError:
+                pass
+
         start_path = folder / link_name
         try:
             start_path.write_bytes(start_script.encode("utf-8"))
@@ -462,6 +517,21 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
                 written.append(stop_path)
             except OSError:
                 pass
+
+        # Loud control folder on the Desktop (easy to spot).
+        try:
+            box = folder / control_folder
+            box.mkdir(parents=True, exist_ok=True)
+            (box / link_name).write_bytes(start_script.encode("utf-8"))
+            written.append(box / link_name)
+            if stop_bat.is_file():
+                (box / stop_name).write_bytes(stop_script.encode("utf-8"))
+                written.append(box / stop_name)
+            guide = box / ("READ ME - CLICK START.txt" if not lab else "READ ME - FIBS LAB.txt")
+            guide.write_bytes(readme.encode("utf-8"))
+            written.append(guide)
+        except OSError:
+            pass
     return written
 
 def rescue_from_temp_zip(source: Path, home: Path | None = None) -> Path:
@@ -671,15 +741,26 @@ def _replace_install(source: Path, dest: Path) -> None:
         (dest / name).write_bytes(payload)
 
 
-OPENER_NAME = "Paper Trader.bat"
-STOPPER_NAME = "Stop Paper Trader.bat"
+# Loud names sort near the top of the Desktop (!!!).
+OPENER_NAME = "!!! START Paper Trader.bat"
+STOPPER_NAME = "!!! STOP Paper Trader.bat"
+CONTROL_FOLDER = "!!! PAPER TRADER"
 
 LAB_MARKER = "FIBS-LAB.txt"
-LAB_OPENER_NAME = "Paper Trader Fibs Lab.bat"
-LAB_STOPPER_NAME = "Stop Paper Trader Fibs Lab.bat"
+LAB_OPENER_NAME = "!!! START Paper Trader Fibs Lab.bat"
+LAB_STOPPER_NAME = "!!! STOP Paper Trader Fibs Lab.bat"
+LAB_CONTROL_FOLDER = "!!! PAPER TRADER FIBS LAB"
 LAB_FOLDER_NAME = "PaperTrader-Fibs-Lab"
 LAB_PORT = 8787
 DESK_PID_NAME = "desk.pid"
+
+# Older quiet names — remove when writing the loud ones so only one set shows.
+LEGACY_DESKTOP_NAMES = (
+    "Paper Trader.bat",
+    "Stop Paper Trader.bat",
+    "Paper Trader Fibs Lab.bat",
+    "Stop Paper Trader Fibs Lab.bat",
+)
 
 
 def is_fibs_lab(folder: Path | None = None) -> bool:
@@ -706,7 +787,14 @@ def desk_port_for(folder: Path | None = None) -> int:
 
 
 def desktop_opener_present(home: Path) -> bool:
-    return any((folder / OPENER_NAME).is_file() for folder in desktop_folders(home))
+    for folder in desktop_folders(home):
+        if (folder / OPENER_NAME).is_file():
+            return True
+        if (folder / CONTROL_FOLDER / OPENER_NAME).is_file():
+            return True
+        if (folder / "Paper Trader.bat").is_file():
+            return True
+    return False
 
 
 def remove_desktop_opener(home: Path) -> list[Path]:
@@ -719,12 +807,26 @@ def remove_desktop_opener(home: Path) -> list[Path]:
         "Stop-Fibs-Lab.bat",
         "Start-Fibs-Lab.bat",
     )
-    names = (OPENER_NAME, STOPPER_NAME, LAB_OPENER_NAME, LAB_STOPPER_NAME)
+    names = (
+        OPENER_NAME,
+        STOPPER_NAME,
+        LAB_OPENER_NAME,
+        LAB_STOPPER_NAME,
+        *LEGACY_DESKTOP_NAMES,
+    )
     for folder in desktop_folders(home):
-        for name in names:
-            path = folder / name
+        targets = [folder / name for name in names]
+        for control in (folder / CONTROL_FOLDER, folder / LAB_CONTROL_FOLDER):
+            if control.is_dir():
+                targets.extend(control.glob("*.bat"))
+                targets.extend(control.glob("READ ME*.txt"))
+        for path in targets:
             try:
                 if not path.is_file():
+                    continue
+                if path.suffix.lower() == ".txt" and path.name.upper().startswith("READ ME"):
+                    path.unlink()
+                    removed.append(path)
                     continue
                 text = path.read_text(encoding="utf-8", errors="ignore")
                 if any(marker in text for marker in markers):
@@ -732,6 +834,12 @@ def remove_desktop_opener(home: Path) -> list[Path]:
                     removed.append(path)
             except OSError:
                 continue
+        for control in (folder / CONTROL_FOLDER, folder / LAB_CONTROL_FOLDER):
+            try:
+                if control.is_dir() and not any(control.iterdir()):
+                    control.rmdir()
+            except OSError:
+                pass
     return removed
 
 
@@ -839,7 +947,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.1"
+KEEP_VERSION = "1.12.2"
 
 
 def read_install_version(folder: Path) -> str:

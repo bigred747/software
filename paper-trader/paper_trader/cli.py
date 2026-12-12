@@ -45,15 +45,15 @@ def main(argv: list[str] | None = None) -> int:
     erase.add_argument("--home", type=Path, default=None)
     commands.add_parser(
         "rescue",
-        help="Copy out of a Windows Temp zip folder into Documents and write Desktop\\Paper Trader.bat",
+        help="Copy out of a Windows Temp zip folder into Documents and write loud Desktop Start/Stop",
     )
     commands.add_parser(
         "desktop-link",
-        help="Write Desktop Start + Stop Paper Trader.bat pointing at this folder",
+        help="Write Desktop !!! START / !!! STOP Paper Trader.bat + !!! PAPER TRADER folder",
     )
     commands.add_parser(
         "stop",
-        help="Stop this folder's desk window + Bot score (Desktop\\Stop Paper Trader.bat)",
+        help="Stop this folder's desk window + Bot score (Desktop\\!!! STOP Paper Trader.bat)",
     )
     commands.add_parser("learn", help="Score closed bars all day on this computer")
     commands.add_parser(

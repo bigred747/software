@@ -55,6 +55,6 @@ if errorlevel 1 (
 )
 echo.
 echo Done. Only two copies should remain: Paper Trader + Fibs Lab.
-echo Open Paper Trader.bat on the desktop, then Connect + Test for Schwab.
+echo Open Desktop\!!! START Paper Trader.bat (or folder !!! PAPER TRADER), then Connect + Test.
 pause
 exit /b 0

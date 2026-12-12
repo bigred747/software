@@ -2297,7 +2297,8 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
     url = f"http://{host}:{bound}/"
     print(f"Paper Trader is running at {url}")
     print("Market quotes. Paper orders only. Leave this window open.")
-    print("Desktop: Paper Trader.bat starts · Stop Paper Trader.bat stops.")
+    print("Desktop: !!! START Paper Trader.bat · !!! STOP Paper Trader.bat")
+    print("Also open the Desktop folder: !!! PAPER TRADER")
     print("The score keeps running after this window closes while you are signed in.")
     print("It does not start at sign-in unless you turn that on under Windows extras in the Safe check.")
     worker = threading.Thread(target=server.serve_forever, name="paper-trader-http", daemon=True)

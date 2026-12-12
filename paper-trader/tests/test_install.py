@@ -142,15 +142,20 @@ class InstallTests(unittest.TestCase):
             (home / "Desktop").mkdir()
             (home / "OneDrive" / "Desktop").mkdir(parents=True)
             written = write_desktop_opener(dest, home)
-            self.assertEqual(len(written), 4)
-            text = (home / "Desktop" / "Paper Trader.bat").read_text(encoding="utf-8").lower()
+            # 2 desktops × (START + STOP + folder START + folder STOP + README)
+            self.assertEqual(len(written), 10)
+            text = (home / "Desktop" / "!!! START Paper Trader.bat").read_text(encoding="utf-8").lower()
             self.assertIn("start-paper-trader.bat", text)
             self.assertIn(str(dest).lower(), text)
             self.assertNotIn("powershell", text)
             self.assertNotIn("wscript", text)
-            stop = (home / "Desktop" / "Stop Paper Trader.bat").read_text(encoding="utf-8").lower()
+            stop = (home / "Desktop" / "!!! STOP Paper Trader.bat").read_text(encoding="utf-8").lower()
             self.assertIn("stop-paper-trader.bat", stop)
             self.assertIn(str(dest).lower(), stop)
+            box = home / "Desktop" / "!!! PAPER TRADER"
+            self.assertTrue(box.is_dir())
+            self.assertTrue((box / "!!! START Paper Trader.bat").is_file())
+            self.assertTrue((box / "READ ME - CLICK START.txt").is_file())
 
     def test_stop_desk_clears_pid_and_asks_learner_to_close(self) -> None:
         from paper_trader.install import stop_desk, write_desk_pid
@@ -177,9 +182,10 @@ class InstallTests(unittest.TestCase):
             landed = rescue_from_temp_zip(temp_zip, home)
             self.assertTrue((landed / "Start-Paper-Trader.bat").is_file())
             self.assertNotIn(".zip.", str(landed).lower().replace("/", "\\"))
-            desktop = home / "Desktop" / "Paper Trader.bat"
+            desktop = home / "Desktop" / "!!! START Paper Trader.bat"
             self.assertTrue(desktop.is_file())
             self.assertIn("start-paper-trader.bat", desktop.read_text(encoding="utf-8").lower())
+            self.assertTrue((home / "Desktop" / "!!! PAPER TRADER").is_dir())
 
     def test_a_locked_folder_reports_a_clean_failure(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -249,9 +255,10 @@ class InstallTests(unittest.TestCase):
             self.assertTrue((home / "Downloads" / f"Paper-Trader-{KEEP_VERSION}-slim.zip").is_file())
             self.assertTrue((home / "Downloads" / "Paper-Trader-Fibs-Lab.zip").is_file())
             self.assertEqual(set(find_installs(home)), {keep.resolve(), lab.resolve()})
-            opener = home / "Desktop" / "Paper Trader.bat"
+            opener = home / "Desktop" / "!!! START Paper Trader.bat"
             self.assertTrue(opener.is_file())
             self.assertIn(str(keep), opener.read_text(encoding="utf-8"))
+            self.assertTrue((home / "Desktop" / "!!! PAPER TRADER").is_dir())
             status = single_copy_status(home)
             self.assertTrue(status["ok"])
             self.assertIn("2 of 2", str(status["detail"]))
@@ -341,12 +348,13 @@ class InstallTests(unittest.TestCase):
             (dest / "Stop-Paper-Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
             (home / "Desktop").mkdir()
             write_desktop_opener(dest, home)
-            self.assertEqual(len(remove_desktop_opener(home)), 2)
-            self.assertFalse((home / "Desktop" / "Paper Trader.bat").exists())
-            self.assertFalse((home / "Desktop" / "Stop Paper Trader.bat").exists())
-            (home / "Desktop" / "Paper Trader.bat").write_text("someone else's file\n", encoding="utf-8")
+            removed = remove_desktop_opener(home)
+            self.assertGreaterEqual(len(removed), 2)
+            self.assertFalse((home / "Desktop" / "!!! START Paper Trader.bat").exists())
+            self.assertFalse((home / "Desktop" / "!!! STOP Paper Trader.bat").exists())
+            (home / "Desktop" / "!!! START Paper Trader.bat").write_text("someone else's file\n", encoding="utf-8")
             self.assertEqual(remove_desktop_opener(home), [])
-            self.assertTrue((home / "Desktop" / "Paper Trader.bat").exists())
+            self.assertTrue((home / "Desktop" / "!!! START Paper Trader.bat").exists())
 
 
 if __name__ == "__main__":

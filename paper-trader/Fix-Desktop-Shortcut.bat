@@ -1,6 +1,7 @@
 @echo off
 setlocal EnableExtensions
-title Paper Trader — fix desktop Start + Stop shortcuts
+title Paper Trader — LOUD desktop Start + Stop
+color 0A
 set "DESK=%USERPROFILE%\Documents\Paper Trader"
 if not exist "%DESK%\launch.py" (
   echo Documents\Paper Trader is missing.
@@ -8,8 +9,10 @@ if not exist "%DESK%\launch.py" (
   pause
   exit /b 1
 )
-echo Writing Desktop Start + Stop shortcuts for:
-echo %DESK%
+echo.
+echo  Writing LOUD Desktop controls for:
+echo  %DESK%
+echo.
 set "PY="
 if exist "%DESK%\runtime\python.exe" set "PY=%DESK%\runtime\python.exe"
 if not defined PY (
@@ -26,12 +29,13 @@ if not defined PY (
   exit /b 1
 )
 "%PY%" "%DESK%\launch.py" desktop-link
-echo Removing leftover PaperTrader-setup folders...
-for /d %%D in ("%USERPROFILE%\Documents\PaperTrader-setup*") do rmdir /s /q "%%D" 2>nul
 echo.
-echo Desktop shortcuts:
-echo   Paper Trader.bat        = START
-echo   Stop Paper Trader.bat   = STOP
-echo Then for Schwab keys: Connect-Schwab.bat in Documents\Paper Trader
+echo  LOOK ON YOUR DESKTOP for:
+echo    !!! PAPER TRADER               (folder — open it)
+echo    !!! START Paper Trader.bat     (green start)
+echo    !!! STOP Paper Trader.bat      (red stop)
+echo.
+echo  Names start with !!! so they float to the TOP of the Desktop.
+echo.
 pause
 exit /b 0
