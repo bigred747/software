@@ -1,5 +1,9 @@
 ## Version notes
 
+- **1.10.53** Same full desk as 1.10.51 (all tabs + Connect/Test) with computer open/Connect fixes (runtime keep, OneDrive-safe open, OPEN-COMPUTER.bat). Prefer FULL `Paper-Trader.zip`. Paper only. Live locked.
+
+- **1.10.51** Full desk (all tabs: Markets · Chart · Trade · Study · Tools) + Connect/Test. Computer open path restored like **1.10.40** (Start/Allow/Open → Documents then Edge). Slim FORCE-UPGRADE keeps `runtime\python.exe` so the desk opens. Prefer FULL `Paper-Trader.zip` for first install. Paper only. Live locked.
+
 - **1.10.36** Journal + front Auto desk: Fire 5 Auto · Best setup Auto · Journal Auto buy · Buy top signal live under Auto (no scatter). Reuses Fire/Best paths; Paper Yes · Soft · Hold Auto · Live locked. After Share paper book 1.10.35.
 
 - **1.10.35** Journal Share paper book download hardened for Edge/Windows (Save As picker when available, anchor attached to the page, delayed revoke; Copy fallback if blocked). Extends Journal. Own names only. Live locked. After Strat Health 1.10.34.
@@ -174,54 +178,11 @@ Trade tab polish only: Edge explainer folds away, Order ticket sits above Schwab
 
 Private Publish seal/cache stamp past 1.10.13. Same Edge 7/7 Desk Waves + Seat Trail desk. Paper only. Live locked.
 
-## Close extra Bots (1.10.50)
-
-Signals Bot red with “N extra” means older installs still scoring. Desk open (or `Close-Extra-Bots.bat`) closes extras and keeps one Bot in Documents\Paper Trader. Seal **1.10.50**.
-
-## CMD Schwab Connect (1.10.49)
-
-Double-click `Connect-Schwab.bat` or run `launch.py schwab-connect` in CMD. Opens Schwab sign-in, then paste the `https://127.0.0.1/?code=...` URL in the terminal. Seal **1.10.49**.
-
-## Computer desk + Schwab .env install (1.10.48)
-
-Desktop **Paper Trader.bat** opens the computer desk at `http://127.0.0.1:8765/` (not the mobile HTML copy). Launch installs `Documents\Paper Trader\.env` with:
-
-```
-SCHWAB_APP_KEY=paste-app-key-here
-SCHWAB_APP_SECRET=paste-app-secret-here
-SCHWAB_CALLBACK_URL=https://127.0.0.1
-SCHWAB_APP_NAME=personal-market-data
-```
-
-Paste portal **Client ID / Client Secret** over the placeholders (Notepad opens once when keys are still empty). Phone folder is updated quietly and no longer auto-opens. Seal **1.10.48**.
-
-## Ignore setup staging (1.10.46)
-
-Install signal ignores `PaperTrader-setup*` staging folders and Recycle Bin. Launcher deletes setup leftovers after a successful install into Documents\Paper Trader. Repo keeps only the last two Computer slim zips. Seal **1.10.46**.
-
-## Fast Signals refresh (1.10.45)
-
-Desk green uses a light Signals path (checks only — skips heavy `/api/learn`). `/api/checks` no longer stops bots across every setup folder. Extra `PaperTrader-setup-*` copies still show on Install (remove them yourself). Seal **1.10.45**.
-
-## Schwab optional desk green (1.10.44)
-
-Desk green treats **Schwab** as optional on paper-only desks (Live stays locked). Learn JSON no longer 400s on infinite profitFactor. Computer desk keeps **one Bot** score (`ensure_sole_learner` closes extras in other installs). Seal **1.10.44**.
-
-## Snappy Boost desk (1.10.43)
-
-Booster defaults to **Boost** (tight quote gap, quick learn, wide scan lanes). Auto prefers **Max** when the feed is warm. Background score interval cut to 8s. Desk green stays a fast Safe + Signals pass. Seal **1.10.43**.
-
-## Desk green fast scan (1.10.42)
-
-**Scan · test entire desk** no longer waits on the hourly all-pages learn walk (that felt stuck forever). It runs Safe + Signals + a light two-page learn touch, each with a short timeout, then paints GREEN. Hourly Bot-on still covers every page overnight. Seal **1.10.42**.
-
-## Booster static serve (1.10.41)
-
-Computer desk now serves `/booster.js` from the allowlist so Signals and Booster loads PaperBooster (fixes “Booster module missing”). Phone copy already inlined. Seal **1.10.41**.
-
 ## Signals and Booster (1.10.40)
 
-Tools → **Signals and Booster**: all desk signals plus Booster pace (Safe · Balanced · Boost · Max · Auto). Auto slows when Auto/soft/busy and speeds when calm. **Scan · test entire desk** runs Safe + Signals + light learn touch and shows one last GREEN when everything passes. Live stays locked. Seal **1.10.40**.
+Tools → **Signals and Booster**: all desk signals plus Booster pace (Safe · Balanced · Boost · Max · Auto). Auto slows when Auto/soft/busy and speeds when calm. **Scan · test entire desk** runs Safe + Signals + learn touch and shows one last GREEN when everything passes. Live stays locked. Seal **1.10.40**.
+
+**Keep 1.10.40 only:** `1 Allow Paper Trader.bat` installs this seal into `Documents\Paper Trader`, then erases other Paper Trader folders, leftover versioned zips, and extra Bot scores. Or double-click `Erase-Other-Paper-Traders.bat` from the 1.10.40 folder.
 
 ## Cycle · Forecaster scan lists (1.10.39)
 
@@ -524,22 +485,21 @@ Markets: all 7,510 from the catalog (crypto including XRP and Stellar, stocks, E
 
 Paper stays the default. The desk does not send broker orders. Quotes still use the existing feed until Schwab bars are wired; **Connect**, **Market Data**, and **Live Trading** prepare the Schwab session. Panels use a steel-desk palette (charcoal / slate / mint / coral / ice) so status colors stay clear without glow spam. Connect + Outlook share one compact top rail so charts keep the room. A big **Tools** button sits beside the Paper Trader title. Study, Strategies, Squeeze scan, Scorecard, Internals, Timeframes, big4indicator, Journal, Backtest, and Signals open as full Tools pages with Back.
 
-When the Schwab Developer Portal app (`personal-market-data`, Market Data Production, callback `https://127.0.0.1`) is **Ready For Use**:
+When the Schwab Developer Portal app (`personal-market-data`, Market Data Production, callback `https://127.0.0.1`) is approved:
 
 1. Open **`Documents\Paper Trader\.env`** (created automatically on install/launch from `SCHWAB-KEYS.txt` / `.env.example` if missing). You can also open `SCHWAB-KEYS.txt` in that folder — same placeholders.
-2. Paste the portal **Client ID** and **Client Secret** over the placeholders (either name works):
+2. Paste your App Key and App Secret over the placeholders:
 
 ```
-SCHWAB_APP_KEY=your-client-id
-SCHWAB_APP_SECRET=your-client-secret
+SCHWAB_APP_KEY=paste-app-key-here
+SCHWAB_APP_SECRET=paste-app-secret-here
 SCHWAB_CALLBACK_URL=https://127.0.0.1
 SCHWAB_APP_NAME=personal-market-data
 ```
 
-   Portal aliases also work: `SCHWAB_CLIENT_ID` / `SCHWAB_CLIENT_SECRET`. If `.env` still has `paste-...` placeholders and you put real values in `SCHWAB-KEYS.txt`, the next launch copies them into `.env`.
 3. Never commit `.env` or `schwab_tokens.json`. Reinstalls keep both in place.
-4. At the **top of the desk**, **Connect** sits with a green/red light. It opens Schwab sign-in; paste the `https://127.0.0.1/?code=...` redirect URL to finish. Tokens stay in `schwab_tokens.json`.
-5. On the Trade panel: **Market Data** (after Connect). **Live Trading** stays locked (paper only; no broker orders).
+4. At the **top of the desk**, **Connect to Schwab** sits with a green/red light (CONNECTED / NOT CONNECTED). It opens Schwab sign-in; paste the `https://127.0.0.1/?code=...` redirect URL to finish. Tokens stay in `schwab_tokens.json`.
+5. On the Trade panel: **Market Data** (after Connect) and **Live Trading** (after Market Data; confirm; default off). Paper remains the default; no broker orders.
 6. **Signals** also show **Schwab** green/red. CLI: `python -m paper_trader schwab-status`.
 
 ## Check

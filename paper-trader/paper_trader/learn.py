@@ -19,11 +19,11 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from paper_trader.indicators import squeeze, squeeze_alert
 from paper_trader.model import Bar
 from paper_trader.strategy_board import strategy_snapshot
+from paper_trader.zones import zone
 from paper_trader import quotes
 
 SECTORS = ("SMH", "VGT", "ARKW", "QQQ", "SPMO", "COPX", "ARKQ", "MGK", "CIBR", "UGA", "AIRR", "GRID")
@@ -40,11 +40,11 @@ PICK_NOTE = "Scan finished. Green signal on each name. Three to five, and no mor
 EMPTY_NOTE = "No market cleared the bar today."
 WALK_NOTE = "Ten names, then three to five. Green signals come on when the scan finishes."
 SCAN_PAUSE = 0.12
-INTERVAL = 8.0
+INTERVAL = 18.0
 STALE_SECONDS = 90.0
 PASS_BATCH = 2
-_DENVER = ZoneInfo("America/Denver")
-_NEW_YORK = ZoneInfo("America/New_York")
+_DENVER = zone("America/Denver")
+_NEW_YORK = zone("America/New_York")
 DEFAULT_RULE = "True momentum 5/3 with the candle"
 _SYMBOL = re.compile(r"^[A-Za-z0-9.^=-]{1,16}$")
 _WATCH_LOCK = threading.Lock()
@@ -1157,6 +1157,30 @@ def book_view(state_path: Path, *, expect: bool) -> dict:
 STOP_FLAG = "learn_stop.flag"
 
 
+def end_learner_pid(pid: int) -> None:
+    """Force-end one Bot score process on Windows after a polite close failed."""
+    if pid <= 0 or pid == os.getpid():
+        return
+    if os.name == "nt":
+        flags = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                check=False,
+                creationflags=flags,
+            )
+            return
+        except OSError:
+            pass
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        return
+
+
 def stop_learner(state_path: Path, killer=None) -> int | None:
     """Ask the scorer recorded in this folder to close itself. It never ends another program.
 
@@ -1185,23 +1209,15 @@ def stop_learner(state_path: Path, killer=None) -> int | None:
 
 
 def ask_learners_to_close(home: Path, source: Path | None = None, killer=None) -> list[int]:
-    """Ask every Paper Trader install's scorer to close (Documents + Desktop + Downloads)."""
-    from paper_trader.install import desk_folders, find_installs
+    from paper_trader.install import desk_folders
 
     folders = list(desk_folders(home))
-    try:
-        folders.extend(find_installs(home))
-    except OSError:
-        pass
     if source is not None:
         folders.append(source)
     stopped: list[int] = []
     seen: set[Path] = set()
     for folder in folders:
-        try:
-            resolved = folder.resolve()
-        except OSError:
-            continue
+        resolved = folder.resolve()
         if resolved in seen:
             continue
         seen.add(resolved)
@@ -1209,118 +1225,6 @@ def ask_learners_to_close(home: Path, source: Path | None = None, killer=None) -
         if pid:
             stopped.append(pid)
     return stopped
-
-
-def _safe_end_learner_pid(pid: int) -> None:
-    """End only a known learn.lock holder PID. Never used for unrelated programs."""
-    if pid <= 0 or pid == os.getpid():
-        return
-    try:
-        if os.name == "nt":
-            flags = _learner_creation_flags()
-            options: dict = {
-                "stdout": subprocess.DEVNULL,
-                "stderr": subprocess.DEVNULL,
-                "stdin": subprocess.DEVNULL,
-                "check": False,
-            }
-            if flags:
-                options["creationflags"] = flags
-            subprocess.run(["taskkill", "/PID", str(pid), "/F"], **options)
-        else:
-            import signal
-
-            os.kill(pid, signal.SIGTERM)
-    except OSError:
-        return
-
-
-def close_extra_learners(
-    root: Path,
-    home: Path | None = None,
-    *,
-    killer=None,
-    wait: float = 1.5,
-) -> dict[str, object]:
-    """Keep this install's Bot; close score processes in every other install.
-
-    1) Write stop flags to extras
-    2) Wait briefly for them to exit
-    3) Force-end only remaining learn.lock holder PIDs
-    """
-    root = Path(root)
-    base = Path.home() if home is None else Path(home)
-    try:
-        mine = root.resolve()
-    except OSError:
-        mine = root
-    end = killer or _safe_end_learner_pid
-    live = count_live_learners(base)
-    extras = [(path, pid) for path, pid in live if path != mine]
-    # Also stop lock holders that are not "healthy" yet still hold learn.lock.
-    try:
-        from paper_trader.install import find_installs
-
-        for folder in find_installs(base):
-            try:
-                other = folder.resolve()
-            except OSError:
-                continue
-            if other == mine:
-                continue
-            if any(path == other for path, _pid in extras):
-                continue
-            holder = lock_holder(other / "learn.lock")
-            if holder and holder != os.getpid():
-                extras.append((other, holder))
-    except OSError:
-        pass
-    flagged: list[int] = []
-    for path, pid in extras:
-        flag = path / STOP_FLAG
-        try:
-            flag.write_text("close\n", encoding="utf-8")
-            flagged.append(pid)
-        except OSError:
-            continue
-    deadline = time.monotonic() + max(0.2, float(wait))
-    while time.monotonic() < deadline and extras:
-        still: list[tuple[Path, int]] = []
-        for path, pid in extras:
-            if lock_holder(path / "learn.lock") == pid:
-                still.append((path, pid))
-            else:
-                (path / STOP_FLAG).unlink(missing_ok=True)
-        extras = still
-        if extras:
-            time.sleep(0.1)
-    forced: list[int] = []
-    for path, pid in extras:
-        end(pid)
-        forced.append(pid)
-        (path / STOP_FLAG).unlink(missing_ok=True)
-        # Drop a dead lock file if the process is gone so Signals clears.
-        if lock_holder(path / "learn.lock") == pid:
-            try:
-                (path / "learn.lock").unlink(missing_ok=True)
-            except OSError:
-                pass
-    remaining = [pid for _path, pid in count_live_learners(base) if _path != mine]
-    return {
-        "closed": flagged,
-        "forced": forced,
-        "remaining": remaining,
-        "ok": len(remaining) == 0,
-        "detail": (
-            "One Bot only"
-            if not remaining and not flagged and not forced
-            else (
-                f"Closed {len(set(flagged + forced))} extra Bot score(s)"
-                if not remaining
-                else f"{len(remaining)} extra Bot score(s) still running"
-            )
-        ),
-    }
 
 
 def learner_command(root: Path, windows: bool | None = None) -> list[str]:
@@ -1374,123 +1278,6 @@ def ensure_learner(root: Path, state_path: Path, spawn=None, wait: float = 2.0) 
             return True
         time.sleep(0.05)
     return learner_healthy(state_path)
-
-
-def count_live_learners(home: Path | None = None) -> list[tuple[Path, int]]:
-    """Install folders that currently hold a learn.lock, with the holder pid."""
-    from paper_trader.install import find_installs
-
-    base = Path.home() if home is None else Path(home)
-    found: list[tuple[Path, int]] = []
-    seen: set[Path] = set()
-    try:
-        folders = list(find_installs(base))
-    except OSError:
-        folders = []
-    for folder in folders:
-        try:
-            resolved = folder.resolve()
-        except OSError:
-            continue
-        if resolved in seen:
-            continue
-        seen.add(resolved)
-        state = resolved / "learn_state.json"
-        if not learner_healthy(state):
-            continue
-        holder = lock_holder(state.with_name("learn.lock"))
-        if holder:
-            found.append((resolved, holder))
-    return found
-
-
-def sole_bot_status(root: Path, state_path: Path, home: Path | None = None) -> dict[str, str | bool]:
-    """Signals row: exactly one background score for this computer."""
-    mine = learner_healthy(state_path)
-    live = count_live_learners(home)
-    # Always count this install even when find_installs misses the running folder.
-    try:
-        mine_root = Path(root).resolve()
-    except OSError:
-        mine_root = Path(root)
-    if mine and not any(path == mine_root for path, _pid in live):
-        holder = lock_holder(state_path.with_name("learn.lock"))
-        if holder:
-            live = [(mine_root, holder)] + live
-    if len(live) > 1:
-        extras = len(live) - 1
-        return {
-            "name": "Bot",
-            "ok": False,
-            "detail": (
-                f"{len(live)} score processes · {extras} extra · keep one · "
-                "run Close-Extra-Bots.bat or reopen Paper Trader"
-            ),
-        }
-    if mine:
-        return {"name": "Bot", "ok": True, "detail": "One background score · Bot on · this install"}
-    if live:
-        other = live[0][0]
-        label = other.name
-        return {
-            "name": "Bot",
-            "ok": True,
-            "detail": f"One background score · running in {label}",
-        }
-    return {
-        "name": "Bot",
-        "ok": True,
-        "detail": "No background score yet · open the Computer desk or tick Start the score",
-    }
-
-
-def _stop_learner_quick(state_path: Path, wait: float = 0.35) -> int | None:
-    """Ask another install's scorer to close without blocking Signals for seconds each."""
-    lock_path = state_path.with_name("learn.lock")
-    pid = lock_holder(lock_path)
-    if not pid or pid == os.getpid():
-        return None
-    flag = state_path.with_name(STOP_FLAG)
-    try:
-        flag.write_text("close\n", encoding="utf-8")
-    except OSError:
-        return pid
-    deadline = time.monotonic() + max(0.05, float(wait))
-    while time.monotonic() < deadline:
-        if lock_holder(lock_path) != pid:
-            flag.unlink(missing_ok=True)
-            return pid
-        time.sleep(0.05)
-    return pid
-
-
-def ensure_sole_learner(root: Path, state_path: Path, home: Path | None = None, spawn=None, wait: float = 2.0) -> bool:
-    """Keep exactly one background score: this install. Close learners in other copies first."""
-    root = Path(root)
-    state_path = Path(state_path)
-    base = Path.home() if home is None else Path(home)
-    try:
-        mine = root.resolve()
-    except OSError:
-        mine = root
-    # Close extras hard enough that Signals does not keep "3 extra Bot" forever.
-    close_extra_learners(mine, base, wait=min(1.2, max(0.4, float(wait) * 0.6)))
-    if learner_healthy(state_path):
-        return True
-    lock_path = state_path.with_name("learn.lock")
-    if lock_holder(lock_path):
-        # Stale or stuck holder — ask it to exit, then start once.
-        _stop_learner_quick(state_path, wait=min(1.0, float(wait)))
-        deadline = time.monotonic() + max(0.3, min(float(wait), 2.0))
-        while time.monotonic() < deadline:
-            if not lock_holder(lock_path):
-                break
-            time.sleep(0.05)
-        if learner_healthy(state_path):
-            return True
-        if lock_holder(lock_path):
-            return False
-    return ensure_learner(root, state_path, spawn=spawn, wait=wait)
 
 
 def _console(message: str) -> None:
