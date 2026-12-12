@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.5";
+const VERSION = "1.12.6";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -2410,21 +2410,25 @@ function closeSchwabModal() {
   if (box) box.hidden = true;
 }
 
-function openSchwabModal(message, authorizeUrl) {
+function openSchwabModal(message, authorizeUrl, options) {
+  const opts = options || {};
   const box = $("schwab-modal");
   if (!box) return;
+  const keyWrap = $("schwab-app-key-wrap");
   const keyBox = $("schwab-app-key");
-  if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
-  if ($("schwab-redirect")) $("schwab-redirect").value = "";
+  // Computer desk already has .env keys — hide App Key like the old simple box.
+  if (keyWrap) keyWrap.hidden = !state.offline;
+  if (keyBox && state.offline && !keyBox.value) keyBox.value = readSchwabAppKey();
+  if ($("schwab-redirect") && !opts.keepPaste) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
+  const authWrap = $("schwab-authorize-wrap");
   const authBox = $("schwab-authorize-url");
-  if (authBox) {
-    authBox.value = authorizeUrl || state.schwabAuthorizeUrl || "";
-    authBox.hidden = !authBox.value;
-  }
   if (authorizeUrl) state.schwabAuthorizeUrl = authorizeUrl;
+  const showAuth = !!(opts.showAuthorize && (authorizeUrl || state.schwabAuthorizeUrl));
+  if (authWrap) authWrap.hidden = !showAuth;
+  if (authBox) authBox.value = showAuth ? (authorizeUrl || state.schwabAuthorizeUrl || "") : "";
   box.hidden = false;
-  if (keyBox && !keyBox.value) keyBox.focus();
+  if (state.offline && keyBox && !keyBox.value) keyBox.focus();
   else if ($("schwab-redirect")) $("schwab-redirect").focus();
 }
 
@@ -13608,7 +13612,7 @@ $("paper").addEventListener("click", () => withBusy(async () => {
 }));
 
 async function runSchwabConnect() {
-  // Same working path as 1.10.40 when the computer desk is on.
+  // Classic path: open Schwab → log in → paste code → Save. Desk tab stays put.
   if (state.schwab && state.schwab.connected && !state.offline) {
     const status = await postJSON("/api/schwab/disconnect", {});
     paintSchwabButtons(status);
@@ -13616,7 +13620,6 @@ async function runSchwabConnect() {
     $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
     return;
   }
-  // Same-tap popup so iPhone / Edge allow the Schwab window (1.10.40 behavior).
   let popup = null;
   try {
     popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
@@ -13627,30 +13630,18 @@ async function runSchwabConnect() {
     const authorizeUrl = await startSchwabConnect(popup);
     state.schwabAuthorizeUrl = authorizeUrl;
     const opened = openSchwabAuthorize(authorizeUrl, popup);
-    const keepDesk =
-      "KEEP THIS DESK TAB OPEN. Schwab must open in a separate window. "
-      + "When Edge shows a broken https://127.0.0.1/?code=... page, that is normal — "
-      + "copy the WHOLE address bar, come BACK to this desk tab, paste it in the box, Save connection.";
-    let note = keepDesk;
-    if (opened && opened.blocked) {
-      note =
-        "Popup was blocked — this desk tab was NOT sent to Schwab (that used to erase the box). "
-        + "Copy the Authorize URL below into a NEW Edge window, sign in, then paste the "
-        + "https://127.0.0.1/?code=... redirect back here. " + keepDesk;
-    } else if (state.offline) {
-      note =
-        "Schwab window opened. " + keepDesk
-        + " App Key is saved on this device; finishing still uses the computer desk App Secret when the desk is running.";
-    } else {
-      note = "Schwab window opened. " + keepDesk;
-    }
-    openSchwabModal(note, authorizeUrl);
-    $("status").textContent = opened && opened.blocked
-      ? "Allow popups or copy Authorize URL into a NEW Edge window — keep this desk tab."
-      : "Schwab opened in another window. Keep this desk tab — paste redirect URL here.";
-    if ($("schwab-note")) {
-      $("schwab-note").textContent = $("status").textContent;
-    }
+    const blocked = !!(opened && opened.blocked);
+    openSchwabModal(
+      blocked
+        ? "Popup blocked. Copy the link below into a new Edge window, log in, then paste the code here."
+        : "Schwab window opened. Log in, then paste the code here and press Save.",
+      authorizeUrl,
+      { showAuthorize: blocked }
+    );
+    $("status").textContent = blocked
+      ? "Popup blocked — open the link in a new Edge window, then paste the code here."
+      : "Log in on Schwab, then paste the code here and Save.";
+    if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
   } catch (error) {
     if (popup && !popup.closed) {
       try {
@@ -13659,7 +13650,7 @@ async function runSchwabConnect() {
         /* ignore */
       }
     }
-    openSchwabModal(error.message, state.schwabAuthorizeUrl || "");
+    openSchwabModal(error.message, "", { showAuthorize: false });
     $("status").textContent = error.message;
     if ($("schwab-note")) $("schwab-note").textContent = error.message;
   }
@@ -13713,7 +13704,7 @@ $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
   const box = $("schwab-redirect");
   const redirect = ((box && box.value) || "").trim();
   if (!redirect) {
-    const msg = "Paste the NEW https://127.0.0.1/?code=... URL first, then Save once.";
+    const msg = "Paste the code after login, then press Save.";
     $("schwab-modal-note").textContent = msg;
     $("status").textContent = msg;
     return;
@@ -13721,29 +13712,24 @@ $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
   state.schwabUsedRedirects = state.schwabUsedRedirects || {};
   if (state.schwabUsedRedirects[redirect]) {
     if (box) box.value = "";
-    const msg =
-      "That code was already tried and is dead. Press Open Schwab again, sign in once, "
-      + "paste the NEW broken URL, then Save connection ONCE within about 30 seconds.";
+    const msg = "That code was already used. Press Open Schwab, log in again, paste the new code, Save once.";
     $("schwab-modal-note").textContent = msg;
     $("status").textContent = msg;
     return;
   }
-  // Burn this paste immediately so a double-click cannot reuse a dead code.
   state.schwabUsedRedirects[redirect] = true;
-  if (box) box.value = "";
   try {
     const status = await postJSON("/api/schwab/finish", { redirect });
     paintSchwabButtons(status);
     closeSchwabModal();
     await loadSignals();
-    $("status").textContent = "Schwab connected. Signals show green. Market Data is still off — press Market Data next.";
+    $("status").textContent = "Schwab connected. Press Market Data when you want live quotes.";
     if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
   } catch (error) {
+    if (box) box.value = "";
     const used = /already used|expired/i.test(String(error && error.message || ""));
     const msg = used
-      ? "That code is dead (already used or expired). Press Open Schwab again NOW, sign in once, "
-        + "copy the NEW https://127.0.0.1/?code=... address, paste it, Save ONCE within 30 seconds. "
-        + "Do not paste an old URL."
+      ? "That code expired or was already used. Press Open Schwab, log in again, paste the new code, Save once."
       : (error.message || "Schwab save failed.");
     $("schwab-modal-note").textContent = msg;
     $("status").textContent = msg;
@@ -13752,11 +13738,9 @@ $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
 }));
 
 $("schwab-modal").addEventListener("click", (event) => {
-  // Do not dismiss the paste box by clicking the dim backdrop — that is how
-  // the redirect URL box "disappears" mid-connect. Cancel button only.
+  // Cancel button only — backdrop click must not close the paste box.
   if (event.target === $("schwab-modal")) {
-    $("schwab-modal-note").textContent =
-      "Keep this box open. Paste the https://127.0.0.1/?code=... URL here, then Save. Press Cancel only to close.";
+    $("schwab-modal-note").textContent = "Paste the code after login, then Save. Press Cancel to close.";
   }
 });
 
