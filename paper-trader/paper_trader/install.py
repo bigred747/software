@@ -554,22 +554,48 @@ def _copy_label(folder: Path) -> str:
     return f"{shown} ({version})"
 
 
+def allowed_installs(home: Path, keep: Path | None = None) -> list[Path]:
+    """The only two desks that may remain: Documents\\Paper Trader + Fibs Lab."""
+    home = Path(home)
+    main = (keep or canonical_folder(home)).resolve()
+    lab = lab_folder(home).resolve()
+    allowed: list[Path] = []
+    seen: set[Path] = set()
+    for folder in (main, lab):
+        try:
+            resolved = folder.resolve()
+        except OSError:
+            continue
+        if resolved in seen:
+            continue
+        if not is_install(resolved):
+            continue
+        seen.add(resolved)
+        allowed.append(resolved)
+    return allowed
+
+
 def single_copy_status(home: Path) -> dict[str, str | bool]:
-    """Install count. Multiple copies are allowed; erase is opt-in only."""
+    """Target: at most two installs — main desk + Fibs Lab. Extras need Erase-Other."""
     copies = sorted(find_installs(home), key=_installed_version, reverse=True)
+    allowed = {path.resolve() for path in allowed_installs(home)}
     if not copies:
-        return {"name": "Install", "ok": True, "detail": "No extra copies"}
-    if len(copies) == 1:
-        return {"name": "Install", "ok": True, "detail": "One copy · " + _copy_label(copies[0])}
-    newest = copies[0]
-    extras = copies[1:]
+        return {"name": "Install", "ok": True, "detail": "No installs yet · keep at most two (main + Fibs Lab)"}
+    extras = [path for path in copies if path.resolve() not in allowed]
+    if not extras and len(copies) <= 2:
+        labels = " · ".join(_copy_label(path) for path in copies)
+        return {
+            "name": "Install",
+            "ok": True,
+            "detail": f"{len(copies)} of 2 kept · {labels}. Erase-Other removes anything else.",
+        }
     shown = ", ".join(_copy_label(path) for path in extras[:4])
     more = f" +{len(extras) - 4} more" if len(extras) > 4 else ""
     detail = (
-        f"{len(copies)} copies · this seal {__version__} · newest {_copy_label(newest)} · also {shown}{more}. "
-        "Older copies stay. Erase-Other-Paper-Traders.bat is optional."
+        f"{len(copies)} installs · keep only main + Fibs Lab · erase {shown}{more}. "
+        "Run Erase-Other-Paper-Traders.bat (type YES)."
     )
-    return {"name": "Install", "ok": True, "detail": detail}
+    return {"name": "Install", "ok": False, "detail": detail}
 
 
 def _installed_version(folder: Path) -> tuple[int, ...]:
@@ -671,7 +697,7 @@ def remove_desktop_opener(home: Path) -> list[Path]:
     return removed
 
 
-KEEP_VERSION = "1.10.74"
+KEEP_VERSION = "1.10.75"
 
 
 def read_install_version(folder: Path) -> str:
@@ -704,7 +730,7 @@ def erase_other_installs(
     keep_version: str = KEEP_VERSION,
     killer=None,
 ) -> dict[str, object]:
-    """Keep only Paper Trader keep_version (default 1.10.74). Erase other installs, zips, and extra Bots."""
+    """Keep at most two desks: Documents\\Paper Trader (seal) + Fibs Lab. Erase the rest."""
     from paper_trader.learn import end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid
@@ -716,12 +742,17 @@ def erase_other_installs(
         matches = [
             folder
             for folder in find_installs(home)
-            if read_install_version(folder) == keep_version
+            if read_install_version(folder) == keep_version and not is_fibs_lab(folder)
         ]
         if matches:
             # Prefer Documents\\Paper Trader when it is already the seal.
             preferred = canonical_folder(home).resolve()
             keep_path = preferred if preferred in matches else matches[0]
+
+    lab_path = lab_folder(home).resolve()
+    keep_set = {keep_path}
+    if is_install(lab_path):
+        keep_set.add(lab_path)
 
     closed: list[int] = []
     erased: list[str] = []
@@ -732,7 +763,11 @@ def erase_other_installs(
             resolved = folder.resolve()
         except OSError:
             continue
-        if resolved == keep_path:
+        if resolved in keep_set:
+            continue
+        # Never erase the Fibs Lab tree even if VERSION is mid-stamp.
+        if LAB_FOLDER_NAME.lower() in [part.lower() for part in resolved.parts]:
+            keep_set.add(resolved)
             continue
         pid = stop_learner(resolved / "learn_state.json", killer=end_pid)
         if pid:
@@ -762,9 +797,15 @@ def erase_other_installs(
                     erased.append(str(child.resolve()))
                 except OSError:
                     continue
+            if child.is_dir() and name == LAB_FOLDER_NAME.lower():
+                # Fibs Lab folder stays — it is the second allowed copy.
+                continue
             if not child.is_file():
                 continue
             if not name.startswith("paper-trader") or not name.endswith(".zip"):
+                continue
+            # Never delete the Fibs Lab zip companion.
+            if "fibs-lab" in name or "fibs_lab" in name:
                 continue
             label = _zip_version_label(child)
             # Keep the plain Paper-Trader.zip only when this keep folder is the seal,
@@ -780,15 +821,19 @@ def erase_other_installs(
             except OSError:
                 continue
 
-    # One desktop shortcut → the kept copy.
+    # Desktop shortcuts → the two kept desks.
     if is_install(keep_path):
         write_desktop_opener(keep_path, home)
-        # Resume the single Bot for the kept desk.
         _resume_learner(keep_path)
-        # Close a stray Bot still attached to the keep folder's old lock if needed — leave healthy alone.
+    if is_install(lab_path):
+        write_desktop_opener(lab_path, home)
+        _resume_learner(lab_path)
 
+    kept = sorted(keep_set, key=lambda path: (0 if path == keep_path else 1, str(path)))
     return {
         "keep": str(keep_path),
+        "keep_lab": str(lab_path) if lab_path in keep_set else "",
+        "keeps": [str(path) for path in kept],
         "keep_version": read_install_version(keep_path) or keep_version,
         "closed": closed,
         "erased": erased,

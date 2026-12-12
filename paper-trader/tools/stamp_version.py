@@ -268,6 +268,35 @@ def build_fibs_lab_zip(version: str, full_zip: Path) -> None:
     print(lab_zip.name, lab_zip.stat().st_size)
 
 
+def prune_old_slim_zips(keep: int = 2) -> None:
+    """Repo hygiene: keep only the newest N Computer slim packages (+ matching .txt notes)."""
+    slims = sorted(
+        ROOT.glob("Paper-Trader-*-slim.zip"),
+        key=lambda path: path.name,
+    )
+    # Natural version order via parse of the version segment.
+    def ver_key(path: Path) -> tuple[int, ...]:
+        name = path.name
+        mid = name.removeprefix("Paper-Trader-").removesuffix("-slim.zip")
+        try:
+            return tuple(int(part) for part in mid.split("."))
+        except ValueError:
+            return (0,)
+
+    ordered = sorted(slims, key=ver_key)
+    drop = ordered[:-keep] if keep > 0 else ordered
+    for path in drop:
+        note = path.with_suffix(".txt")
+        # Paper-Trader-1.10.74-slim.zip → sibling .txt uses same stem before .zip
+        alt_note = ROOT / (path.name.removesuffix(".zip") + ".txt")
+        path.unlink(missing_ok=True)
+        if alt_note.exists():
+            alt_note.unlink(missing_ok=True)
+        elif note.exists():
+            note.unlink(missing_ok=True)
+        print("pruned", path.name)
+
+
 def verify(version: str) -> None:
     tag = cache_tag(version)
     checks = [
@@ -323,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
     build_phone()
     if not args.no_zip:
         build_zips(version)
+        prune_old_slim_zips(keep=2)
     verify(version)
     print("computer:", REPO / "Paper-Trader.zip")
     print("fibs-lab:", REPO / "Paper-Trader-Fibs-Lab.zip")

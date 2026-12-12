@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     erase = commands.add_parser(
         "erase-others",
-        help="OPTIONAL: erase other installs/zips. Open/Start never does this.",
+        help="OPTIONAL: keep only 2 desks (Paper Trader + Fibs Lab); erase extras. Open/Start never does this.",
     )
     erase.add_argument("--home", type=Path, default=None)
     commands.add_parser(
@@ -106,7 +106,10 @@ def main(argv: list[str] | None = None) -> int:
             folder = Path(__file__).resolve().parents[1]
             report = erase_other_installs(home, keep=folder)
             print(report["keep"])
+            if report.get("keep_lab"):
+                print(f"keep_lab:{report['keep_lab']}")
             print(report["keep_version"])
+            print(f"keeps:{len(report.get('keeps') or [report['keep']])}")
             print(f"erased:{len(report['erased'])}")
             print(f"bots_closed:{len(report['closed'])}")
             print(f"zips_removed:{len(report['zips_removed'])}")

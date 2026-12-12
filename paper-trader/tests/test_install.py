@@ -113,7 +113,7 @@ class InstallTests(unittest.TestCase):
             self.assertFalse(is_install(junk))
             status = single_copy_status(home)
             self.assertTrue(status["ok"])
-            self.assertIn("One copy", str(status["detail"]))
+            self.assertIn("1 of 2 kept", str(status["detail"]))
             self.assertEqual(find_installs(home), [dest.resolve()])
 
     def test_installing_never_ends_programs_or_deletes_other_folders(self) -> None:
@@ -185,16 +185,20 @@ class InstallTests(unittest.TestCase):
             self.assertIn("artex", str(blocked.exception).lower())
 
     def test_erase_others_keeps_current_seal_and_deletes_the_rest(self) -> None:
-        from paper_trader.install import KEEP_VERSION
+        from paper_trader.install import KEEP_VERSION, LAB_MARKER, lab_folder
 
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
             keep = canonical_folder(home)
+            lab = lab_folder(home)
             old = home / "Downloads" / "paper-trader"
             newer = home / "Desktop" / "Paper Trader 1.10.50"
             notes = home / "Documents" / "taxes"
             make_install(keep, KEEP_VERSION)
             (keep / "2 Open Paper Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
+            make_install(lab, KEEP_VERSION)
+            (lab / LAB_MARKER).write_text("Fibs Lab\n", encoding="utf-8")
+            (lab / "2 Open Paper Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
             make_install(old, "1.10.39")
             make_install(newer, "1.10.50")
             notes.mkdir(parents=True)
@@ -202,6 +206,7 @@ class InstallTests(unittest.TestCase):
             (home / "Desktop").mkdir(exist_ok=True)
             (home / "Downloads" / "Paper-Trader-1.10.50-slim.zip").write_bytes(b"zip")
             (home / "Downloads" / f"Paper-Trader-{KEEP_VERSION}-slim.zip").write_bytes(b"keep")
+            (home / "Downloads" / "Paper-Trader-Fibs-Lab.zip").write_bytes(b"labzip")
             (home / "Documents" / "PaperTrader-setup").mkdir()
             make_install(home / "Documents" / "PaperTrader-setup" / "paper-trader", "1.10.48")
             closed: list[int] = []
@@ -213,18 +218,24 @@ class InstallTests(unittest.TestCase):
                 with patch("paper_trader.install._resume_learner"):
                     report = erase_other_installs(home, keep=keep, killer=fake_killer)
             self.assertEqual(Path(str(report["keep"])), keep.resolve())
+            self.assertEqual(Path(str(report["keep_lab"])), lab.resolve())
             self.assertEqual(report["keep_version"], KEEP_VERSION)
             self.assertFalse(old.exists())
             self.assertFalse(newer.exists())
             self.assertFalse((home / "Documents" / "PaperTrader-setup").exists())
             self.assertTrue(is_install(keep))
+            self.assertTrue(is_install(lab))
             self.assertEqual((notes / "keep.txt").read_text(encoding="utf-8"), "leave\n")
             self.assertFalse((home / "Downloads" / "Paper-Trader-1.10.50-slim.zip").exists())
             self.assertTrue((home / "Downloads" / f"Paper-Trader-{KEEP_VERSION}-slim.zip").is_file())
-            self.assertEqual(find_installs(home), [keep.resolve()])
+            self.assertTrue((home / "Downloads" / "Paper-Trader-Fibs-Lab.zip").is_file())
+            self.assertEqual(set(find_installs(home)), {keep.resolve(), lab.resolve()})
             opener = home / "Desktop" / "Paper Trader.bat"
             self.assertTrue(opener.is_file())
             self.assertIn(str(keep), opener.read_text(encoding="utf-8"))
+            status = single_copy_status(home)
+            self.assertTrue(status["ok"])
+            self.assertIn("2 of 2", str(status["detail"]))
 
     def test_force_upgrade_replaces_old_documents_desk(self) -> None:
         from paper_trader.install import KEEP_VERSION, force_upgrade
