@@ -690,45 +690,72 @@ def _copy_label(folder: Path) -> str:
     return f"{shown} ({version})"
 
 
-def allowed_installs(home: Path, keep: Path | None = None) -> list[Path]:
-    """The only two desks that may remain: Documents\\Paper Trader + Fibs Lab."""
+def _install_recency_key(folder: Path) -> tuple:
+    """Higher = more recent bot (VERSION first, then folder mtime)."""
+    try:
+        mtime = folder.stat().st_mtime
+    except OSError:
+        mtime = 0.0
+    # Prefer Fibs Lab over a random same-version extract when picking the 2nd keep.
+    lab_bonus = 1 if is_fibs_lab(folder) else 0
+    return (_installed_version(folder), lab_bonus, mtime)
+
+
+def pick_recent_installs(home: Path, keep: Path | None = None, *, limit: int = 2) -> list[Path]:
+    """Keep the N most recent Paper Trader bots (by VERSION, then mtime)."""
     home = Path(home)
-    main = (keep or canonical_folder(home)).resolve()
-    lab = lab_folder(home).resolve()
-    allowed: list[Path] = []
+    preferred = (keep or canonical_folder(home)).resolve()
+    installs: list[Path] = []
     seen: set[Path] = set()
-    for folder in (main, lab):
+    for folder in find_installs(home):
         try:
             resolved = folder.resolve()
         except OSError:
             continue
         if resolved in seen:
             continue
-        if not is_install(resolved):
-            continue
         seen.add(resolved)
-        allowed.append(resolved)
-    return allowed
+        installs.append(resolved)
+    if not installs:
+        return []
+    ranked = sorted(installs, key=_install_recency_key, reverse=True)
+    chosen: list[Path] = []
+    # Always keep the folder erase/upgrade is running from when it is a real install,
+    # then fill remaining slots with the newest other bots.
+    if preferred in seen:
+        chosen.append(preferred)
+    for folder in ranked:
+        if folder in chosen:
+            continue
+        chosen.append(folder)
+        if len(chosen) >= limit:
+            break
+    return chosen[:limit]
+
+
+def allowed_installs(home: Path, keep: Path | None = None) -> list[Path]:
+    """The two most recent desks that may remain."""
+    return pick_recent_installs(home, keep=keep, limit=2)
 
 
 def single_copy_status(home: Path) -> dict[str, str | bool]:
-    """Target: at most two installs — main desk + Fibs Lab. Extras need Erase-Other."""
-    copies = sorted(find_installs(home), key=_installed_version, reverse=True)
+    """Target: at most two most-recent installs. Extras need Erase-Other."""
+    copies = sorted(find_installs(home), key=_install_recency_key, reverse=True)
     allowed = {path.resolve() for path in allowed_installs(home)}
     if not copies:
-        return {"name": "Install", "ok": True, "detail": "No installs yet · keep at most two (main + Fibs Lab)"}
+        return {"name": "Install", "ok": True, "detail": "No installs yet · keep the 2 most recent bots"}
     extras = [path for path in copies if path.resolve() not in allowed]
     if not extras and len(copies) <= 2:
         labels = " · ".join(_copy_label(path) for path in copies)
         return {
             "name": "Install",
             "ok": True,
-            "detail": f"{len(copies)} of 2 kept · {labels}. Erase-Other removes anything else.",
+            "detail": f"{len(copies)} of 2 kept · {labels}. Erase-Other removes older bots only.",
         }
     shown = ", ".join(_copy_label(path) for path in extras[:4])
     more = f" +{len(extras) - 4} more" if len(extras) > 4 else ""
     detail = (
-        f"{len(copies)} installs · keep only main + Fibs Lab · erase {shown}{more}. "
+        f"{len(copies)} bots · keep the 2 most recent · erase older {shown}{more}. "
         "Run Erase-Other-Paper-Traders.bat (type YES)."
     )
     return {"name": "Install", "ok": False, "detail": detail}
@@ -1006,7 +1033,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.10"
+KEEP_VERSION = "1.12.11"
 
 
 def read_install_version(folder: Path) -> str:
@@ -1039,34 +1066,21 @@ def erase_other_installs(
     keep_version: str = KEEP_VERSION,
     killer=None,
 ) -> dict[str, object]:
-    """Keep at most two desks: Documents\\Paper Trader (seal) + Fibs Lab. Erase the rest."""
+    """Keep the 2 most recent bots. Delete only older Paper Trader installs — never zips/files."""
     from paper_trader.learn import end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid
     home = Path(home)
-    keep_path = (keep or canonical_folder(home)).resolve()
-    kept_version = read_install_version(keep_path)
-    if kept_version and kept_version != keep_version:
-        # Prefer any install that still has the requested seal.
-        matches = [
-            folder
-            for folder in find_installs(home)
-            if read_install_version(folder) == keep_version and not is_fibs_lab(folder)
-        ]
-        if matches:
-            # Prefer Documents\\Paper Trader when it is already the seal.
-            preferred = canonical_folder(home).resolve()
-            keep_path = preferred if preferred in matches else matches[0]
-
+    preferred = (keep or canonical_folder(home)).resolve()
+    kept_list = pick_recent_installs(home, keep=preferred, limit=2)
+    keep_set = set(kept_list)
+    # Primary keep path for desktop opener / report: preferred if kept, else newest.
+    keep_path = preferred if preferred in keep_set else (kept_list[0] if kept_list else preferred)
     lab_path = lab_folder(home).resolve()
-    keep_set = {keep_path}
-    if is_install(lab_path):
-        keep_set.add(lab_path)
 
     closed: list[int] = []
     erased: list[str] = []
-    zips_removed: list[str] = []
-
+    zips_removed: list[str] = []  # always empty — erase never deletes zip downloads
     locked: list[str] = []
 
     def _stop_folder_bots(folder: Path) -> None:
@@ -1117,61 +1131,14 @@ def erase_other_installs(
             continue
         if resolved in keep_set:
             continue
-        # Never erase the Fibs Lab tree even if VERSION is mid-stamp.
-        if LAB_FOLDER_NAME.lower() in [part.lower() for part in resolved.parts]:
-            keep_set.add(resolved)
-            continue
         if _erase_tree(resolved):
             erased.append(str(resolved))
 
-    # Drop staging leftovers and non-keep zips under the usual user folders.
-    for root in search_roots(home):
-        try:
-            children = list(root.iterdir())
-        except OSError:
-            continue
-        for child in children:
-            name = child.name.lower()
-            if child.is_dir() and name.startswith("papertrader-setup"):
-                try:
-                    for nested in child.rglob("learn_state.json"):
-                        _stop_folder_bots(nested.parent)
-                    if _erase_tree(child):
-                        erased.append(str(child.resolve()))
-                except OSError:
-                    locked.append(str(child))
-                    continue
-            if child.is_dir() and name == LAB_FOLDER_NAME.lower():
-                # Fibs Lab folder stays — it is the second allowed copy.
-                continue
-            if not child.is_file():
-                continue
-            if not name.startswith("paper-trader") or not name.endswith(".zip"):
-                continue
-            # Never delete the Fibs Lab zip companion.
-            if "fibs-lab" in name or "fibs_lab" in name:
-                continue
-            label = _zip_version_label(child)
-            # Keep the plain Paper-Trader.zip only when this keep folder is the seal,
-            # and keep versioned zips that match keep_version.
-            if name == "paper-trader.zip":
-                if read_install_version(keep_path) == keep_version:
-                    continue
-            elif label == keep_version:
-                continue
-            try:
-                child.unlink()
-                zips_removed.append(str(child.resolve()))
-            except OSError:
-                continue
-
-    # Desktop shortcuts → the two kept desks.
-    if is_install(keep_path):
-        write_desktop_opener(keep_path, home)
-        _resume_learner(keep_path)
-    if is_install(lab_path):
-        write_desktop_opener(lab_path, home)
-        _resume_learner(lab_path)
+    # Desktop shortcuts → the kept desks only (never touch zips or other user files).
+    for path in kept_list:
+        if is_install(path):
+            write_desktop_opener(path, home)
+            _resume_learner(path)
 
     kept = sorted(keep_set, key=lambda path: (0 if path == keep_path else 1, str(path)))
     return {

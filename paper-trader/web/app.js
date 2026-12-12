@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.10";
+const VERSION = "1.12.11";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -2416,7 +2416,7 @@ function openSchwabModal(message) {
 
 async function startSchwabConnect(popup) {
   if (!state.offline) {
-    const start = await postJSON("/api/schwab/connect", {});
+    const start = await postSchwabJSON("/api/schwab/connect", {});
     return start.authorize_url;
   }
   const keyBox = $("schwab-app-key");
@@ -2507,6 +2507,16 @@ async function postJSON(url, body) {
     }
     throw error;
   }
+}
+
+async function postSchwabJSON(url, body) {
+  // Exact 1.10.72 Schwab posts — connect/finish/test are not CSRF-gated.
+  // Do not wait on desk session first (that was blocking Connect).
+  return getJSON(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
 }
 
 function paintZoom(count) {
@@ -13596,7 +13606,7 @@ $("paper").addEventListener("click", () => withBusy(async () => {
 async function runSchwabConnect() {
   // Exact 1.10.72 working path.
   if (state.schwab && state.schwab.connected && !state.offline) {
-    const status = await postJSON("/api/schwab/disconnect", {});
+    const status = await postSchwabJSON("/api/schwab/disconnect", {});
     paintSchwabButtons(status);
     await loadSignals();
     $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
@@ -13644,7 +13654,7 @@ async function runSchwabTest() {
     return;
   }
   try {
-    const report = await postJSON("/api/schwab/test", {});
+    const report = await postSchwabJSON("/api/schwab/test", {});
     await loadSchwab();
     await loadSignals();
     const detail = report.detail || (report.ok ? "Schwab test passed." : "Schwab test failed.");
@@ -13678,34 +13688,17 @@ $("schwab-modal-cancel").addEventListener("click", () => {
 });
 
 $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
-  // 1.10.72 Save path + short timeout so Working… cannot spin forever.
+  // Exact 1.10.72 Save — plain POST, no session gate. Timeout only so Working… cannot spin forever.
   const redirect = $("schwab-redirect").value.trim();
   const control = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = control ? setTimeout(() => control.abort(), 22000) : null;
   try {
-    await ensureDeskSession(false);
-    let status;
-    try {
-      status = await getJSON("/api/schwab/finish", {
-        method: "POST",
-        headers: sessionHeaders(),
-        body: JSON.stringify({ redirect }),
-        signal: control ? control.signal : undefined,
-      });
-    } catch (firstError) {
-      const msg = String((firstError && firstError.message) || firstError || "");
-      if (/session|CSRF|401|Unauthorized/i.test(msg)) {
-        await ensureDeskSession(true);
-        status = await getJSON("/api/schwab/finish", {
-          method: "POST",
-          headers: sessionHeaders(),
-          body: JSON.stringify({ redirect }),
-          signal: control ? control.signal : undefined,
-        });
-      } else {
-        throw firstError;
-      }
-    }
+    const status = await getJSON("/api/schwab/finish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ redirect }),
+      signal: control ? control.signal : undefined,
+    });
     paintSchwabButtons(status);
     closeSchwabModal();
     $("status").textContent = "Schwab connected. Signals show green. Market Data is still off.";
@@ -13738,7 +13731,7 @@ $("schwab-market").addEventListener("click", () => withBusy(async () => {
   }
   const turnOn = !(state.schwab && state.schwab.market_data);
   try {
-    const status = await postJSON("/api/schwab/market-data", { enabled: turnOn });
+    const status = await postSchwabJSON("/api/schwab/market-data", { enabled: turnOn });
     paintSchwabButtons(status);
     await loadSignals();
     $("status").textContent = turnOn

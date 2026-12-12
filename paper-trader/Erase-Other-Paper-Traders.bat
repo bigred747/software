@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Paper Trader — keep only 2 copies
+title Paper Trader — keep 2 most recent bots
 echo %~dp0 | find /I "\Temp\" >nul
 if not errorlevel 1 (
   echo.
@@ -22,12 +22,11 @@ echo    2^) Close every Edge desk tab on 127.0.0.1
 echo    3^) Close other black Paper Trader windows
 echo  Then type YES below.
 echo.
-echo  Keeps ONLY two desks:
-echo    1) Documents\Paper Trader   (this seal)
-echo    2) Documents\PaperTrader-Fibs-Lab  (Fibs Lab)
-echo  Everything else (old extracts, setup folders, extra zips) is removed.
+echo  Keeps ONLY the 2 most recent Paper Trader bots (by VERSION).
+echo  Deletes older bot folders only.
+echo  Does NOT delete zip downloads, .env, tokens, or other files.
 echo.
-set /p CONFIRM=Type YES to erase other installs: 
+set /p CONFIRM=Type YES to erase older bots: 
 if /I not "%CONFIRM%"=="YES" (
   echo Cancelled. Nothing was erased.
   pause
@@ -53,13 +52,13 @@ exit /b 1
 
 :After
 if errorlevel 1 (
-  echo Could not erase the other copies.
+  echo Could not erase the older bots.
   echo If Windows said file in use: STOP the desk, close Edge, run this bat again.
   pause
   exit /b 1
 )
 echo.
-echo Done. Only two copies should remain: Paper Trader + Fibs Lab.
+echo Done. Only the 2 most recent bots should remain.
 echo If any locked_path lines printed, STOP the desk, close Edge, run Erase again.
 echo Open Desktop\!!! START Paper Trader.bat, Connect + Test, then Market Data.
 pause

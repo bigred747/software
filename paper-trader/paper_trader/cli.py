@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     erase = commands.add_parser(
         "erase-others",
-        help="OPTIONAL: keep only 2 desks (Paper Trader + Fibs Lab); erase extras. Open/Start never does this.",
+        help="OPTIONAL: keep the 2 most recent bots; erase older installs only (never zips). Open/Start never does this.",
     )
     erase.add_argument("--home", type=Path, default=None)
     commands.add_parser(
