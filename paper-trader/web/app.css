@@ -519,8 +519,9 @@ body[data-tools] .dock {
   position: sticky;
   top: 0;
   z-index: 3;
-  padding: 2px 0 6px;
-  background: linear-gradient(180deg, var(--bg-elev) 70%, transparent 100%);
+  padding: 6px 0 8px;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--line);
 }
 .dock-page-head h2,
 .dock-page-head .signals-title {

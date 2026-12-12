@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.77";
+const VERSION = "1.10.78";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -924,10 +924,24 @@ function signalRow(item) {
 }
 
 function signalBlocksDesk(item) {
-  // Schwab Connect is opt-in · paper desks stay green without it (same rule as /api/checks + Desk green).
+  // Optional / informational lines never fail Desk green (same spirit as /api/checks).
   if (!item) return false;
-  if (item.name === "Schwab" || item.tone === "strict") return false;
-  return !item.ok;
+  if (item.ok) return false;
+  const name = String(item.name || "");
+  if (item.tone === "strict") return false;
+  if (
+    name === "Schwab" ||
+    name === "Schwab Connect" ||
+    name === "Desk green" ||
+    name === "Best setup" ||
+    name === "Fibs entry" ||
+    name === "Fibs TF forecast"
+  ) {
+    return false;
+  }
+  // Edge is required only for offline file:// phone packs — not the computer desk in Chrome/testing.
+  if (name === "Edge" && !(state.offline && location.protocol === "file:")) return false;
+  return true;
 }
 
 function paintSignals(items) {

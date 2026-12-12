@@ -901,6 +901,21 @@ class ServerTests(unittest.TestCase):
         for marker in (b"/api/paper/ticket", b"/api/paper/cancel", b"PaperEngine.place"):
             self.assertIn(marker, script)
 
+    def test_desk_helper_scripts_are_served(self) -> None:
+        # Fibs / 401(k) / Options / Booster must not 404 — index.html loads them on the computer desk.
+        for path, needle in (
+            ("/fibs.js", b"PaperFibs"),
+            ("/f401k.js", b"PaperF401k"),
+            ("/options_desk.js", b"PaperOptionsDesk"),
+            ("/booster.js", b"PaperBooster"),
+        ):
+            status, body = self.open(path)
+            self.assertEqual(status, 200, path)
+            self.assertIn(needle, body, path)
+            status_q, body_q = self.open(path + "?v=11077")
+            self.assertEqual(status_q, 200, path + "?v=")
+            self.assertEqual(body_q, body, path + " cache-bust mismatch")
+
     def test_step_and_backtest(self) -> None:
         status, raw = self.open("/api/paper")
         self.assertEqual(status, 200)
