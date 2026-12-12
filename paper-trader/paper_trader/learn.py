@@ -1609,10 +1609,15 @@ class Watcher:
         rows = dict(raw.get("rows") or {})
         if row:
             rows[symbol] = row
+            # Soft success clears only when we actually scored a row.
             raw["last_error"] = ""
         else:
             raw["errors"] = int(raw.get("errors") or 0) + 1
-            raw["last_error"] = ""
+            # Keep last_error when a soft-fail produced no row (do not wipe diagnostics).
+            if message:
+                raw["last_error"] = message
+            elif not raw.get("last_error"):
+                raw["last_error"] = f"No score for {symbol}"
         raw["rows"] = rows
         raw["cursor"] = cursor + 1
         raw["total"] = total

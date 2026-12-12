@@ -864,7 +864,7 @@
     engineState.bound = true;
     pushProfileToDom(readProfile());
 
-    const saveBtn = $("f401k_save") || $("f401k-save");
+    const saveBtn = $("f401k_save");
     if (saveBtn) {
       saveBtn.addEventListener("click", () => {
         saveProfile(profileFromDom());
@@ -872,10 +872,10 @@
       });
     }
 
-    const runBtn = $("f401k_run") || $("f401k-run");
+    const runBtn = $("f401k_run");
     if (runBtn) runBtn.addEventListener("click", () => runF401kEngine());
 
-    const hookBtn = $("f401k_webhook_test") || $("f401k-webhook-test");
+    const hookBtn = $("f401k_webhook_test");
     if (hookBtn) {
       hookBtn.addEventListener("click", async () => {
         const p = profileFromDom();
@@ -886,7 +886,7 @@
       });
     }
 
-    const csvBtn = $("f401k_ledger_csv") || $("f401k-ledger-csv");
+    const csvBtn = $("f401k_ledger_csv");
     if (csvBtn) {
       csvBtn.addEventListener("click", () => {
         downloadCsv("paper-f401k-ratchet-ledger.csv", ledgerCsv(loadLedger()));

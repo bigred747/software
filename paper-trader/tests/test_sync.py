@@ -18,7 +18,7 @@ class SyncTests(unittest.TestCase):
             self.assertFalse(report["has_url"])
             self.assertFalse(report["ready"])
             self.assertEqual(report["sync_url"], "")
-            self.assertEqual(report["hardening"], "fort-knox-explicit-url")
+            self.assertEqual(report["hardening"], "fort-knox-allowlist-url")
             self.assertIn("will not guess", report["hint"].lower())
 
     def test_push_fails_closed_without_url(self) -> None:
@@ -34,7 +34,7 @@ class SyncTests(unittest.TestCase):
     def test_push_and_pull_round_trip(self) -> None:
         book = {"version": 1, "sessions": {"SPY": {"shares": 1, "cash": 1000}}, "markets": 1}
         token = "a" * 64
-        bridge = "https://example-sync.test"
+        bridge = "https://paper-desk-sync.apps.grok.bot"
 
         def fake_urlopen(req, timeout=45):
             self.assertTrue(str(req.full_url).startswith(bridge))

@@ -108,7 +108,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b'id="chart-read"', page)
         self.assertIn(b">Auto<", page)
         self.assertIn(b">Trade<", page)
-        self.assertIn(b">Paper<", page)
+        self.assertIn(b"Paper ", page)  # seal: Paper <span id="build-tag">…
         self.assertNotIn(b"deposit", page.lower())
 
     def test_paper_button_engages_paper_and_rejects_another_mode(self) -> None:
@@ -431,7 +431,7 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(payload["paper"])
         self.assertTrue(payload["breaker"]["tripped"])
         status, page = self.open("/")
-        for marker in (b'id="halt"', b'id="live"', b">Live<", b"Sell all", b'id="breaker-note"'):
+        for marker in (b'id="halt"', b'id="live"', b"LIVE LOCKED", b"Sell all", b'id="breaker-note"'):
             self.assertIn(marker, page)
 
     def _flat_bars(self, last: float = 100.0, low: float | None = None):
@@ -497,10 +497,12 @@ class ServerTests(unittest.TestCase):
         import re
 
         root = Path(__file__).resolve().parents[1] / "web"
-        # Desk scripts: app.js plus Fibs Lab (auto/manual) and Booster helpers.
+        # Desk scripts: app.js plus Fibs / 401(k) / Options / Booster helpers.
         script_parts = [
             (root / "app.js").read_text(encoding="utf-8"),
             (root / "fibs.js").read_text(encoding="utf-8"),
+            (root / "f401k.js").read_text(encoding="utf-8"),
+            (root / "options_desk.js").read_text(encoding="utf-8"),
             (root / "booster.js").read_text(encoding="utf-8"),
         ]
         script = "\n".join(script_parts)
@@ -1081,7 +1083,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"/api/checks", script)
         self.assertIn(b">Auto<", page)
         self.assertIn(b">Trade<", page)
-        self.assertIn(b">Paper<", page)
+        self.assertIn(b"Paper ", page)
         self.assertIn(b'id="signals"', page)
         self.assertIn(b"big4indicator", page)
         self.assertIn(b"drawArrow", script)
@@ -1273,7 +1275,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"Civic Trades", page)
         self.assertIn(b"function bigPrintRead", frames)
         self.assertIn(b"function scanDeskPool", script)
-        self.assertIn(b"will not paint fake numbers", page)
+        self.assertIn(b"never invent", page)
         self.assertIn(b'class="seal"', page)
         self.assertNotIn(b"LuxeTrendsetters", page)
         self.assertNotIn(b"logo.png", page)

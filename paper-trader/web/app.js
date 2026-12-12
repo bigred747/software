@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.78";
+const VERSION = "1.11.0";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -2817,11 +2817,10 @@ async function fireAutoTrade() {
   };
   const key = row.symbol + "|fire5|buy|" + closedDate(bars);
   if (state.strat.acted[key]) return "";
-  state.strat.acted[key] = Date.now();
-  saveStrat();
+  // Stamp acted only after Yes + successful submit inside answerAuto.
   state.fireNote = "Fire 5 green on " + row.symbol + ". Waiting for your Yes on the paper buy.";
   renderFireFive();
-  answerAuto(edgeRow, "buy", row.symbol, closedDate(bars));
+  answerAuto(edgeRow, "buy", row.symbol, closedDate(bars), key);
   return state.fireNote;
 }
 
@@ -4540,8 +4539,8 @@ function edgePlan(result) {
   if (result.filled && result.filled.side === "sell") return "Edge sold at today's open, " + formatPrice(result.filled.price) + (result.reason ? ": " + result.reason : "") + "." + today;
   const stage = result.stage ? " Ready · Aim · Fire is " + result.stage + "." : "";
   const big4 = result.big4 ? " big4indicator " + (result.big4.label || result.big4.bias) + (result.big4.ok ? " (agrees)" : " (waiting)") + "." : "";
-  if (result.call === "BUY") return "Fire buy on the " + result.signalDate + " close (Edge + big4indicator). A paper buy fills at the next open. Starting stop " + stop + risk + "." + size + stage + big4 + today;
-  if (result.call === "SELL") return "Fire sell on the " + result.signalDate + " close: " + (result.reason || "exit") + ". A paper sell fills at the next open." + today;
+  if (result.call === "BUY") return "Fire buy on the " + result.signalDate + " close (Edge + big4indicator). Paper buy queues for the next session open (OMS next_open). Starting stop " + stop + risk + "." + size + stage + big4 + today;
+  if (result.call === "SELL") return "Fire sell on the " + result.signalDate + " close: " + (result.reason || "exit") + ". Paper sell queues for the next session open." + today;
   if (result.call === "HOLD") return "In since " + formatPrice(result.entry) + " · " + signedPercent(result.openPct) + " · trailing stop " + stop + risk + "." + today;
   return "Desk Call WAIT. Ready at 5 of 7, Aim at 6, FIRE when all seven turn on (incl. Desk Waves green / up + VIX falling) with big4indicator. Gate Print lists what is still missing." + stage + big4 + today;
 }
@@ -6961,15 +6960,14 @@ async function autoTrade() {
     }
   }
   if (confirmWait) return "Waiting for your answer on the open warning.";
-  state.strat.acted[key] = Date.now();
-  saveStrat();
+  // Do NOT stamp strat.acted before Yes — declining must leave the bar unburned.
   state.strat.note = row.name + (pickId === "edge" ? " Fire" : "") + " signal: paper " + want + ". Waiting for your Yes.";
   renderAutoNote();
-  answerAuto(row, want, state.paper.symbol, closedDate(bars));
+  answerAuto(row, want, state.paper.symbol, closedDate(bars), key);
   return state.strat.note;
 }
 
-async function answerAuto(row, want, symbol, closed) {
+async function answerAuto(row, want, symbol, closed, actedKey) {
   const say = (text) => {
     state.strat.note = text;
     renderAutoNote();
@@ -6990,7 +6988,14 @@ async function answerAuto(row, want, symbol, closed) {
     return;
   }
   try {
-    const paper = await paperCall("/api/paper/trade", { source: "auto", confirmed: true });
+    const clientOrderId =
+      typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "cid-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+    const paper = await paperCall("/api/paper/trade", { source: "auto", confirmed: true, client_order_id: clientOrderId });
+    // Stamp acted only after confirmed submission succeeds.
+    if (actedKey) {
+      state.strat.acted[actedKey] = Date.now();
+      saveStrat();
+    }
     render(paper);
     say(row.name + ": paper " + want + ". " + (fillText(paper) || ""));
   } catch (error) {

@@ -158,20 +158,33 @@ def run_backtest(
         for item in [item for item in fills if item[0] == bar.date]:
             side = item[1]
             price = float(item[2]) if len(item) > 2 and item[2] else bar.close
+            qty = float(item[3]) if len(item) > 3 and item[3] else None
             if side == "buy" and shares == 0 and cash > 0 and not halted:
-                shares, cash, cost, entry_price = _open_long(cash, price, fee_rate)
+                shares, cash, cost, entry_price = _open_long(cash, price, fee_rate, qty=qty)
                 entry_date = bar.date
                 pending = None
             elif side == "sell" and shares > 0 and entry_price is not None:
-                cash, pnl = _close_long(cash, shares, price, fee_rate, cost)
-                trades.append(
-                    Trade(entry_date or bar.date, bar.date, entry_price, price, shares, pnl, "trade")
-                )
-                shares = 0.0
-                entry_price = None
-                entry_date = None
-                cost = 0.0
-                pending = None
+                sell_qty = min(shares, qty) if qty and qty > 0 else shares
+                if sell_qty < shares - 1e-12:
+                    # Partial sell: close a slice of cost basis.
+                    frac = sell_qty / shares
+                    slice_cost = cost * frac
+                    cash, pnl = _close_long(cash, sell_qty, price, fee_rate, slice_cost)
+                    trades.append(
+                        Trade(entry_date or bar.date, bar.date, entry_price, price, sell_qty, pnl, "trade")
+                    )
+                    shares -= sell_qty
+                    cost -= slice_cost
+                else:
+                    cash, pnl = _close_long(cash, shares, price, fee_rate, cost)
+                    trades.append(
+                        Trade(entry_date or bar.date, bar.date, entry_price, price, shares, pnl, "trade")
+                    )
+                    shares = 0.0
+                    entry_price = None
+                    entry_date = None
+                    cost = 0.0
+                    pending = None
         if halted and pending == "buy":
             pending = None
         curve.append((bar.date, cash + shares * bar.close))
@@ -251,7 +264,24 @@ def present(result: Result, symbol: str, total_bars: int, params: Params, cursor
     }
 
 
-def _open_long(cash: float, price: float, fee_rate: float) -> tuple[float, float, float, float]:
+def _open_long(
+    cash: float,
+    price: float,
+    fee_rate: float,
+    qty: float | None = None,
+) -> tuple[float, float, float, float]:
+    """Open a long. When qty is set, use ATR/OMS size; otherwise legacy all-cash."""
+    if qty is not None and qty > 0:
+        shares = float(qty)
+        notional = shares * price
+        fee = notional * fee_rate
+        spent = notional + fee
+        if spent > cash and price > 0:
+            shares = cash / (price * (1.0 + fee_rate))
+            notional = shares * price
+            fee = notional * fee_rate
+            spent = notional + fee
+        return shares, cash - spent, spent, price
     shares = cash / (price * (1.0 + fee_rate))
     notional = shares * price
     fee = notional * fee_rate

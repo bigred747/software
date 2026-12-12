@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.10.78">
+  <meta name="paper-build" content="1.11.0">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2263,7 +2263,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.78</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.11.0</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -4854,14 +4854,46 @@ AddOrder(Sell, sellFire);</textarea>
     return true;
   }
 
+  function atr14(bars) {
+    if (!bars || bars.length < 15) return null;
+    let prevClose = bars[0].close;
+    const ranges = [];
+    bars.forEach((bar, index) => {
+      const span = bar.high - bar.low;
+      if (index === 0) ranges.push(span);
+      else ranges.push(Math.max(span, Math.abs(bar.high - prevClose), Math.abs(bar.low - prevClose)));
+      prevClose = bar.close;
+    });
+    const window = ranges.slice(-14);
+    const sum = window.reduce((total, value) => total + value, 0);
+    return sum / window.length;
+  }
+
+  function sizeShares(session, price, slipBps) {
+    // PRO_RISK 1% / EDGE_TRAIL 2.5 ATR, capped at 20% NAV and cash.
+    const equity = session.cash + session.shares * price;
+    const atr = atr14(session.bars.slice(0, session.cursor));
+    const slip = (Number(slipBps) || 0) / 10000;
+    const fee = session.params.fee_bps / 10000;
+    const pEst = price * (1 + slip);
+    const riskCash = equity * 0.01;
+    const stopDist = atr && atr > 0 ? 2.5 * atr : null;
+    const byRisk = stopDist ? riskCash / stopDist : 0;
+    const byConc = (0.2 * equity) / pEst;
+    const byCash = session.cash / (pEst * (1 + fee));
+    const raw = byRisk > 0 ? Math.min(byRisk, byConc, byCash) : Math.min(byConc, byCash);
+    return Math.max(0, raw);
+  }
+
   function fill(session, side, slipBps, exactPrice, reason) {
     const bar = session.bars[Math.max(0, session.cursor - 1)];
     if (!bar) return view(session);
     const fee = session.params.fee_bps / 10000;
     const slip = (Number(slipBps) || 0) / 10000;
-    const price = exactPrice > 0 ? exactPrice : side === "buy" ? bar.close * (1 + slip) : bar.close * (1 - slip);
+    // Prefer next-open fill: when exactPrice omitted, use bar.open ± slip (not last close).
+    const price = exactPrice > 0 ? exactPrice : side === "buy" ? bar.open * (1 + slip) : bar.open * (1 - slip);
     if (side === "buy" && session.shares <= 0) {
-      const shares = session.cash / (price * (1 + fee));
+      const shares = sizeShares(session, price, slipBps);
       const notional = shares * price;
       const cost = notional * (1 + fee);
       session.cash -= cost;
@@ -8009,7 +8041,7 @@ AddOrder(Sell, sellFire);</textarea>
   }
 
   const STRATEGY_INFO = {
-    edge: { name: "Edge · Ready · Aim · Fire", who: "This bot", idea: "Ready at 5 of 7, Aim at 6, Fire when all seven turn on together on a closed bar: TMO above −10, TMO turns green (main above signal / bullish green paint), 5 squeeze dots or in a squeeze, squeeze momentum above zero, CCI 50 · 14 · 5 all into zone +100 on a closed-bar cross, Desk Waves green / up (Volume Wave pane under CCI; fail closed without volume), and VIX falling on its latest closed daily bar vs the prior close (real ^VIX / .VIX only; fail closed if missing). Same gates drive Squeeze scan, Fire 5, and desk scanners. Buy fills at the next open. Auto prefers Fire with bullish big4indicator. Exits on squeeze momentum under zero or a 2.5 ATR trail under the best close. Desk staging only — not a third-party product." },
+    edge: { name: "Edge · Ready · Aim · Fire", who: "This bot", idea: "Ready at 5 of 7, Aim at 6, Fire when all seven turn on together on a closed bar: TMO above −10, TMO turns green (main above signal / bullish green paint), 5 squeeze dots or in a squeeze, squeeze momentum above zero, CCI 50 · 14 · 5 all into zone +100 on a closed-bar cross, Desk Waves green / up (Volume Wave pane under CCI; fail closed without volume), and VIX falling on its latest closed daily bar vs the prior close (real ^VIX / .VIX only; fail closed if missing). Same gates drive Squeeze scan, Fire 5, and desk scanners. Signal on close_t queues an OMS next_open fill at open_{t+1} (never same-bar last±slip). Auto prefers Fire with bullish big4indicator, RiskGate, and ATR sizing. Exits on squeeze momentum under zero or a 2.5 ATR trail under the best close. Desk staging only — not a third-party product." },
     squeeze: { name: "Squeeze release", who: "Volatility compression", idea: "Buy the first bar after Bollinger Bands move back outside Keltner Channels when momentum is above zero and rising. Stop under the low of that bar. Exit after two falling momentum bars." },
     quad: {
       name: "Squeeze · TMO · big4indicator · stack · MTF",
@@ -14526,7 +14558,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.78";
+const VERSION = "1.11.0";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -17164,11 +17196,10 @@ async function fireAutoTrade() {
   };
   const key = row.symbol + "|fire5|buy|" + closedDate(bars);
   if (state.strat.acted[key]) return "";
-  state.strat.acted[key] = Date.now();
-  saveStrat();
+  // Stamp acted only after Yes + successful submit inside answerAuto.
   state.fireNote = "Fire 5 green on " + row.symbol + ". Waiting for your Yes on the paper buy.";
   renderFireFive();
-  answerAuto(edgeRow, "buy", row.symbol, closedDate(bars));
+  answerAuto(edgeRow, "buy", row.symbol, closedDate(bars), key);
   return state.fireNote;
 }
 
@@ -18887,8 +18918,8 @@ function edgePlan(result) {
   if (result.filled && result.filled.side === "sell") return "Edge sold at today's open, " + formatPrice(result.filled.price) + (result.reason ? ": " + result.reason : "") + "." + today;
   const stage = result.stage ? " Ready · Aim · Fire is " + result.stage + "." : "";
   const big4 = result.big4 ? " big4indicator " + (result.big4.label || result.big4.bias) + (result.big4.ok ? " (agrees)" : " (waiting)") + "." : "";
-  if (result.call === "BUY") return "Fire buy on the " + result.signalDate + " close (Edge + big4indicator). A paper buy fills at the next open. Starting stop " + stop + risk + "." + size + stage + big4 + today;
-  if (result.call === "SELL") return "Fire sell on the " + result.signalDate + " close: " + (result.reason || "exit") + ". A paper sell fills at the next open." + today;
+  if (result.call === "BUY") return "Fire buy on the " + result.signalDate + " close (Edge + big4indicator). Paper buy queues for the next session open (OMS next_open). Starting stop " + stop + risk + "." + size + stage + big4 + today;
+  if (result.call === "SELL") return "Fire sell on the " + result.signalDate + " close: " + (result.reason || "exit") + ". Paper sell queues for the next session open." + today;
   if (result.call === "HOLD") return "In since " + formatPrice(result.entry) + " · " + signedPercent(result.openPct) + " · trailing stop " + stop + risk + "." + today;
   return "Desk Call WAIT. Ready at 5 of 7, Aim at 6, FIRE when all seven turn on (incl. Desk Waves green / up + VIX falling) with big4indicator. Gate Print lists what is still missing." + stage + big4 + today;
 }
@@ -21308,15 +21339,14 @@ async function autoTrade() {
     }
   }
   if (confirmWait) return "Waiting for your answer on the open warning.";
-  state.strat.acted[key] = Date.now();
-  saveStrat();
+  // Do NOT stamp strat.acted before Yes — declining must leave the bar unburned.
   state.strat.note = row.name + (pickId === "edge" ? " Fire" : "") + " signal: paper " + want + ". Waiting for your Yes.";
   renderAutoNote();
-  answerAuto(row, want, state.paper.symbol, closedDate(bars));
+  answerAuto(row, want, state.paper.symbol, closedDate(bars), key);
   return state.strat.note;
 }
 
-async function answerAuto(row, want, symbol, closed) {
+async function answerAuto(row, want, symbol, closed, actedKey) {
   const say = (text) => {
     state.strat.note = text;
     renderAutoNote();
@@ -21337,7 +21367,14 @@ async function answerAuto(row, want, symbol, closed) {
     return;
   }
   try {
-    const paper = await paperCall("/api/paper/trade", { source: "auto", confirmed: true });
+    const clientOrderId =
+      typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "cid-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+    const paper = await paperCall("/api/paper/trade", { source: "auto", confirmed: true, client_order_id: clientOrderId });
+    // Stamp acted only after confirmed submission succeeds.
+    if (actedKey) {
+      state.strat.acted[actedKey] = Date.now();
+      saveStrat();
+    }
     render(paper);
     say(row.name + ": paper " + want + ". " + (fillText(paper) || ""));
   } catch (error) {

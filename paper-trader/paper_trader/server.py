@@ -78,8 +78,14 @@ register_desk_page("deskpool", "Desk Pool · Big Prints · Form Prints · Civic 
 from paper_trader.model import params_from_dict
 from paper_trader.indicators import squeeze, squeeze_alert
 from paper_trader import quotes
+from paper_trader.clock import session_day, utc_iso
 from paper_trader.desk_pool import civic_trades, desk_pool_open, form_prints, pool_gates, seat_flow_scan
+from paper_trader.matching import match_bar_path
+from paper_trader.oms import PaperOms, new_client_order_id
+from paper_trader.regime import classify as classify_regime
+from paper_trader.risk_gate import RiskGate
 from paper_trader.samples import catalog_size, search_symbols, warm
+from paper_trader.sizing import size_shares
 from paper_trader.schwab_auth import (
     authorize_url as schwab_authorize_url,
     connection_status as schwab_connection_status,
@@ -315,27 +321,91 @@ class Desk:
         self.watch_path = state_path.with_name("learn_watch.json")
         self.breaker_path = state_path.with_name("breaker.json")
         self.shelf_path = state_path.with_name("paper_book.json")
+        self.event_log_path = state_path.with_name("event_log.jsonl")
         self.fingerprint = program_fingerprint()
         self.expect_learner = False
         self.ticket_fills: list[dict] = []
+        self.risk = RiskGate()
+        self.oms = PaperOms(
+            self.event_log_path,
+            risk=self.risk,
+            slip_bps=PAPER_SLIP_BPS,
+            fee_bps=float(self.journal.params.fee_bps),
+            starting_cash=float(self.journal.params.cash),
+        )
+        # Seed OMS cash from journal view when EventLog is empty of fills.
+        if not self.oms.fills and self.oms.position.shares <= 0:
+            view = view_journal(self.journal)
+            self.oms.position.cash = float(view.get("cash") or self.journal.params.cash)
+            self.oms.position.symbol = self.journal.symbol
 
     def snapshot(self) -> dict:
         with self.lock:
-            if self.journal.working:
+            if self.journal.working or self.oms.working_orders():
                 self._work_locked(quotes.load_bars(self.journal.symbol))
-            return self._guard(view_journal(self.journal))
+            payload = self._guard(view_journal(self.journal))
+            payload["oms_mode"] = self.oms.mode
+            payload["oms_orders"] = [order.to_ticket() for order in self.oms.working_orders()]
+            return payload
+
+    def _sync_working_from_oms(self) -> None:
+        self.journal.working = [order.to_ticket() for order in self.oms.working_orders()]
+
+    def _record_oms_fill(self, fill: dict, reason: str) -> None:
+        if not fill or not fill.get("price"):
+            return
+        side = str(fill.get("side") or "")
+        price = float(fill["price"])
+        qty = float(fill.get("qty") or fill.get("filled_qty") or 0)
+        bar_date = str(fill.get("bar") or "")
+        quote = float(fill.get("quote") or price)
+        before = float(view_journal(self.journal)["shares"])
+        if bar_date and side:
+            if qty > 0:
+                self.journal.close_orders.append((bar_date, side, price, qty))
+            else:
+                self.journal.close_orders.append((bar_date, side, price))
+            self._log_fill(side, quote, price, before, reason)
+            note = fill_note(side, quote, price, self.journal.params.fee_bps)
+            note["order_id"] = str(fill.get("client_order_id") or "")
+            note["qty"] = qty
+            note["kind"] = str(fill.get("kind") or "")
+            self.ticket_fills = (self.ticket_fills + [note])[-12:]
 
     def _work_locked(self, bars: list) -> bool:
-        """Check working orders against the latest real trade. Paper fills only."""
-        if not self.journal.working or not bars:
+        """MatchingSimulator over working OMS orders (path-dependent OHLC)."""
+        if not bars:
             return False
-        day = desk_day()
-        last = bars[-1].close
-        held = view_journal(self.journal)["shares"] > 0
+        # Expire DAY tickets on session rollover; cancel buys if breaker tripped.
+        day = session_day(self.journal.symbol)
         tripped = self.breaker()["tripped"]
-        keep: list[dict] = []
         changed = False
+        # Journal day stamps win (tests / shelf may rewrite ticket["day"]).
         for ticket in self.journal.working:
+            cid = str(ticket.get("client_order_id") or ticket.get("id") or "")
+            if cid in self.oms.orders and ticket.get("day"):
+                self.oms.orders[cid].day = str(ticket["day"])
+            if cid in self.oms.orders and ticket.get("tif"):
+                self.oms.orders[cid].tif = str(ticket["tif"]).upper()
+        for order in list(self.oms.working_orders()):
+            if order.tif == "DAY" and order.day and order.day != day:
+                self.oms.cancel(order.client_order_id)
+                changed = True
+                continue
+            if order.side == "buy" and tripped:
+                self.oms.cancel(order.client_order_id)
+                changed = True
+        fills = self.oms.match_working(bars)
+        for fill in fills:
+            self._record_oms_fill(fill, "working order")
+            changed = True
+        # Also path-match any legacy journal working tickets not yet in OMS.
+        held = view_journal(self.journal)["shares"] > 0
+        keep: list[dict] = []
+        for ticket in self.journal.working:
+            cid = str(ticket.get("client_order_id") or ticket.get("id") or "")
+            if cid and cid in self.oms.orders:
+                continue  # OMS owns it
             if ticket.get("tif") == "DAY" and ticket.get("day") and ticket["day"] != day:
                 changed = True
                 continue
@@ -346,23 +416,31 @@ class Desk:
             if (side == "buy" and held) or (side == "sell" and not held):
                 keep.append(ticket)
                 continue
-            fills, price, triggered = ticket_decision(ticket, last, fill_price(last, side))
-            if triggered and not ticket.get("triggered"):
+            result = match_bar_path(ticket, bars[-1], slip_bps=PAPER_SLIP_BPS)
+            if result.triggered and not ticket.get("triggered"):
                 ticket["triggered"] = True
                 changed = True
-            if fills:
+            if result.fills:
                 before = view_journal(self.journal)["shares"]
-                self.journal.close_orders.append((bars[-1].date, side, price))
-                self._log_fill(side, last, price, before, "working order")
+                qty = float(ticket.get("qty") or 0) or None
+                row = (bars[-1].date, side, result.price, qty) if qty else (bars[-1].date, side, result.price)
+                self.journal.close_orders.append(row)
+                self._log_fill(side, bars[-1].close, result.price, before, "working order")
                 held = side == "buy"
                 changed = True
-                note = fill_note(side, last, price, self.journal.params.fee_bps)
+                note = fill_note(side, bars[-1].close, result.price, self.journal.params.fee_bps)
                 note["order_id"] = ticket.get("id", "")
                 note["kind"] = ticket.get("kind", "")
                 self.ticket_fills = (self.ticket_fills + [note])[-12:]
                 continue
             keep.append(ticket)
-        self.journal.working = keep
+        self._sync_working_from_oms()
+        # Preserve unmatched legacy tickets
+        legacy_ids = {str(t.get("client_order_id") or t.get("id") or "") for t in self.journal.working}
+        for ticket in keep:
+            tid = str(ticket.get("client_order_id") or ticket.get("id") or "")
+            if tid not in legacy_ids:
+                self.journal.working.append(ticket)
         if changed:
             save_journal(self.state_path, self.journal)
         return changed
@@ -386,21 +464,72 @@ class Desk:
                     raise ValueError("A buy stop must sit above the last price.")
                 if side == "sell" and ticket["stop"] >= last:
                     raise ValueError("A sell stop must sit below the last price.")
-            ticket["id"] = str(self.journal.next_order_id)
-            ticket["day"] = desk_day()
-            fills, price, triggered = ticket_decision(ticket, last, fill_price(last, side))
-            ticket["triggered"] = triggered
+            # Idempotent client_order_id
+            client_order_id = str(raw.get("client_order_id") or ticket.get("client_order_id") or "").strip()
+            if not client_order_id:
+                client_order_id = new_client_order_id()
+            if client_order_id in self.oms.seen_ids:
+                raise ValueError("Duplicate client_order_id — refuse re-POST NEW without a new id")
+            # ATR size when qty missing
+            qty = float(ticket.get("qty") or 0)
+            equity = float(view_journal(self.journal).get("equity") or self.journal.params.cash)
+            if qty <= 0:
+                if side == "buy":
+                    qty = float(
+                        size_shares(
+                            equity=equity,
+                            price=last,
+                            bars=bars,
+                            fee_bps=float(self.journal.params.fee_bps),
+                            slip_bps=PAPER_SLIP_BPS,
+                            cash=float(view_journal(self.journal).get("cash") or 0),
+                        )["qty"]
+                        or 0
+                    )
+                else:
+                    qty = view_before
+            settled = closed_bars(bars, self.journal.symbol)
+            signal_bar = settled[-1].date if settled else (bars[-2].date if len(bars) > 1 else bars[-1].date)
+            regime = classify_regime(settled or bars)
+            if side == "buy" and not regime.get("allow_entry", True):
+                raise ValueError(f"Regime {regime.get('regime')} blocks new entries")
+            # Send/Auto/strategy markets queue next_open. Manual tickets fill on the
+            # current bar path immediately (still path-dependent OHLC, not last-only).
+            source = str(raw.get("source") or "ticket")
+            default_policy = (
+                "next_open"
+                if source in {"auto", "trade", "strategy"} and ticket["kind"] == "market"
+                else "path"
+            )
+            intent = {
+                **ticket,
+                "client_order_id": client_order_id,
+                "qty": qty,
+                "symbol": self.journal.symbol,
+                "signal_bar": str(raw.get("signal_bar") or signal_bar),
+                "fill_policy": str(raw.get("fill_policy") or default_policy),
+                "source": source,
+            }
+            result = self.oms.submit(intent, bars=bars, equity=equity, signal_bar=intent["signal_bar"])
+            if not result.get("ok"):
+                if result.get("error") == "duplicate_client_order_id":
+                    raise ValueError("Duplicate client_order_id — refuse re-POST NEW without a new id")
+                if result.get("error") == "risk_veto":
+                    raise ValueError("RiskGate veto: " + ", ".join(result.get("reasons") or []))
+                raise ValueError(str(result.get("error") or "Order rejected"))
             self.journal.next_order_id += 1
-            if fills:
-                self.journal.close_orders.append((bars[-1].date, side, price))
-                self._log_fill(side, last, price, 0.0 if side == "buy" else view_before, "strategy" if raw.get("source") == "strategy" else "ticket")
-            else:
-                self.journal.working.append(ticket)
+            if result.get("filled"):
+                fill = dict(result["filled"])
+                fill["kind"] = ticket["kind"]
+                self._record_oms_fill(fill, "strategy" if raw.get("source") == "strategy" else "ticket")
+            self._sync_working_from_oms()
             save_journal(self.state_path, self.journal)
             payload = self._guard(view_journal(self.journal))
-            if fills:
+            payload["client_order_id"] = client_order_id
+            payload["regime"] = regime
+            if result.get("filled"):
                 payload["last_action"] = side
-                payload["fill"] = fill_note(side, last, price, self.journal.params.fee_bps)
+                payload["fill"] = fill_note(side, last, float(result["filled"]["price"]), self.journal.params.fee_bps)
             else:
                 payload["last_action"] = "working"
             return payload
@@ -843,8 +972,8 @@ class Desk:
         return payload
 
     def _guard(self, payload: dict, fresh_start: bool = False) -> dict:
-        """Hold the breaker for the Denver day and trip it on a 5% daily paper drop."""
-        day = desk_day()
+        """Session-day breaker: intraday 5% loss AND peak-to-trough 10% drawdown."""
+        day = session_day(self.journal.symbol)
         data = load_breaker(self.breaker_path)
         state = breaker_view(data, day)
         if state["tripped"]:
@@ -855,16 +984,28 @@ class Desk:
                 payload = view_journal(self.journal)
         equity = float(payload.get("equity") or 0)
         start = state["start_equity"]
+        peak = float(data.get("peak_equity") or 0)
+        if equity > peak:
+            peak = equity
+            data["peak_equity"] = peak
+            save_breaker(self.breaker_path, data)
+        self.risk.state.observe_equity(equity, day)
         if fresh_start or not start > 0:
             if equity > 0:
-                data.update({"start_day": day, "start_equity": equity})
+                data.update({"start_day": day, "start_equity": equity, "peak_equity": max(peak, equity)})
                 save_breaker(self.breaker_path, data)
-        elif not state["tripped"] and equity <= start * (1 - BREAKER_DROP):
-            fell = (1 - equity / start) * 100
-            return self._halt_locked(f"Paper equity fell {fell:.1f}% today")
+        elif not state["tripped"]:
+            if start > 0 and equity <= start * (1 - BREAKER_DROP):
+                fell = (1 - equity / start) * 100
+                return self._halt_locked(f"Paper equity fell {fell:.1f}% today")
+            peak_now = float(data.get("peak_equity") or peak or equity)
+            if peak_now > 0 and equity <= peak_now * (1 - 0.10):
+                fell = (1 - equity / peak_now) * 100
+                return self._halt_locked(f"Paper peak drawdown hit {fell:.1f}%")
         payload["breaker"] = breaker_view(data, day)
         payload["ticket_fills"] = list(self.ticket_fills)
         payload["book"] = self.account_book(payload)
+        payload["oms_mode"] = getattr(self, "oms", None).mode if getattr(self, "oms", None) else "READY"
         return force_paper_payload(payload)
 
     def checks(self) -> dict:
@@ -1138,15 +1279,28 @@ class Desk:
             save_journal(self.state_path, self.journal)
             return self._guard(view_journal(self.journal))
 
-    def trade(self, source: str = "") -> dict:
+    def trade(self, source: str = "", client_order_id: str = "") -> dict:
+        """Paper Send/Auto: signal on close_t queues for open_{t+1} (next_open policy)."""
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
-            held = view_journal(self.journal)["shares"] > 0
+            view = view_journal(self.journal)
+            held = float(view["shares"]) > 0
             side = "sell" if held else "buy"
             if side == "buy" and self.breaker()["tripped"]:
                 raise ValueError(BREAKER_NOTE)
+            settled = closed_bars(bars, self.journal.symbol)
+            # Next-open invariant: signal on close_t, fill on open_{t+1}.
+            # When the feed has a forming bar, settled[-1] is t and bars[-1] is t+1.
+            # When every bar is already closed (samples / EOD), use settled[-2] as t so
+            # the latest bar's open is the executable open_{t+1}.
+            if len(settled) >= 2 and len(settled) == len(bars):
+                signal_bar = settled[-2].date
+            elif settled:
+                signal_bar = settled[-1].date
+            else:
+                signal_bar = bars[-2].date if len(bars) > 1 else bars[-1].date
             if side == "buy":
-                day = bars[-1].date
+                day = signal_bar
                 scan = scan_report(self._scan_path())
                 walking = int(scan.get("total") or 0) > 0 and not bool(scan.get("done"))
                 reason = allow_entry(
@@ -1159,15 +1313,67 @@ class Desk:
                 if reason:
                     raise ValueError(reason)
                 remember_day_buy(self._day_path(), self.journal.symbol, day)
+            regime = classify_regime(settled or bars)
+            if side == "buy" and not regime.get("allow_entry", True):
+                raise ValueError(f"Regime {regime.get('regime')} blocks new entries")
             last = bars[-1].close
-            price = fill_price(last, side)
-            before = float(view_journal(self.journal)["shares"])
-            self.journal.close_orders.append((bars[-1].date, side, price))
-            self._log_fill(side, last, price, before, "auto" if source == "auto" else "trade")
+            equity = float(view.get("equity") or self.journal.params.cash)
+            if side == "buy":
+                qty = float(
+                    size_shares(
+                        equity=equity,
+                        price=last,
+                        bars=settled or bars,
+                        fee_bps=float(self.journal.params.fee_bps),
+                        slip_bps=PAPER_SLIP_BPS,
+                        cash=float(view.get("cash") or 0),
+                    )["qty"]
+                    or 0
+                )
+            else:
+                qty = float(view["shares"])
+            cid = str(client_order_id or "").strip() or new_client_order_id()
+            if cid in self.oms.seen_ids:
+                raise ValueError("Duplicate client_order_id — refuse re-POST NEW without a new id")
+            intent = {
+                "client_order_id": cid,
+                "side": side,
+                "kind": "market",
+                "qty": qty,
+                "symbol": self.journal.symbol,
+                "fill_policy": "next_open",
+                "signal_bar": signal_bar,
+                "source": "auto" if source == "auto" else "trade",
+                "tif": "DAY",
+            }
+            result = self.oms.submit(intent, bars=bars, equity=equity, signal_bar=signal_bar)
+            if not result.get("ok"):
+                if result.get("error") == "risk_veto":
+                    # Cancel working buys on flash-crash style vetoes.
+                    reasons = result.get("reasons") or []
+                    if any(r in {"vol_spike", "spread_cap", "stale_quote", "slip_cap"} for r in reasons):
+                        self.oms.cancel_working_buys()
+                        self._sync_working_from_oms()
+                        save_journal(self.state_path, self.journal)
+                    raise ValueError("RiskGate veto: " + ", ".join(reasons))
+                raise ValueError(str(result.get("error") or "Order rejected"))
+            if result.get("filled"):
+                self._record_oms_fill(result["filled"], "auto" if source == "auto" else "trade")
+            else:
+                # Still working — queued for next open.
+                self._sync_working_from_oms()
             save_journal(self.state_path, self.journal)
             payload = self._guard(view_journal(self.journal))
-            payload["last_action"] = side
-            payload["fill"] = fill_note(side, last, price, self.journal.params.fee_bps)
+            payload["client_order_id"] = cid
+            payload["regime"] = regime
+            payload["signal_bar"] = signal_bar
+            if result.get("filled"):
+                fill = result["filled"]
+                payload["last_action"] = side
+                payload["fill"] = fill_note(side, float(fill.get("quote") or last), float(fill["price"]), self.journal.params.fee_bps)
+            else:
+                payload["last_action"] = "working"
+                payload["queued_next_open"] = True
             return payload
 
     def run_rest(self) -> dict:
@@ -1499,17 +1705,29 @@ class DeskHandler(BaseHTTPRequestHandler):
         try:
             self._route("GET")
         except ValueError as exc:
-            self._json({"error": str(exc)}, 400)
-        except Exception:
-            self._json({"error": "The desk could not complete that request"}, 500)
+            self._json({"error": str(exc), "error_type": "ValueError"}, 400)
+        except RuntimeError as exc:
+            self._json({"error": str(exc), "error_type": "RuntimeError"}, 409)
+        except KeyError as exc:
+            self._json({"error": f"Missing field: {exc}", "error_type": "KeyError"}, 400)
+        except OSError as exc:
+            self._json({"error": str(exc), "error_type": "OSError"}, 500)
+        except Exception as exc:  # noqa: BLE001 — last resort; type is still structured
+            self._json({"error": "The desk could not complete that request", "error_type": type(exc).__name__}, 500)
 
     def do_POST(self) -> None:  # noqa: N802
         try:
             self._route("POST")
         except ValueError as exc:
-            self._json({"error": str(exc)}, 400)
-        except Exception:
-            self._json({"error": "The desk could not complete that request"}, 500)
+            self._json({"error": str(exc), "error_type": "ValueError"}, 400)
+        except RuntimeError as exc:
+            self._json({"error": str(exc), "error_type": "RuntimeError"}, 409)
+        except KeyError as exc:
+            self._json({"error": f"Missing field: {exc}", "error_type": "KeyError"}, 400)
+        except OSError as exc:
+            self._json({"error": str(exc), "error_type": "OSError"}, 500)
+        except Exception as exc:  # noqa: BLE001 — last resort; type is still structured
+            self._json({"error": "The desk could not complete that request", "error_type": type(exc).__name__}, 500)
 
     def log_message(self, fmt: str, *args) -> None:
         return
@@ -1714,7 +1932,12 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(self.desk.reset(body))
             return
         if method == "POST" and path == "/api/paper/trade":
-            self._json(self.desk.trade(str(body.get("source") or "")))
+            self._json(
+                self.desk.trade(
+                    str(body.get("source") or ""),
+                    client_order_id=str(body.get("client_order_id") or ""),
+                )
+            )
             return
         if method == "POST" and path == "/api/paper/ticket":
             self._json(self.desk.place(body))

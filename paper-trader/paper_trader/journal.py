@@ -9,6 +9,7 @@ from pathlib import Path
 from paper_trader.backtest import present, run_backtest, signal_name
 from paper_trader.indicators import rsi, sma, squeeze
 from paper_trader.learn import closed_bars, fit
+from paper_trader.matching import ticket_decision as match_ticket_decision
 from paper_trader.model import Bar, Params, params_from_dict
 from paper_trader import quotes
 
@@ -45,50 +46,42 @@ def make_ticket(raw: dict) -> dict:
     try:
         limit = float(raw.get("limit") or 0)
         stop = float(raw.get("stop") or 0)
+        qty = float(raw.get("qty") or 0)
     except (TypeError, ValueError) as exc:
         raise ValueError("Prices must be numbers") from exc
     for label, value in (("Limit", limit), ("Stop", stop)):
         if value != value or value in (float("inf"), float("-inf")) or value < 0:
             raise ValueError(f"{label} price must be a positive number")
+    if qty != qty or qty in (float("inf"), float("-inf")) or qty < 0:
+        raise ValueError("Quantity must be a positive number")
     if kind in {"limit", "stop_limit"} and limit <= 0:
         raise ValueError("A limit price is required")
     if kind in {"stop", "stop_limit"} and stop <= 0:
         raise ValueError("A stop price is required")
-    return {
+    client_order_id = str(raw.get("client_order_id") or "").strip()
+    ticket = {
         "side": side,
         "kind": kind,
         "tif": tif,
         "limit": limit if kind in {"limit", "stop_limit"} else 0.0,
         "stop": stop if kind in {"stop", "stop_limit"} else 0.0,
         "triggered": False,
+        "qty": qty,
+        "filled_qty": float(raw.get("filled_qty") or 0),
+        "remaining_qty": float(raw.get("remaining_qty") or qty or 0),
+        "fill_policy": str(raw.get("fill_policy") or "next_open"),
+        "signal_bar": str(raw.get("signal_bar") or ""),
+        "execute_on_or_after": str(raw.get("execute_on_or_after") or ""),
+        "state": str(raw.get("state") or "PENDING_NEW"),
     }
+    if client_order_id:
+        ticket["client_order_id"] = client_order_id
+    return ticket
 
 
 def ticket_decision(ticket: dict, last: float, market_price: float) -> tuple[bool, float, bool]:
-    """Decide on the latest real trade. Returns (fills, price, triggered).
-
-    A limit never fills worse than its limit. A stop becomes a market order at
-    the latest trade plus the paper slippage. A stop limit waits for its stop,
-    then follows its limit.
-    """
-    side = ticket["side"]
-    kind = ticket["kind"]
-    limit = float(ticket.get("limit") or 0)
-    stop = float(ticket.get("stop") or 0)
-    buy = side == "buy"
-    if kind == "market":
-        return True, market_price, False
-    if kind == "limit":
-        reached = last <= limit if buy else last >= limit
-        return reached, (min(last, limit) if buy else max(last, limit)), False
-    stop_hit = last >= stop if buy else last <= stop
-    if kind == "stop":
-        return stop_hit, market_price, stop_hit
-    triggered = bool(ticket.get("triggered")) or stop_hit
-    if not triggered:
-        return False, 0.0, False
-    reached = last <= limit if buy else last >= limit
-    return reached, (min(last, limit) if buy else max(last, limit)), True
+    """Decide fill on a print. Delegates to MatchingSimulator (path-capable)."""
+    return match_ticket_decision(ticket, last, market_price)
 
 
 def default_journal() -> Journal:
@@ -136,18 +129,29 @@ def journal_from_dict(raw: dict) -> Journal:
             close_orders.append((str(item[0]), str(item[1])))
         elif isinstance(item, list) and len(item) == 3 and item[1] in {"buy", "sell"} and float(item[2]) > 0:
             close_orders.append((str(item[0]), str(item[1]), float(item[2])))
+        elif isinstance(item, list) and len(item) >= 4 and item[1] in {"buy", "sell"} and float(item[2]) > 0:
+            qty = float(item[3]) if item[3] is not None else 0.0
+            if qty > 0:
+                close_orders.append((str(item[0]), str(item[1]), float(item[2]), qty))
+            else:
+                close_orders.append((str(item[0]), str(item[1]), float(item[2])))
     halt_days = [str(day) for day in list(raw.get("halt_days") or []) if isinstance(day, str)]
     working: list[dict] = []
     for item in list(raw.get("working") or []):
-        if not isinstance(item, dict) or not str(item.get("id") or ""):
+        if not isinstance(item, dict):
+            continue
+        order_id = str(item.get("id") or item.get("client_order_id") or "")
+        if not order_id:
             continue
         try:
             ticket = make_ticket(item)
         except ValueError:
             continue
-        ticket["id"] = str(item["id"])
+        ticket["id"] = order_id
+        ticket["client_order_id"] = str(item.get("client_order_id") or order_id)
         ticket["day"] = str(item.get("day") or "")
         ticket["triggered"] = bool(item.get("triggered"))
+        ticket["state"] = str(item.get("state") or ticket.get("state") or "OPEN")
         working.append(ticket)
     next_order_id = max(int(raw.get("next_order_id") or 1), 1)
     fills = [row for row in (clean_fill(item) for item in list(raw.get("fills") or [])) if row][-500:]
