@@ -2,6 +2,19 @@
 setlocal EnableExtensions
 cd /d "%~dp0"
 title Paper Trader — keep only 2 copies
+echo %~dp0 | find /I "\Temp\" >nul
+if not errorlevel 1 (
+  echo.
+  echo  STOP: This folder is a Temp unzip. Erase cannot run from Temp.
+  echo  Fix:
+  echo    1^) Close this window
+  echo    2^) Right-click Paper-Trader-1.10.74.zip - Extract All to Documents
+  echo    3^) Run FORCE-UPGRADE.bat from that extracted folder
+  echo    4^) Open Documents\Paper Trader and run Erase-Other-Paper-Traders.bat there
+  echo.
+  pause
+  exit /b 1
+)
 echo.
 echo  OPTIONAL: erase other Paper Trader installs
 echo  Keeps ONLY two desks:
