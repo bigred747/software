@@ -446,11 +446,18 @@ def signal_item(path: Path | None = None) -> dict[str, Any]:
 QUOTE_TEST_URL = "https://api.schwabapi.com/marketdata/v1/quotes?symbols=SPY"
 
 # NYSE market internals (StreetSmart / thinkorswim index tickers). Not equities.
+# Primary Schwab/TOS symbols first; aliases cover API key variants ($TICK vs /TICK).
 BREADTH_SYMBOLS = {
     "TICK": "$TICK",
     "ADD": "$ADD",
     "TRIN": "$TRIN",
     "VOLD": "$VOLD",
+}
+BREADTH_SYMBOL_ALIASES = {
+    "TICK": ("$TICK", "/$TICK", "/TICK", "TICK"),
+    "ADD": ("$ADD", "/$ADD", "/ADD", "ADD"),
+    "TRIN": ("$TRIN", "/$TRIN", "/TRIN", "TRIN"),
+    "VOLD": ("$VOLD", "/$VOLD", "/VOLD", "VOLD"),
 }
 
 
@@ -514,6 +521,30 @@ def _quote_last_and_change(entry: Any) -> tuple[float | None, float | None]:
     return last, change
 
 
+def _breadth_payload_map(payload: Any) -> dict[str, Any]:
+    """Normalize Schwab quote JSON into SYMBOL → entry (upper-case keys)."""
+    if not isinstance(payload, dict):
+        return {}
+    layers: list[Any] = [payload]
+    nested = payload.get("quotes")
+    if isinstance(nested, dict):
+        layers.append(nested)
+    out: dict[str, Any] = {}
+    for root in layers:
+        if not isinstance(root, dict):
+            continue
+        for key, value in root.items():
+            name = str(key or "").strip().upper()
+            if not name or name in {"ERRORS", "INVALIDSYMBOLS", "QUOTES"}:
+                continue
+            out[name] = value
+            # Also index without leading $ or /
+            bare = name.lstrip("$/")
+            if bare and bare not in out:
+                out[bare] = value
+    return out
+
+
 def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float | None]]:
     """Real $TICK / $ADD / $TRIN / $VOLD quotes when Schwab is connected. Empty if not entitled."""
     out: dict[str, dict[str, float | None]] = {}
@@ -524,9 +555,17 @@ def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float 
     token = str(store.get("access_token") or "")
     if not token:
         return out
-    symbols = ",".join(BREADTH_SYMBOLS.values())
+    # Request primary + aliases in one shot so Chart boxes use the correct Schwab tickers.
+    wanted: list[str] = []
+    seen: set[str] = set()
+    for key in BREADTH_SYMBOLS:
+        for symbol in BREADTH_SYMBOL_ALIASES.get(key, (BREADTH_SYMBOLS[key],)):
+            if symbol in seen:
+                continue
+            seen.add(symbol)
+            wanted.append(symbol)
     url = "https://api.schwabapi.com/marketdata/v1/quotes?" + urllib.parse.urlencode(
-        {"symbols": symbols, "fields": "quote,reference"}
+        {"symbols": ",".join(wanted), "fields": "quote,reference"}
     )
     try:
         code, body = _bearer_get(url, token)
@@ -538,20 +577,21 @@ def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float 
         payload = json.loads(body)
     except json.JSONDecodeError:
         return out
-    if not isinstance(payload, dict):
-        return out
-    # Schwab keys by the requested symbol; also accept bare names without $.
-    lower_map = {str(k).upper(): v for k, v in payload.items()}
-    for key, symbol in BREADTH_SYMBOLS.items():
-        entry = lower_map.get(symbol.upper())
-        if entry is None:
-            entry = lower_map.get(symbol.lstrip("$").upper())
+    lower_map = _breadth_payload_map(payload)
+    for key in BREADTH_SYMBOLS:
+        entry = None
+        for symbol in BREADTH_SYMBOL_ALIASES.get(key, (BREADTH_SYMBOLS[key],)):
+            entry = lower_map.get(symbol.upper())
+            if entry is None:
+                entry = lower_map.get(symbol.lstrip("$/").upper())
+            if entry is not None:
+                break
         if entry is None:
             continue
         last, change = _quote_last_and_change(entry)
         if last is None:
             continue
-        out[key] = {"value": last, "change": change}
+        out[key] = {"value": last, "change": change, "symbol": BREADTH_SYMBOLS[key]}
     return out
 
 

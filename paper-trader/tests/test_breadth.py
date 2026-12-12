@@ -117,6 +117,39 @@ class BreadthFailClosedTests(unittest.TestCase):
         ):
             self.assertEqual(fetch_breadth_quotes(), {})
 
+    def test_fetch_breadth_maps_tick_add_trin_vold_aliases(self) -> None:
+        from paper_trader.schwab_auth import BREADTH_SYMBOLS
+
+        self.assertEqual(BREADTH_SYMBOLS["TICK"], "$TICK")
+        self.assertEqual(BREADTH_SYMBOLS["ADD"], "$ADD")
+        self.assertEqual(BREADTH_SYMBOLS["TRIN"], "$TRIN")
+        self.assertEqual(BREADTH_SYMBOLS["VOLD"], "$VOLD")
+        payload = {
+            "$TICK": {"quote": {"lastPrice": 100.0, "netChange": 10.0}},
+            "/$ADD": {"quote": {"lastPrice": -50.0, "netChange": -5.0}},
+            "TRIN": {"quote": {"lastPrice": 0.85, "netChange": -0.1}},
+            "quotes": {
+                "$VOLD": {"quote": {"lastPrice": 1.2e8, "netChange": 1.0e6}},
+            },
+        }
+        with patch(
+            "paper_trader.schwab_auth.connection_status",
+            return_value={"connected": True},
+        ), patch(
+            "paper_trader.schwab_auth.ensure_session",
+            return_value={"access_token": "tok"},
+        ), patch(
+            "paper_trader.schwab_auth._bearer_get",
+            return_value=(200, __import__("json").dumps(payload)),
+        ):
+            rows = fetch_breadth_quotes()
+        self.assertEqual(rows["TICK"]["value"], 100.0)
+        self.assertEqual(rows["ADD"]["value"], -50.0)
+        self.assertEqual(rows["TRIN"]["value"], 0.85)
+        # Nested quotes map still resolves $VOLD.
+        self.assertEqual(rows["VOLD"]["value"], 1.2e8)
+        self.assertEqual(rows["TICK"]["symbol"], "$TICK")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -709,20 +709,43 @@
       ctx.fillText(price.toFixed(price >= 100 ? 2 : 3), 4, line + 3);
     }
 
-    view.forEach((bar, index) => {
-      const x = xAt(index);
-      const up = Number(bar.close) >= Number(bar.open);
-      ctx.strokeStyle = up ? "#3ddc97" : "#ff6b7a";
-      ctx.fillStyle = up ? "rgba(61,220,151,0.45)" : "rgba(255,107,122,0.45)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x, y(Number(bar.high)));
-      ctx.lineTo(x, y(Number(bar.low)));
-      ctx.stroke();
-      const top = y(Math.max(Number(bar.open), Number(bar.close)));
-      const bot = y(Math.min(Number(bar.open), Number(bar.close)));
-      ctx.fillRect(x - Math.max(1.2, slot * 0.28), top, Math.max(2.4, slot * 0.56), Math.max(1, bot - top));
-    });
+    // Same big4indicator green · gray · red candle paint as the main desk chart.
+    const big4 =
+      root.PaperFrames && typeof root.PaperFrames.big4Indicator === "function"
+        ? root.PaperFrames.big4Indicator(view)
+        : null;
+    const biasList = big4 && Array.isArray(big4.bias) ? big4.bias : null;
+    if (biasList && root.PaperFrames && typeof root.PaperFrames.paintCandles === "function") {
+      root.PaperFrames.paintCandles(ctx, view, xAt, y, slot, biasList);
+    } else {
+      view.forEach((bar, index) => {
+        const x = xAt(index);
+        const mode = biasList ? biasList[index] : null;
+        let stroke = "#9aa6b2";
+        let fill = "rgba(154,166,178,0.45)";
+        if (mode === "bull") {
+          stroke = "#3ddc97";
+          fill = "rgba(61,220,151,0.45)";
+        } else if (mode === "bear") {
+          stroke = "#ff4d4d";
+          fill = "rgba(255,77,77,0.45)";
+        } else if (!mode) {
+          const up = Number(bar.close) >= Number(bar.open);
+          stroke = up ? "#3ddc97" : "#ff6b7a";
+          fill = up ? "rgba(61,220,151,0.45)" : "rgba(255,107,122,0.45)";
+        }
+        ctx.strokeStyle = stroke;
+        ctx.fillStyle = fill;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y(Number(bar.high)));
+        ctx.lineTo(x, y(Number(bar.low)));
+        ctx.stroke();
+        const top = y(Math.max(Number(bar.open), Number(bar.close)));
+        const bot = y(Math.min(Number(bar.open), Number(bar.close)));
+        ctx.fillRect(x - Math.max(1.2, slot * 0.28), top, Math.max(2.4, slot * 0.56), Math.max(1, bot - top));
+      });
+    }
 
     // Mark swing anchors
     const mark = (index, price, color, tag) => {
