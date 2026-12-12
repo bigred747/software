@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.8";
+const VERSION = "1.12.9";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -13791,23 +13791,62 @@ $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
     $("status").textContent = msg;
     return;
   }
-  state.schwabUsedRedirects[redirect] = true;
+  // Mark after we start the request so a hung Save cannot soft-lock the same paste forever
+  // without a clear timeout error.
+  $("schwab-modal-note").textContent = "Saving with Schwab… keep this desk tab open (about 20 seconds).";
+  $("status").textContent = "Saving Schwab connection…";
+  const control = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = control ? setTimeout(() => control.abort(), 22000) : null;
   try {
-    const status = await postJSON("/api/schwab/finish", { redirect });
+    await ensureDeskSession(false);
+    let status;
+    try {
+      status = await getJSON("/api/schwab/finish", {
+        method: "POST",
+        headers: sessionHeaders(),
+        body: JSON.stringify({ redirect }),
+        signal: control ? control.signal : undefined,
+      });
+    } catch (firstError) {
+      const msg = String((firstError && firstError.message) || firstError || "");
+      if (/session|CSRF|401|Unauthorized/i.test(msg)) {
+        await ensureDeskSession(true);
+        status = await getJSON("/api/schwab/finish", {
+          method: "POST",
+          headers: sessionHeaders(),
+          body: JSON.stringify({ redirect }),
+          signal: control ? control.signal : undefined,
+        });
+      } else {
+        throw firstError;
+      }
+    }
+    state.schwabUsedRedirects[redirect] = true;
     paintSchwabButtons(status);
     closeSchwabModal();
-    await loadSignals();
-    $("status").textContent = "Schwab connected. Press Market Data when you want live quotes.";
+    $("status").textContent = "Schwab connected. Press Market Data so TICK · ADD · TRIN · VOLD can paint.";
     if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
+    // Do not await the full desk scan here — that was leaving Save spinning forever.
+    Promise.resolve()
+      .then(() => loadSchwab())
+      .then(() => loadSignals())
+      .catch(() => {});
   } catch (error) {
+    state.schwabUsedRedirects[redirect] = true;
     if (box) box.value = "";
-    const used = /already used|expired/i.test(String(error && error.message || ""));
-    const msg = used
-      ? "That code expired or was already used. Press Open Schwab, log in again, paste the new code, Save once."
-      : (error.message || "Schwab save failed.");
+    const raw = String((error && error.message) || error || "");
+    const aborted = /abort|timeout/i.test(raw) || (error && error.name === "AbortError");
+    const used = /already used|expired/i.test(raw);
+    const msg = aborted
+      ? "Schwab Save timed out. Press Open Schwab, log in again, paste a NEW code, Save once."
+      : used
+        ? "That code expired or was already used. Press Open Schwab, log in again, paste the new code, Save once."
+        : (raw || "Schwab save failed.");
     $("schwab-modal-note").textContent = msg;
     $("status").textContent = msg;
     if ($("schwab-note")) $("schwab-note").textContent = msg;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }));
 

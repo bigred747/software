@@ -8,7 +8,7 @@ if not errorlevel 1 (
   echo  STOP: This folder is a Temp unzip. Erase cannot run from Temp.
   echo  Fix:
   echo    1^) Close this window
-  echo    2^) Right-click Paper-Trader-1.10.74.zip - Extract All to Documents
+  echo    2^) Right-click Paper-Trader.zip - Extract All to Documents
   echo    3^) Run FORCE-UPGRADE.bat from that extracted folder
   echo    4^) Open Documents\Paper Trader and run Erase-Other-Paper-Traders.bat there
   echo.
@@ -16,12 +16,16 @@ if not errorlevel 1 (
   exit /b 1
 )
 echo.
-echo  OPTIONAL: erase other Paper Trader installs
+echo  BEFORE ERASE:
+echo    1^) Desktop !!! STOP Paper Trader.bat  (and Fibs Lab Stop if open)
+echo    2^) Close every Edge desk tab on 127.0.0.1
+echo    3^) Close other black Paper Trader windows
+echo  Then type YES below.
+echo.
 echo  Keeps ONLY two desks:
 echo    1) Documents\Paper Trader   (this seal)
 echo    2) Documents\PaperTrader-Fibs-Lab  (Fibs Lab)
 echo  Everything else (old extracts, setup folders, extra zips) is removed.
-echo  Open / Start never erases anything — this bat is opt-in only.
 echo.
 set /p CONFIRM=Type YES to erase other installs: 
 if /I not "%CONFIRM%"=="YES" (
@@ -50,11 +54,13 @@ exit /b 1
 :After
 if errorlevel 1 (
   echo Could not erase the other copies.
+  echo If Windows said file in use: STOP the desk, close Edge, run this bat again.
   pause
   exit /b 1
 )
 echo.
 echo Done. Only two copies should remain: Paper Trader + Fibs Lab.
-echo Open Desktop\!!! START Paper Trader.bat (or folder !!! PAPER TRADER), then Connect + Test.
+echo If any locked_path lines printed, STOP the desk, close Edge, run Erase again.
+echo Open Desktop\!!! START Paper Trader.bat, Connect + Test, then Market Data.
 pause
 exit /b 0

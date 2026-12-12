@@ -117,6 +117,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"erased:{len(report['erased'])}")
             print(f"bots_closed:{len(report['closed'])}")
             print(f"zips_removed:{len(report['zips_removed'])}")
+            locked = report.get("locked") or []
+            print(f"locked:{len(locked)}")
+            for path in locked:
+                print(f"locked_path:{path}")
+            if locked:
+                print("Some folders were in use. Press Desktop !!! STOP Paper Trader.bat, close Edge, run Erase again.")
             return 0
         if args.command == "rescue":
             from paper_trader.install import rescue_from_temp_zip, write_desktop_opener

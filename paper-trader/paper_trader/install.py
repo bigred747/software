@@ -1006,7 +1006,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.8"
+KEEP_VERSION = "1.12.9"
 
 
 def read_install_version(folder: Path) -> str:
@@ -1067,6 +1067,49 @@ def erase_other_installs(
     erased: list[str] = []
     zips_removed: list[str] = []
 
+    locked: list[str] = []
+
+    def _stop_folder_bots(folder: Path) -> None:
+        try:
+            report = stop_desk(folder)
+            for pid in report.get("closed") or []:
+                try:
+                    closed.append(int(pid))
+                except (TypeError, ValueError):
+                    continue
+        except Exception:
+            pid = stop_learner(folder / "learn_state.json", killer=end_pid)
+            if pid:
+                closed.append(pid)
+
+    def _erase_tree(path: Path) -> bool:
+        """Stop bots, retry delete; on Windows rename locked trees out of the way."""
+        import time
+
+        _stop_folder_bots(path)
+        last_error: OSError | None = None
+        for attempt in range(4):
+            try:
+                shutil.rmtree(path)
+                return True
+            except OSError as exc:
+                last_error = exc
+                time.sleep(0.35 * (attempt + 1))
+                _stop_folder_bots(path)
+        # Last resort: rename so FORCE-UPGRADE / Explorer is unblocked; delete later.
+        try:
+            trash = path.with_name(path.name + ".trash-" + str(int(time.time())))
+            path.rename(trash)
+            try:
+                shutil.rmtree(trash)
+            except OSError:
+                locked.append(str(trash))
+            return True
+        except OSError:
+            if last_error is not None:
+                locked.append(str(path))
+            return False
+
     for folder in find_installs(home):
         try:
             resolved = folder.resolve()
@@ -1078,14 +1121,8 @@ def erase_other_installs(
         if LAB_FOLDER_NAME.lower() in [part.lower() for part in resolved.parts]:
             keep_set.add(resolved)
             continue
-        pid = stop_learner(resolved / "learn_state.json", killer=end_pid)
-        if pid:
-            closed.append(pid)
-        try:
-            shutil.rmtree(resolved)
+        if _erase_tree(resolved):
             erased.append(str(resolved))
-        except OSError:
-            continue
 
     # Drop staging leftovers and non-keep zips under the usual user folders.
     for root in search_roots(home):
@@ -1097,14 +1134,12 @@ def erase_other_installs(
             name = child.name.lower()
             if child.is_dir() and name.startswith("papertrader-setup"):
                 try:
-                    # Stop a bot left in staging, then erase the staging tree.
                     for nested in child.rglob("learn_state.json"):
-                        pid = stop_learner(nested, killer=end_pid)
-                        if pid:
-                            closed.append(pid)
-                    shutil.rmtree(child)
-                    erased.append(str(child.resolve()))
+                        _stop_folder_bots(nested.parent)
+                    if _erase_tree(child):
+                        erased.append(str(child.resolve()))
                 except OSError:
+                    locked.append(str(child))
                     continue
             if child.is_dir() and name == LAB_FOLDER_NAME.lower():
                 # Fibs Lab folder stays — it is the second allowed copy.
@@ -1147,4 +1182,5 @@ def erase_other_installs(
         "closed": closed,
         "erased": erased,
         "zips_removed": zips_removed,
+        "locked": locked,
     }

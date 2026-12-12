@@ -237,8 +237,12 @@ def _token_request(form: dict[str, str]) -> dict[str, Any]:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=18) as response:
             payload = json.loads(_read_http_body(response).decode("utf-8"))
+    except TimeoutError as exc:
+        raise ValueError(
+            "Schwab token request timed out. Press Connect, sign in again, and paste a new code right away."
+        ) from exc
     except urllib.error.HTTPError as exc:
         detail = _read_http_body(exc).decode("utf-8", errors="ignore")
         try:
@@ -261,6 +265,11 @@ def _token_request(form: dict[str, str]) -> dict[str, Any]:
             message = _public_error(message)
         raise ValueError(f"Schwab token request failed: {message}") from exc
     except urllib.error.URLError as exc:
+        reason = str(getattr(exc, "reason", exc) or exc)
+        if "timed out" in reason.lower() or isinstance(getattr(exc, "reason", None), TimeoutError):
+            raise ValueError(
+                "Schwab token request timed out. Press Connect, sign in again, and paste a new code right away."
+            ) from exc
         raise ValueError(f"Could not reach Schwab: {exc.reason}") from exc
     if not isinstance(payload, dict) or not payload.get("access_token"):
         raise ValueError("Schwab did not return an access token")
