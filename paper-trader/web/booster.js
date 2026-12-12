@@ -103,11 +103,21 @@
 
   function resolve(book, context) {
     const mode = (book && book.mode) || "auto";
-    const applied = mode === "auto" ? pickAuto(context) : mode;
+    const want = mode === "auto" ? pickAuto(context) : mode;
+    const applied = PROFILES[want] ? want : "balanced";
     const settings = Object.assign({}, profile(applied));
-    settings.mode = mode;
+    // Hard floors — never let a bad profile starve quotes or slam the feed.
+    if (!(settings.quoteWait >= 2000)) settings.quoteWait = 9000;
+    if (!(settings.quoteGap >= 80)) settings.quoteGap = 220;
+    if (!(settings.learnGap >= 2000)) settings.learnGap = 8000;
+    if (!(settings.batch >= 1)) settings.batch = 2;
+    if (!(settings.lanesOffline >= 1)) settings.lanesOffline = 3;
+    if (!(settings.lanesOnline >= 1)) settings.lanesOnline = 6;
+    settings.mode = mode === "auto" || PROFILES[mode] ? mode : "auto";
     settings.applied = applied;
-    settings.auto = mode === "auto";
+    settings.auto = settings.mode === "auto";
+    settings.liveLocked = true;
+    settings.paperOnly = true;
     return settings;
   }
 

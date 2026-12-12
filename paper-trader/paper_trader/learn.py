@@ -61,7 +61,8 @@ _DESK_PAGES: list[tuple[str, str]] = [
     ("strategies", "Strategies · classic board"),
     ("productscan", "Product Scan · top 20 per type · best strategy"),
     ("squeeze", "Squeeze scan · catalog walk"),
-    ("scorecard", "Big 3 Market Scorecard · indexes, A+ squeezes, day bias"),
+    ("scorecard", "Rank Board · indexes, Coil A+, day bias"),
+    ("scout", "Scout Sheet · Stance, Flow Split, Coil A+, Average Pins, Night Rule"),
     ("cycle", "Cycle Desk · stages, Defensive Shield, Risk Rebound"),
     ("forecast", "Forecaster · price levels confidence Swing Guard"),
     ("home", "Tools home · full-screen desk index"),
@@ -71,6 +72,9 @@ _DESK_PAGES: list[tuple[str, str]] = [
     ("readings", "big4indicator · tape proxies"),
     ("deskpool", "Desk Pool · Big Prints · Form Prints · Civic Trades"),
     ("leanbook", "Lean Book · Coil Spark · Stack Climb · Seat High · Cash Guard"),
+    ("fibs", "Fibs Lab · multi-TF pivot forecast"),
+    ("f401k", "401(k) · raise · tax · ratchet board"),
+    ("optionsdesk", "Options Desk · MAP · SOAP research"),
     ("journal", "Journal · paper fills and timing"),
     ("backtest", "Backtest · closed-bar replay"),
     ("signals", "Signals · desk checks"),
@@ -154,7 +158,13 @@ def page_snapshot(
     elif page == "scorecard":
         base.update(
             {
-                "note": "Big 3 Market Scorecard: index/sector strength, A+ squeezes, and swing/day/flat day bias from closed bars.",
+                "note": "Rank Board: index/sector strength, Coil A+, and swing/day/flat day bias from closed bars. Own desk name only.",
+            }
+        )
+    elif page == "scout":
+        base.update(
+            {
+                "note": "Scout Sheet: Desk Stance, Flow Split, Coil A+, Average Pins, Night Rule from closed bars. Own desk names only.",
             }
         )
     elif page == "cycle":
@@ -1599,10 +1609,15 @@ class Watcher:
         rows = dict(raw.get("rows") or {})
         if row:
             rows[symbol] = row
+            # Soft success clears only when we actually scored a row.
             raw["last_error"] = ""
         else:
             raw["errors"] = int(raw.get("errors") or 0) + 1
-            raw["last_error"] = ""
+            # Keep last_error when a soft-fail produced no row (do not wipe diagnostics).
+            if message:
+                raw["last_error"] = message
+            elif not raw.get("last_error"):
+                raw["last_error"] = f"No score for {symbol}"
         raw["rows"] = rows
         raw["cursor"] = cursor + 1
         raw["total"] = total

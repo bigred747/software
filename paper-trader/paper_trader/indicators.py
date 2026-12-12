@@ -163,7 +163,8 @@ def _stdev(values: list[float], window: int) -> list[float | None]:
     return out
 
 
-def _atr(highs: list[float], lows: list[float], closes: list[float], window: int) -> list[float | None]:
+def atr(highs: list[float], lows: list[float], closes: list[float], window: int = 14) -> list[float | None]:
+    """Average True Range. Each value uses only past bars."""
     ranges: list[float] = []
     for index, close in enumerate(closes):
         span = highs[index] - lows[index]
@@ -172,6 +173,10 @@ def _atr(highs: list[float], lows: list[float], closes: list[float], window: int
             continue
         ranges.append(max(span, abs(highs[index] - closes[index - 1]), abs(lows[index] - closes[index - 1])))
     return sma(ranges, window)
+
+
+# Backward-compatible private alias.
+_atr = atr
 
 
 def _linreg_end(values: list[float], window: int) -> list[float | None]:
