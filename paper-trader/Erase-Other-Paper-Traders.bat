@@ -1,11 +1,21 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Paper Trader — keep 1.10.56 only
+title Paper Trader — keep only 2 copies
 echo.
-echo  Keep Paper Trader 1.10.56 in Documents\Paper Trader
-echo  Erase other installs (PaperTrader-setup-*), leftover zips, extra Bots
+echo  OPTIONAL: erase other Paper Trader installs
+echo  Keeps ONLY two desks:
+echo    1) Documents\Paper Trader   (this seal)
+echo    2) Documents\PaperTrader-Fibs-Lab  (Fibs Lab)
+echo  Everything else (old extracts, setup folders, extra zips) is removed.
+echo  Open / Start never erases anything — this bat is opt-in only.
 echo.
+set /p CONFIRM=Type YES to erase other installs: 
+if /I not "%CONFIRM%"=="YES" (
+  echo Cancelled. Nothing was erased.
+  pause
+  exit /b 0
+)
 if exist "%~dp0runtime\python.exe" (
   "%~dp0runtime\python.exe" "%~dp0launch.py" erase-others
   goto After
@@ -31,7 +41,7 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Done. Only Documents\Paper Trader should remain.
-echo Open Paper Trader.bat on the desktop, then Connect-Schwab.bat for Schwab.
+echo Done. Only two copies should remain: Paper Trader + Fibs Lab.
+echo Open Paper Trader.bat on the desktop, then Connect + Test for Schwab.
 pause
 exit /b 0

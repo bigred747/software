@@ -2466,7 +2466,7 @@
   }
 
   const STRATEGY_INFO = {
-    edge: { name: "Edge · Ready · Aim · Fire", who: "This bot", idea: "Ready at 5 of 7, Aim at 6, Fire when all seven turn on together on a closed bar: TMO above −10, TMO turns green (main above signal / bullish green paint), 5 squeeze dots or in a squeeze, squeeze momentum above zero, CCI 50 · 14 · 5 all into zone +100 on a closed-bar cross, Desk Waves green / up (Volume Wave pane under CCI; fail closed without volume), and VIX falling on its latest closed daily bar vs the prior close (real ^VIX / .VIX only; fail closed if missing). Same gates drive Squeeze scan, Fire 5, and desk scanners. Buy fills at the next open. Auto prefers Fire with bullish big4indicator. Exits on squeeze momentum under zero or a 2.5 ATR trail under the best close. Desk staging only — not a third-party product." },
+    edge: { name: "Edge · Ready · Aim · Fire", who: "This bot", idea: "Ready at 5 of 7, Aim at 6, Fire when all seven turn on together on a closed bar: TMO above −10, TMO turns green (main above signal / bullish green paint), 5 squeeze dots or in a squeeze, squeeze momentum above zero, CCI 50 · 14 · 5 all into zone +100 on a closed-bar cross, Desk Waves green / up (Volume Wave pane under CCI; fail closed without volume), and VIX falling on its latest closed daily bar vs the prior close (real ^VIX / .VIX only; fail closed if missing). Same gates drive Squeeze scan, Fire 5, and desk scanners. Signal on close_t queues an OMS next_open fill at open_{t+1} (never same-bar last±slip). Auto prefers Fire with bullish big4indicator, RiskGate, and ATR sizing. Exits on squeeze momentum under zero or a 2.5 ATR trail under the best close. Desk staging only — not a third-party product." },
     squeeze: { name: "Squeeze release", who: "Volatility compression", idea: "Buy the first bar after Bollinger Bands move back outside Keltner Channels when momentum is above zero and rising. Stop under the low of that bar. Exit after two falling momentum bars." },
     quad: {
       name: "Squeeze · TMO · big4indicator · stack · MTF",
@@ -3541,18 +3541,31 @@
     let pts = 0;
     const score = Number(row.score);
     const checks = Number(row.checks) || EDGE_SCORE;
+    // Gate fill (0–40): full 7/7 Fire earns the whole band.
     if (Number.isFinite(score) && checks > 0) pts += Math.round((score / checks) * 40);
+    // Stage (0–25): only closed-bar FIRE buys get the top band.
     if (row.call === "BUY" && row.stage === "fire") pts += 25;
     else if (row.stage === "aim") pts += 12;
     else if (row.stage === "ready") pts += 6;
+    // Desk context (0–35): big4 · lane · seat · fresh flip · seat trail · stack agree.
     if (row.big4 === "bull" || row.big4Ok) pts += 12;
     if (row.lane === "open") pts += 10;
     else if (row.lane === "soft") pts += 4;
     if (row.seat === "high") pts += 8;
     else if (row.seat === "mid") pts += 4;
     if (row.freshFire) pts += 5;
-    if (row.wave || (row.parts && row.parts.wave)) pts += 0; // already in gate score
     if (row.seatTrail) pts += 3;
+    const parts = row.parts || {};
+    // Precision bonus when chart-stack legs (TMO · Squeeze · CCI · Waves) all agree on the Fire bar.
+    const stackAgree =
+      !!(parts.tmo || parts.tmoGreen || parts.tmoOk) &&
+      !!(parts.squeeze || parts.squeezeOk) &&
+      !!(parts.cci || parts.cciOk) &&
+      !!(parts.wave || parts.waves || row.wave);
+    if (stackAgree) pts += 4;
+    // Soft / defensive tape never inflates a Fire Precision rank.
+    if (row.internals === "Defensive" || row.softHold) pts -= 6;
+    if (row.tideAlert) pts -= 8;
     return Math.max(0, Math.min(100, pts));
   }
 
@@ -3581,24 +3594,97 @@
       id: "stockfire",
       name: "Stock Fire Card",
       kind: "equity",
-      floor: 80,
+      floor: 88,
       needBig4: true,
       needLaneOpen: true,
       seats: ["mid", "high"],
-      idea: "Equities · ETF · futures Auto confirm: Edge FIRE + big4 bull + Lane Open + Seat Mid/High + Fire Precision ≥ 80.",
+      idea: "Equities · ETF · futures Auto confirm: Edge FIRE + big4 bull + Lane Open + Seat Mid/High + Fire Precision ≥ 88 (precise entry).",
     },
     coinseat: {
       id: "coinseat",
       name: "Coin Seat Card",
       kind: "crypto",
-      floor: 75,
+      floor: 82,
       needBig4: false,
       needLaneOpen: false,
       seats: ["mid", "high"],
       preferSeatTrail: true,
-      idea: "Crypto Auto confirm: Edge FIRE + Seat Mid/High + Fire Precision ≥ 75. Seat Trail armed lifts the rank. Paper only.",
+      idea: "Crypto Auto confirm: Edge FIRE + Seat Mid/High + Fire Precision ≥ 82 (precise entry). Seat Trail armed lifts the rank. Paper only.",
     },
   };
+
+  /**
+   * Scan Edge on every timeframe and return the single best precise BUY/SELL.
+   * BUY only on FIRE with high precision; SELL when Edge exit arms.
+   */
+  function bestStudyEntry(barsByFrame, options) {
+    const opts = options || {};
+    const frames = FRAMES.slice();
+    const rows = [];
+    frames.forEach((frame) => {
+      const bars = barsByFrame && barsByFrame[frame.id];
+      if (!bars || bars.length < 52) {
+        rows.push({ frame: frame.id, call: "WAIT", score: 0, why: "Need 52 " + frame.id + " bars", precision: 0 });
+        return;
+      }
+      const timing = edge(bars, {
+        live: liveBar(bars, !!opts.crypto),
+        vixBars: opts.vixBars || [],
+      });
+      if (!timing || !timing.ready) {
+        rows.push({ frame: frame.id, call: "WAIT", score: 0, why: "Edge not ready", precision: 0 });
+        return;
+      }
+      const precision = firePrecision({
+        score: timing.score,
+        checks: timing.checks,
+        call: timing.call,
+        stage: timing.stage,
+        big4: timing.big4 && timing.big4.bias,
+        big4Ok: timing.big4 && timing.big4.ok,
+        lane: opts.lane,
+        seat: opts.seat,
+        freshFire: fireFreshFlip(timing),
+        parts: timing.parts,
+        seatTrail: !!opts.seatTrail,
+      });
+      let call = "WAIT";
+      let why = "Edge " + (timing.call || "WAIT") + " · " + (timing.stage || "—");
+      let score = precision;
+      if (timing.call === "BUY" && timing.stage === "fire" && precision >= (opts.floor || 88)) {
+        call = "BUY";
+        why = "Precise FIRE BUY · " + frame.id + " · Precision " + precision;
+        score = precision + (fireFreshFlip(timing) ? 6 : 0) + (frame.kind === "day" || frame.kind === "week" ? 4 : 0);
+      } else if (timing.call === "SELL") {
+        call = "SELL";
+        why = "Precise Edge SELL · " + frame.id + " · " + (timing.reason || "exit");
+        score = Math.max(precision, 70) + (frame.kind === "day" || frame.kind === "week" ? 4 : 0);
+      } else {
+        score = Math.min(precision, 60);
+      }
+      rows.push({
+        frame: frame.id,
+        call,
+        score,
+        precision,
+        why,
+        stage: timing.stage,
+        edge: timing.call,
+        entry: bars[bars.length - 1] && bars[bars.length - 1].close,
+      });
+    });
+    rows.sort(
+      (a, b) =>
+        (b.call === "BUY" || b.call === "SELL" ? 1 : 0) - (a.call === "BUY" || a.call === "SELL" ? 1 : 0) ||
+        (b.score || 0) - (a.score || 0)
+    );
+    const actionable = rows.filter((row) => row.call === "BUY" || row.call === "SELL");
+    const best = actionable[0] || rows[0] || { call: "WAIT", score: 0, frame: "1D", why: "No precise study entry" };
+    rows.forEach((row) => {
+      row.best = row === best;
+    });
+    return { best, rows };
+  }
 
   function resolveDeskCard(cardId, crypto) {
     const id = cardId || "auto";
@@ -3781,10 +3867,12 @@
     return "Edge " + known.call + " · " + (known.score == null ? "—" : known.score + " of " + EDGE_SCORE) + stop + " · " + known.record.trades + " past trades, " + (known.record.trades ? Math.round(known.record.winRate * 100) + "% won" : "none yet");
   }
 
-  // Big 3 Market Scorecard: index/sector strength, strict A+ squeezes, day bias.
-  // Desk closed-bar math only — not a third-party or trademarked scorecard product.
+  // Rank Board (desk market scorecard): index/sector strength, strict A+ coils, day bias.
+  // Desk closed-bar math only — own name, not a third-party or trademarked product.
   const SCORECARD_INDEXES = ["SPY", "QQQ", "IWM", "DIA", "ES", "NQ"];
   const SCORECARD_SECTORS = ["XLK", "SMH", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB"];
+  // Scout Sheet average pins — desk rails 21 / 200 EMA on the names that steer the board.
+  const SCOUT_PIN_SYMBOLS = ["SPY", "QQQ", "SMH", "NVDA", "IWM", "DIA"];
 
   function strengthRead(bars) {
     const list = closedBars(bars || [], false);
@@ -4457,6 +4545,81 @@
       tide,
       day,
       asOf: (indexes[0] && indexes[0].asOf) || (sectors[0] && sectors[0].asOf) || "",
+    };
+  }
+
+  // Average Pins — close vs desk 21 EMA and 200 EMA on closed bars. Own math only.
+  function averagePinRead(bars) {
+    const list = closedBars(bars || [], false);
+    if (list.length < 30) return null;
+    const closes = list.map((bar) => bar.close);
+    const close = closes[closes.length - 1];
+    const e21 = ema(closes, 21);
+    const e200 = ema(closes, 200);
+    const last21 = e21[e21.length - 1];
+    const last200 = list.length >= 200 ? e200[e200.length - 1] : null;
+    if (!(last21 > 0)) return null;
+    return {
+      ready: true,
+      close,
+      ema21: last21,
+      ema200: last200 != null && last200 > 0 ? last200 : null,
+      above21: close > last21,
+      above200: last200 != null && last200 > 0 ? close > last200 : null,
+      asOf: list[list.length - 1].date,
+    };
+  }
+
+  // Scout Sheet — one desk board: Stance · Flow Split · Coil A+ · Average Pins · Night Rule.
+  // Composes Rank Board math with pin levels. Own names only. Paper guidance. Not a forecast.
+  function scoutSheetRead(input) {
+    const source = input || {};
+    const card = marketScorecard(source);
+    const barsMap = source.bars || {};
+    const pinSymbols = source.pinSymbols || SCOUT_PIN_SYMBOLS;
+    const pins = (pinSymbols || [])
+      .map((symbol) => {
+        const pin = averagePinRead(barsMap[symbol]);
+        if (!pin) return null;
+        return Object.assign({ symbol }, pin);
+      })
+      .filter(Boolean);
+    const sectors = card.sectors || [];
+    const leaders = sectors
+      .filter((row) => row && (row.ret5 > 0 || row.stacked))
+      .slice()
+      .sort((left, right) => right.score - left.score || left.symbol.localeCompare(right.symbol))
+      .slice(0, 5);
+    const laggards = sectors
+      .filter((row) => row && row.ret5 < 0)
+      .slice()
+      .sort((left, right) => left.ret5 - right.ret5 || left.symbol.localeCompare(right.symbol))
+      .slice(0, 5);
+    const biasText = (card.day && card.day.bias) || "";
+    const tideOn = !!(card.tide && card.tide.on);
+    const flatNight =
+      tideOn || /flat|tide/i.test(biasText) || /defensive/i.test(biasText);
+    const nightRule = {
+      flat: flatNight,
+      label: flatNight ? "Stay flat overnight" : "Overnight holds OK if Edge / Auto agree",
+      why: tideOn
+        ? "Tide Alert is on — day trade only and flatten before the close when you can."
+        : flatNight
+          ? "Desk stance is flat or defensive — skip overnight risk until Stance opens up."
+          : "Stance allows multi-bar holds when Edge, Lane, and Auto still agree. Paper only.",
+    };
+    return {
+      ready: !!(card.ready || pins.length),
+      stance: card.day || { bias: "Waiting", why: "Run Scout Sheet for Stance." },
+      tide: card.tide || { ready: false, on: false, why: "" },
+      leaders,
+      laggards,
+      coilAPlus: card.aPlus || [],
+      indexes: card.indexes || [],
+      sectors,
+      pins,
+      nightRule,
+      asOf: card.asOf || (pins[0] && pins[0].asOf) || "",
     };
   }
 
@@ -5676,6 +5839,7 @@
     DESK_CARDS,
     resolveDeskCard,
     confirmLock,
+    bestStudyEntry,
     drawEdgeCalls,
     describeBar,
     showTip,
@@ -5724,6 +5888,9 @@
     SEAT_TRAIL_MID,
     SEAT_TRAIL_LOW,
     marketScorecard,
+    averagePinRead,
+    scoutSheetRead,
+    SCOUT_PIN_SYMBOLS,
     horizonOutlook,
     marketOutlook,
     cycleMapRead,

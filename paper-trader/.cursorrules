@@ -1,0 +1,39 @@
+# Paper Trader — institutional paper OMS invariants
+
+These rules are binding for every future edit. Violating them is a regression.
+
+## Live refusal (never weaken)
+
+- `paper_trader/schwab_auth.py` `set_live_trading(True)` MUST raise and keep `live_trading=False`.
+- `paper_trader/server.py` `mode_guard("live")` MUST raise. Only `mode == "paper"` is accepted.
+- `force_paper_payload` MUST stamp every desk view as paper-only (`live_trading=False`, `live_locked=True`).
+- No broker order WebSocket. No path may place real broker orders from this desk.
+
+## OMS / EventLog
+
+- Append-only `EventLog` (`event_log.jsonl`) is the recovery source of truth.
+- Cold start boots `RECOVERING`, replays the log, then `READY`. Never invent flat when open orders/positions exist.
+- Orders use unique `client_order_id`. Duplicate NEW with the same id is rejected; never re-POST NEW without a new id.
+- States: `PENDING_NEW` → `OPEN` → `PARTIALLY_FILLED` → `FILLED` | `REJECTED` | `CANCEL_*` | `UNKNOWN` → `RECONCILE`.
+- Working-order matching goes through `MatchingSimulator` (path-dependent OHLC), not last-close-only.
+
+## Next-open invariant
+
+- Signals generated on `close_t` queue for `open_{t+1}` (`fill_policy=next_open`).
+- Never fill a next_open market order on the signal bar itself.
+- UI copy and `Desk.trade()` must stay aligned with research next-open semantics.
+
+## RiskGate & sizing
+
+- Every order intent passes `RiskGate` before OMS entry (peak DD, day loss, concentration, vol spike, stale quote, spread/slip caps, API error rate, max open orders, live-attempt refuse).
+- Default sizing is ATR vol-normalized: `q = min(0.01*E/(2.5*ATR14), W_max*E/P)` with fees/slip — not all-cash.
+- Edge 7/7 is a candidate generator only; `SHOCK` regime blocks new entries.
+
+## Quotes & UI
+
+- Live prints must not mutate closed historical bars (`quotes.parse_chart`).
+- `strat.acted` / Fire5 acted keys stamp ONLY after confirmed successful submit — never before Yes.
+
+## Verification
+
+- `tests/replay_harness.py` / `tests/test_replay_harness.py` Suites A–F must stay green before strategy changes.
