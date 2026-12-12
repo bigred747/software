@@ -2,17 +2,12 @@
 setlocal EnableExtensions
 cd /d "%~dp0"
 title Paper Trader — Connect Schwab
-color 0B
 echo ============================================================
 echo  Schwab Connect from CMD
 echo  Desk folder: %CD%
 echo  Keys file:   %CD%\.env
+echo  Keys stay in that file on disk. CMD does not store them.
 echo ============================================================
-echo.
-echo  KEEP the Paper Trader desk running (Desktop !!! START).
-echo  Schwab opens in a NEW Edge window — do not replace the desk tab.
-echo  After sign-in you will see a BROKEN https://127.0.0.1/?code=... page.
-echo  That is normal. Copy the WHOLE address, paste it when CMD asks.
 echo.
 echo --- Key status ---
 if exist "%~dp0runtime\python.exe" (
@@ -46,6 +41,6 @@ echo   SCHWAB_APP_KEY=your-client-id
 echo   SCHWAB_APP_SECRET=your-client-secret
 echo   SCHWAB_CALLBACK_URL=https://127.0.0.1
 echo Save, then run Connect-Schwab.bat again.
-echo If no browser opened, copy the authorize URL into a NEW Edge window.
+echo If no browser opened, copy the authorize URL into Edge yourself.
 pause
 exit /b 0

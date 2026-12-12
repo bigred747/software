@@ -241,47 +241,40 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _open_schwab_authorize(url: str) -> str:
-    """Open Schwab sign-in in a NEW Edge window — never replace the desk tab."""
+    """Open Schwab sign-in. Prefer Edge on Windows; always print the URL for copy/paste."""
     import subprocess
     import webbrowser
 
     if os.name == "nt":
-        # Prefer a brand-new Edge window so the desk tab (127.0.0.1:8765) stays put.
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+            return "Opened Schwab sign-in (Windows startfile)."
+        except OSError:
+            pass
         for command in (
-            ["cmd", "/c", "start", "", "msedge", "--new-window", url],
-            ["cmd", "/c", "start", "msedge", "--new-window", url],
-            ["cmd", "/c", "start", "", "microsoft-edge:" + url],
             ["cmd", "/c", "start", "", url],
+            ["cmd", "/c", "start", "msedge", url],
+            ["cmd", "/c", "start", "microsoft-edge:" + url],
         ):
             try:
                 completed = subprocess.run(command, check=False, shell=False)
                 if completed.returncode == 0:
-                    return (
-                        "Opened Schwab in a NEW Edge window. "
-                        "Keep the desk tab open. After sign-in, copy the broken "
-                        "https://127.0.0.1/?code=... address and paste it here."
-                    )
+                    return "Opened Schwab sign-in in your browser."
             except OSError:
                 continue
         try:
-            completed = subprocess.run(
-                f'start "" msedge --new-window "{url}"',
-                shell=True,
-                check=False,
-            )
+            # shell=True helps when start.exe needs the empty title argument.
+            completed = subprocess.run(f'start "" "{url}"', shell=True, check=False)
             if completed.returncode == 0:
-                return "Opened Schwab in a NEW Edge window. Keep the desk tab open."
+                return "Opened Schwab sign-in via CMD start."
         except OSError:
             pass
     try:
         if webbrowser.open(url, new=1, autoraise=True):
-            return (
-                "Opened Schwab sign-in. Keep the Paper Trader desk tab open; "
-                "paste the https://127.0.0.1/?code=... redirect back into CMD or the desk box."
-            )
+            return "Opened Schwab sign-in in your browser."
     except OSError:
         pass
-    return "Could not open a browser. Copy the authorize URL above into a NEW Edge window yourself."
+    return "Could not open a browser. Copy the authorize URL above into Edge yourself."
 
 
 def _schwab_connect_cmd(*, redirect: str = "", open_browser: bool = True) -> int:
@@ -322,22 +315,16 @@ def _schwab_connect_cmd(*, redirect: str = "", open_browser: bool = True) -> int
         print(_open_schwab_authorize(start["authorize_url"]))
     raw = (redirect or "").strip()
     if not raw:
-        print("")
-        print("IMPORTANT:")
-        print("  1) Leave the Paper Trader desk tab alone (http://127.0.0.1:8765/).")
-        print("  2) Sign in inside the OTHER Schwab Edge window.")
-        print("  3) Edge will show a broken https://127.0.0.1/?code=... page — that is normal.")
-        print("  4) Copy that WHOLE address bar URL (includes code= and usually %40).")
-        print("  5) Paste it here within about 30 seconds, then press Enter.")
-        print("")
-        print("Paste redirect URL now:")
+        print("After sign-in, the browser lands on a broken https://127.0.0.1/?code=... page.")
+        print("That is normal. Copy that WHOLE address bar URL (includes code= and usually %40).")
+        print("Paste it here within about 30 seconds, then press Enter:")
         try:
             raw = input().strip()
         except EOFError:
             raw = ""
     if not raw:
         print("No redirect URL pasted. Connection not finished.")
-        print("If Edge did not open, copy the authorize URL above into a NEW Edge window yourself.")
+        print("If Edge did not open, copy the authorize URL above into Edge yourself.")
         return 2
     try:
         finish_oauth(raw)
