@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.3";
+const VERSION = "1.12.4";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -2379,20 +2379,30 @@ function openSchwabAuthorize(url, popup) {
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
+  // Never navigate THIS desk tab to Schwab. That replaces the desk with Schwab,
+  // then Schwab lands on https://127.0.0.1/?code=... and the paste box disappears.
   if (popup && !popup.closed) {
     try {
       popup.location = url;
-      return popup;
+      return { win: popup, blocked: false };
     } catch (error) {
       /* Fall through to a fresh open. */
     }
   }
-  const win = window.open(url, "schwab-oauth", "popup=yes,width=720,height=820");
-  if (!win) {
-    // Last resort so iPhone still reaches Schwab sign-in.
-    location.assign(url);
+  let win = null;
+  try {
+    win = window.open(url, "schwab-oauth", "popup=yes,width=720,height=820");
+  } catch (error) {
+    win = null;
   }
-  return win;
+  if (!win) {
+    try {
+      win = window.open(url, "_blank");
+    } catch (error) {
+      win = null;
+    }
+  }
+  return { win: win, blocked: !win };
 }
 
 function closeSchwabModal() {
@@ -2400,13 +2410,19 @@ function closeSchwabModal() {
   if (box) box.hidden = true;
 }
 
-function openSchwabModal(message) {
+function openSchwabModal(message, authorizeUrl) {
   const box = $("schwab-modal");
   if (!box) return;
   const keyBox = $("schwab-app-key");
   if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
   if ($("schwab-redirect")) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
+  const authBox = $("schwab-authorize-url");
+  if (authBox) {
+    authBox.value = authorizeUrl || state.schwabAuthorizeUrl || "";
+    authBox.hidden = !authBox.value;
+  }
+  if (authorizeUrl) state.schwabAuthorizeUrl = authorizeUrl;
   box.hidden = false;
   if (keyBox && !keyBox.value) keyBox.focus();
   else if ($("schwab-redirect")) $("schwab-redirect").focus();
@@ -13609,14 +13625,32 @@ async function runSchwabConnect() {
   }
   try {
     const authorizeUrl = await startSchwabConnect(popup);
-    openSchwabAuthorize(authorizeUrl, popup);
-    openSchwabModal(
-      state.offline
-        ? "Schwab window opened. After sign-in, paste the https://127.0.0.1/?code=... URL here. App Key is saved on this device; finishing the link still uses the computer desk App Secret when the desk is running."
-        : "Browser opened to Schwab. After sign-in, paste the https://127.0.0.1 redirect URL below."
-    );
-    $("status").textContent = "Schwab window opened. Paste the redirect URL to finish.";
-    if ($("schwab-note")) $("schwab-note").textContent = "Schwab window opened. Finish with the redirect URL, then press Test.";
+    state.schwabAuthorizeUrl = authorizeUrl;
+    const opened = openSchwabAuthorize(authorizeUrl, popup);
+    const keepDesk =
+      "KEEP THIS DESK TAB OPEN. Schwab must open in a separate window. "
+      + "When Edge shows a broken https://127.0.0.1/?code=... page, that is normal — "
+      + "copy the WHOLE address bar, come BACK to this desk tab, paste it in the box, Save connection.";
+    let note = keepDesk;
+    if (opened && opened.blocked) {
+      note =
+        "Popup was blocked — this desk tab was NOT sent to Schwab (that used to erase the box). "
+        + "Copy the Authorize URL below into a NEW Edge window, sign in, then paste the "
+        + "https://127.0.0.1/?code=... redirect back here. " + keepDesk;
+    } else if (state.offline) {
+      note =
+        "Schwab window opened. " + keepDesk
+        + " App Key is saved on this device; finishing still uses the computer desk App Secret when the desk is running.";
+    } else {
+      note = "Schwab window opened. " + keepDesk;
+    }
+    openSchwabModal(note, authorizeUrl);
+    $("status").textContent = opened && opened.blocked
+      ? "Allow popups or copy Authorize URL into a NEW Edge window — keep this desk tab."
+      : "Schwab opened in another window. Keep this desk tab — paste redirect URL here.";
+    if ($("schwab-note")) {
+      $("schwab-note").textContent = $("status").textContent;
+    }
   } catch (error) {
     if (popup && !popup.closed) {
       try {
@@ -13625,7 +13659,7 @@ async function runSchwabConnect() {
         /* ignore */
       }
     }
-    openSchwabModal(error.message);
+    openSchwabModal(error.message, state.schwabAuthorizeUrl || "");
     $("status").textContent = error.message;
     if ($("schwab-note")) $("schwab-note").textContent = error.message;
   }
@@ -13690,7 +13724,12 @@ $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
 }));
 
 $("schwab-modal").addEventListener("click", (event) => {
-  if (event.target === $("schwab-modal")) closeSchwabModal();
+  // Do not dismiss the paste box by clicking the dim backdrop — that is how
+  // the redirect URL box "disappears" mid-connect. Cancel button only.
+  if (event.target === $("schwab-modal")) {
+    $("schwab-modal-note").textContent =
+      "Keep this box open. Paste the https://127.0.0.1/?code=... URL here, then Save. Press Cancel only to close.";
+  }
 });
 
 $("schwab-market").addEventListener("click", () => withBusy(async () => {

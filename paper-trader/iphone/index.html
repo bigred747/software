@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.12.3">
+  <meta name="paper-build" content="1.12.4">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2430,7 +2430,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.3</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.4</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -4013,15 +4013,17 @@ AddOrder(Sell, sellFire);</textarea>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p class="breaker-note">Connect opens Schwab sign-in like the computer desk. On phone / web, paste your App Key once if asked. When the browser lands on <code>https://127.0.0.1/...</code>, copy the whole address bar and paste it here.</p>
+      <p class="breaker-note"><strong>Keep this desk tab open.</strong> Schwab opens in a <strong>separate</strong> window. After sign-in, Edge shows a broken <code>https://127.0.0.1/?code=...</code> page — that is normal. Copy the <strong>whole</strong> address bar, return to <strong>this</strong> desk tab, paste below, then Save. Never let Schwab replace this desk tab.</p>
       <label for="schwab-app-key">Schwab App Key</label>
       <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Same SCHWAB_APP_KEY as the computer .env">
-      <label for="schwab-redirect">Redirect URL</label>
+      <label for="schwab-authorize-url">Authorize URL (copy into a NEW Edge window if popup blocked)</label>
+      <textarea id="schwab-authorize-url" rows="3" readonly hidden placeholder="https://api.schwabapi.com/v1/oauth/authorize?..." autocomplete="off" spellcheck="false"></textarea>
+      <label for="schwab-redirect">Redirect URL (paste the broken https://127.0.0.1/?code=... page here)</label>
       <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
       <div class="modal-buttons">
         <button id="schwab-modal-cancel" type="button" class="quiet">Cancel</button>
-        <button id="schwab-modal-open" type="button" class="quiet">Open Schwab</button>
+        <button id="schwab-modal-open" type="button" class="quiet">Open Schwab again</button>
         <button id="schwab-modal-save" type="button">Save connection</button>
       </div>
     </div>
@@ -14773,7 +14775,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.3";
+const VERSION = "1.12.4";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -16973,20 +16975,30 @@ function openSchwabAuthorize(url, popup) {
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
+  // Never navigate THIS desk tab to Schwab. That replaces the desk with Schwab,
+  // then Schwab lands on https://127.0.0.1/?code=... and the paste box disappears.
   if (popup && !popup.closed) {
     try {
       popup.location = url;
-      return popup;
+      return { win: popup, blocked: false };
     } catch (error) {
       /* Fall through to a fresh open. */
     }
   }
-  const win = window.open(url, "schwab-oauth", "popup=yes,width=720,height=820");
-  if (!win) {
-    // Last resort so iPhone still reaches Schwab sign-in.
-    location.assign(url);
+  let win = null;
+  try {
+    win = window.open(url, "schwab-oauth", "popup=yes,width=720,height=820");
+  } catch (error) {
+    win = null;
   }
-  return win;
+  if (!win) {
+    try {
+      win = window.open(url, "_blank");
+    } catch (error) {
+      win = null;
+    }
+  }
+  return { win: win, blocked: !win };
 }
 
 function closeSchwabModal() {
@@ -16994,13 +17006,19 @@ function closeSchwabModal() {
   if (box) box.hidden = true;
 }
 
-function openSchwabModal(message) {
+function openSchwabModal(message, authorizeUrl) {
   const box = $("schwab-modal");
   if (!box) return;
   const keyBox = $("schwab-app-key");
   if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
   if ($("schwab-redirect")) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
+  const authBox = $("schwab-authorize-url");
+  if (authBox) {
+    authBox.value = authorizeUrl || state.schwabAuthorizeUrl || "";
+    authBox.hidden = !authBox.value;
+  }
+  if (authorizeUrl) state.schwabAuthorizeUrl = authorizeUrl;
   box.hidden = false;
   if (keyBox && !keyBox.value) keyBox.focus();
   else if ($("schwab-redirect")) $("schwab-redirect").focus();
@@ -28203,14 +28221,32 @@ async function runSchwabConnect() {
   }
   try {
     const authorizeUrl = await startSchwabConnect(popup);
-    openSchwabAuthorize(authorizeUrl, popup);
-    openSchwabModal(
-      state.offline
-        ? "Schwab window opened. After sign-in, paste the https://127.0.0.1/?code=... URL here. App Key is saved on this device; finishing the link still uses the computer desk App Secret when the desk is running."
-        : "Browser opened to Schwab. After sign-in, paste the https://127.0.0.1 redirect URL below."
-    );
-    $("status").textContent = "Schwab window opened. Paste the redirect URL to finish.";
-    if ($("schwab-note")) $("schwab-note").textContent = "Schwab window opened. Finish with the redirect URL, then press Test.";
+    state.schwabAuthorizeUrl = authorizeUrl;
+    const opened = openSchwabAuthorize(authorizeUrl, popup);
+    const keepDesk =
+      "KEEP THIS DESK TAB OPEN. Schwab must open in a separate window. "
+      + "When Edge shows a broken https://127.0.0.1/?code=... page, that is normal — "
+      + "copy the WHOLE address bar, come BACK to this desk tab, paste it in the box, Save connection.";
+    let note = keepDesk;
+    if (opened && opened.blocked) {
+      note =
+        "Popup was blocked — this desk tab was NOT sent to Schwab (that used to erase the box). "
+        + "Copy the Authorize URL below into a NEW Edge window, sign in, then paste the "
+        + "https://127.0.0.1/?code=... redirect back here. " + keepDesk;
+    } else if (state.offline) {
+      note =
+        "Schwab window opened. " + keepDesk
+        + " App Key is saved on this device; finishing still uses the computer desk App Secret when the desk is running.";
+    } else {
+      note = "Schwab window opened. " + keepDesk;
+    }
+    openSchwabModal(note, authorizeUrl);
+    $("status").textContent = opened && opened.blocked
+      ? "Allow popups or copy Authorize URL into a NEW Edge window — keep this desk tab."
+      : "Schwab opened in another window. Keep this desk tab — paste redirect URL here.";
+    if ($("schwab-note")) {
+      $("schwab-note").textContent = $("status").textContent;
+    }
   } catch (error) {
     if (popup && !popup.closed) {
       try {
@@ -28219,7 +28255,7 @@ async function runSchwabConnect() {
         /* ignore */
       }
     }
-    openSchwabModal(error.message);
+    openSchwabModal(error.message, state.schwabAuthorizeUrl || "");
     $("status").textContent = error.message;
     if ($("schwab-note")) $("schwab-note").textContent = error.message;
   }
@@ -28284,7 +28320,12 @@ $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
 }));
 
 $("schwab-modal").addEventListener("click", (event) => {
-  if (event.target === $("schwab-modal")) closeSchwabModal();
+  // Do not dismiss the paste box by clicking the dim backdrop — that is how
+  // the redirect URL box "disappears" mid-connect. Cancel button only.
+  if (event.target === $("schwab-modal")) {
+    $("schwab-modal-note").textContent =
+      "Keep this box open. Paste the https://127.0.0.1/?code=... URL here, then Save. Press Cancel only to close.";
+  }
 });
 
 $("schwab-market").addEventListener("click", () => withBusy(async () => {
