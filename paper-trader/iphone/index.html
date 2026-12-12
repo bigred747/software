@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.12.6">
+  <meta name="paper-build" content="1.12.7">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2430,7 +2430,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.6</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.7</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -4013,15 +4013,14 @@ AddOrder(Sell, sellFire);</textarea>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p class="breaker-note">Log in on the Schwab window. When it finishes, paste the code here and press Save. Keep this desk tab open.</p>
+      <p class="breaker-note">1) Press <strong>Open Schwab</strong> and log in.&nbsp; 2) Paste the code here.&nbsp; 3) Save. Keep this desk tab open.</p>
       <div id="schwab-app-key-wrap" hidden>
         <label for="schwab-app-key">Schwab App Key</label>
         <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Same SCHWAB_APP_KEY as the computer .env">
       </div>
-      <div id="schwab-authorize-wrap" hidden>
-        <label for="schwab-authorize-url">Open this in a new Edge window</label>
-        <textarea id="schwab-authorize-url" rows="2" readonly placeholder="Authorize link" autocomplete="off" spellcheck="false"></textarea>
-      </div>
+      <p id="schwab-open-link-wrap" hidden>
+        <a id="schwab-open-link" href="#" target="_blank" rel="noopener noreferrer">Open Schwab login</a>
+      </p>
       <label for="schwab-redirect">Paste code after login</label>
       <textarea id="schwab-redirect" rows="3" placeholder="Paste the code (or the whole address bar) here" autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
@@ -14779,7 +14778,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.6";
+const VERSION = "1.12.7";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -16975,20 +16974,12 @@ function buildSchwabAuthorizeUrl(appKey) {
   return SCHWAB_AUTH_URL + "?" + query.toString();
 }
 
-function openSchwabAuthorize(url, popup) {
+function openSchwabAuthorize(url) {
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
-  // Never navigate THIS desk tab to Schwab. That replaces the desk with Schwab,
-  // then Schwab lands on https://127.0.0.1/?code=... and the paste box disappears.
-  if (popup && !popup.closed) {
-    try {
-      popup.location = url;
-      return { win: popup, blocked: false };
-    } catch (error) {
-      /* Fall through to a fresh open. */
-    }
-  }
+  // Never navigate THIS desk tab, and never open about:blank first.
+  // Call this only from a direct button click so Edge allows the window.
   let win = null;
   try {
     win = window.open(url, "schwab-oauth", "popup=yes,width=720,height=820");
@@ -17005,6 +16996,19 @@ function openSchwabAuthorize(url, popup) {
   return { win: win, blocked: !win };
 }
 
+function setSchwabOpenLink(url) {
+  const wrap = $("schwab-open-link-wrap");
+  const link = $("schwab-open-link");
+  if (!link || !wrap) return;
+  if (url && isSafeSchwabAuthorizeUrl(url)) {
+    link.href = url;
+    wrap.hidden = false;
+  } else {
+    link.href = "#";
+    wrap.hidden = true;
+  }
+}
+
 function closeSchwabModal() {
   const box = $("schwab-modal");
   if (box) box.hidden = true;
@@ -17016,23 +17020,19 @@ function openSchwabModal(message, authorizeUrl, options) {
   if (!box) return;
   const keyWrap = $("schwab-app-key-wrap");
   const keyBox = $("schwab-app-key");
-  // Computer desk already has .env keys — hide App Key like the old simple box.
   if (keyWrap) keyWrap.hidden = !state.offline;
   if (keyBox && state.offline && !keyBox.value) keyBox.value = readSchwabAppKey();
   if ($("schwab-redirect") && !opts.keepPaste) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
-  const authWrap = $("schwab-authorize-wrap");
-  const authBox = $("schwab-authorize-url");
   if (authorizeUrl) state.schwabAuthorizeUrl = authorizeUrl;
-  const showAuth = !!(opts.showAuthorize && (authorizeUrl || state.schwabAuthorizeUrl));
-  if (authWrap) authWrap.hidden = !showAuth;
-  if (authBox) authBox.value = showAuth ? (authorizeUrl || state.schwabAuthorizeUrl || "") : "";
+  setSchwabOpenLink(authorizeUrl || state.schwabAuthorizeUrl || "");
   box.hidden = false;
   if (state.offline && keyBox && !keyBox.value) keyBox.focus();
+  else if ($("schwab-modal-open")) $("schwab-modal-open").focus();
   else if ($("schwab-redirect")) $("schwab-redirect").focus();
 }
 
-async function startSchwabConnect(popup) {
+async function startSchwabConnect() {
   if (!state.offline) {
     const start = await postJSON("/api/schwab/connect", {});
     return start.authorize_url;
@@ -17040,11 +17040,57 @@ async function startSchwabConnect(popup) {
   const keyBox = $("schwab-app-key");
   const key = ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
   if (!key) {
-    throw new Error("Paste your Schwab App Key, then press Open Schwab / Connect.");
+    throw new Error("Paste your Schwab App Key, then press Open Schwab.");
   }
   saveSchwabAppKey(key);
   if (keyBox) keyBox.value = key;
   return buildSchwabAuthorizeUrl(key);
+}
+
+async function prepareSchwabConnect() {
+  if (state.schwab && state.schwab.connected && !state.offline) {
+    const status = await postJSON("/api/schwab/disconnect", {});
+    paintSchwabButtons(status);
+    await loadSignals();
+    $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
+    return "";
+  }
+  const authorizeUrl = await startSchwabConnect();
+  state.schwabAuthorizeUrl = authorizeUrl;
+  openSchwabModal(
+    "Press Open Schwab, log in, paste the code here, then Save.",
+    authorizeUrl
+  );
+  $("status").textContent = "Press Open Schwab, log in, paste the code, Save.";
+  if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
+  return authorizeUrl;
+}
+
+function launchSchwabLoginFromClick() {
+  // Must run directly on the button click (no await before window.open).
+  const url = state.schwabAuthorizeUrl || "";
+  if (!url || !isSafeSchwabAuthorizeUrl(url)) {
+    return false;
+  }
+  const opened = openSchwabAuthorize(url);
+  if (opened.blocked) {
+    const link = $("schwab-open-link");
+    if (link && link.href && link.href.indexOf("api.schwabapi.com") >= 0) {
+      link.click();
+      $("schwab-modal-note").textContent =
+        "Opened via login link. Log in, paste the code here, then Save.";
+      return true;
+    }
+    $("schwab-modal-note").textContent =
+      "Edge blocked the window. Click Open Schwab login above, then paste the code here.";
+    setSchwabOpenLink(url);
+    return false;
+  }
+  $("schwab-modal-note").textContent = "Schwab opened. Log in, paste the code here, then Save.";
+  $("status").textContent = "Log in on Schwab, then paste the code here and Save.";
+  if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
+  if ($("schwab-redirect")) $("schwab-redirect").focus();
+  return true;
 }
 
 async function refreshSchwabSignals() {
@@ -28212,47 +28258,14 @@ $("paper").addEventListener("click", () => withBusy(async () => {
 }));
 
 async function runSchwabConnect() {
-  // Classic path: open Schwab → log in → paste code → Save. Desk tab stays put.
-  if (state.schwab && state.schwab.connected && !state.offline) {
-    const status = await postJSON("/api/schwab/disconnect", {});
-    paintSchwabButtons(status);
-    await loadSignals();
-    $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
-    return;
-  }
-  let popup = null;
+  // Prepare the login URL only. Opening Schwab must happen on the Open Schwab
+  // button click so Edge does not leave an about:blank window.
   try {
-    popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+    await prepareSchwabConnect();
   } catch (error) {
-    popup = null;
-  }
-  try {
-    const authorizeUrl = await startSchwabConnect(popup);
-    state.schwabAuthorizeUrl = authorizeUrl;
-    const opened = openSchwabAuthorize(authorizeUrl, popup);
-    const blocked = !!(opened && opened.blocked);
-    openSchwabModal(
-      blocked
-        ? "Popup blocked. Copy the link below into a new Edge window, log in, then paste the code here."
-        : "Schwab window opened. Log in, then paste the code here and press Save.",
-      authorizeUrl,
-      { showAuthorize: blocked }
-    );
-    $("status").textContent = blocked
-      ? "Popup blocked — open the link in a new Edge window, then paste the code here."
-      : "Log in on Schwab, then paste the code here and Save.";
+    openSchwabModal(error.message || "Schwab connect failed.", "");
+    $("status").textContent = error.message || "Schwab connect failed.";
     if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
-  } catch (error) {
-    if (popup && !popup.closed) {
-      try {
-        popup.close();
-      } catch (closeError) {
-        /* ignore */
-      }
-    }
-    openSchwabModal(error.message, "", { showAuthorize: false });
-    $("status").textContent = error.message;
-    if ($("schwab-note")) $("schwab-note").textContent = error.message;
   }
 }
 
@@ -28292,7 +28305,15 @@ async function runSchwabTest() {
 });
 
 if ($("schwab-modal-open")) {
-  $("schwab-modal-open").addEventListener("click", () => withBusy(runSchwabConnect));
+  $("schwab-modal-open").addEventListener("click", (event) => {
+    if (event && typeof event.preventDefault === "function") event.preventDefault();
+    // Direct click → open real Schwab URL (never about:blank).
+    if (launchSchwabLoginFromClick()) return;
+    withBusy(async () => {
+      await prepareSchwabConnect();
+      $("schwab-modal-note").textContent = "Ready. Press Open Schwab again to log in.";
+    });
+  });
 }
 
 $("schwab-modal-cancel").addEventListener("click", () => {
