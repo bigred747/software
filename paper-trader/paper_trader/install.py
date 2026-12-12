@@ -436,24 +436,37 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
         link_name = OPENER_NAME
     stop_name = stopper_name_for(install)
     control_folder = LAB_CONTROL_FOLDER if lab else CONTROL_FOLDER
+    # Blink the console a couple times so the click is obvious, then run.
     start_script = (
         "@echo off\r\n"
-        "color 0A\r\n"
         f'cd /d "{install}"\r\n'
         f"title START {title}\r\n"
         "echo.\r\n"
         f"echo  STARTING {title}\r\n"
         "echo.\r\n"
+        "for %%I in (1 2 3) do (\r\n"
+        "  color 0A\r\n"
+        "  ping -n 1 127.0.0.1 >nul\r\n"
+        "  color 2F\r\n"
+        "  ping -n 1 127.0.0.1 >nul\r\n"
+        ")\r\n"
+        "color 0A\r\n"
         f'call "{start_bat.name}"\r\n'
     )
     stop_script = (
         "@echo off\r\n"
-        "color 0C\r\n"
         f'cd /d "{install}"\r\n'
         f"title STOP {title}\r\n"
         "echo.\r\n"
         f"echo  STOPPING {title}\r\n"
         "echo.\r\n"
+        "for %%I in (1 2 3) do (\r\n"
+        "  color 0C\r\n"
+        "  ping -n 1 127.0.0.1 >nul\r\n"
+        "  color 4F\r\n"
+        "  ping -n 1 127.0.0.1 >nul\r\n"
+        ")\r\n"
+        "color 0C\r\n"
         f'call "{stop_bat.name}"\r\n'
     )
     readme = (
@@ -463,6 +476,7 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
         "1) Double-click:  !!! START Paper Trader.bat\r\n"
         "2) To shut down:  !!! STOP Paper Trader.bat\r\n"
         "\r\n"
+        "The window BLINKS green (start) or red (stop) a couple times so you know it took.\r\n"
         "These icons also sit on your Desktop (names start with !!! so they float to the top).\r\n"
         "Leave the black window open while trading paper.\r\n"
         "Live stays locked. Paper only.\r\n"
@@ -475,9 +489,34 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
             f"1) Double-click:  {LAB_OPENER_NAME}\r\n"
             f"2) To shut down:  {LAB_STOPPER_NAME}\r\n"
             "\r\n"
+            "The window blinks a couple times when you click Start or Stop.\r\n"
             "Main Paper Trader desk is separate.\r\n"
             "Live stays locked. Paper only.\r\n"
         )
+    blink_html = (
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+        "<title>PAPER TRADER — LOOK HERE</title>"
+        "<style>"
+        "html,body{margin:0;height:100%;font-family:Segoe UI,Arial,sans-serif;}"
+        "body{display:flex;align-items:center;justify-content:center;"
+        "background:#06140a;color:#b8ffb0;text-align:center;}"
+        ".box{padding:2rem 2.5rem;border:4px solid #39ff14;border-radius:12px;"
+        "animation:blink 0.55s ease-in-out 6;}"
+        "@keyframes blink{0%,100%{background:#06140a;border-color:#39ff14;transform:scale(1)}"
+        "50%{background:#1fff55;border-color:#fff;color:#003300;transform:scale(1.04)}}"
+        "h1{font-size:2.4rem;margin:0 0 0.6rem;letter-spacing:0.04em}"
+        "p{font-size:1.25rem;margin:0.35rem 0;max-width:28rem}"
+        "code{background:#0b2212;padding:0.15rem 0.4rem;border-radius:4px}"
+        "</style></head><body><div class=\"box\">"
+        "<h1>PAPER TRADER</h1>"
+        "<p><b>Double-click</b> on your Desktop:</p>"
+        f"<p><code>{link_name if not lab else LAB_OPENER_NAME}</code></p>"
+        f"<p>Stop with <code>{stop_name if not lab else LAB_STOPPER_NAME}</code></p>"
+        "<p>This page blinks a couple times so you can find the controls.</p>"
+        "</div>"
+        "<script>setTimeout(function(){}, 4000);</script>"
+        "</body></html>\r\n"
+    )
     written: list[Path] = []
     for folder in desktop_folders(home):
         # Drop quiet old names so the loud ones are what you see.
@@ -530,6 +569,15 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
             guide = box / ("READ ME - CLICK START.txt" if not lab else "READ ME - FIBS LAB.txt")
             guide.write_bytes(readme.encode("utf-8"))
             written.append(guide)
+            beacon = box / ("!!! BLINKS - LOOK HERE.html" if not lab else "!!! BLINKS - FIBS LAB.html")
+            beacon.write_bytes(blink_html.encode("utf-8"))
+            written.append(beacon)
+            # Also drop a blinking beacon on the Desktop root (easy to spot).
+            root_beacon = folder / (
+                "!!! BLINKS - PAPER TRADER.html" if not lab else "!!! BLINKS - FIBS LAB.html"
+            )
+            root_beacon.write_bytes(blink_html.encode("utf-8"))
+            written.append(root_beacon)
         except OSError:
             pass
     return written
@@ -820,11 +868,22 @@ def remove_desktop_opener(home: Path) -> list[Path]:
             if control.is_dir():
                 targets.extend(control.glob("*.bat"))
                 targets.extend(control.glob("READ ME*.txt"))
+                targets.extend(control.glob("!!! BLINKS*.html"))
+        targets.extend(
+            [
+                folder / "!!! BLINKS - PAPER TRADER.html",
+                folder / "!!! BLINKS - FIBS LAB.html",
+            ]
+        )
         for path in targets:
             try:
                 if not path.is_file():
                     continue
                 if path.suffix.lower() == ".txt" and path.name.upper().startswith("READ ME"):
+                    path.unlink()
+                    removed.append(path)
+                    continue
+                if path.suffix.lower() == ".html" and "BLINKS" in path.name.upper():
                     path.unlink()
                     removed.append(path)
                     continue
@@ -947,7 +1006,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.2"
+KEEP_VERSION = "1.12.3"
 
 
 def read_install_version(folder: Path) -> str:

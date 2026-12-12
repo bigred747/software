@@ -142,20 +142,26 @@ class InstallTests(unittest.TestCase):
             (home / "Desktop").mkdir()
             (home / "OneDrive" / "Desktop").mkdir(parents=True)
             written = write_desktop_opener(dest, home)
-            # 2 desktops × (START + STOP + folder START + folder STOP + README)
-            self.assertEqual(len(written), 10)
+            # 2 desktops × (START + STOP + folder START/STOP + README + folder beacon + root beacon)
+            self.assertEqual(len(written), 14)
             text = (home / "Desktop" / "!!! START Paper Trader.bat").read_text(encoding="utf-8").lower()
             self.assertIn("start-paper-trader.bat", text)
+            self.assertIn("color 0a", text)
+            self.assertIn("for %%i in (1 2 3)", text)
             self.assertIn(str(dest).lower(), text)
             self.assertNotIn("powershell", text)
             self.assertNotIn("wscript", text)
             stop = (home / "Desktop" / "!!! STOP Paper Trader.bat").read_text(encoding="utf-8").lower()
             self.assertIn("stop-paper-trader.bat", stop)
+            self.assertIn("color 0c", stop)
             self.assertIn(str(dest).lower(), stop)
             box = home / "Desktop" / "!!! PAPER TRADER"
             self.assertTrue(box.is_dir())
             self.assertTrue((box / "!!! START Paper Trader.bat").is_file())
             self.assertTrue((box / "READ ME - CLICK START.txt").is_file())
+            beacon = home / "Desktop" / "!!! BLINKS - PAPER TRADER.html"
+            self.assertTrue(beacon.is_file())
+            self.assertIn("@keyframes blink", beacon.read_text(encoding="utf-8"))
 
     def test_stop_desk_clears_pid_and_asks_learner_to_close(self) -> None:
         from paper_trader.install import stop_desk, write_desk_pid
