@@ -3541,18 +3541,31 @@
     let pts = 0;
     const score = Number(row.score);
     const checks = Number(row.checks) || EDGE_SCORE;
+    // Gate fill (0–40): full 7/7 Fire earns the whole band.
     if (Number.isFinite(score) && checks > 0) pts += Math.round((score / checks) * 40);
+    // Stage (0–25): only closed-bar FIRE buys get the top band.
     if (row.call === "BUY" && row.stage === "fire") pts += 25;
     else if (row.stage === "aim") pts += 12;
     else if (row.stage === "ready") pts += 6;
+    // Desk context (0–35): big4 · lane · seat · fresh flip · seat trail · stack agree.
     if (row.big4 === "bull" || row.big4Ok) pts += 12;
     if (row.lane === "open") pts += 10;
     else if (row.lane === "soft") pts += 4;
     if (row.seat === "high") pts += 8;
     else if (row.seat === "mid") pts += 4;
     if (row.freshFire) pts += 5;
-    if (row.wave || (row.parts && row.parts.wave)) pts += 0; // already in gate score
     if (row.seatTrail) pts += 3;
+    const parts = row.parts || {};
+    // Precision bonus when chart-stack legs (TMO · Squeeze · CCI · Waves) all agree on the Fire bar.
+    const stackAgree =
+      !!(parts.tmo || parts.tmoGreen || parts.tmoOk) &&
+      !!(parts.squeeze || parts.squeezeOk) &&
+      !!(parts.cci || parts.cciOk) &&
+      !!(parts.wave || parts.waves || row.wave);
+    if (stackAgree) pts += 4;
+    // Soft / defensive tape never inflates a Fire Precision rank.
+    if (row.internals === "Defensive" || row.softHold) pts -= 6;
+    if (row.tideAlert) pts -= 8;
     return Math.max(0, Math.min(100, pts));
   }
 

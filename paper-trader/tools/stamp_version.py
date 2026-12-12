@@ -162,6 +162,7 @@ def build_zips(version: str) -> None:
         "web/f401k.js",
         "web/options_desk.js",
         "web/fibs.test.mjs",
+        "web/booster.test.mjs",
         "web/index.html",
         "web/app.css",
         "web/booster.js",
@@ -176,8 +177,7 @@ def build_zips(version: str) -> None:
         "paper_trader/desk_pool.py",
         "paper_trader/schwab_env.py",
         "VERSION",
-        "FIBS-LAB.txt",
-        "Start-Fibs-Lab.bat",
+        # FIBS-LAB.txt is Lab-only — never ship it in the working computer zip (keeps port 8765).
         "tools/build_phone.py",
         "tools/stamp_version.py",
         "tools/pick_upgrade_zip.py",
@@ -196,6 +196,12 @@ def build_zips(version: str) -> None:
         "tools/extract_zip.py",
         "tools/pick_upgrade_zip.py",
     ]
+    # Main desk pack must never include the Fibs Lab marker or lab starter.
+    main_strip = {
+        "paper-trader/FIBS-LAB.txt",
+        "paper-trader/Start-Fibs-Lab.bat",
+        "paper-trader/FIBS-LAB-README.txt",
+    }
 
     def refresh(zip_path: Path, slim: bool, base: Path | None = None) -> None:
         source = base if base and base.exists() else zip_path
@@ -203,6 +209,7 @@ def build_zips(version: str) -> None:
             raise FileNotFoundError(f"Missing zip base: {source}")
         tmp = zip_path.with_suffix(zip_path.suffix + ".tmp")
         skip = {("paper-trader/" + rel).replace("\\", "/") for rel in update}
+        skip |= main_strip
         with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zout:
             for info in zin.infolist():
                 name = info.filename.replace("\\", "/")
@@ -215,6 +222,8 @@ def build_zips(version: str) -> None:
                     continue
                 zout.writestr(info, zin.read(info.filename))
             for rel in update:
+                if ("paper-trader/" + rel).replace("\\", "/") in main_strip:
+                    continue
                 path = ROOT / rel
                 if path.exists():
                     zout.write(path, "paper-trader/" + rel)
@@ -252,7 +261,16 @@ def build_fibs_lab_zip(version: str, full_zip: Path) -> None:
             ):
                 continue
             zout.writestr(info, zin.read(info.filename))
-        for rel in ("FIBS-LAB.txt", "Start-Fibs-Lab.bat", "web/fibs.js"):
+        marker = ROOT / "tools" / "fibs_lab" / "FIBS-LAB.txt"
+        if not marker.is_file():
+            marker_text = (
+                "Paper Trader Fibs Lab\n"
+                "SIDE-BY-SIDE lab desk. Port 8787. Never replaces Documents\\Paper Trader.\n"
+            )
+            zout.writestr("paper-trader/FIBS-LAB.txt", marker_text)
+        else:
+            zout.write(marker, "paper-trader/FIBS-LAB.txt")
+        for rel in ("Start-Fibs-Lab.bat", "web/fibs.js"):
             path = ROOT / rel
             if path.is_file():
                 zout.write(path, "paper-trader/" + rel)

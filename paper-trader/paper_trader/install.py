@@ -697,7 +697,7 @@ def remove_desktop_opener(home: Path) -> list[Path]:
     return removed
 
 
-KEEP_VERSION = "1.10.75"
+KEEP_VERSION = "1.10.77"
 
 
 def read_install_version(folder: Path) -> str:

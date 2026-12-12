@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.75";
+const VERSION = "1.10.77";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -303,11 +303,20 @@ function ensurePaperBooster() {
     },
     resolve(book, context) {
       const mode = (book && book.mode) || "auto";
-      const applied = mode === "auto" ? api.pickAuto(context) : mode;
+      const want = mode === "auto" ? api.pickAuto(context) : mode;
+      const applied = PROFILES[want] ? want : "balanced";
       const settings = Object.assign({}, api.profile(applied));
-      settings.mode = mode;
+      if (!(settings.quoteWait >= 2000)) settings.quoteWait = 9000;
+      if (!(settings.quoteGap >= 80)) settings.quoteGap = 220;
+      if (!(settings.learnGap >= 2000)) settings.learnGap = 8000;
+      if (!(settings.batch >= 1)) settings.batch = 2;
+      if (!(settings.lanesOffline >= 1)) settings.lanesOffline = 3;
+      if (!(settings.lanesOnline >= 1)) settings.lanesOnline = 6;
+      settings.mode = mode === "auto" || PROFILES[mode] ? mode : "auto";
       settings.applied = applied;
-      settings.auto = mode === "auto";
+      settings.auto = settings.mode === "auto";
+      settings.liveLocked = true;
+      settings.paperOnly = true;
       return settings;
     },
   };
@@ -419,13 +428,22 @@ async function runDeskGreenScan() {
     }
     const signalList = $("signals");
     const signalItems = signalList
-      ? Array.from(signalList.querySelectorAll("li")).map((row) => ({
-          ok: !!(row.querySelector(".dot.on")),
-          text: row.textContent || "",
-        }))
+      ? Array.from(signalList.querySelectorAll("li")).map((row) => {
+          const text = row.textContent || "";
+          const name = String(text.split(" · ")[0] || "").trim();
+          return {
+            name,
+            ok: !!(row.querySelector(".dot.on")),
+            text,
+            tone: name === "Schwab" ? "strict" : "",
+          };
+        })
       : [];
     const safeOk = !!(state.safe && state.safe.safe);
-    const badSignals = signalItems.filter((item) => !item.ok && !/Schwab|Desk green/i.test(item.text));
+    // Schwab optional · Desk green is the result of this scan (never blocks itself).
+    const badSignals = signalItems.filter(
+      (item) => signalBlocksDesk(item) && !/^Desk green$/i.test(item.name || "")
+    );
     // Schwab missing keys is expected on paper-only desks — not a desk-red.
     const ok = safeOk && badSignals.length === 0;
     const detail = ok
@@ -824,18 +842,45 @@ function withHooks(items) {
   deskHookHealthItems().forEach((item) => setSignal(next, item.name, item.ok, item.detail));
   const zoomOk = !!($("zoom-in") && $("zoom-out"));
   setSignal(next, "Zoom", zoomOk, zoomOk ? "In and out" : "The zoom buttons are missing");
-  const boost = state.booster || {};
+  const boosterApi = ensurePaperBooster();
+  let boost = state.booster;
+  if (!boost || !boost.applied || !boost.quoteWait) {
+    try {
+      boost = applyDeskBooster(false) || {};
+    } catch (error) {
+      boost = state.booster || {};
+    }
+  }
+  const modeButtons = document.querySelectorAll(".booster-mode[data-booster]").length;
+  const profilesOk = !!(
+    boosterApi &&
+    boosterApi.PROFILES &&
+    boosterApi.PROFILES.safe &&
+    boosterApi.PROFILES.balanced &&
+    boosterApi.PROFILES.boost &&
+    boosterApi.PROFILES.max &&
+    typeof boosterApi.pickAuto === "function" &&
+    typeof boosterApi.resolve === "function"
+  );
+  const boostOk = !!(profilesOk && boost && boost.applied && Number(boost.quoteWait) >= 2000 && Number(boost.quoteGap) >= 80);
   setSignal(
     next,
     "Booster",
-    true,
-    (boost.auto ? "Auto → " : "") +
-      (boost.appliedLabel || boost.applied || "Balanced") +
-      " · gap " +
-      (boost.quoteGap || 300) +
-      "ms · learn " +
-      Math.round((boost.learnGap || SCAN_LEARN_GAP_MS) / 1000) +
-      "s"
+    boostOk,
+    boostOk
+      ? (boost.auto ? "Auto → " : "") +
+        (boost.appliedLabel || boost.applied || "Balanced") +
+        " · gap " +
+        (boost.quoteGap || 300) +
+        "ms · learn " +
+        Math.round((boost.learnGap || SCAN_LEARN_GAP_MS) / 1000) +
+        "s" +
+        (modeButtons >= 5 ? " · 5 paces" : "")
+      : !profilesOk
+        ? "Booster module missing or incomplete"
+        : modeButtons < 5
+          ? "Booster pace buttons missing"
+          : "Booster not applied — open Signals and press Apply"
   );
   const green = state.deskGreen || {};
   setSignal(
@@ -878,6 +923,13 @@ function signalRow(item) {
   return row;
 }
 
+function signalBlocksDesk(item) {
+  // Schwab Connect is opt-in · paper desks stay green without it (same rule as /api/checks + Desk green).
+  if (!item) return false;
+  if (item.name === "Schwab" || item.tone === "strict") return false;
+  return !item.ok;
+}
+
 function paintSignals(items) {
   const stamp = items.map((item) => item.name + (item.ok ? "1" : "0") + (item.detail || "")).join("|");
   ["signal-strip", "signals"].forEach((id) => {
@@ -886,24 +938,39 @@ function paintSignals(items) {
     list.replaceChildren();
     items.forEach((item) => list.appendChild(signalRow(item)));
   });
-  const ready = items.length > 0 && items.every((item) => item.ok);
+  const blocking = items.filter((item) => signalBlocksDesk(item));
+  const ready = items.length > 0 && blocking.length === 0;
   const sum = $("signal-sum");
   if (sum) {
-    const waiting = items.filter((item) => !item.ok).map((item) => item.name);
+    const waiting = blocking.map((item) => item.name);
+    const schwabOff = items.find((item) => item.name === "Schwab" && !item.ok);
     const version = (items.find((item) => item.name === "Version") || {}).detail || VERSION;
-    sum.textContent = waiting.length
-      ? waiting.length + (waiting.length === 1 ? " check needs attention: " : " checks need attention: ") + waiting.join(", ")
-      : "All " + items.length + " checks green · Version " + version;
+    if (waiting.length) {
+      sum.textContent =
+        waiting.length +
+        (waiting.length === 1 ? " check needs attention: " : " checks need attention: ") +
+        waiting.join(", ");
+    } else {
+      sum.textContent =
+        "All desk checks green · Version " +
+        version +
+        (schwabOff ? " · Schwab optional (not connected)" : "");
+    }
     sum.classList.toggle("ok", !waiting.length);
   }
   const tab = document.querySelector('.dock-tab[data-dock="signals"]');
   if (tab) {
     tab.classList.toggle("ready", ready);
-    tab.title = ready ? "All checks are green" : "A check needs attention";
+    tab.title = ready ? "Desk checks are green (Schwab optional)" : "A desk check needs attention";
   }
 }
 
 function renderLocalSignals() {
+  try {
+    applyDeskBooster(false);
+  } catch (error) {
+    /* Offline phone still shows the rest of the signal board. */
+  }
   const liveNames = state.catalog.filter((row) => phoneCrypto(row.symbol, row)).length;
   paintSignals(withHooks([
     { name: "This device", ok: true, detail: "Mobile copy" },
@@ -2158,6 +2225,11 @@ async function refreshSchwabSignals() {
 }
 
 async function loadSignals() {
+  try {
+    applyDeskBooster(false);
+  } catch (error) {
+    /* Booster still paints via ensurePaperBooster in withHooks. */
+  }
   await loadSchwab();
   const report = await getJSON("/api/checks");
   paintSignals(withHooks(report.items));
@@ -7309,6 +7381,8 @@ function deskHookHealthItems() {
         : "Not connected · Connect + Test · paper stays locked"
   );
   add("Schwab Live lock", liveLocked, liveLocked ? "LIVE HARD-LOCKED · paper only" : "Live trading must stay locked");
+  const signalBoard = !!($("signals") || $("signal-strip"));
+  add("Signals board", signalBoard, signalBoard ? "Signals list + Booster dock wired" : "Signals list missing");
   return items;
 }
 
@@ -14160,6 +14234,11 @@ function showDock(name, opts) {
       });
   }
   if (name === "signals") {
+    try {
+      applyDeskBooster(false);
+    } catch (error) {
+      /* Panel still paints from ensurePaperBooster. */
+    }
     paintBoosterPanel();
     if (state.offline) renderLocalSignals();
     else loadSignals().catch(() => renderLocalSignals());
