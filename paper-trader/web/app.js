@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.4";
+const VERSION = "1.12.5";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -13710,16 +13710,44 @@ $("schwab-modal-cancel").addEventListener("click", () => {
 });
 
 $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
-  const redirect = $("schwab-redirect").value.trim();
+  const box = $("schwab-redirect");
+  const redirect = ((box && box.value) || "").trim();
+  if (!redirect) {
+    const msg = "Paste the NEW https://127.0.0.1/?code=... URL first, then Save once.";
+    $("schwab-modal-note").textContent = msg;
+    $("status").textContent = msg;
+    return;
+  }
+  state.schwabUsedRedirects = state.schwabUsedRedirects || {};
+  if (state.schwabUsedRedirects[redirect]) {
+    if (box) box.value = "";
+    const msg =
+      "That code was already tried and is dead. Press Open Schwab again, sign in once, "
+      + "paste the NEW broken URL, then Save connection ONCE within about 30 seconds.";
+    $("schwab-modal-note").textContent = msg;
+    $("status").textContent = msg;
+    return;
+  }
+  // Burn this paste immediately so a double-click cannot reuse a dead code.
+  state.schwabUsedRedirects[redirect] = true;
+  if (box) box.value = "";
   try {
     const status = await postJSON("/api/schwab/finish", { redirect });
     paintSchwabButtons(status);
     closeSchwabModal();
     await loadSignals();
-    $("status").textContent = "Schwab connected. Signals show green. Market Data is still off.";
+    $("status").textContent = "Schwab connected. Signals show green. Market Data is still off — press Market Data next.";
+    if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
   } catch (error) {
-    $("schwab-modal-note").textContent = error.message;
-    $("status").textContent = error.message;
+    const used = /already used|expired/i.test(String(error && error.message || ""));
+    const msg = used
+      ? "That code is dead (already used or expired). Press Open Schwab again NOW, sign in once, "
+        + "copy the NEW https://127.0.0.1/?code=... address, paste it, Save ONCE within 30 seconds. "
+        + "Do not paste an old URL."
+      : (error.message || "Schwab save failed.");
+    $("schwab-modal-note").textContent = msg;
+    $("status").textContent = msg;
+    if ($("schwab-note")) $("schwab-note").textContent = msg;
   }
 }));
 
