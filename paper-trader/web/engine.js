@@ -214,10 +214,25 @@
     };
   }
 
+  const A = root.PaperAccounting;
+  if (!A) throw new Error("accounting.js must load before engine.js");
+
+  /** Books this session is accounted under. A position opened before contract accounting stays legacy. */
+  function specOf(session) {
+    const category = session.row && session.row.category;
+    return A.bookSpec(session.symbol, category, session.shares > 0 ? session.accounting : "contract");
+  }
+
+  function markPeak(session, equity) {
+    if (!(session.peakEquity > 0) || equity > session.peakEquity) session.peakEquity = equity;
+  }
+
   function view(session) {
     const bar = session.bars[Math.max(0, session.cursor - 1)];
     const price = bar ? bar.close : 0;
-    const equity = session.cash + session.shares * price;
+    const spec = specOf(session);
+    const equity = A.markEquity(session.cash, session.shares, session.entryPrice, price, spec);
+    markPeak(session, equity);
     const markers = [];
     session.trades.forEach((trade) => {
       markers.push({ date: trade.entry_date, price: trade.entry_price, side: "buy" });
@@ -233,6 +248,16 @@
       entry_price: session.entryPrice,
       last_close: price,
       equity,
+      accounting: spec.accounting,
+      contract: spec.contract,
+      multiplier: spec.multiplier,
+      open_pnl: A.unrealized(session.shares, session.entryPrice, price, spec),
+      max_drawdown_pct: A.drawdownFromPeak(session.peakEquity, equity) * 100,
+      instrument: {
+        symbol: spec.symbol, contract: spec.contract, accounting: spec.accounting, tick_size: spec.tick,
+        multiplier: spec.multiplier, margin_pct: spec.marginPct, fee_per_contract: spec.feePerContract,
+        qty_step: spec.qtyStep, max_quote_age_s: spec.maxQuoteAgeS,
+      },
       signal: session.shares > 0 ? "HOLD LONG" : "HOLD",
       last_date: bar ? bar.date : null,
       trades: session.trades.map((trade) => ({ ...trade })),
@@ -392,6 +417,8 @@
       fills: (session.fills || []).map((item) => ({ ...item })),
       ticketFills: (session.ticketFills || []).map((item) => ({ ...item })),
       lastAction: session.lastAction || "",
+      accounting: session.shares > 0 ? session.accounting || "cash" : "",
+      peakEquity: session.peakEquity || 0,
       last: session.bars && session.bars.length ? session.bars[session.bars.length - 1].close : null,
     };
   }
@@ -414,6 +441,8 @@
     session.fills = Array.isArray(saved.fills) ? saved.fills.map((item) => ({ ...item })) : [];
     session.ticketFills = Array.isArray(saved.ticketFills) ? saved.ticketFills.map((item) => ({ ...item })) : [];
     session.lastAction = saved.lastAction || "";
+    session.accounting = session.shares > 0 ? saved.accounting || "cash" : undefined;
+    session.peakEquity = number(saved.peakEquity, 0);
     return true;
   }
 
@@ -433,18 +462,20 @@
   }
 
   function sizeShares(session, price, slipBps) {
-    // PRO_RISK 1% / EDGE_TRAIL 2.5 ATR, capped at 20% NAV and cash.
-    const equity = session.cash + session.shares * price;
+    // PRO_RISK 1% / EDGE_TRAIL 2.5 ATR, capped at 20% NAV and cash. Futures size in whole contracts on margin.
+    const spec = specOf(session);
+    const equity = A.markEquity(session.cash, session.shares, session.entryPrice, price, spec);
     const atr = atr14(session.bars.slice(0, session.cursor));
     const slip = (Number(slipBps) || 0) / 10000;
     const fee = session.params.fee_bps / 10000;
     const pEst = price * (1 + slip);
     const riskCash = equity * 0.01;
     const stopDist = atr && atr > 0 ? 2.5 * atr : null;
-    const byRisk = stopDist ? riskCash / stopDist : 0;
-    const byConc = (0.2 * equity) / pEst;
-    const byCash = session.cash / (pEst * (1 + fee));
+    const byRisk = stopDist ? riskCash / (stopDist * spec.multiplier) : 0;
+    const byConc = (0.2 * equity) / (pEst * spec.multiplier * (spec.contract ? spec.marginPct : 1));
+    const byCash = A.affordableQty(session.cash, pEst, spec, session.params.fee_bps);
     const raw = byRisk > 0 ? Math.min(byRisk, byConc, byCash) : Math.min(byConc, byCash);
+    if (spec.contract) return Math.max(0, Math.floor(raw + 1e-9));
     return Math.max(0, raw);
   }
 
@@ -454,36 +485,46 @@
     const fee = session.params.fee_bps / 10000;
     const slip = (Number(slipBps) || 0) / 10000;
     // Prefer next-open fill: when exactPrice omitted, use bar.open ± slip (not last close).
-    const price = exactPrice > 0 ? exactPrice : side === "buy" ? bar.open * (1 + slip) : bar.open * (1 - slip);
+    const spec = specOf(session);
+    const stepped = (value) => (spec.contract ? A.roundTick(value, spec, side === "buy" ? "up" : "down") : value);
+    const price = stepped(exactPrice > 0 ? exactPrice : side === "buy" ? bar.open * (1 + slip) : bar.open * (1 - slip));
     if (side === "buy" && session.shares <= 0) {
       const shares = sizeShares(session, price, slipBps);
-      const notional = shares * price;
-      const cost = notional * (1 + fee);
-      session.cash -= cost;
+      if (spec.contract && !(shares >= 1)) {
+        const margin = A.marginRequired(price, 1, spec) + spec.feePerContract;
+        throw new Error(spec.symbol + " is too large for this account: one contract needs about $" + Math.round(margin).toLocaleString() + " margin and the 1% risk and 20% margin caps leave no room (cash $" + Math.round(session.cash).toLocaleString() + "). Try a micro contract.");
+      }
+      const notional = shares * price * spec.multiplier;
+      const fees = A.feeFor(shares, price, spec, session.params.fee_bps);
+      const cost = spec.contract ? notional : notional + fees;
+      session.cash -= spec.contract ? fees : cost;
       session.shares = shares;
       session.cost = cost;
+      session.accounting = spec.accounting;
       session.entryPrice = price;
       session.entryDate = bar.date;
       session.lastAction = "buy";
       session.lastFill = { side, quote: bar.close, price, slip_bps: Number(slipBps) || 0, fee_bps: session.params.fee_bps, at: Math.floor(Date.now() / 1000) };
       logFill(session, "buy", shares, price, bar, 0, reason);
     } else if (side === "sell" && session.shares > 0) {
-      const notional = session.shares * price;
-      const proceeds = notional * (1 - fee);
+      const gross = session.shares * price * spec.multiplier;
+      const fees = A.feeFor(session.shares, price, spec, session.params.fee_bps);
+      const realized = spec.contract ? session.shares * spec.multiplier * (price - session.entryPrice) - fees : gross - fees - session.cost;
       session.trades.push({
         entry_date: session.entryDate,
         exit_date: bar.date,
         entry_price: session.entryPrice,
         exit_price: price,
         shares: session.shares,
-        pnl: proceeds - session.cost,
+        pnl: realized,
         reason: "trade",
       });
-      session.cash += proceeds;
+      session.cash += spec.contract ? realized : gross - fees;
       session.shares = 0;
       session.entryPrice = null;
       session.entryDate = null;
       session.cost = 0;
+      session.accounting = undefined;
       session.lastAction = "sell";
       session.lastFill = { side, quote: bar.close, price, slip_bps: Number(slipBps) || 0, fee_bps: session.params.fee_bps, at: Math.floor(Date.now() / 1000) };
       const closed = session.trades[session.trades.length - 1];

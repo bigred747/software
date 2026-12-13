@@ -366,7 +366,20 @@ function staleQuoteThresholdMs() {
   return Math.max(15000, Number.isFinite(wait) && wait > 0 ? wait : 14000);
 }
 
+/** The desk's per-product verdict (limit and session aware), or null when the desk has not sent one. */
+function serverQuoteVerdict() {
+  const paper = state.paper;
+  const status = paper && paper.quote_status;
+  if (!status || !window.PaperAccounting) return null;
+  if (state.market && state.market.symbol && paper.symbol && state.market.symbol !== paper.symbol) return null;
+  const asOf = state.market && Number(state.market.as_of) > 0 ? Number(state.market.as_of) : status.as_of;
+  const verdict = PaperAccounting.quoteVerdict(status, asOf, Date.now());
+  return verdict.state === "unknown" ? null : verdict;
+}
+
 function quoteIsStale() {
+  const server = serverQuoteVerdict();
+  if (server) return server.state === "stale";
   const asOf = state.market && Number(state.market.as_of);
   if (window.PaperBooster && typeof PaperBooster.quoteIsStale === "function") {
     return PaperBooster.quoteIsStale(asOf, state.booster && state.booster.quoteWait);
@@ -2644,6 +2657,7 @@ function render(paper) {
   paintChartRead(paper);
   renderQuote(paper);
   paintPositionChip(paper);
+  paintBookChips(paper);
   paintTicketPreview();
   syncDeskInternals();
   syncDeskStatus();
@@ -3782,6 +3796,7 @@ function quoteAgeText(asOf) {
 
 /** Lightweight 1s tick: age text + .stale only. Never redraws mood clock or deltas. */
 function paintQuoteAge() {
+  if (state.paper) paintBookChips(state.paper);
   const quote = $("quote");
   const asofNode = $("quote-asof");
   if (!quote || !asofNode) return;
@@ -3821,6 +3836,27 @@ function paintChartRead(paper) {
   node.textContent = price ? paper.symbol + " · " + price + call + " · scrub or tap a candle" : "Click a ticker or a candle.";
 }
 
+let bookChipSignature = "";
+
+/** One strip for session, quote age, instrument rules, drawdown, legacy tag, book drift and broker check. */
+function paintBookChips(paper) {
+  const host = $("book-chips");
+  if (!host || !window.PaperAccounting) return;
+  const chips = PaperAccounting.chips(paper, Date.now());
+  const signature = JSON.stringify(chips);
+  if (signature === bookChipSignature) return;
+  bookChipSignature = signature;
+  host.textContent = "";
+  chips.forEach((chip) => {
+    const node = document.createElement("span");
+    node.className = "book-chip " + chip.tone;
+    node.dataset.chip = chip.id;
+    node.textContent = chip.text;
+    if (chip.title) node.title = chip.title;
+    host.appendChild(node);
+  });
+}
+
 function paintPositionChip(paper) {
   const chip = $("position-chip");
   if (!chip) return;
@@ -3832,13 +3868,14 @@ function paintPositionChip(paper) {
   const last = state.market && state.market.symbol === paper.symbol && state.market.price != null
     ? Number(state.market.price)
     : Number(paper.last_close);
-  const pnl = Number.isFinite(last) ? paper.shares * (last - paper.entry_price) : null;
+  const spec = PaperAccounting.fromPayload(paper);
+  const pnl = Number.isFinite(last) ? PaperAccounting.unrealized(paper.shares, paper.entry_price, last, spec) : null;
   const pct = Number.isFinite(last) && paper.entry_price ? ((last - paper.entry_price) / paper.entry_price) * 100 : null;
   chip.hidden = false;
   chip.className = "position-chip" + (pnl > 0 ? " up" : pnl < 0 ? " down" : "");
   const pnlText = pnl == null ? "—" : moneyText(pnl);
   const pctText = pct == null ? "" : " · " + (pct >= 0 ? "+" : "") + pct.toFixed(2) + "%";
-  chip.textContent = Number(paper.shares).toLocaleString(undefined, { maximumFractionDigits: 4 }) + " @ " + formatPrice(paper.entry_price) + " · " + pnlText + pctText;
+  chip.textContent = Number(paper.shares).toLocaleString(undefined, { maximumFractionDigits: 4 }) + (spec.contract ? " ct" : "") + " @ " + formatPrice(paper.entry_price) + " · " + pnlText + pctText;
 }
 
 function paintTicketPreview() {
@@ -3859,8 +3896,30 @@ function paintTicketPreview() {
     node.textContent = "Waiting on a market quote for the ticket preview.";
     return;
   }
-  const fee = (Number(paper.params && paper.params.fee_bps) || FEE_BPS) / 10000;
+  const feeBps = Number(paper.params && paper.params.fee_bps) || FEE_BPS;
+  const fee = feeBps / 10000;
   const slip = SLIP_BPS / 10000;
+  const spec = PaperAccounting.fromPayload(paper);
+  if (spec.contract) {
+    if (side === "buy") {
+      const cash = Number(paper.cash) || 0;
+      const qty = PaperAccounting.affordableQty(cash, ref, spec, feeBps);
+      const margin = PaperAccounting.marginRequired(ref, 1, spec);
+      node.textContent = qty >= 1
+        ? "Buy preview · up to " + qty + " contract" + (qty === 1 ? "" : "s") + " of " + spec.symbol + " (×" + spec.multiplier + ", about " + moneyText(margin) + " margin each) near " + formatPrice(ref) + ". Whole contracts only. Nothing goes to a broker."
+        : "Buy preview · one " + spec.symbol + " contract needs about " + moneyText(margin) + " margin and cash is " + moneyText(cash) + ". A micro contract may fit.";
+      return;
+    }
+    const held = Number(paper.shares) || 0;
+    if (!(held > 0)) {
+      node.textContent = "Sell preview · flat. Open a paper long first.";
+      return;
+    }
+    const exit = PaperAccounting.roundTick(ref * (1 - slip), spec, "down");
+    const open = PaperAccounting.unrealized(held, Number(paper.entry_price) || 0, exit, spec) - PaperAccounting.feeFor(held, exit, spec, feeBps);
+    node.textContent = "Sell preview · " + held + " contract" + (held === 1 ? "" : "s") + " near " + formatPrice(exit) + " · open P/L after fees " + moneyText(open) + ". Nothing goes to a broker.";
+    return;
+  }
   if (side === "buy") {
     const cash = Number(paper.cash) || 0;
     const pay = ref * (1 + slip + fee);
@@ -4347,6 +4406,7 @@ function renderQuote(paper) {
   paintQuoteAge();
   if (paper.symbol && tone && tone.score != null) state.moods[paper.symbol] = tone;
   paintPositionChip(paper);
+  paintBookChips(paper);
   paintTicketPreview();
 }
 
@@ -4837,10 +4897,11 @@ function phoneBook() {
     out.markets += 1;
     const last = session && session.bars && session.bars.length ? session.bars[session.bars.length - 1].close : snap.last;
     const start = Number(snap.params && snap.params.cash) || 0;
-    const equity = session ? PaperEngine.view(session).equity : snap.cash + (snap.shares > 0 && last ? snap.shares * last : 0);
+    const bookSpec = PaperAccounting.bookSpec(symbol, session && session.row && session.row.category, snap.accounting);
+    const equity = session ? PaperEngine.view(session).equity : PaperAccounting.markEquity(snap.cash, snap.shares, snap.entryPrice, last, bookSpec);
     out.total_pnl += equity - start;
     if (snap.shares > 0) {
-      out.positions.push({ symbol, shares: snap.shares, entry: snap.entryPrice, last, pnl: last && snap.entryPrice ? snap.shares * (last - snap.entryPrice) : null, current: !!session, opened: snap.entryDate, source: "fill" });
+      out.positions.push({ symbol, shares: snap.shares, entry: snap.entryPrice, last, pnl: last && snap.entryPrice ? PaperAccounting.unrealized(snap.shares, snap.entryPrice, last, bookSpec) : null, current: !!session, opened: snap.entryDate, source: "fill" });
     }
     working.forEach((ticket) => out.working.push({ ...ticket, symbol: ticket.symbol || symbol }));
     (snap.fills || []).forEach((item) => out.fills.push(item));

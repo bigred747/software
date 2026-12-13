@@ -70,7 +70,7 @@ def stamp(version: str) -> None:
     )
     replace_file(
         ROOT / "web" / "index.html",
-        r'(src="(?:live|engine|study|frames|booster|fibs|f401k|options_desk|app)\.js)\?v=[^"]*"',
+        r'(src="(?:live|accounting|engine|study|frames|booster|fibs|f401k|options_desk|app)\.js)\?v=[^"]*"',
         rf'\1?v={tag}"',
     )
     replace_file(ROOT / "paper_trader" / "install.py", r'KEEP_VERSION = "[^"]*"', f'KEEP_VERSION = "{version}"')
@@ -157,6 +157,8 @@ def build_zips(version: str) -> None:
     slim_zip = ROOT / f"Paper-Trader-{version}-slim.zip"
     update = [
         "web/frames.js",
+        "web/accounting.js",
+        "web/engine.js",
         "web/app.js",
         "web/fibs.js",
         "web/f401k.js",

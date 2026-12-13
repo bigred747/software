@@ -2249,6 +2249,22 @@ tr.picked td:first-child{box-shadow:inset 3px 0 0 #6ea8ff;font-weight:700}
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
+.book-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
+.book-chips:empty { display: none; }
+.book-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #121920;
+  color: var(--slow);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.book-chip.ok { border-color: #1d4d3a; color: var(--up); }
+.book-chip.warn { border-color: #6b5a1f; color: #e3c15a; }
+.book-chip.bad { border-color: #5a3038; color: var(--down); }
 .position-chip.up { border-color: #1d4d3a; color: var(--up); }
 .position-chip.down { border-color: #5a3038; color: var(--down); }
 .position-chip[hidden] { display: none; }
