@@ -238,8 +238,8 @@ def build_zips(version: str) -> None:
             if not one_click.is_file():
                 one_click = ROOT / one_click_name
             if one_click.is_file():
+                # Zip root only here — paper-trader/ copy already written from update[].
                 zout.write(one_click, one_click_name)
-                zout.write(one_click, "paper-trader/" + one_click_name)
             note = ROOT / f"Paper-Trader-{version}-slim.txt"
             if note.exists():
                 zout.write(note, "paper-trader/" + note.name)
