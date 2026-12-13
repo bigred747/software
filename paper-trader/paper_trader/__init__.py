@@ -1,3 +1,3 @@
 """Local paper trading desk. Market quotes. No broker orders."""
 
-__version__ = "1.12.17"
+__version__ = "1.12.18"

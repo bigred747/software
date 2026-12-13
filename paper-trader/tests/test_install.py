@@ -249,7 +249,7 @@ class InstallTests(unittest.TestCase):
             def fake_killer(pid: int) -> None:
                 closed.append(pid)
 
-            with patch("paper_trader.learn.stop_learner", side_effect=lambda state, killer=None: 4242):
+            with patch("paper_trader.learn.stop_learner", side_effect=lambda state, killer=None, wait=0.0: 4242):
                 with patch("paper_trader.install._resume_learner"):
                     report = erase_other_installs(home, keep=keep, killer=fake_killer)
             self.assertEqual(Path(str(report["keep"])), keep.resolve())
@@ -287,7 +287,7 @@ class InstallTests(unittest.TestCase):
             make_install(second, "1.12.0")
             make_install(older, "1.10.40")
             (home / "Desktop").mkdir(exist_ok=True)
-            with patch("paper_trader.learn.stop_learner", side_effect=lambda state, killer=None: None):
+            with patch("paper_trader.learn.stop_learner", side_effect=lambda state, killer=None, wait=0.0: None):
                 with patch("paper_trader.install._resume_learner"):
                     report = erase_other_installs(home, keep=newest)
             self.assertTrue(is_install(newest))

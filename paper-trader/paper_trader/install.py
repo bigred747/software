@@ -1083,7 +1083,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.17"
+KEEP_VERSION = "1.12.18"
 
 
 def read_install_version(folder: Path) -> str:
@@ -1120,7 +1120,7 @@ def erase_other_installs(
     import subprocess
     import time
 
-    from paper_trader.learn import end_learner_pid, stop_learner
+    from paper_trader.learn import ask_learners_to_close, end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid
     home = Path(home)
@@ -1161,11 +1161,44 @@ def erase_other_installs(
                     continue
         except Exception:
             try:
-                pid = stop_learner(folder / "learn_state.json", killer=end_pid)
+                pid = stop_learner(folder / "learn_state.json", killer=end_pid, wait=0.0)
             except Exception:
                 pid = None
             if pid:
                 closed.append(pid)
+        # Bot score + monthly ML locks under this tree.
+        try:
+            for lock in folder.rglob("learn.lock"):
+                pid = stop_learner(lock.with_name("learn_state.json"), killer=end_pid, wait=0.0)
+                if pid:
+                    closed.append(pid)
+        except OSError:
+            pass
+        try:
+            for lock in folder.rglob("ml_monthly.lock"):
+                try:
+                    raw = lock.read_text(encoding="utf-8", errors="ignore").strip().splitlines()[0]
+                    pid = int(raw)
+                except (OSError, IndexError, ValueError):
+                    continue
+                if pid > 0:
+                    end_pid(pid)
+                    closed.append(pid)
+                    try:
+                        lock.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    # Stop EVERY install's Bot score / desk first — including keep (resume later).
+    # "File in use" on erase is almost always a leftover learn process in PaperTrader-setup-*.
+    print("stopping:all learners + desks")
+    for pid in ask_learners_to_close(home, source=preferred, killer=end_pid):
+        closed.append(int(pid))
+    for folder in find_installs(home):
+        _stop_folder_bots(folder)
+    time.sleep(0.75)
 
     def _windows_rmdir(path: Path) -> bool:
         if os.name != "nt":

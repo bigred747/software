@@ -24,6 +24,8 @@ echo    - every older bot install
 echo  Keeps: Documents\Paper Trader + newest 2nd bot
 echo  Never deletes: zip downloads, .env, Schwab tokens
 echo.
+echo  NOTE: Bot score learning + monthly ML hold files open.
+echo  This erase STOPS those processes first, then deletes.
 echo  CLOSE Edge tabs on 127.0.0.1 before YES.
 echo.
 

@@ -1191,11 +1191,12 @@ def end_learner_pid(pid: int) -> None:
         return
 
 
-def stop_learner(state_path: Path, killer=None) -> int | None:
+def stop_learner(state_path: Path, killer=None, *, wait: float = 8.0) -> int | None:
     """Ask the scorer recorded in this folder to close itself. It never ends another program.
 
     A request file is left next to the lock. The scorer checks for it every second and
     exits on its own. A killer is only used when a caller passes one in.
+    wait=0 + killer → force-end immediately (erase / FORCE-UPGRADE path).
     """
     lock_path = state_path.with_name("learn.lock")
     pid = lock_holder(lock_path)
@@ -1205,8 +1206,14 @@ def stop_learner(state_path: Path, killer=None) -> int | None:
     try:
         flag.write_text("close\n", encoding="utf-8")
     except OSError:
+        if killer is not None:
+            killer(pid)
         return pid
-    deadline = time.monotonic() + 8
+    if wait <= 0 and killer is not None:
+        killer(pid)
+        flag.unlink(missing_ok=True)
+        return pid
+    deadline = time.monotonic() + max(0.0, float(wait))
     while time.monotonic() < deadline:
         if lock_holder(lock_path) != pid:
             flag.unlink(missing_ok=True)
@@ -1219,21 +1226,46 @@ def stop_learner(state_path: Path, killer=None) -> int | None:
 
 
 def ask_learners_to_close(home: Path, source: Path | None = None, killer=None) -> list[int]:
-    from paper_trader.install import desk_folders
+    from paper_trader.install import desk_folders, find_installs, search_roots
 
     folders = list(desk_folders(home))
+    try:
+        folders.extend(find_installs(home))
+    except Exception:
+        pass
     if source is not None:
         folders.append(source)
     stopped: list[int] = []
     seen: set[Path] = set()
     for folder in folders:
-        resolved = folder.resolve()
+        try:
+            resolved = folder.resolve()
+        except OSError:
+            continue
         if resolved in seen:
             continue
         seen.add(resolved)
-        pid = stop_learner(resolved / "learn_state.json", killer=killer)
+        pid = stop_learner(resolved / "learn_state.json", killer=killer, wait=0.5 if killer else 8.0)
         if pid:
             stopped.append(pid)
+    # Any leftover learn.lock under Documents/Downloads setup trees.
+    for root in search_roots(home):
+        try:
+            locks = root.rglob("learn.lock")
+        except OSError:
+            continue
+        for lock in locks:
+            try:
+                parent = lock.parent
+                resolved = parent.resolve()
+            except OSError:
+                continue
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            pid = stop_learner(parent / "learn_state.json", killer=killer, wait=0.0 if killer else 2.0)
+            if pid:
+                stopped.append(pid)
     return stopped
 
 
