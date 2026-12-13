@@ -20,6 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from paper_trader.atomic import atomic_write_text
 from paper_trader.indicators import squeeze, squeeze_alert
 from paper_trader.model import Bar
 from paper_trader.stats import deflated_hit_rate
@@ -1889,7 +1890,4 @@ def _empty_book() -> dict:
 
 
 def _store(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_write_text(path, json.dumps(payload, indent=2) + "\n")

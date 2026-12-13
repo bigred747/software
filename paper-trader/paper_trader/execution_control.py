@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from paper_trader.atomic import atomic_write_text
 from paper_trader.clock import utc_iso
 from paper_trader.session_auth import env_secret
 
@@ -108,11 +109,8 @@ class ExecutionControl:
     def _save(self) -> None:
         if not self.path:
             return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"authority": self.state.authority, "saved_at": utc_iso()}
-        temporary = self.path.with_suffix(self.path.suffix + ".tmp")
-        temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        temporary.replace(self.path)
+        atomic_write_text(self.path, json.dumps(payload, indent=2) + "\n")
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:

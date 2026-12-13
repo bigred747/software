@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
+from paper_trader.atomic import replace_file, temp_name
 from paper_trader.clock import utc_iso
 
 EVENT_TYPES = frozenset(
@@ -167,13 +168,13 @@ class EventLog:
             )
             event.entry_hash = hash_event(event)
             line = json.dumps(event.to_dict(), separators=(",", ":"), sort_keys=True) + "\n"
-            temporary = self.path.with_suffix(self.path.suffix + ".tmp")
+            temporary = temp_name(self.path)
             prior = self.path.read_bytes() if self.path.exists() else b""
             temporary.write_bytes(prior + line.encode("utf-8"))
             with temporary.open("ab") as handle:
                 handle.flush()
                 os.fsync(handle.fileno())
-            temporary.replace(self.path)
+            replace_file(temporary, self.path)
             self._tip = event.entry_hash
             return event
 

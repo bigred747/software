@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from paper_trader.atomic import atomic_write_text
 from paper_trader.backtest import present, run_backtest, signal_name
 from paper_trader.indicators import rsi, sma, squeeze
 from paper_trader.learn import closed_bars, fit
@@ -205,10 +206,7 @@ def journal_to_dict(journal: Journal) -> dict:
 
 
 def write_json(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_write_text(path, json.dumps(payload, indent=2) + "\n")
 
 
 def load_journal(path: Path) -> Journal:

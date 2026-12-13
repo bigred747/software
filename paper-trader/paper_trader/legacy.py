@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from paper_trader.atomic import atomic_write_text
 from paper_trader.instruments import spec_for
 
 log = logging.getLogger("paper_trader.legacy")
@@ -65,8 +66,6 @@ def archive_legacy(directory: Path, journals: dict[str, Any]) -> dict[str, Any]:
         }
         changed = True
     if changed:
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(document, indent=2, sort_keys=True), encoding="utf-8")
-        tmp.replace(path)
+        atomic_write_text(path, json.dumps(document, indent=2, sort_keys=True))
         log.info("legacy futures entries archived", extra={"symbols": sorted(document["symbols"])})
     return document
