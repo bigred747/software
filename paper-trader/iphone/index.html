@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.3">
+  <meta name="paper-build" content="2.0.4">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2605,7 +2605,7 @@ tbody tr:hover { background: rgba(110, 168, 255, 0.05); }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.3</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.4</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -15476,7 +15476,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.3";
+const VERSION = "2.0.4";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -21008,10 +21008,16 @@ function orderPlan(side, symbol, source, extra) {
   };
 }
 
+async function sendPrefs(body) {
+  const response = await fetch("/api/prefs", { method: "POST", headers: sessionHeaders(), body: JSON.stringify(body) });
+  if (!response.ok) throw new Error("prefs not saved");
+}
+
 async function readExecution() {
   if (state.offline) return null;
   try {
-    return await getJSON("/api/system/execution");
+    const options = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(4000) } : undefined;
+    return await getJSON("/api/system/execution", options);
   } catch (error) {
     return null;
   }
@@ -21043,7 +21049,7 @@ async function askFirst(side, symbol, source, extra) {
     try {
       const phrase = (control.phrases && control.phrases.unlock_paper) || "UNLOCK PAPER DESK";
       await postJSON("/api/system/unlock", { phrase });
-      await refreshGreenSignals();
+      refreshGreenSignals();
       deskLine("Paper desk unlocked (PAPER_ACTIVE).");
     } catch (error) {
       $("status").textContent = "Could not unlock the paper desk: " + String((error && error.message) || error) + ". Nothing was traded.";
@@ -30641,7 +30647,7 @@ bindVolumeWaveSettings();
 paintChartToolBoxes([]);
 
 boot().then(() => {
-  if (!state.offline && globalThis.PaperPrefs) globalThis.PaperPrefs.attach((body) => post("/api/prefs", body));
+  if (!state.offline && globalThis.PaperPrefs) globalThis.PaperPrefs.attach(sendPrefs);
   hardLockPaperLive();
   document.body.classList.add("ready");
   paintChartToolBoxes(state.market && state.market.history);
