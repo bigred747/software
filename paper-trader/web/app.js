@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.15";
+const VERSION = "1.12.16";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -2416,6 +2416,7 @@ function openSchwabAuthorize(url, popup) {
         /* Fall through. */
       }
     }
+    // Cross-origin after navigate = success. Still about:blank = stuck.
     if (!schwabPopupStillBlank(popup)) {
       return { win: popup, blocked: false };
     }
@@ -2431,15 +2432,15 @@ function openSchwabAuthorize(url, popup) {
   } catch (error) {
     win = null;
   }
-  if (!win || schwabPopupStillBlank(win)) {
+  if (!win) {
     try {
       win = window.open(url, "_blank");
     } catch (error) {
       win = null;
     }
   }
-  const blocked = !win || schwabPopupStillBlank(win);
-  return { win: win, blocked: blocked };
+  // Do not treat a brand-new window as blank — navigation is still starting.
+  return { win: win, blocked: !win };
 }
 
 function closeSchwabModal() {

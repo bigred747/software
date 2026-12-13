@@ -398,7 +398,7 @@ class ServerTests(unittest.TestCase):
     def test_breaker_trips_itself_on_a_five_percent_daily_paper_drop(self) -> None:
         from datetime import date, timedelta
 
-        from paper_trader.learn import desk_day
+        from paper_trader.clock import session_day
         from paper_trader.model import Bar
         from paper_trader.server import Desk, load_breaker, save_breaker
 
@@ -414,7 +414,8 @@ class ServerTests(unittest.TestCase):
                 self.assertGreater(bought["shares"], 0)
                 self.assertFalse(bought["breaker"]["tripped"])
                 data = load_breaker(desk.breaker_path)
-                self.assertEqual(data["start_day"], desk_day())
+                # Breaker day follows the market session calendar, not Denver desk_day.
+                self.assertEqual(data["start_day"], session_day(desk.journal.symbol))
                 save_breaker(desk.breaker_path, {**data, "start_equity": bought["equity"] / 0.94})
                 tripped = desk.step(1)
                 self.assertEqual(tripped["shares"], 0)

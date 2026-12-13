@@ -14,7 +14,7 @@ if not errorlevel 1 (
 )
 echo.
 echo  ============================================================
-echo   ERASE OLD BOTS — keep only the 2 most recent
+echo   ERASE OLD BOTS - keep only the 2 most recent
 echo  ============================================================
 echo  Deletes:
 echo    - PaperTrader-setup-* folders

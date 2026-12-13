@@ -216,12 +216,17 @@ def build_zips(version: str) -> None:
         skip = {("paper-trader/" + rel).replace("\\", "/") for rel in update}
         skip |= main_strip
         skip.add(one_click_name)
+        runtime_dir = ROOT / "runtime"
+        inject_runtime = (not slim) and (runtime_dir / "python.exe").is_file()
         with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zout:
             for info in zin.infolist():
                 name = info.filename.replace("\\", "/")
                 if name in skip or name.rstrip("/") in skip:
                     continue
                 if slim and name.startswith("paper-trader/runtime/"):
+                    continue
+                # Prefer on-disk runtime when present so a thin base zip cannot drop python.exe.
+                if inject_runtime and name.startswith("paper-trader/runtime/"):
                     continue
                 # Drop prior slim notes / versioned slim zips from the archive payload itself.
                 if name.startswith("paper-trader/Paper-Trader-") and name.endswith((".zip", ".txt")):
@@ -233,6 +238,12 @@ def build_zips(version: str) -> None:
                 path = ROOT / rel
                 if path.exists():
                     zout.write(path, "paper-trader/" + rel)
+            if inject_runtime:
+                for path in runtime_dir.rglob("*"):
+                    if not path.is_file():
+                        continue
+                    rel = path.relative_to(runtime_dir).as_posix()
+                    zout.write(path, "paper-trader/runtime/" + rel)
             # Zip root: double-click this first (also lives next to Paper-Trader.zip on GitHub).
             one_click = REPO / one_click_name
             if not one_click.is_file():
@@ -344,7 +355,9 @@ def verify(version: str) -> None:
         text = path.read_text(encoding="utf-8")
         if needle not in text:
             raise RuntimeError(f"Missing {needle!r} in {path}")
-    with zipfile.ZipFile(REPO / "Paper-Trader.zip") as zin:
+    full_zip = REPO / "Paper-Trader.zip"
+    with zipfile.ZipFile(full_zip) as zin:
+        names = {name.replace("\\", "/") for name in zin.namelist()}
         ver = zin.read("paper-trader/VERSION").decode().strip()
         html = zin.read("paper-trader/web/index.html").decode()
         phone = zin.read("paper-trader/iphone/index.html").decode()
@@ -355,6 +368,10 @@ def verify(version: str) -> None:
         raise RuntimeError("zip __init__ version mismatch")
     if f'content="{version}"' not in html or f'content="{version}"' not in phone:
         raise RuntimeError("zip html/phone seal mismatch")
+    if "paper-trader/runtime/python.exe" not in names:
+        raise RuntimeError("Paper-Trader.zip is missing runtime/python.exe — ONE-CLICK will fail on Windows")
+    if full_zip.stat().st_size < 8_000_000:
+        raise RuntimeError(f"Paper-Trader.zip too small ({full_zip.stat().st_size}) — runtime not packed")
     print("verify ok", version)
 
 
