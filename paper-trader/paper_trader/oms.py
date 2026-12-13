@@ -11,20 +11,42 @@ Live broker submission is never performed here — paper MatchingSimulator only.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from paper_trader.accounting import Ledger, affordable_qty, apply_fill
 from paper_trader.clock import next_session_day, session_day, utc_iso
 from paper_trader.event_log import EventLog
-from paper_trader.matching import MatchResult, apply_partial, match_bar_path, match_on_print, slip_price
+from paper_trader.instruments import (
+    InstrumentError,
+    InstrumentSpec,
+    fee_for,
+    legacy_cash_spec,
+    margin_required,
+    round_price,
+    slipped_price,
+    spec_for,
+    validate_new_order_qty,
+)
+from paper_trader.matching import apply_partial, match_bar_path, match_on_print
 from paper_trader.model import Bar
 from paper_trader.risk_gate import RiskGate
 from paper_trader.sizing import size_shares
 
+log = logging.getLogger("paper_trader.oms")
+
 TERMINAL = frozenset({"FILLED", "REJECTED", "CANCELED"})
 OPENISH = frozenset({"PENDING_NEW", "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"})
+
+
+def _weighted_avg(prev_avg: float, prev_qty: float, price: float, qty: float) -> float:
+    total = prev_qty + qty
+    if total <= 0 or prev_avg <= 0 or prev_qty <= 0:
+        return price
+    return (prev_avg * prev_qty + price * qty) / total
 
 
 def new_client_order_id() -> str:
@@ -53,6 +75,7 @@ class Order:
     symbol: str = ""
     reason: str = ""
     source: str = ""
+    created_bar: str = ""
 
     def to_ticket(self) -> dict[str, Any]:
         return {
@@ -74,6 +97,7 @@ class Order:
             "triggered": self.triggered,
             "symbol": self.symbol,
             "source": self.source,
+            "created_bar": self.created_bar,
         }
 
     @classmethod
@@ -102,6 +126,7 @@ class Order:
             symbol=str(raw.get("symbol") or ""),
             reason=str(raw.get("reason") or ""),
             source=str(raw.get("source") or ""),
+            created_bar=str(raw.get("created_bar") or ""),
         )
 
 
@@ -112,6 +137,23 @@ class Position:
     cash: float = 0.0
     avg_price: float = 0.0
     cost: float = 0.0
+    accounting: str = "cash"
+
+    def ledger(self) -> Ledger:
+        return Ledger(self.cash, self.shares, self.avg_price, self.cost)
+
+    def load(self, ledger: Ledger) -> None:
+        self.cash, self.shares, self.avg_price, self.cost = ledger.cash, ledger.shares, ledger.avg_price, ledger.cost
+        if self.shares <= 0:
+            self.accounting = "cash"
+
+
+def spec_for_book(symbol: str, accounting: str, price: float | None = None) -> InstrumentSpec:
+    """Rules a position is accounted under. Pre-contract futures stay fractional, 1x, fully funded."""
+    spec = spec_for(symbol, price=price)
+    if accounting != "contract" and spec.is_contract:
+        return legacy_cash_spec(spec)
+    return spec
 
 
 @dataclass
@@ -133,11 +175,13 @@ class PaperOms:
         slip_bps: float = 5.0,
         fee_bps: float = 5.0,
         starting_cash: float = 10_000.0,
+        max_participation: float | None = None,
     ) -> None:
         self.log = EventLog(log_path)
         self.risk = risk or RiskGate()
         self.slip_bps = float(slip_bps)
         self.fee_bps = float(fee_bps)
+        self.max_participation = max_participation
         self.mode = "RECOVERING"
         self.orders: dict[str, Order] = {}
         self.seen_ids: set[str] = set()
@@ -151,11 +195,9 @@ class PaperOms:
         self.orders.clear()
         self.seen_ids.clear()
         self.fills.clear()
-        cash = self.position.cash
+        ledger = Ledger(self.position.cash)
         symbol = self.position.symbol
-        shares = 0.0
-        avg = 0.0
-        cost = 0.0
+        acct = "cash"
         for event in self.log.read_all():
             cid = event.client_order_id
             payload = event.payload
@@ -172,33 +214,29 @@ class PaperOms:
                 order = self.orders[cid]
                 fill_qty = float(payload.get("filled_qty") or payload.get("qty") or 0)
                 price = float(payload.get("price") or 0)
-                fee_rate = self.fee_bps / 10_000.0
-                if order.side == "buy" and fill_qty > 0:
-                    notional = fill_qty * price
-                    fee = notional * fee_rate
-                    cash -= notional + fee
-                    new_shares = shares + fill_qty
-                    cost = cost + notional + fee
-                    avg = (cost / new_shares) if new_shares else 0.0
-                    shares = new_shares
-                    symbol = str(payload.get("symbol") or order.symbol or symbol)
-                elif order.side == "sell" and fill_qty > 0 and shares > 0:
-                    notional = fill_qty * price
-                    fee = notional * fee_rate
-                    cash += notional - fee
-                    shares = max(0.0, shares - fill_qty)
-                    if shares <= 1e-12:
-                        shares = 0.0
-                        avg = 0.0
-                        cost = 0.0
+                if fill_qty > 0 and price > 0:
+                    fill_symbol = str(payload.get("symbol") or order.symbol or symbol)
+                    if order.side == "buy":
+                        acct = str(payload.get("accounting") or "cash")
+                        symbol = fill_symbol
+                    if order.side == "buy" or ledger.shares > 0:
+                        recorded = payload.get("fee")
+                        done = apply_fill(
+                            ledger,
+                            order.side,
+                            fill_qty,
+                            price,
+                            spec_for_book(fill_symbol, acct, price),
+                            self.fee_bps,
+                            fee=float(recorded) if recorded is not None else None,
+                        )
+                        ledger = done.ledger
+                prior = order.filled_qty
                 order.filled_qty = float(payload.get("cum_filled") or order.filled_qty + fill_qty)
                 order.remaining_qty = max(0.0, order.qty - order.filled_qty) if order.qty else 0.0
                 order.state = str(payload.get("state") or ("FILLED" if order.remaining_qty <= 1e-12 else "PARTIALLY_FILLED"))
                 order.reserved_qty = order.remaining_qty
-                if order.avg_price <= 0:
-                    order.avg_price = price
-                else:
-                    order.avg_price = (order.avg_price + price) / 2.0
+                order.avg_price = _weighted_avg(order.avg_price, prior, price, fill_qty)
                 note = dict(payload)
                 note["client_order_id"] = cid
                 self.fills.append(note)
@@ -206,11 +244,14 @@ class PaperOms:
                 self.orders[cid].state = "CANCELED"
                 self.orders[cid].reserved_qty = 0.0
             elif event.type == "POSITION_SNAP":
-                cash = float(payload.get("cash") or cash)
-                shares = float(payload.get("shares") or shares)
-                avg = float(payload.get("avg_price") or avg)
-                cost = float(payload.get("cost") or cost)
+                ledger = Ledger(
+                    float(payload.get("cash", ledger.cash)),
+                    float(payload.get("shares", ledger.shares)),
+                    float(payload.get("avg_price", ledger.avg_price)),
+                    float(payload.get("cost", ledger.cost)),
+                )
                 symbol = str(payload.get("symbol") or symbol)
+                acct = str(payload.get("accounting") or "cash")
             elif event.type == "RECONCILE":
                 # Explicit reconcile payload may restore open orders list.
                 for raw in payload.get("orders") or []:
@@ -218,7 +259,14 @@ class PaperOms:
                         order = Order.from_dict(raw)
                         self.orders[order.client_order_id] = order
                         self.seen_ids.add(order.client_order_id)
-        self.position = Position(symbol=symbol, shares=shares, cash=cash, avg_price=avg, cost=cost)
+        self.position = Position(
+            symbol=symbol,
+            shares=ledger.shares,
+            cash=ledger.cash,
+            avg_price=ledger.avg_price,
+            cost=ledger.cost,
+            accounting=acct if ledger.shares > 0 else "cash",
+        )
         self.mode = "READY"
         self.log.append("MODE", {"mode": "READY"})
         self.log.append(
@@ -231,6 +279,7 @@ class PaperOms:
                     "cash": self.position.cash,
                     "avg_price": self.position.avg_price,
                     "cost": self.position.cost,
+                    "accounting": self.position.accounting,
                 },
             },
         )
@@ -273,7 +322,12 @@ class PaperOms:
         last = bars[-1].close if bars else 0.0
         day = session_day(symbol)
 
-        # Size if qty missing.
+        held = self.position.shares > 0 and (not self.position.symbol or self.position.symbol == symbol)
+        if held:
+            spec = spec_for_book(symbol, self.position.accounting, last or None)
+        else:
+            spec = spec_for(symbol, price=last or None)
+
         qty = float(raw.get("qty") or 0)
         if qty <= 0 and side == "buy":
             sized = size_shares(
@@ -283,16 +337,44 @@ class PaperOms:
                 fee_bps=self.fee_bps,
                 slip_bps=self.slip_bps,
                 cash=self.position.cash,
+                spec=spec,
             )
             qty = float(sized["qty"] or 0)
         elif qty <= 0 and side == "sell":
             qty = float(self.position.shares)
 
+        if side == "buy":
+            try:
+                qty = validate_new_order_qty(qty, spec)
+            except InstrumentError as exc:
+                return self._reject(client_order_id, side, qty, [str(exc)], "invalid_quantity")
+            if spec.is_contract and last > 0:
+                need = margin_required(last, qty, spec) + fee_for(qty, last, spec, self.fee_bps)
+                if need > self.position.cash + 1e-9:
+                    return self._reject(
+                        client_order_id,
+                        side,
+                        qty,
+                        [f"{symbol} needs ${need:,.0f} margin for {qty:g} contract(s); cash is ${self.position.cash:,.0f}. A micro contract may fit."],
+                        "insufficient_margin",
+                    )
+        limit_px = float(raw.get("limit") or 0)
+        stop_px = float(raw.get("stop") or 0)
+        if limit_px > 0:
+            limit_px = round_price(limit_px, spec)
+        if stop_px > 0:
+            stop_px = round_price(stop_px, spec)
+
+        if side == "buy":
+            exposure = margin_required(last, qty, spec)
+        else:
+            exposure = margin_required(last, self.position.shares, spec)
         decision = self.risk.veto(
             side=side,
             equity=equity,
-            position_value=(qty * last) if side == "buy" else (self.position.shares * last),
+            position_value=exposure,
             quote_age_ms=quote_age_ms,
+            max_quote_age_ms=spec.max_quote_age_s * 1000.0,
             spread_bps=spread_bps,
             slip_bps=self.slip_bps,
             bars=bars,
@@ -324,8 +406,8 @@ class PaperOms:
             qty=qty,
             state="PENDING_NEW",
             tif=str(raw.get("tif") or "DAY").upper(),
-            limit=float(raw.get("limit") or 0),
-            stop=float(raw.get("stop") or 0),
+            limit=limit_px,
+            stop=stop_px,
             filled_qty=0.0,
             remaining_qty=qty,
             fill_policy=fill_policy,
@@ -335,6 +417,7 @@ class PaperOms:
             reserved_qty=qty,
             symbol=symbol,
             source=str(raw.get("source") or ""),
+            created_bar=bars[-1].date if bars else "",
         )
         self.seen_ids.add(client_order_id)
         self.orders[client_order_id] = order
@@ -345,6 +428,15 @@ class PaperOms:
         # Immediate match only when an eligible bar is already present.
         filled = self._try_match(order, bars)
         return {"ok": True, "order": order.to_ticket(), "filled": filled, "client_order_id": client_order_id}
+
+    def _reject(self, client_order_id: str, side: str, qty: float, reasons: list[str], error: str) -> dict[str, Any]:
+        self.log.append(
+            "RISK_VETO",
+            {"reasons": reasons, "side": side, "qty": qty, "error": error},
+            client_order_id=client_order_id,
+        )
+        log.info("order rejected", extra={"order_id": client_order_id, "error": error, "reasons": reasons})
+        return {"ok": False, "error": error, "reasons": reasons, "client_order_id": client_order_id}
 
     def cancel(self, client_order_id: str) -> dict[str, Any]:
         order = self.orders.get(client_order_id)
@@ -358,6 +450,39 @@ class PaperOms:
         order.reserved_qty = 0.0
         self.log.append("CANCEL_ACK", {"state": "CANCELED"}, client_order_id=client_order_id)
         return {"ok": True, "order": order.to_ticket()}
+
+    def cancel_all_working(self) -> list[str]:
+        canceled = [order.client_order_id for order in self.working_orders()]
+        for client_order_id in canceled:
+            self.cancel(client_order_id)
+        return canceled
+
+    def force_exit(self, *, price: float, bar: Bar, reason: str = "halt") -> dict[str, Any] | None:
+        """Flatten the paper position at ``price`` through the event log (Sell All). Paper only."""
+        if self.mode != "READY" or self.position.shares <= 0 or price <= 0:
+            return None
+        order = Order(
+            client_order_id=new_client_order_id(),
+            side="sell",
+            kind="market",
+            qty=self.position.shares,
+            state="OPEN",
+            remaining_qty=self.position.shares,
+            fill_policy="path",
+            day=session_day(self.position.symbol),
+            reserved_qty=self.position.shares,
+            symbol=self.position.symbol,
+            source=reason,
+            created_bar=bar.date,
+        )
+        self.seen_ids.add(order.client_order_id)
+        self.orders[order.client_order_id] = order
+        self.log.append("ORDER_NEW", order.to_ticket(), client_order_id=order.client_order_id)
+        self.log.append("ORDER_ACK", {"state": "OPEN"}, client_order_id=order.client_order_id)
+        note = self._apply_fill(order, order.qty, price, bar)
+        if isinstance(note, dict):
+            note["kind"] = "market"
+        return note
 
     def cancel_working_buys(self) -> list[str]:
         canceled: list[str] = []
@@ -398,13 +523,18 @@ class PaperOms:
         if bar is None:
             return None
         ticket = order.to_ticket()
-        # Limits: path-dependent OHLC. Stops: last/close print (exchange-style),
-        # so a wide bar range cannot invent a stop fill on the submission print.
+        spec = self._book_spec(order, bar.close)
         if order.kind in {"stop", "stop_limit"}:
-            market = slip_price(bar.close, order.side, self.slip_bps)
-            result = match_on_print(ticket, bar.close, market)
+            result = self._match_stop(order, ticket, bar, spec)
         else:
-            result = match_bar_path(ticket, bar, slip_bps=self.slip_bps, fill_policy=order.fill_policy)
+            result = match_bar_path(
+                ticket,
+                bar,
+                slip_bps=self.slip_bps,
+                fill_policy=order.fill_policy,
+                spec=spec,
+                max_participation=self.max_participation,
+            )
         if result.triggered and not order.triggered:
             order.triggered = True
             ticket["triggered"] = True
@@ -426,37 +556,58 @@ class PaperOms:
             note["kind"] = order.kind
         return note
 
+    def _book_spec(self, order: Order, price: float) -> InstrumentSpec:
+        symbol = order.symbol or self.position.symbol
+        if self.position.shares > 0:
+            return spec_for_book(symbol, self.position.accounting, price)
+        return spec_for(symbol, price=price)
+
+    def _match_stop(self, order: Order, ticket: dict[str, Any], bar: Bar, spec: InstrumentSpec) -> Any:
+        """Stops trigger on the print; a bar that opens through the stop fills at its open."""
+        buy = order.side == "buy"
+        stop = order.stop
+        later_bar = bool(order.created_bar) and bar.date > order.created_bar
+        if order.kind == "stop" and later_bar and stop > 0 and (bar.open >= stop if buy else bar.open <= stop):
+            gap = slipped_price(bar.open, order.side, spec, self.slip_bps)
+            return match_on_print(ticket, bar.open, gap)
+        market = slipped_price(bar.close, order.side, spec, self.slip_bps)
+        return match_on_print(ticket, bar.close, market)
+
     def _apply_fill(self, order: Order, qty: float, price: float, bar: Bar) -> dict[str, Any]:
-        fee_rate = self.fee_bps / 10_000.0
-        if order.side == "buy":
-            notional = qty * price
-            fee = notional * fee_rate
-            if self.position.cash < notional + fee:
-                # Partial to cash.
-                affordable = self.position.cash / (price * (1.0 + fee_rate))
-                qty = max(0.0, affordable)
-                if qty <= 0:
-                    order.state = "REJECTED"
-                    self.log.append("ORDER_REJECT", {"reason": "insufficient_cash"}, client_order_id=order.client_order_id)
-                    return {"ok": False, "reason": "insufficient_cash"}
-                notional = qty * price
-                fee = notional * fee_rate
-            self.position.cash -= notional + fee
-            new_shares = self.position.shares + qty
-            self.position.cost += notional + fee
-            self.position.avg_price = self.position.cost / new_shares if new_shares else 0.0
-            self.position.shares = new_shares
-            self.position.symbol = order.symbol or self.position.symbol
+        position = self.position
+        symbol = order.symbol or position.symbol
+        if order.side == "buy" and position.shares <= 0:
+            spec = spec_for(symbol, price=price)
+            accounting = spec.accounting
         else:
-            qty = min(qty, self.position.shares)
-            notional = qty * price
-            fee = notional * fee_rate
-            self.position.cash += notional - fee
-            self.position.shares = max(0.0, self.position.shares - qty)
-            if self.position.shares <= 1e-12:
-                self.position.shares = 0.0
-                self.position.avg_price = 0.0
-                self.position.cost = 0.0
+            accounting = position.accounting
+            spec = spec_for_book(symbol, accounting, price)
+        if order.side == "buy":
+            if spec.is_contract:
+                qty = float(int(qty + 1e-9))
+            else:
+                limit_qty = affordable_qty(position.cash, price, spec, self.fee_bps)
+                qty = min(qty, limit_qty)
+            if qty <= 0:
+                order.state = "REJECTED"
+                order.reserved_qty = 0.0
+                self.log.append("ORDER_REJECT", {"reason": "insufficient_cash"}, client_order_id=order.client_order_id)
+                return {"ok": False, "reason": "insufficient_cash"}
+            if spec.is_contract and position.cash < margin_required(price, qty, spec) + fee_for(qty, price, spec, self.fee_bps):
+                order.state = "REJECTED"
+                order.reserved_qty = 0.0
+                self.log.append("ORDER_REJECT", {"reason": "insufficient_margin"}, client_order_id=order.client_order_id)
+                return {"ok": False, "reason": "insufficient_margin"}
+        done = apply_fill(position.ledger(), order.side, qty, price, spec, self.fee_bps)
+        qty = done.qty
+        if qty <= 0:
+            return {"ok": False, "reason": "nothing_to_fill"}
+        position.load(done.ledger)
+        if order.side == "buy":
+            position.symbol = symbol
+            position.accounting = accounting
+        fee = done.fee
+        realized = done.realized_pnl
 
         order.filled_qty += qty
         if order.qty > 0:
@@ -464,7 +615,7 @@ class PaperOms:
         else:
             order.remaining_qty = 0.0
         order.reserved_qty = order.remaining_qty
-        order.avg_price = price if order.avg_price <= 0 else (order.avg_price + price) / 2.0
+        order.avg_price = _weighted_avg(order.avg_price, order.filled_qty - qty, price, qty)
         if order.remaining_qty <= 1e-12:
             order.state = "FILLED"
             event_type = "FILL"
@@ -487,6 +638,11 @@ class PaperOms:
             "state": order.state,
             "quote": bar.close,
             "ts": utc_iso(),
+            "fee": fee,
+            "realized_pnl": realized,
+            "accounting": accounting,
+            "multiplier": spec.multiplier,
+            "tick_size": spec.tick_size,
         }
         self.log.append(event_type, payload, client_order_id=order.client_order_id)
         self.fills.append({**payload, "client_order_id": order.client_order_id})
@@ -498,7 +654,12 @@ class PaperOms:
                 "cash": self.position.cash,
                 "avg_price": self.position.avg_price,
                 "cost": self.position.cost,
+                "accounting": self.position.accounting,
             },
+        )
+        log.info(
+            "fill",
+            extra={"order_id": order.client_order_id, "symbol": symbol, "side": order.side, "qty": qty, "price": price, "fee": fee},
         )
         return payload
 

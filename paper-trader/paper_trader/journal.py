@@ -131,7 +131,9 @@ def journal_from_dict(raw: dict) -> Journal:
             close_orders.append((str(item[0]), str(item[1]), float(item[2])))
         elif isinstance(item, list) and len(item) >= 4 and item[1] in {"buy", "sell"} and float(item[2]) > 0:
             qty = float(item[3]) if item[3] is not None else 0.0
-            if qty > 0:
+            if qty > 0 and len(item) >= 5 and item[4] == "contract":
+                close_orders.append((str(item[0]), str(item[1]), float(item[2]), qty, "contract"))
+            elif qty > 0:
                 close_orders.append((str(item[0]), str(item[1]), float(item[2]), qty))
             else:
                 close_orders.append((str(item[0]), str(item[1]), float(item[2])))
@@ -203,6 +205,7 @@ def view_journal(journal: Journal) -> dict:
         manual=journal.orders,
         close_orders=journal.close_orders,
         halt_days=set(journal.halt_days),
+        symbol=journal.symbol,
     )
     payload = present(result, journal.symbol, len(bars), journal.params, journal.cursor)
     payload["quote"] = "market"
@@ -221,6 +224,7 @@ def view_journal(journal: Journal) -> dict:
             journal.params,
             close_orders=journal.close_orders,
             halt_days=set(journal.halt_days),
+            symbol=journal.symbol,
         )
         signal = signal_name(closed)
         if result.shares > 0 and signal != "SELL":

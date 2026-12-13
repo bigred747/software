@@ -97,6 +97,7 @@ class RiskGate:
         equity: float,
         position_value: float = 0.0,
         quote_age_ms: float | None = None,
+        max_quote_age_ms: float | None = None,
         spread_bps: float | None = None,
         slip_bps: float | None = None,
         bars: list[Bar] | None = None,
@@ -132,7 +133,8 @@ class RiskGate:
         if open_count >= cfg.max_open_orders and side == "buy":
             reasons.append("max_open_orders")
 
-        if quote_age_ms is not None and quote_age_ms > cfg.stale_ms:
+        stale_limit = max_quote_age_ms if max_quote_age_ms and max_quote_age_ms > 0 else cfg.stale_ms
+        if quote_age_ms is not None and quote_age_ms > stale_limit:
             reasons.append("stale_quote")
 
         if spread_bps is not None and spread_bps > cfg.max_spread_bps:

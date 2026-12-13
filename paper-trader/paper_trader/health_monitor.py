@@ -55,6 +55,7 @@ class HealthMonitor:
         event_log_path: Path | None = None,
         champion_path: Path | None = None,
         quote_age_ms: Callable[[], float | None] | None = None,
+        quote_status: Callable[[], dict | None] | None = None,
         oms_ready: Callable[[], bool] | None = None,
         unknown_orders: Callable[[], int] | None = None,
         risk_ok: Callable[[], tuple[bool, str]] | None = None,
@@ -67,6 +68,7 @@ class HealthMonitor:
         self.event_log_path = event_log_path
         self.champion_path = champion_path
         self.quote_age_ms = quote_age_ms or (lambda: 0.0)
+        self.quote_status = quote_status
         self.oms_ready = oms_ready or (lambda: True)
         self.unknown_orders = unknown_orders or (lambda: 0)
         self.risk_ok = risk_ok or (lambda: (True, "ok"))
@@ -76,12 +78,31 @@ class HealthMonitor:
         self.price_sync_ok = price_sync_ok or (lambda: True)
         self.slippage_ok = slippage_ok or (lambda: (True, "ok"))
 
+    def _feed_signal(self, status: dict) -> Signal:
+        """Feed health judged against the product's own limit, and only while its session is open."""
+        age_s = status.get("age_s")
+        limit_s = float(status.get("limit_s") or 0) or 1200.0
+        if not status.get("open", True):
+            return Signal("Data Feed Integrity", "GREEN", f"{status.get('session', 'market')} closed ({status.get('reason', '')})")
+        if age_s is None:
+            return Signal("Data Feed Integrity", "AMBER", "quote age unknown")
+        if age_s > limit_s:
+            return Signal("Data Feed Integrity", "RED", f"stale quote {age_s / 60:.0f}m (limit {limit_s / 60:.0f}m)")
+        if age_s > limit_s * 0.6:
+            return Signal("Data Feed Integrity", "AMBER", f"aging quote {age_s / 60:.0f}m (limit {limit_s / 60:.0f}m)")
+        if not self.price_sync_ok():
+            return Signal("Data Feed Integrity", "AMBER", "schwab-fallback disagreement")
+        return Signal("Data Feed Integrity", "GREEN", f"feed fresh ({age_s / 60:.0f}m old)")
+
     def evaluate(self) -> GreenReport:
         signals: list[Signal] = []
 
         # 1. Data Feed Integrity
+        status = self.quote_status() if self.quote_status else None
         age = self.quote_age_ms()
-        if age is None:
+        if status is not None:
+            signals.append(self._feed_signal(status))
+        elif age is None:
             signals.append(Signal("Data Feed Integrity", "AMBER", "quote age unknown"))
         elif age > 60_000:
             signals.append(Signal("Data Feed Integrity", "RED", f"stale quote {age:.0f}ms"))

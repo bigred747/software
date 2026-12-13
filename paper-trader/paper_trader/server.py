@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -78,14 +79,16 @@ register_desk_page("deskpool", "Desk Pool · Big Prints · Form Prints · Civic 
 from paper_trader.model import params_from_dict
 from paper_trader.indicators import squeeze, squeeze_alert
 from paper_trader import quotes
-from paper_trader.clock import session_day, utc_iso
+from paper_trader.clock import session_day, session_status, utc_iso
 from paper_trader.desk_pool import civic_trades, desk_pool_open, form_prints, pool_gates, seat_flow_scan
 from paper_trader.event_log import EventLogTamperError
 from paper_trader.execution_control import ARM_LIVE_PHRASE, KILL_PHRASE, UNLOCK_PAPER_PHRASE, ExecutionControl
 from paper_trader.health_monitor import HealthMonitor
+from paper_trader.instruments import slipped_price, spec_for
+from paper_trader.legacy import archive_legacy, has_legacy
 from paper_trader.matching import match_bar_path
 from paper_trader.ml_pipeline import run_monthly_job
-from paper_trader.oms import PaperOms, new_client_order_id
+from paper_trader.oms import PaperOms, new_client_order_id, spec_for_book
 from paper_trader.regime import classify as classify_regime
 from paper_trader.risk_gate import RiskGate
 from paper_trader.samples import catalog_size, search_symbols, warm
@@ -103,6 +106,8 @@ from paper_trader.schwab_auth import (
     test_connection as schwab_test_connection,
 )
 from paper_trader.schwab_env import status_report as schwab_status_report
+
+log = logging.getLogger("paper_trader.server")
 
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
 STATIC = {
@@ -356,6 +361,7 @@ class Desk:
         self.event_log_path = state_path.with_name("event_log.jsonl")
         self.control_path = state_path.with_name("execution_control.json")
         self.models_dir = state_path.with_name("models")
+        self.fills_archive_path = state_path.with_name("fills_archive.jsonl")
         self.fingerprint = program_fingerprint()
         self.expect_learner = False
         self.ticket_fills: list[dict] = []
@@ -390,6 +396,7 @@ class Desk:
             event_log_path=self.event_log_path,
             champion_path=self.models_dir / "champion.pkl",
             quote_age_ms=lambda: 0.0,
+            quote_status=self.quote_status,
             oms_ready=lambda: self.oms.mode == "READY" and not self.log_tampered,
             unknown_orders=lambda: sum(1 for o in self.oms.orders.values() if o.state == "UNKNOWN"),
             risk_ok=lambda: (not self.breaker().get("tripped"), "breaker" if self.breaker().get("tripped") else "ok"),
@@ -397,6 +404,7 @@ class Desk:
             session_ok=lambda: True,
             mode_snapshot=lambda: self.control.snapshot(),
         )
+        self._archive_legacy_futures()
         # Seed OMS cash from journal view when EventLog is empty of fills.
         if not self.oms.fills and self.oms.position.shares <= 0:
             view = view_journal(self.journal)
@@ -418,8 +426,76 @@ class Desk:
             payload = self._guard(view_journal(self.journal))
             payload["oms_mode"] = self.oms.mode
             payload["oms_orders"] = [order.to_ticket() for order in self.oms.working_orders()]
+            self._decorate(payload)
             payload["green_signals"] = self.green_signals()
             return payload
+
+    def _archive_legacy_futures(self) -> None:
+        """Copy pre-contract futures fills into the append-only legacy archive (numbers untouched)."""
+        try:
+            journals = {self.journal.symbol: self.journal}
+            for symbol, row in self._read_shelf().items():
+                if isinstance(row, dict) and isinstance(row.get("journal"), dict):
+                    journals[symbol] = journal_from_dict(row["journal"])
+            archive_legacy(self.state_path.parent, journals)
+        except (OSError, ValueError, KeyError) as exc:
+            log.warning("legacy archive skipped: %s", exc)
+
+    def quote_status(self) -> dict:
+        """Age of the newest print against the product's own limit, judged only while its session is open."""
+        symbol = self.journal.symbol
+        spec = spec_for(symbol)
+        session = session_status(symbol)
+        status: dict = {
+            "symbol": symbol,
+            "open": bool(session["open"]),
+            "session": session["session"],
+            "reason": session["reason"],
+            "next_open": session["next_open"],
+            "limit_s": spec.max_quote_age_s,
+            "age_s": None,
+            "as_of": None,
+            "stale": False,
+        }
+        try:
+            frame = quotes.fetch_frame(symbol, "1D")
+        except ValueError:
+            return status
+        as_of = int(frame.get("as_of") or 0)
+        if as_of > 0:
+            status["as_of"] = as_of
+            status["age_s"] = max(0.0, time.time() - as_of)
+            status["stale"] = bool(status["open"] and status["age_s"] > spec.max_quote_age_s)
+        return status
+
+    def integrity(self, view: dict) -> dict:
+        """Compare the journal book (what the screen shows) with the OMS book (what the event log replays)."""
+        oms = self.oms.position
+        journal_shares = float(view.get("shares") or 0)
+        if oms.shares > 0 and oms.symbol and oms.symbol != self.journal.symbol:
+            return {"status": "n/a", "reason": f"OMS book is on {oms.symbol}"}
+        share_gap = abs(oms.shares - journal_shares)
+        cash_gap = abs(oms.cash - float(view.get("cash") or 0))
+        ok = share_gap <= 1e-6 and cash_gap <= max(0.01, 1e-6 * abs(oms.cash))
+        if not ok:
+            log.warning("journal and OMS books differ", extra={"share_gap": share_gap, "cash_gap": cash_gap})
+        return {
+            "status": "ok" if ok else "drift",
+            "share_gap": share_gap,
+            "cash_gap": cash_gap,
+            "journal": {"shares": journal_shares, "cash": float(view.get("cash") or 0)},
+            "oms": {"shares": oms.shares, "cash": oms.cash},
+        }
+
+    def _decorate(self, payload: dict) -> dict:
+        symbol = self.journal.symbol
+        held = float(payload.get("shares") or 0) > 0
+        spec = spec_for_book(symbol, "contract" if payload.get("contract") else "cash") if held else spec_for(symbol)
+        payload["instrument"] = spec.to_view()
+        payload["legacy_fractional"] = has_legacy(symbol, self.journal.close_orders)
+        payload["quote_status"] = self.quote_status()
+        payload["integrity"] = self.integrity(payload)
+        return payload
 
     def _sync_working_from_oms(self) -> None:
         self.journal.working = [order.to_ticket() for order in self.oms.working_orders()]
@@ -434,7 +510,9 @@ class Desk:
         quote = float(fill.get("quote") or price)
         before = float(view_journal(self.journal)["shares"])
         if bar_date and side:
-            if qty > 0:
+            if qty > 0 and str(fill.get("accounting") or "") == "contract":
+                self.journal.close_orders.append((bar_date, side, price, qty, "contract"))
+            elif qty > 0:
                 self.journal.close_orders.append((bar_date, side, price, qty))
             else:
                 self.journal.close_orders.append((bar_date, side, price))
@@ -565,6 +643,7 @@ class Desk:
                             fee_bps=float(self.journal.params.fee_bps),
                             slip_bps=PAPER_SLIP_BPS,
                             cash=float(view_journal(self.journal).get("cash") or 0),
+                            spec=spec_for(self.journal.symbol, price=last),
                         )["qty"]
                         or 0
                     )
@@ -596,6 +675,8 @@ class Desk:
             if not result.get("ok"):
                 if result.get("error") == "duplicate_client_order_id":
                     raise ValueError("Duplicate client_order_id — refuse re-POST NEW without a new id")
+                if result.get("error") in {"invalid_quantity", "insufficient_margin"}:
+                    raise ValueError("; ".join(result.get("reasons") or [str(result["error"])]))
                 if result.get("error") == "risk_veto":
                     raise ValueError("RiskGate veto: " + ", ".join(result.get("reasons") or []))
                 raise ValueError(str(result.get("error") or "Order rejected"))
@@ -606,7 +687,7 @@ class Desk:
                 self._record_oms_fill(fill, "strategy" if raw.get("source") == "strategy" else "ticket")
             self._sync_working_from_oms()
             save_journal(self.state_path, self.journal)
-            payload = self._guard(view_journal(self.journal))
+            payload = self._decorate(self._guard(view_journal(self.journal)))
             payload["client_order_id"] = client_order_id
             payload["regime"] = regime
             if result.get("filled"):
@@ -647,6 +728,14 @@ class Desk:
             save_journal(self.state_path, self.journal)
             return self._guard(view_journal(self.journal))
 
+    def _archive_fill(self, fill: dict) -> None:
+        """Append-only record of every fill; the journal keeps only the newest 500."""
+        try:
+            with self.fills_archive_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(fill, sort_keys=True) + "\n")
+        except OSError as exc:
+            log.warning("fill archive write failed: %s", exc)
+
     def _log_fill(self, side: str, quote: float, price: float, before_shares: float, reason: str) -> None:
         """Remember one paper fill so the Journal can list it even while the position stays open."""
         after = view_journal(self.journal)
@@ -672,6 +761,7 @@ class Desk:
         if process:
             fill["process"] = process
         self.journal.fills.append(fill)
+        self._archive_fill(fill)
         self.journal.fills = self.journal.fills[-500:]
         try:
             taught = record_fill_lesson(
@@ -1034,10 +1124,20 @@ class Desk:
         bars = quotes.load_bars(self.journal.symbol, refresh=True)
         held = view_journal(self.journal)["shares"] > 0
         last = bars[-1].close
+        self.oms.cancel_all_working()
         if held:
             before = float(view_journal(self.journal)["shares"])
-            self.journal.close_orders.append((bars[-1].date, "sell", fill_price(last, "sell")))
-            self._log_fill("sell", last, fill_price(last, "sell"), before, "sell all")
+            sell_at = fill_price(last, "sell")
+            exited = None
+            if self.oms.position.shares > 0:
+                book = spec_for_book(self.journal.symbol, self.oms.position.accounting, last)
+                sell_at = slipped_price(last, "sell", book, PAPER_SLIP_BPS)
+                exited = self.oms.force_exit(price=sell_at, bar=bars[-1], reason="halt")
+            if exited and exited.get("price"):
+                self._record_oms_fill(dict(exited), "sell all")
+            else:
+                self.journal.close_orders.append((bars[-1].date, "sell", fill_price(last, "sell")))
+                self._log_fill("sell", last, fill_price(last, "sell"), before, "sell all")
         if bars[-1].date not in self.journal.halt_days:
             self.journal.halt_days.append(bars[-1].date)
         self.journal.working = []
