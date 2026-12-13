@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.12.13">
+  <meta name="paper-build" content="1.12.14">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2440,7 +2440,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.13</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.14</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -4023,9 +4023,12 @@ AddOrder(Sell, sellFire);</textarea>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p class="breaker-note">Connect opens Schwab sign-in like the computer desk. On phone / web, paste your App Key once if asked. When the browser lands on <code>https://127.0.0.1/...</code>, copy the whole address bar and paste it here.</p>
+      <p class="breaker-note">Keep THIS desk tab open. Schwab opens in a <strong>new</strong> window. After sign-in, copy the whole <code>https://127.0.0.1/?code=...</code> address and paste it below — use a <strong>fresh</strong> code (old codes expire fast).</p>
       <label for="schwab-app-key">Schwab App Key</label>
       <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Same SCHWAB_APP_KEY as the computer .env">
+      <p id="schwab-open-link-wrap" hidden>
+        <a id="schwab-open-link" href="#" target="_blank" rel="noopener noreferrer">Open Schwab login (use if the other window is blank)</a>
+      </p>
       <label for="schwab-redirect">Redirect URL</label>
       <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
@@ -14806,7 +14809,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.13";
+const VERSION = "1.12.14";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -17002,18 +17005,54 @@ function buildSchwabAuthorizeUrl(appKey) {
   return SCHWAB_AUTH_URL + "?" + query.toString();
 }
 
+function schwabPopupStillBlank(win) {
+  if (!win || win.closed) return true;
+  try {
+    const href = String((win.location && win.location.href) || "");
+    return !href || href === "about:blank" || href.indexOf("about:") === 0;
+  } catch (error) {
+    // Cross-origin means we left about:blank — good.
+    return false;
+  }
+}
+
+function setSchwabOpenLink(url) {
+  const wrap = $("schwab-open-link-wrap");
+  const link = $("schwab-open-link");
+  if (!wrap || !link) return;
+  if (url && isSafeSchwabAuthorizeUrl(url)) {
+    link.href = url;
+    wrap.hidden = false;
+  } else {
+    link.href = "#";
+    wrap.hidden = true;
+  }
+}
+
 function openSchwabAuthorize(url, popup) {
   // Open Schwab in a NEW window only — never replace this desk tab.
-  // location.assign was closing the bot window (and causing WinError 10053).
+  // Never leave a stuck about:blank window.
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
+  setSchwabOpenLink(url);
   if (popup && !popup.closed) {
     try {
-      popup.location = url;
-      return { win: popup, blocked: false };
+      popup.location.replace(url);
     } catch (error) {
-      /* Fall through to a fresh open. */
+      try {
+        popup.location.href = url;
+      } catch (error2) {
+        /* Fall through. */
+      }
+    }
+    if (!schwabPopupStillBlank(popup)) {
+      return { win: popup, blocked: false };
+    }
+    try {
+      popup.close();
+    } catch (closeBlank) {
+      /* ignore */
     }
   }
   let win = null;
@@ -17022,14 +17061,15 @@ function openSchwabAuthorize(url, popup) {
   } catch (error) {
     win = null;
   }
-  if (!win) {
+  if (!win || schwabPopupStillBlank(win)) {
     try {
       win = window.open(url, "_blank");
     } catch (error) {
       win = null;
     }
   }
-  return { win: win, blocked: !win };
+  const blocked = !win || schwabPopupStillBlank(win);
+  return { win: win, blocked: blocked };
 }
 
 function closeSchwabModal() {
@@ -17038,13 +17078,13 @@ function closeSchwabModal() {
 }
 
 function openSchwabModal(message) {
-  // Exact 1.10.72 Finish Schwab connect box.
   const box = $("schwab-modal");
   if (!box) return;
   const keyBox = $("schwab-app-key");
   if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
   if ($("schwab-redirect")) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
+  setSchwabOpenLink(state.schwabAuthorizeUrl || "");
   box.hidden = false;
   if (keyBox && !keyBox.value) keyBox.focus();
   else if ($("schwab-redirect")) $("schwab-redirect").focus();
@@ -28239,8 +28279,8 @@ $("paper").addEventListener("click", () => withBusy(async () => {
   $("status").textContent = PAPER_LOCK_NOTE;
 }));
 
-async function runSchwabConnect() {
-  // Exact 1.10.72 working path.
+async function runSchwabConnect(presetPopup) {
+  // presetPopup must be opened in the raw click handler (before await / withBusy).
   if (state.schwab && state.schwab.connected && !state.offline) {
     const status = await postSchwabJSON("/api/schwab/disconnect", {});
     paintSchwabButtons(status);
@@ -28248,34 +28288,26 @@ async function runSchwabConnect() {
     $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
     return;
   }
-  // Same-tap popup so iPhone / Edge allow the Schwab window (1.10.72 behavior).
-  let popup = null;
-  try {
-    popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
-  } catch (error) {
-    popup = null;
+  let popup = presetPopup || null;
+  if (!popup) {
+    try {
+      popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+    } catch (error) {
+      popup = null;
+    }
   }
   try {
     const authorizeUrl = await startSchwabConnect(popup);
     state.schwabAuthorizeUrl = authorizeUrl;
     const opened = openSchwabAuthorize(authorizeUrl, popup);
-    if (opened.blocked && popup && !popup.closed) {
-      try {
-        popup.close();
-      } catch (closeBlank) {
-        /* ignore */
-      }
-    }
     openSchwabModal(
       opened.blocked
-        ? "Edge blocked the Schwab window. Press Open Schwab again (allow pop-ups for 127.0.0.1), then paste the redirect URL here. This desk tab stays open."
-        : state.offline
-          ? "Schwab window opened. After sign-in, paste the https://127.0.0.1/?code=... URL here. Keep THIS desk tab open."
-          : "Schwab opened in a new window. Keep THIS desk tab open. After sign-in, paste the https://127.0.0.1 redirect URL below."
+        ? "Schwab window was blank or blocked. Click “Open Schwab login” above (or press Open Schwab again). Keep THIS desk tab open. Paste a FRESH redirect URL after sign-in."
+        : "Schwab login opened. Keep THIS desk tab open. Sign in, then paste a FRESH https://127.0.0.1/?code=... URL below (old codes expire)."
     );
     $("status").textContent = opened.blocked
-      ? "Allow pop-ups, press Open Schwab again. Desk stays here."
-      : "Schwab window opened. Paste the redirect URL to finish. Keep this desk open.";
+      ? "Click Open Schwab login in the box. Desk stays here."
+      : "Schwab window opened. Paste a fresh redirect URL. Keep this desk open.";
     if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
   } catch (error) {
     if (popup && !popup.closed) {
@@ -28289,6 +28321,17 @@ async function runSchwabConnect() {
     $("status").textContent = error.message;
     if ($("schwab-note")) $("schwab-note").textContent = error.message;
   }
+}
+
+function clickSchwabConnect() {
+  // Open the placeholder window in the same user-gesture turn as the click.
+  let popup = null;
+  try {
+    popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+  } catch (error) {
+    popup = null;
+  }
+  withBusy(() => runSchwabConnect(popup));
 }
 
 async function runSchwabTest() {
@@ -28318,7 +28361,7 @@ async function runSchwabTest() {
 
 ["schwab-connect", "schwab-connect-2"].forEach((id) => {
   const button = $(id);
-  if (button) button.addEventListener("click", () => withBusy(runSchwabConnect));
+  if (button) button.addEventListener("click", clickSchwabConnect);
 });
 
 ["schwab-test", "schwab-test-2"].forEach((id) => {
@@ -28327,7 +28370,7 @@ async function runSchwabTest() {
 });
 
 if ($("schwab-modal-open")) {
-  $("schwab-modal-open").addEventListener("click", () => withBusy(runSchwabConnect));
+  $("schwab-modal-open").addEventListener("click", clickSchwabConnect);
 }
 
 $("schwab-modal-cancel").addEventListener("click", () => {

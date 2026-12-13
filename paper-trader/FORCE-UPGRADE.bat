@@ -103,13 +103,25 @@ echo   !!! START Paper Trader.bat
 echo   !!! STOP Paper Trader.bat
 echo   !!! PAPER TRADER  (folder)
 echo.
+echo.
+echo ============================================================
+echo  ERASE OLD BOTS NOW?  (you have many PaperTrader-setup-* folders)
+echo  Keeps only the 2 most recent bots. Type YES to erase them.
+echo ============================================================
+set /p KILLBOTS=Type YES to erase old bots now: 
+if /I "!KILLBOTS!"=="YES" (
+  call "!DEST!\Erase-Other-Paper-Traders.bat" YES
+) else (
+  echo Skipped erase. Later: Desktop !!! ERASE OLD BOTS.bat
+)
+echo.
 echo Opening the new desk. Seal must say Paper !CHECK!
 echo If you still see an old seal, close that old Edge tab.
 echo.
 start "Paper Trader" /D "!DEST!" cmd /c "2 Open Paper Trader.bat"
 echo.
-echo NEXT (optional old bots): run Erase-Other-Paper-Traders.bat and type YES.
-echo Schwab: on the desk press Connect - keep THIS desk tab open - paste redirect - Save.
+echo Schwab: Connect - keep desk tab open - if Schwab window is blank click
+echo   Open Schwab login in the box - paste a FRESH redirect URL - Save - Test.
 echo.
 pause
 exit /b 0

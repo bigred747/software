@@ -12,9 +12,13 @@ That installs into Documents\Paper Trader, writes Desktop !!! START / !!! STOP,
 and opens the desk.
 
 AFTER IT OPENS
-• Connect Schwab on the desk (keep the desk tab open — Schwab opens in a NEW window)
-• Optional: Documents\Paper Trader\Erase-Other-Paper-Traders.bat → type YES
-  (keeps only the 2 newest bots; deletes old PaperTrader-setup-* folders)
+1) Desktop !!! STOP (if desk already running)
+2) Desktop !!! ERASE OLD BOTS.bat → type YES
+   (kills PaperTrader-setup-* and older bots; keeps 2 newest)
+3) Desktop !!! START Paper Trader.bat
+4) Connect Schwab — keep the desk tab open
+   - If Schwab window is blank: click “Open Schwab login” in the box
+   - Sign in → paste a FRESH https://127.0.0.1/?code=... URL → Save → Test → Market Data
 
 LATER DAYS
 • Desktop: !!! START Paper Trader.bat

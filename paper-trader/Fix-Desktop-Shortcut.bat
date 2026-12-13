@@ -35,6 +35,7 @@ echo    !!! BLINKS - PAPER TRADER.html   (opens and blinks)
 echo    !!! PAPER TRADER                 (folder)
 echo    !!! START Paper Trader.bat
 echo    !!! STOP Paper Trader.bat
+echo    !!! ERASE OLD BOTS.bat           (type YES — keeps 2 newest)
 echo.
 rem Blink this window a couple times, then open the blinking beacon.
 for %%I in (1 2 3) do (

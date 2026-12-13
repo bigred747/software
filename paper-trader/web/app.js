@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.13";
+const VERSION = "1.12.14";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -2375,18 +2375,54 @@ function buildSchwabAuthorizeUrl(appKey) {
   return SCHWAB_AUTH_URL + "?" + query.toString();
 }
 
+function schwabPopupStillBlank(win) {
+  if (!win || win.closed) return true;
+  try {
+    const href = String((win.location && win.location.href) || "");
+    return !href || href === "about:blank" || href.indexOf("about:") === 0;
+  } catch (error) {
+    // Cross-origin means we left about:blank — good.
+    return false;
+  }
+}
+
+function setSchwabOpenLink(url) {
+  const wrap = $("schwab-open-link-wrap");
+  const link = $("schwab-open-link");
+  if (!wrap || !link) return;
+  if (url && isSafeSchwabAuthorizeUrl(url)) {
+    link.href = url;
+    wrap.hidden = false;
+  } else {
+    link.href = "#";
+    wrap.hidden = true;
+  }
+}
+
 function openSchwabAuthorize(url, popup) {
   // Open Schwab in a NEW window only — never replace this desk tab.
-  // location.assign was closing the bot window (and causing WinError 10053).
+  // Never leave a stuck about:blank window.
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
+  setSchwabOpenLink(url);
   if (popup && !popup.closed) {
     try {
-      popup.location = url;
-      return { win: popup, blocked: false };
+      popup.location.replace(url);
     } catch (error) {
-      /* Fall through to a fresh open. */
+      try {
+        popup.location.href = url;
+      } catch (error2) {
+        /* Fall through. */
+      }
+    }
+    if (!schwabPopupStillBlank(popup)) {
+      return { win: popup, blocked: false };
+    }
+    try {
+      popup.close();
+    } catch (closeBlank) {
+      /* ignore */
     }
   }
   let win = null;
@@ -2395,14 +2431,15 @@ function openSchwabAuthorize(url, popup) {
   } catch (error) {
     win = null;
   }
-  if (!win) {
+  if (!win || schwabPopupStillBlank(win)) {
     try {
       win = window.open(url, "_blank");
     } catch (error) {
       win = null;
     }
   }
-  return { win: win, blocked: !win };
+  const blocked = !win || schwabPopupStillBlank(win);
+  return { win: win, blocked: blocked };
 }
 
 function closeSchwabModal() {
@@ -2411,13 +2448,13 @@ function closeSchwabModal() {
 }
 
 function openSchwabModal(message) {
-  // Exact 1.10.72 Finish Schwab connect box.
   const box = $("schwab-modal");
   if (!box) return;
   const keyBox = $("schwab-app-key");
   if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
   if ($("schwab-redirect")) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
+  setSchwabOpenLink(state.schwabAuthorizeUrl || "");
   box.hidden = false;
   if (keyBox && !keyBox.value) keyBox.focus();
   else if ($("schwab-redirect")) $("schwab-redirect").focus();
@@ -13612,8 +13649,8 @@ $("paper").addEventListener("click", () => withBusy(async () => {
   $("status").textContent = PAPER_LOCK_NOTE;
 }));
 
-async function runSchwabConnect() {
-  // Exact 1.10.72 working path.
+async function runSchwabConnect(presetPopup) {
+  // presetPopup must be opened in the raw click handler (before await / withBusy).
   if (state.schwab && state.schwab.connected && !state.offline) {
     const status = await postSchwabJSON("/api/schwab/disconnect", {});
     paintSchwabButtons(status);
@@ -13621,34 +13658,26 @@ async function runSchwabConnect() {
     $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
     return;
   }
-  // Same-tap popup so iPhone / Edge allow the Schwab window (1.10.72 behavior).
-  let popup = null;
-  try {
-    popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
-  } catch (error) {
-    popup = null;
+  let popup = presetPopup || null;
+  if (!popup) {
+    try {
+      popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+    } catch (error) {
+      popup = null;
+    }
   }
   try {
     const authorizeUrl = await startSchwabConnect(popup);
     state.schwabAuthorizeUrl = authorizeUrl;
     const opened = openSchwabAuthorize(authorizeUrl, popup);
-    if (opened.blocked && popup && !popup.closed) {
-      try {
-        popup.close();
-      } catch (closeBlank) {
-        /* ignore */
-      }
-    }
     openSchwabModal(
       opened.blocked
-        ? "Edge blocked the Schwab window. Press Open Schwab again (allow pop-ups for 127.0.0.1), then paste the redirect URL here. This desk tab stays open."
-        : state.offline
-          ? "Schwab window opened. After sign-in, paste the https://127.0.0.1/?code=... URL here. Keep THIS desk tab open."
-          : "Schwab opened in a new window. Keep THIS desk tab open. After sign-in, paste the https://127.0.0.1 redirect URL below."
+        ? "Schwab window was blank or blocked. Click “Open Schwab login” above (or press Open Schwab again). Keep THIS desk tab open. Paste a FRESH redirect URL after sign-in."
+        : "Schwab login opened. Keep THIS desk tab open. Sign in, then paste a FRESH https://127.0.0.1/?code=... URL below (old codes expire)."
     );
     $("status").textContent = opened.blocked
-      ? "Allow pop-ups, press Open Schwab again. Desk stays here."
-      : "Schwab window opened. Paste the redirect URL to finish. Keep this desk open.";
+      ? "Click Open Schwab login in the box. Desk stays here."
+      : "Schwab window opened. Paste a fresh redirect URL. Keep this desk open.";
     if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
   } catch (error) {
     if (popup && !popup.closed) {
@@ -13662,6 +13691,17 @@ async function runSchwabConnect() {
     $("status").textContent = error.message;
     if ($("schwab-note")) $("schwab-note").textContent = error.message;
   }
+}
+
+function clickSchwabConnect() {
+  // Open the placeholder window in the same user-gesture turn as the click.
+  let popup = null;
+  try {
+    popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+  } catch (error) {
+    popup = null;
+  }
+  withBusy(() => runSchwabConnect(popup));
 }
 
 async function runSchwabTest() {
@@ -13691,7 +13731,7 @@ async function runSchwabTest() {
 
 ["schwab-connect", "schwab-connect-2"].forEach((id) => {
   const button = $(id);
-  if (button) button.addEventListener("click", () => withBusy(runSchwabConnect));
+  if (button) button.addEventListener("click", clickSchwabConnect);
 });
 
 ["schwab-test", "schwab-test-2"].forEach((id) => {
@@ -13700,7 +13740,7 @@ async function runSchwabTest() {
 });
 
 if ($("schwab-modal-open")) {
-  $("schwab-modal-open").addEventListener("click", () => withBusy(runSchwabConnect));
+  $("schwab-modal-open").addEventListener("click", clickSchwabConnect);
 }
 
 $("schwab-modal-cancel").addEventListener("click", () => {

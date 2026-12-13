@@ -469,12 +469,25 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
         "color 0C\r\n"
         f'call "{stop_bat.name}"\r\n'
     )
+    erase_bat = install / "Erase-Other-Paper-Traders.bat"
+    erase_script = (
+        "@echo off\r\n"
+        f'cd /d "{install}"\r\n'
+        "title ERASE OLD PAPER TRADER BOTS\r\n"
+        "color 0E\r\n"
+        "echo.\r\n"
+        "echo  ERASE OLD BOTS — keeps only the 2 most recent\r\n"
+        "echo  Deletes PaperTrader-setup-* and older extracts\r\n"
+        "echo.\r\n"
+        f'call "{erase_bat.name}"\r\n'
+    )
     readme = (
         "PAPER TRADER — LOOK HERE\r\n"
         "========================\r\n"
         "\r\n"
         "1) Double-click:  !!! START Paper Trader.bat\r\n"
         "2) To shut down:  !!! STOP Paper Trader.bat\r\n"
+        "3) Too many bots: !!! ERASE OLD BOTS.bat  (type YES)\r\n"
         "\r\n"
         "The window BLINKS green (start) or red (stop) a couple times so you know it took.\r\n"
         "These icons also sit on your Desktop (names start with !!! so they float to the top).\r\n"
@@ -556,6 +569,13 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
                 written.append(stop_path)
             except OSError:
                 pass
+        if (not lab) and erase_bat.is_file():
+            erase_path = folder / ERASE_NAME
+            try:
+                erase_path.write_bytes(erase_script.encode("utf-8"))
+                written.append(erase_path)
+            except OSError:
+                pass
 
         # Loud control folder on the Desktop (easy to spot).
         try:
@@ -566,6 +586,9 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
             if stop_bat.is_file():
                 (box / stop_name).write_bytes(stop_script.encode("utf-8"))
                 written.append(box / stop_name)
+            if (not lab) and erase_bat.is_file():
+                (box / ERASE_NAME).write_bytes(erase_script.encode("utf-8"))
+                written.append(box / ERASE_NAME)
             guide = box / ("READ ME - CLICK START.txt" if not lab else "READ ME - FIBS LAB.txt")
             guide.write_bytes(readme.encode("utf-8"))
             written.append(guide)
@@ -819,6 +842,7 @@ def _replace_install(source: Path, dest: Path) -> None:
 # Loud names sort near the top of the Desktop (!!!).
 OPENER_NAME = "!!! START Paper Trader.bat"
 STOPPER_NAME = "!!! STOP Paper Trader.bat"
+ERASE_NAME = "!!! ERASE OLD BOTS.bat"
 CONTROL_FOLDER = "!!! PAPER TRADER"
 
 LAB_MARKER = "FIBS-LAB.txt"
@@ -1033,7 +1057,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.13"
+KEEP_VERSION = "1.12.14"
 
 
 def read_install_version(folder: Path) -> str:

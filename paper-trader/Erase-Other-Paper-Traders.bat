@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title Paper Trader — keep 2 most recent bots
+title Paper Trader — erase old bots (keep 2 newest)
 echo %~dp0 | find /I "\Temp\" >nul
 if not errorlevel 1 (
   echo.
@@ -20,18 +20,25 @@ echo  BEFORE ERASE:
 echo    1^) Desktop !!! STOP Paper Trader.bat  (and Fibs Lab Stop if open)
 echo    2^) Close every Edge desk tab on 127.0.0.1
 echo    3^) Close other black Paper Trader windows
-echo  Then type YES below.
 echo.
 echo  Keeps ONLY the 2 most recent Paper Trader bots (by VERSION).
 echo  Deletes older bot folders + PaperTrader-setup-* staging folders.
 echo  Does NOT delete zip downloads, .env, tokens, or other files.
 echo.
+
+if /I "%~1"=="YES" goto DoErase
 set /p CONFIRM=Type YES to erase older bots: 
 if /I not "%CONFIRM%"=="YES" (
   echo Cancelled. Nothing was erased.
   pause
   exit /b 0
 )
+
+:DoErase
+echo Stopping desks first...
+if exist "%~dp0Stop-Paper-Trader.bat" call "%~dp0Stop-Paper-Trader.bat"
+if exist "%~dp0Stop-Fibs-Lab.bat" call "%~dp0Stop-Fibs-Lab.bat"
+echo.
 if exist "%~dp0runtime\python.exe" (
   "%~dp0runtime\python.exe" "%~dp0launch.py" erase-others
   goto After
