@@ -1312,7 +1312,28 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Market history</h2>
         </div>
+        <section id="bt-best" class="bt-best" hidden>
+          <p id="bt-master" class="bt-master"></p>
+          <h3 id="bt-name"></h3>
+          <p id="bt-idea" class="muted"></p>
+          <ul id="bt-lights" class="bt-lights"></ul>
+          <p id="bt-numbers" class="muted"></p>
+          <div class="bt-actions">
+            <button id="bt-open-strats" type="button" class="quiet">Check it on the Strategies tab</button>
+            <button id="bt-use" type="button" class="quiet">Use this strategy</button>
+          </div>
+          <details>
+            <summary>Every strategy ranked on this market</summary>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Strategy</th><th>Now</th><th>Trades</th><th>Factor</th><th>Result</th><th>Hold</th><th>Worst fall</th></tr></thead>
+                <tbody id="bt-rank-body"></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
         <p id="backtest-summary" class="muted">Replays the loaded market history. The paper session stays on the latest quote.</p>
+        <p id="bt-builtin" class="muted"></p>
         <div class="table-wrap">
           <table>
             <thead>

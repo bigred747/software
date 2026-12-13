@@ -2565,6 +2565,14 @@
           why: trade.why,
         })),
         openSince: run.open ? list[run.open.entryIndex].date : null,
+        book: run.trades.map((trade) => ({
+          entryDate: list[trade.entryIndex].date,
+          exitDate: list[trade.exitIndex].date,
+          entry: trade.entry,
+          exit: trade.exit,
+          why: trade.why,
+        })),
+        lastClose: list.length ? list[Math.min(end, list.length) - 1].close : 0,
         ...(extra || {}),
       });
     };
@@ -3021,9 +3029,7 @@
       finish("weeklow", run);
     } else notReady("weeklow", "Needs at least 220 bars.");
 
-    const ranked = rows
-      .filter((row) => row.ready && row.trades >= 5)
-      .sort((a, b) => b.total - a.total);
+    const ranked = rankStrategyRows(rows);
     return { rows, best: ranked.length ? ranked[0].id : "", end };
   }
 
@@ -5826,6 +5832,143 @@
     };
   }
 
+  // Same rules as the Strategies board, re-run all-in with the desk fee so the numbers match a real paper book.
+  function strategyNetReport(row, options) {
+    const opts = options || {};
+    const cash = Number(opts.cash) > 0 ? Number(opts.cash) : 10000;
+    const fee = Math.max(0, Number(opts.feeBps) || 0) / 10000;
+    const trades = [];
+    let equity = cash;
+    let peak = cash;
+    let maxDD = 0;
+    let grossWin = 0;
+    let grossLoss = 0;
+    let wins = 0;
+    (row.book || []).forEach((raw) => {
+      const multiple = (raw.exit * (1 - fee)) / (raw.entry * (1 + fee));
+      const result = equity * (multiple - 1);
+      equity += result;
+      if (equity > peak) peak = equity;
+      maxDD = Math.max(maxDD, 1 - equity / peak);
+      if (result > 0) {
+        wins += 1;
+        grossWin += result;
+      } else if (result < 0) grossLoss += -result;
+      trades.push({ entryDate: raw.entryDate, exitDate: raw.exitDate, entry: raw.entry, exit: raw.exit, result, pct: multiple - 1, why: raw.why });
+    });
+    let openResult = null;
+    let marked = equity;
+    if (row.entry && row.lastClose > 0) {
+      const multiple = (row.lastClose * (1 - fee)) / (row.entry * (1 + fee));
+      openResult = equity * (multiple - 1);
+      marked = equity + openResult;
+      if (marked > peak) peak = marked;
+      maxDD = Math.max(maxDD, 1 - marked / peak);
+    }
+    const closed = trades.length;
+    const recent = trades.slice(-5);
+    return {
+      id: row.id,
+      trades,
+      closed,
+      wins,
+      winRatePct: closed ? (wins / closed) * 100 : 0,
+      profitFactor: grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? Infinity : null,
+      returnPct: (marked / cash - 1) * 100,
+      closedReturnPct: (equity / cash - 1) * 100,
+      maxDrawdownPct: maxDD * 100,
+      holdPct: (row.hold || 0) * 100,
+      openResult,
+      openSince: row.openSince || null,
+      recentResult: recent.reduce((sum, trade) => sum + trade.result, 0),
+      recentCount: recent.length,
+      cash,
+    };
+  }
+
+  function level(ok, soft) {
+    return ok ? "GREEN" : soft ? "AMBER" : "RED";
+  }
+
+  // The one ranking the Strategies tab and the Backtest tab share. Strategies with 8+ closed trades come first
+  // (5+ only when none has 8), money-makers before losers, then return per unit of drawdown.
+  function rankStrategyRows(rows) {
+    const ready = (rows || []).filter((row) => row.ready);
+    const deep = ready.filter((row) => row.trades >= 8);
+    const pool = deep.length ? deep : ready.filter((row) => row.trades >= 5);
+    const makesMoney = (row) => row.total > 0 && (row.profitFactor == null || row.profitFactor > 1);
+    const score = (row) => row.total / Math.max(Math.abs(row.maxDD || 0), 0.08);
+    return pool.slice().sort((a, b) => (makesMoney(b) ? 1 : 0) - (makesMoney(a) ? 1 : 0) || score(b) - score(a));
+  }
+
+  // Green signals for one strategy row. Every number is the one the Strategies tab shows for that row.
+  // Master is GREEN only when every test is GREEN; today's call is shown but never changes the grade.
+  function strategyLights(row) {
+    const factor = row.profitFactor;
+    const drawdown = Math.abs(row.maxDD || 0) * 100;
+    const recent = row.recent;
+    const lights = [
+      {
+        name: "Enough trades",
+        level: level(row.trades >= 12, row.trades >= 8),
+        detail: row.trades + " closed trades (12+ is solid, under 8 proves little)",
+      },
+      {
+        name: "Profit factor",
+        level: level(factor != null && factor >= 1.5, factor != null && factor >= 1.2),
+        detail: factor == null ? "no trades" : (factor === Infinity ? "no losing trades" : factor.toFixed(2)) + " (1.5+ is green, under 1.2 is red)",
+      },
+      {
+        name: "Beats buy and hold",
+        level: level(row.total > 0 && row.total > row.hold, row.total > 0),
+        detail: "Strategy " + (row.total * 100).toFixed(1) + "% vs buy and hold " + (row.hold * 100).toFixed(1) + "%",
+      },
+      {
+        name: "Drawdown",
+        level: level(drawdown <= 15, drawdown <= 25),
+        detail: "Worst fall " + drawdown.toFixed(1) + "% (15% or less is green, over 25% is red)",
+      },
+      {
+        name: "Recent form",
+        level: recent && recent.trades ? level(recent.total > 0, recent.total > -0.02) : "AMBER",
+        detail: recent && recent.trades ? "Last " + recent.trades + " trades " + (recent.total >= 0 ? "+" : "") + (recent.total * 100).toFixed(1) + "%" : "No trades yet",
+      },
+    ];
+    const call = row.call || "WAIT";
+    const signal = {
+      name: "Signal now",
+      level: call === "BUY" || call === "HOLD" ? "GREEN" : "AMBER",
+      detail: call === "BUY" ? "BUY on the last closed bar" : call === "HOLD" ? "In a trade: HOLD" : call === "SELL" ? "SELL signal on the last closed bar" : "WAIT: no entry today",
+      call,
+    };
+    const reds = lights.filter((item) => item.level === "RED").length;
+    const greens = lights.filter((item) => item.level === "GREEN").length;
+    const master = reds ? "RED" : greens === lights.length ? "GREEN" : "AMBER";
+    const label =
+      master === "GREEN"
+        ? "GREEN: the best strategy passes every test"
+        : master === "AMBER"
+          ? "AMBER: usable, but not every test is green"
+          : "RED: even the best strategy fails a test on this market";
+    return { lights, signal, master, label };
+  }
+
+  // Runs every strategy on the same bars (the Strategies board) and names the best one with its green signals.
+  function bestStrategy(bars, options) {
+    const opts = options || {};
+    const board = opts.board || strategies(bars, { live: !!opts.live });
+    const ranked = rankStrategyRows(board.rows);
+    const best = ranked[0] || null;
+    return {
+      board,
+      ranked,
+      best,
+      checks: best ? strategyLights(best) : null,
+      net: best ? strategyNetReport(best, opts) : null,
+      tested: board.rows.filter((row) => row.ready).length,
+    };
+  }
+
   root.PaperFrames = {
     edge,
     vixFallingOn,
@@ -5962,5 +6105,9 @@
     DEFAULT_ZOOM,
     mood,
     lesson,
+    strategyNetReport,
+    strategyLights,
+    rankStrategyRows,
+    bestStrategy,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

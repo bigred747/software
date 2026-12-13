@@ -2582,3 +2582,14 @@ tbody tr:hover { background: rgba(110, 168, 255, 0.05); }
 .alert-banner.critical { color: #fecaca; border-color: #991b1b; background: #450a0a; }
 .alert-banner.warning { color: #fde68a; border-color: #a16207; background: #422006; }
 .alert-banner.info { color: #bbf7d0; border-color: #166534; background: #052e16; }
+
+.bt-best { border: 1px solid var(--line, #2a3340); border-radius: 10px; padding: 0.75rem 0.9rem; margin: 0.5rem 0 0.9rem; }
+.bt-master { margin: 0 0 0.35rem; font-weight: 700; }
+.bt-master.GREEN { color: #86efac; }
+.bt-master.AMBER { color: #fde68a; }
+.bt-master.RED { color: #fecaca; }
+.bt-best h3 { margin: 0.2rem 0; }
+.bt-lights { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.35rem; }
+.bt-lights li { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
+.bt-lights .green-pill { min-width: 9.5rem; text-align: center; }
+.bt-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; }

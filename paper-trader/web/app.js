@@ -6467,7 +6467,7 @@ function renderStrategies() {
       signedPercent(best.hold) +
       " for simply holding. Strat Health: " +
       stratHealth(best).label +
-      ". Picking the winner after the fact flatters it. Past closed bars, not a forecast."
+      ". The Backtest tab uses this same strategy and shows its green signals. Picking the winner after the fact flatters it. Past closed bars, not a forecast."
     : "No strategy has five closed trades on this market yet, so none is ranked (Incubate). More history is needed.";
   const cards = $("strat-cards");
   if (cards) {
@@ -14257,45 +14257,145 @@ $("reset").addEventListener("click", () => withBusy(async () => {
   $("status").textContent = "Session reset on the latest quote.";
 }));
 
+function renderBestBacktest() {
+  const panel = $("bt-best");
+  if (!panel || typeof PaperFrames === "undefined" || !PaperFrames.bestStrategy) return null;
+  const bars = seenBars();
+  const symbol = selectedSymbol() || ((state.paper && state.paper.symbol) || "");
+  if (bars.length < 80) {
+    panel.hidden = true;
+    return null;
+  }
+  const cash = Number($("cash-input") && $("cash-input").value) || 10000;
+  const feeBps = Number($("fee") && $("fee").value) || 0;
+  const out = PaperFrames.bestStrategy(bars, { cash, feeBps, board: currentBoard(bars) });
+  state.bestBacktest = out;
+  if (!out.best) {
+    panel.hidden = false;
+    $("bt-master").className = "bt-master RED";
+    $("bt-master").textContent = "RED: no strategy has enough closed trades on " + (symbol || "this market") + " yet";
+    $("bt-name").textContent = "No best strategy yet";
+    $("bt-idea").textContent = "A strategy needs at least 5 closed trades (8 or more is better) before it can be ranked. Load more history or pick a market with more bars.";
+    $("bt-lights").replaceChildren();
+    $("bt-numbers").textContent = "";
+    $("bt-rank-body").replaceChildren();
+    $("bt-open-strats").disabled = false;
+    $("bt-use").disabled = true;
+    return out;
+  }
+  const row = out.best;
+  const checks = out.checks;
+  const net = out.net;
+  panel.hidden = false;
+  $("bt-master").className = "bt-master " + checks.master;
+  $("bt-master").textContent = checks.label;
+  $("bt-name").textContent = "Best strategy on " + (symbol || "this market") + ": " + row.name;
+  $("bt-idea").textContent = row.idea;
+  const lights = $("bt-lights");
+  lights.replaceChildren();
+  checks.lights.concat([checks.signal]).forEach((light) => {
+    const item = document.createElement("li");
+    const pill = document.createElement("span");
+    pill.className = "green-pill " + light.level;
+    pill.textContent = light.name;
+    const detail = document.createElement("span");
+    detail.textContent = light.detail;
+    item.append(pill, detail);
+    lights.appendChild(item);
+  });
+  const health = stratHealth(row);
+  $("bt-numbers").textContent =
+    "Same numbers as the Strategies tab (before fees): Trades " + row.trades +
+    " · Wins " + Math.round(row.winRate * 100) + "% · Factor " + formatFactor(row.profitFactor) +
+    " · Result " + signedPercent(row.total) + " · Hold " + signedPercent(row.hold) +
+    " · Worst trade " + signedPercent(row.worst) + " · Strat Health " + health.label +
+    ". After the " + (feeBps / 100).toFixed(2) + "% fee on each side and all-in on " + formatMoney(cash) +
+    ": return " + net.returnPct.toFixed(1) + "% · drawdown " + net.maxDrawdownPct.toFixed(1) +
+    "%. Best of " + out.tested + " strategies tested on the same history, so it looks better than it will trade. Not a forecast.";
+  $("bt-use").disabled = false;
+  const rank = $("bt-rank-body");
+  rank.replaceChildren();
+  out.ranked.forEach((item, index) => {
+    const tr = document.createElement("tr");
+    if (index === 0) tr.className = "best";
+    addCells(tr, [
+      String(index + 1),
+      item.name,
+      item.ready && item.call ? item.call : "WAIT",
+      String(item.trades),
+      formatFactor(item.profitFactor),
+      { text: signedPercent(item.total), cls: item.total > 0 ? "up" : item.total < 0 ? "down" : "" },
+      signedPercent(item.hold),
+      signedPercent(item.maxDD),
+    ]);
+    rank.appendChild(tr);
+  });
+  const trades = net.trades.map((trade) => ({
+    entry_date: trade.entryDate,
+    exit_date: trade.exitDate,
+    entry_price: trade.entry,
+    exit_price: trade.exit,
+    pnl: trade.result,
+    reason: trade.why === "signal exit" ? "signal" : trade.why,
+  }));
+  if (net.openResult != null) {
+    trades.push({ entry_date: row.openSince || "", exit_date: "open now", entry_price: row.entry, exit_price: row.lastClose, pnl: net.openResult, reason: "still open" });
+  }
+  fillTrades($("backtest-body"), trades);
+  if ($("backtest-summary")) {
+    $("backtest-summary").textContent =
+      (symbol || "Market") + " · " + row.name + " · Return " + net.returnPct.toFixed(2) + "% · drawdown " +
+      net.maxDrawdownPct.toFixed(2) + "% · closed trades " + net.closed + (net.openResult != null ? " + 1 open" : "") +
+      " · win rate " + net.winRatePct.toFixed(1) + "% · profit factor " +
+      (net.profitFactor == null ? "—" : Number.isFinite(net.profitFactor) ? net.profitFactor.toFixed(2) : "∞") +
+      ". Fees included, so factor and return run a little lower than the Strategies tab. Paper session stays on the latest quote.";
+  }
+  return out;
+}
+
 async function runBacktestReport() {
   const symbol = selectedSymbol() || ((state.paper && state.paper.symbol) || "");
+  const best = renderBestBacktest();
   if (state.offline) {
-    if ($("backtest-summary")) {
+    if (!best && $("backtest-summary")) {
       $("backtest-summary").textContent =
         "On the phone, the quote stays current. Open " +
         (symbol || "this market") +
         " on the Windows desk and press Run full backtest (or Tools → Backtest) for the trade table.";
     }
-    if ($("backtest-body")) $("backtest-body").innerHTML = "";
-    showDock("backtest");
+    if (!best && $("backtest-body")) $("backtest-body").innerHTML = "";
+    showDock("backtest", { skipRun: true });
     return;
   }
-  if ($("backtest-summary")) {
+  if (!best && $("backtest-summary")) {
     $("backtest-summary").textContent = "Replaying " + (symbol || "market") + " history…";
   }
   const report = await post("/api/backtest", formParams());
   const factor = report.profit_factor == null ? "—" : report.profit_factor.toFixed(2);
-  if ($("backtest-summary")) {
-    $("backtest-summary").textContent =
-      (symbol || "Market") +
-      " · Return " +
-      report.return_pct.toFixed(2) +
-      "% · drawdown " +
-      report.max_drawdown_pct.toFixed(2) +
-      "% · trades " +
-      report.trade_count +
-      " · win rate " +
-      report.win_rate_pct.toFixed(1) +
-      "% · profit factor " +
-      factor +
-      ". Paper session stays on the latest quote.";
+  const builtin =
+    "Old built-in test (10/30 average cross + RSI + Squeeze, for comparison): Return " +
+    report.return_pct.toFixed(2) + "% · drawdown " + report.max_drawdown_pct.toFixed(2) + "% · trades " +
+    report.trade_count + " · win rate " + report.win_rate_pct.toFixed(1) + "% · profit factor " + factor + ".";
+  if (best) {
+    if ($("bt-builtin")) $("bt-builtin").textContent = builtin;
+  } else {
+    if ($("backtest-summary")) $("backtest-summary").textContent = (symbol || "Market") + " · " + builtin;
+    fillTrades($("backtest-body"), report.trades || []);
   }
-  fillTrades($("backtest-body"), report.trades || []);
   showDock("backtest", { skipRun: true });
   if ($("status")) {
+    const count = best ? best.net.closed : report.trade_count;
     $("status").textContent =
-      "Backtest " + (symbol || "") + ": " + report.trade_count + " trade" + (report.trade_count === 1 ? "" : "s") + ".";
+      "Backtest " + (symbol || "") + (best ? " · " + best.best.name : "") + ": " + count + " trade" + (count === 1 ? "" : "s") + ".";
   }
+}
+
+if ($("bt-open-strats")) $("bt-open-strats").addEventListener("click", () => showDock("strategies"));
+if ($("bt-use")) {
+  $("bt-use").addEventListener("click", () => {
+    const out = state.bestBacktest;
+    if (out && out.best) pickStrategy(out.best.id);
+  });
 }
 
 $("full").addEventListener("click", () => {
