@@ -14,17 +14,19 @@ from pathlib import Path
 
 from paper_trader.atomic import atomic_write_text
 
-MAX_VALUE = 400_000
-MAX_TOTAL = 4_000_000
-MAX_KEYS = 400
+MAX_VALUE = 20_000
+MAX_TOTAL = 400_000
+MAX_KEYS = 120
 _WANTED = re.compile(r"^(paper|fibs|f401k|options)", re.IGNORECASE)
 _SECRET = re.compile(r"token|secret|password|passphrase|session|csrf|apikey|api_key|client_?id|schwab|probe", re.IGNORECASE)
+# Caches the desk rebuilds by itself: large, rewritten constantly, and worthless to carry over.
+_CACHE = re.compile(r"learn|product_scan|internals|breaker|book_v1", re.IGNORECASE)
 
 
 def wanted(key: object) -> bool:
     if not isinstance(key, str) or not key or len(key) > 120:
         return False
-    return bool(_WANTED.match(key)) and not _SECRET.search(key)
+    return bool(_WANTED.match(key)) and not _SECRET.search(key) and not _CACHE.search(key)
 
 
 class PrefStore:
@@ -45,6 +47,7 @@ class PrefStore:
     def update(self, changes: object, removed: object = None) -> dict[str, str]:
         with self._lock:
             rows = self.load()
+            before = dict(rows)
             if isinstance(changes, dict):
                 for key, value in changes.items():
                     if wanted(key) and isinstance(value, str) and len(value) <= MAX_VALUE:
@@ -55,5 +58,6 @@ class PrefStore:
                         rows.pop(key, None)
             while len(rows) > MAX_KEYS or sum(len(v) for v in rows.values()) > MAX_TOTAL:
                 rows.pop(next(iter(rows)))
-            atomic_write_text(self.path, json.dumps({"version": 1, "prefs": rows}, indent=1) + "\n")
+            if rows != before:
+                atomic_write_text(self.path, json.dumps({"version": 1, "prefs": rows}, indent=1) + "\n")
             return rows

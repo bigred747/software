@@ -145,13 +145,14 @@ class PrefStoreTests(unittest.TestCase):
         self.assertTrue(wanted("paperTraderPins"))
         self.assertTrue(wanted("paper_trader_strategy_v1"))
         self.assertTrue(wanted("paper.deskSyncUrl"))
-        for key in ("paper.deskSyncToken", "paperTraderSchwabAppKey", "paperTraderSessionV1", "other", "paper_trader_probe"):
+        for key in ("paper.deskSyncToken", "paperTraderSchwabAppKey", "paperTraderSessionV1", "other", "paper_trader_probe", "paper_trader_learn_v1", "paper_trader_product_scan_v1", "paperTraderBreaker"):
             self.assertFalse(wanted(key), key)
         with tempfile.TemporaryDirectory() as folder:
             store = PrefStore(Path(folder) / "desk_prefs.json")
             rows = store.update({"paperTraderPins": "[1]", "paper.deskSyncToken": "x", "junk": "y", "paperTraderSymbol": 5})
             self.assertEqual(rows, {"paperTraderPins": "[1]"})
             self.assertEqual(PrefStore(Path(folder) / "desk_prefs.json").load(), rows)
+            self.assertEqual(store.update({"paperTraderSymbol": "x" * 30_000}), rows, "large values are refused")
             self.assertEqual(store.update({}, ["paperTraderPins"]), {})
 
 

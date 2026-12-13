@@ -42,7 +42,7 @@ test("a browser with nothing saved gets the pins back, and keeps what it already
   assert.deepEqual(Array.from(prefs.pendingKeys()), [], "restoring is not a change to send back");
 });
 
-test("changes and removals are batched to the desk, and a failed send is retried", async () => {
+test("changes are batched, a failed send is retried, and unchanged values are never sent twice", async () => {
   const storage = memory({ paperTraderPins: "[1]", other: "x" });
   const sent = [];
   let fail = true;
@@ -57,8 +57,21 @@ test("changes and removals are batched to the desk, and a failed send is retried
   assert.equal(await prefs.flush(), false);
   assert.deepEqual(Object.keys(sent[0].prefs).sort(), ["paperTraderPins", "paperTraderSymbol"]);
   fail = false;
+  assert.equal(await prefs.flush(), true);
+  assert.equal(sent.length, 2);
+  prefs.queue("paperTraderPins", "[1]");
+  assert.deepEqual(Array.from(prefs.pendingKeys()), [], "same value as the desk already has");
   prefs.queue("paperTraderPins", null);
   assert.equal(await prefs.flush(), true);
-  assert.deepEqual(Array.from(sent[1].remove), ["paperTraderPins"]);
-  assert.equal(sent[1].prefs.paperTraderSymbol, "NVDA");
+  assert.deepEqual(Array.from(sent[2].remove), ["paperTraderPins"]);
+});
+
+test("big caches and learning data are never mirrored", () => {
+  for (const key of ["paper_trader_learn_v1", "paper_trader_fill_learn_v1", "paper_trader_product_scan_v1", "paper_trader_internals_v1", "paperTraderBreaker", "paper_trader_book_v1"]) {
+    assert.equal(P.wanted(key), false, key);
+  }
+  const storage = memory({ paperTraderPins: "x".repeat(30000) });
+  const prefs = P.create({ storage, setTimeout: () => 1 });
+  prefs.attach(() => Promise.resolve({}));
+  assert.deepEqual(Array.from(prefs.pendingKeys()), [], "values over 20 KB are skipped");
 });

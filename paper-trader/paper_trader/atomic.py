@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 
-def replace_file(temporary: Path, target: Path, *, attempts: int = 8) -> None:
+def replace_file(temporary: Path, target: Path, *, attempts: int = 4) -> None:
     """Swap ``temporary`` over ``target``.
 
     Windows refuses the swap (WinError 5 / 32) while a scanner, indexer or a second desk holds the old file

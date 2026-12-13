@@ -5715,10 +5715,16 @@ function orderPlan(side, symbol, source, extra) {
   };
 }
 
+async function sendPrefs(body) {
+  const response = await fetch("/api/prefs", { method: "POST", headers: sessionHeaders(), body: JSON.stringify(body) });
+  if (!response.ok) throw new Error("prefs not saved");
+}
+
 async function readExecution() {
   if (state.offline) return null;
   try {
-    return await getJSON("/api/system/execution");
+    const options = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(4000) } : undefined;
+    return await getJSON("/api/system/execution", options);
   } catch (error) {
     return null;
   }
@@ -5750,7 +5756,7 @@ async function askFirst(side, symbol, source, extra) {
     try {
       const phrase = (control.phrases && control.phrases.unlock_paper) || "UNLOCK PAPER DESK";
       await postJSON("/api/system/unlock", { phrase });
-      await refreshGreenSignals();
+      refreshGreenSignals();
       deskLine("Paper desk unlocked (PAPER_ACTIVE).");
     } catch (error) {
       $("status").textContent = "Could not unlock the paper desk: " + String((error && error.message) || error) + ". Nothing was traded.";
@@ -15348,7 +15354,7 @@ bindVolumeWaveSettings();
 paintChartToolBoxes([]);
 
 boot().then(() => {
-  if (!state.offline && globalThis.PaperPrefs) globalThis.PaperPrefs.attach((body) => post("/api/prefs", body));
+  if (!state.offline && globalThis.PaperPrefs) globalThis.PaperPrefs.attach(sendPrefs);
   hardLockPaperLive();
   document.body.classList.add("ready");
   paintChartToolBoxes(state.market && state.market.history);
