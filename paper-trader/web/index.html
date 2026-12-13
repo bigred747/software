@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.12.18">
+  <meta name="paper-build" content="1.12.19">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.18</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.19</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -91,6 +91,7 @@
         <span id="schwab-top-dot" class="schwab-top-dot bad" title="Not connected" aria-hidden="true"></span>
         <button id="schwab-connect" type="button" aria-pressed="false">Connect</button>
         <button id="schwab-test" type="button" class="quiet">Test</button>
+        <button id="schwab-market" type="button" aria-pressed="false" disabled title="Turn on after Connect. TICK · ADD · TRIN · VOLD. Live stays locked.">Market Data</button>
         <strong id="schwab-top-status" class="schwab-top-status bad">OFF</strong>
       </div>
     </div>
@@ -441,7 +442,7 @@
             <strong id="schwab-box-status" class="schwab-top-status bad">OFF</strong>
           </div>
           <div class="schwab-actions" role="group" aria-label="Schwab market and live">
-            <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
+            <button id="schwab-market-2" type="button" aria-pressed="false" disabled>Market Data</button>
             <button id="schwab-live" type="button" aria-pressed="false" class="locked" disabled title="LIVE Trading is hard-locked off. Paper only.">LIVE LOCKED</button>
           </div>
           <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
@@ -1618,14 +1619,14 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=11218"></script>
-  <script src="engine.js?v=11218"></script>
-  <script src="study.js?v=11218"></script>
-  <script src="frames.js?v=11218"></script>
-  <script src="fibs.js?v=11218"></script>
-  <script src="f401k.js?v=11218"></script>
-  <script src="options_desk.js?v=11218"></script>
-  <script src="booster.js?v=11218"></script>
-  <script src="app.js?v=11218"></script>
+  <script src="live.js?v=11219"></script>
+  <script src="engine.js?v=11219"></script>
+  <script src="study.js?v=11219"></script>
+  <script src="frames.js?v=11219"></script>
+  <script src="fibs.js?v=11219"></script>
+  <script src="f401k.js?v=11219"></script>
+  <script src="options_desk.js?v=11219"></script>
+  <script src="booster.js?v=11219"></script>
+  <script src="app.js?v=11219"></script>
 </body>
 </html>

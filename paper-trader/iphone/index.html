@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.12.18">
+  <meta name="paper-build" content="1.12.19">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -150,6 +150,21 @@ body {
   padding: 3px 8px;
   font-size: 12px;
   font-weight: 650;
+}
+#schwab-market {
+  min-height: 28px;
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+#schwab-market[aria-pressed="true"] {
+  background: var(--fast-deep);
+  border-color: var(--fast);
+  color: var(--fast);
+}
+#schwab-market:disabled {
+  opacity: 0.55;
 }
 .schwab-top-status {
   font-size: 11px;
@@ -1533,7 +1548,9 @@ footer { display: none; }
   #schwab-connect,
   #schwab-connect-2,
   #schwab-test,
-  #schwab-test-2 { min-height: 36px; font-size: 13px; padding: 6px 10px; }
+  #schwab-test-2,
+  #schwab-market,
+  #schwab-market-2 { min-height: 36px; font-size: 13px; padding: 6px 10px; }
   .schwab-top-status,
   #schwab-box-status { font-size: 12px; }
   #schwab-test,
@@ -2440,7 +2457,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.18</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.19</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2512,6 +2529,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <span id="schwab-top-dot" class="schwab-top-dot bad" title="Not connected" aria-hidden="true"></span>
         <button id="schwab-connect" type="button" aria-pressed="false">Connect</button>
         <button id="schwab-test" type="button" class="quiet">Test</button>
+        <button id="schwab-market" type="button" aria-pressed="false" disabled title="Turn on after Connect. TICK · ADD · TRIN · VOLD. Live stays locked.">Market Data</button>
         <strong id="schwab-top-status" class="schwab-top-status bad">OFF</strong>
       </div>
     </div>
@@ -2862,7 +2880,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
             <strong id="schwab-box-status" class="schwab-top-status bad">OFF</strong>
           </div>
           <div class="schwab-actions" role="group" aria-label="Schwab market and live">
-            <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
+            <button id="schwab-market-2" type="button" aria-pressed="false" disabled>Market Data</button>
             <button id="schwab-live" type="button" aria-pressed="false" class="locked" disabled title="LIVE Trading is hard-locked off. Paper only.">LIVE LOCKED</button>
           </div>
           <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
@@ -14809,7 +14827,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.18";
+const VERSION = "1.12.19";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -16866,7 +16884,6 @@ function paintSchwabButtons(status) {
   const connectButtons = ["schwab-connect", "schwab-connect-2"]
     .map((id) => $(id))
     .filter(Boolean);
-  const market = $("schwab-market");
   const live = $("schwab-live");
   const note = $("schwab-note");
   const top = $("schwab-top");
@@ -16877,6 +16894,7 @@ function paintSchwabButtons(status) {
   if (!connectButtons.length) return;
   const linked = !!(status && status.connected);
   const creds = !!(status && status.credentials);
+  const marketOn = !!(status && status.market_data);
   connectButtons.forEach((connect) => {
     connect.setAttribute("aria-pressed", linked ? "true" : "false");
     connect.textContent = linked ? "Connected" : "Connect";
@@ -16899,11 +16917,15 @@ function paintSchwabButtons(status) {
     topStatus.className = linked ? "schwab-top-status on" : "schwab-top-status bad";
     topStatus.textContent = linked ? "ON" : "OFF";
   });
-  if (market) {
+  ["schwab-market", "schwab-market-2"].forEach((id) => {
+    const market = $(id);
+    if (!market) return;
     market.disabled = !linked;
-    market.setAttribute("aria-pressed", status && status.market_data ? "true" : "false");
-    market.textContent = status && status.market_data ? "Market Data on" : "Market Data";
-  }
+    market.hidden = false;
+    market.style.display = "";
+    market.setAttribute("aria-pressed", marketOn ? "true" : "false");
+    market.textContent = marketOn ? "Market Data on" : "Market Data";
+  });
   if (live) {
     // VERY HARD LOCK — Schwab Live Trading never arms.
     live.disabled = true;
@@ -28399,23 +28421,27 @@ $("schwab-modal").addEventListener("click", (event) => {
   if (event.target === $("schwab-modal")) closeSchwabModal();
 });
 
-$("schwab-market").addEventListener("click", () => withBusy(async () => {
-  if (!(state.schwab && state.schwab.connected)) {
-    $("status").textContent = "Connect to Schwab before Market Data.";
-    return;
-  }
-  const turnOn = !(state.schwab && state.schwab.market_data);
-  try {
-    const status = await postSchwabJSON("/api/schwab/market-data", { enabled: turnOn });
-    paintSchwabButtons(status);
-    await loadSignals();
-    $("status").textContent = turnOn
-      ? "Market Data on. Quotes still use the desk feed until Schwab bars are wired; connection stays green."
-      : "Market Data off. Live Trading was cleared. Paper stays the default.";
-  } catch (error) {
-    $("status").textContent = error.message;
-  }
-}));
+["schwab-market", "schwab-market-2"].forEach((id) => {
+  const marketBtn = $(id);
+  if (!marketBtn) return;
+  marketBtn.addEventListener("click", () => withBusy(async () => {
+    if (!(state.schwab && state.schwab.connected)) {
+      $("status").textContent = "Connect to Schwab before Market Data.";
+      return;
+    }
+    const turnOn = !(state.schwab && state.schwab.market_data);
+    try {
+      const status = await postSchwabJSON("/api/schwab/market-data", { enabled: turnOn });
+      paintSchwabButtons(status);
+      await loadSignals();
+      $("status").textContent = turnOn
+        ? "Market Data on. Quotes still use the desk feed until Schwab bars are wired; connection stays green."
+        : "Market Data off. Live Trading was cleared. Paper stays the default.";
+    } catch (error) {
+      $("status").textContent = error.message;
+    }
+  }));
+});
 
 $("schwab-live").addEventListener("click", () => withBusy(async () => {
   // VERY HARD LOCK — never arm; only confirm disarm + lock paint.

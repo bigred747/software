@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.18";
+const VERSION = "1.12.19";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -2236,7 +2236,6 @@ function paintSchwabButtons(status) {
   const connectButtons = ["schwab-connect", "schwab-connect-2"]
     .map((id) => $(id))
     .filter(Boolean);
-  const market = $("schwab-market");
   const live = $("schwab-live");
   const note = $("schwab-note");
   const top = $("schwab-top");
@@ -2247,6 +2246,7 @@ function paintSchwabButtons(status) {
   if (!connectButtons.length) return;
   const linked = !!(status && status.connected);
   const creds = !!(status && status.credentials);
+  const marketOn = !!(status && status.market_data);
   connectButtons.forEach((connect) => {
     connect.setAttribute("aria-pressed", linked ? "true" : "false");
     connect.textContent = linked ? "Connected" : "Connect";
@@ -2269,11 +2269,15 @@ function paintSchwabButtons(status) {
     topStatus.className = linked ? "schwab-top-status on" : "schwab-top-status bad";
     topStatus.textContent = linked ? "ON" : "OFF";
   });
-  if (market) {
+  ["schwab-market", "schwab-market-2"].forEach((id) => {
+    const market = $(id);
+    if (!market) return;
     market.disabled = !linked;
-    market.setAttribute("aria-pressed", status && status.market_data ? "true" : "false");
-    market.textContent = status && status.market_data ? "Market Data on" : "Market Data";
-  }
+    market.hidden = false;
+    market.style.display = "";
+    market.setAttribute("aria-pressed", marketOn ? "true" : "false");
+    market.textContent = marketOn ? "Market Data on" : "Market Data";
+  });
   if (live) {
     // VERY HARD LOCK — Schwab Live Trading never arms.
     live.disabled = true;
@@ -13769,23 +13773,27 @@ $("schwab-modal").addEventListener("click", (event) => {
   if (event.target === $("schwab-modal")) closeSchwabModal();
 });
 
-$("schwab-market").addEventListener("click", () => withBusy(async () => {
-  if (!(state.schwab && state.schwab.connected)) {
-    $("status").textContent = "Connect to Schwab before Market Data.";
-    return;
-  }
-  const turnOn = !(state.schwab && state.schwab.market_data);
-  try {
-    const status = await postSchwabJSON("/api/schwab/market-data", { enabled: turnOn });
-    paintSchwabButtons(status);
-    await loadSignals();
-    $("status").textContent = turnOn
-      ? "Market Data on. Quotes still use the desk feed until Schwab bars are wired; connection stays green."
-      : "Market Data off. Live Trading was cleared. Paper stays the default.";
-  } catch (error) {
-    $("status").textContent = error.message;
-  }
-}));
+["schwab-market", "schwab-market-2"].forEach((id) => {
+  const marketBtn = $(id);
+  if (!marketBtn) return;
+  marketBtn.addEventListener("click", () => withBusy(async () => {
+    if (!(state.schwab && state.schwab.connected)) {
+      $("status").textContent = "Connect to Schwab before Market Data.";
+      return;
+    }
+    const turnOn = !(state.schwab && state.schwab.market_data);
+    try {
+      const status = await postSchwabJSON("/api/schwab/market-data", { enabled: turnOn });
+      paintSchwabButtons(status);
+      await loadSignals();
+      $("status").textContent = turnOn
+        ? "Market Data on. Quotes still use the desk feed until Schwab bars are wired; connection stays green."
+        : "Market Data off. Live Trading was cleared. Paper stays the default.";
+    } catch (error) {
+      $("status").textContent = error.message;
+    }
+  }));
+});
 
 $("schwab-live").addEventListener("click", () => withBusy(async () => {
   // VERY HARD LOCK — never arm; only confirm disarm + lock paint.
