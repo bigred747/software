@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.0">
+  <meta name="paper-build" content="2.0.1">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2605,7 +2605,7 @@ tbody tr:hover { background: rgba(110, 168, 255, 0.05); }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.0</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.1</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -5108,6 +5108,25 @@ AddOrder(Sell, sellFire);</textarea>
     return null;
   }
 
+  /* Spoken result of a ticket the desk was asked to place. */
+  function orderAlert(outcome, detail) {
+    if (outcome === "error") {
+      const text = clean(detail && detail.message ? detail.message : detail);
+      const veto = vetoAlert(text);
+      if (veto) return veto;
+      return { key: "order:error:" + text.slice(0, 60), kind: "execution", severity: "warning", text: "Order not placed. " + text.slice(0, 140) };
+    }
+    if (outcome === "working") {
+      const side = String((detail && detail.side) || "").toLowerCase() === "sell" ? "sell" : "buy";
+      return { key: "order:working:" + Date.now(), kind: "execution", severity: "info", text: "Working paper " + side + " order placed." };
+    }
+    if (outcome === "filled") {
+      const side = String((detail && detail.side) || "").toLowerCase() === "sell" ? "Sold" : "Bought";
+      return { key: "order:filled:" + Date.now(), kind: "execution", severity: "info", text: side + " on the paper account." };
+    }
+    return null;
+  }
+
   const CHIMES = {
     critical: { wave: "square", gain: 0.07, notes: [[880, 0.16], [660, 0.16], [880, 0.16], [660, 0.22]] },
     warning: { wave: "triangle", gain: 0.06, notes: [[660, 0.2], [523, 0.24]] },
@@ -5241,7 +5260,7 @@ AddOrder(Sell, sellFire);</textarea>
     };
   }
 
-  const api = { diffHealth, diffExecution, vetoAlert, createPlayer, createWatcher, COOLDOWN_MS };
+  const api = { diffHealth, diffExecution, vetoAlert, orderAlert, createPlayer, createWatcher, COOLDOWN_MS };
   root.PaperAlerts = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -14809,9 +14828,8 @@ AddOrder(Sell, sellFire);</textarea>
     let fish = 0;
     let prev = 0;
     raw.forEach((v) => {
-      const val = 0.33 * 2 * ((v - 0.5) / 0.5) + 0.67 * prev;
-      prev = val;
-      fish = 0.5 * Math.log((1 + val) / (1 - val + 1e-9)) + 0.5 * fish;
+      prev = Math.max(-0.999, Math.min(0.999, 0.33 * v + 0.67 * prev));
+      fish = 0.5 * Math.log((1 + prev) / (1 - prev)) + 0.5 * fish;
     });
     const soap = rsi(slice, len) || 50;
     return { fisher: fish, soap };
@@ -15458,7 +15476,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.0";
+const VERSION = "2.0.1";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -15565,6 +15583,12 @@ function showAlertBanner(alert) {
 if (window.PaperAlerts) {
   alertPlayer = window.PaperAlerts.createPlayer({ onAlert: showAlertBanner });
   alertWatcher = window.PaperAlerts.createWatcher(alertPlayer);
+}
+
+function announceOrder(outcome, detail) {
+  if (!alertPlayer || !window.PaperAlerts) return;
+  const alert = window.PaperAlerts.orderAlert(outcome, detail);
+  if (alert) alertPlayer.notify(alert);
 }
 
 function syncAlertSound() {
@@ -16043,11 +16067,7 @@ function formatMoney(value) {
 }
 
 function post(url, body) {
-  return getJSON(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
+  return postJSON(url, body);
 }
 
 function phoneCrypto(symbol, row) {
@@ -21005,18 +21025,29 @@ function whenIdle(maxMs) {
   });
 }
 
-function postWithTimeout(url, body, ms) {
+async function postWithTimeout(url, body, ms) {
   const control = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = control ? setTimeout(() => control.abort(), ms || 45000) : 0;
-  return getJSON(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-    signal: control ? control.signal : undefined,
-    cache: "no-store",
-  }).finally(() => {
+  const send = () =>
+    getJSON(url, {
+      method: "POST",
+      headers: sessionHeaders(),
+      body: JSON.stringify(body || {}),
+      signal: control ? control.signal : undefined,
+      cache: "no-store",
+    });
+  try {
+    await ensureDeskSession(false);
+    try {
+      return await send();
+    } catch (error) {
+      if (!/session|CSRF|401|Unauthorized/i.test(String((error && error.message) || error || ""))) throw error;
+      await ensureDeskSession(true);
+      return await send();
+    }
+  } finally {
     if (timer) clearTimeout(timer);
-  });
+  }
 }
 
 const STRAT_KEY = "paper_trader_strategy_v1";
@@ -26499,7 +26530,8 @@ state.ef = { symbol: "", at: 0, busy: false, rows: {}, bars: {}, token: 0 };
 
 async function fetchFrameBars(symbol, frameId) {
   const row = (state.frames || []).find((item) => item.id === frameId);
-  if (frameId === "1D" && row && row.bars && row.bars.length) return row.bars;
+  const loaded = String((state.market && state.market.symbol) || (state.paper && state.paper.symbol) || "").toUpperCase();
+  if (frameId === "1D" && row && row.bars && row.bars.length && loaded && loaded === String(symbol || "").toUpperCase()) return row.bars;
   if (state.offline) {
     const entry = state.catalog.find((item) => item.symbol === symbol);
     return PaperLive.frame(symbol, entry ? entry.category : "", frameId);
@@ -28497,6 +28529,9 @@ if (voiceButton) {
     voiceButton.setAttribute("aria-pressed", state.voice ? "true" : "false");
     if (!state.voice && window.speechSynthesis) window.speechSynthesis.cancel();
     syncAlertSound();
+    if (state.voice && alertPlayer) {
+      alertPlayer.notify({ key: "voice-test:" + Date.now(), kind: "voice", severity: "info", text: "Voice is on." });
+    }
     $("status").textContent = state.voice
       ? "Voice is on. Buy and Sell warnings, risk vetoes, drift alerts and lock changes speak and chime."
       : "Voice is off.";
@@ -28653,14 +28688,22 @@ $("send").addEventListener("click", () => withBusy(async () => {
     limit: kind === "limit" || kind === "stop_limit" ? Number($("limit-price").value) || 0 : 0,
   };
   if (!(await askFirst(ticket.side, (state.paper && state.paper.symbol) || selectedSymbol(), "you", { ticket }))) return;
-  const paper = await paperCall("/api/paper/ticket", { ...ticket, confirmed: true });
+  let paper;
+  try {
+    paper = await paperCall("/api/paper/ticket", { ...ticket, confirmed: true });
+  } catch (error) {
+    announceOrder("error", error);
+    throw error;
+  }
   $("confirm").checked = false;
   render(paper);
   if (paper.last_action === "working") {
     $("status").textContent = "Working paper order placed. It fills when the real quote reaches it. Nothing was sent to a broker.";
+    announceOrder("working", ticket);
   } else {
     const verb = paper.last_action === "sell" ? "Sold" : "Bought";
     $("status").textContent = (fillText(paper) || verb + " on the paper account.") + " Nothing was sent to a broker.";
+    announceOrder("filled", { side: paper.last_action === "sell" ? "sell" : "buy" });
   }
   await loadSignals();
 }));
