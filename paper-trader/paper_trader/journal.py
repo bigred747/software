@@ -129,8 +129,8 @@ def parse_fill_rows(items: object) -> list[tuple]:
                 rows.append((str(item[0]), str(item[1]), float(item[2])))
             elif isinstance(item, list) and len(item) >= 4 and item[1] in {"buy", "sell"} and float(item[2]) > 0:
                 qty = float(item[3]) if item[3] is not None else 0.0
-                if qty > 0 and len(item) >= 5 and item[4] == "contract":
-                    rows.append((str(item[0]), str(item[1]), float(item[2]), qty, "contract"))
+                if qty > 0 and len(item) >= 5 and item[4] in {"contract", "oms"}:
+                    rows.append((str(item[0]), str(item[1]), float(item[2]), qty, str(item[4])))
                 elif qty > 0:
                     rows.append((str(item[0]), str(item[1]), float(item[2]), qty))
                 else:

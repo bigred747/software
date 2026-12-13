@@ -61,6 +61,22 @@ def load_bars(symbol: str, refresh: bool = False) -> list[Bar]:
     return bars
 
 
+def cached_as_of(symbol: str) -> int:
+    """Epoch seconds of the newest print in the daily-quote cache, or 0. Never touches the network."""
+    key = (yahoo_symbol(symbol), "1d", "2y")
+    with _LOCK:
+        cached = _CACHE.get(key)
+    if not cached:
+        return 0
+    try:
+        result = (cached[1].get("chart") or {}).get("result") or []
+        meta = result[0].get("meta") or {}
+        stamps = result[0].get("timestamp") or []
+        return int(_latest_price(meta, stamps)[0])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return 0
+
+
 def ping() -> str:
     bars = load_bars("SPY")
     if len(bars) < 30:

@@ -177,7 +177,8 @@ def run_backtest(
             price = float(item[2]) if len(item) > 2 and item[2] else bar.close
             qty = float(item[3]) if len(item) > 3 and item[3] else None
             tagged = len(item) > 4 and item[4] == "contract" and contract_spec is not None
-            if side == "buy" and shares == 0 and cash > 0 and not halted:
+            executed = len(item) > 4 and item[4] in {"contract", "oms"}
+            if side == "buy" and shares == 0 and cash > 0 and (not halted or executed):
                 if tagged and qty:
                     done = apply_fill(Ledger(cash), "buy", qty, price, contract_spec, params.fee_bps)
                     shares, cash, cost, entry_price = done.qty, done.ledger.cash, done.ledger.cost, price

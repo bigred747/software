@@ -481,10 +481,8 @@ class Desk:
             qty = float(fill.get("qty") or fill.get("filled_qty") or 0)
             if not (price > 0 and qty > 0 and fill.get("bar") and fill.get("side")):
                 continue
-            row: tuple = (str(fill["bar"]), str(fill["side"]), price, qty)
-            if str(fill.get("accounting") or "") == "contract":
-                row = row + ("contract",)
-            rows.append(row)
+            tag = "contract" if str(fill.get("accounting") or "") == "contract" else "oms"
+            rows.append((str(fill["bar"]), str(fill["side"]), price, qty, tag))
         journal.close_orders = rows
 
     def _protective_stop_locked(self, bars: list) -> bool:
@@ -541,16 +539,25 @@ class Desk:
             "as_of": None,
             "stale": False,
         }
-        try:
-            frame = quotes.fetch_frame(symbol, "1D")
-        except ValueError:
-            return status
+        as_of = quotes.cached_as_of(symbol)
+        if as_of > 0:
+            status["as_of"] = as_of
+            status["age_s"] = max(0.0, time.time() - as_of)
+            status["stale"] = bool(status["open"] and status["age_s"] > spec.max_quote_age_s)
+        return status
         as_of = int(frame.get("as_of") or 0)
         if as_of > 0:
             status["as_of"] = as_of
             status["age_s"] = max(0.0, time.time() - as_of)
             status["stale"] = bool(status["open"] and status["age_s"] > spec.max_quote_age_s)
         return status
+
+    def _quote_age_ms(self) -> float | None:
+        """Age of the newest print in milliseconds, only while the product's session is open."""
+        status = self.quote_status()
+        if not status["open"] or status["age_s"] is None:
+            return None
+        return float(status["age_s"]) * 1000.0
 
     def integrity(self, view: dict) -> dict:
         """Compare the journal book (what the screen shows) with the OMS book (what the event log replays)."""
@@ -723,7 +730,9 @@ class Desk:
                 "fill_policy": str(raw.get("fill_policy") or default_policy),
                 "source": source,
             }
-            result = self.oms.submit(intent, bars=bars, equity=equity, signal_bar=intent["signal_bar"])
+            result = self.oms.submit(
+                intent, bars=bars, equity=equity, signal_bar=intent["signal_bar"], quote_age_ms=self._quote_age_ms()
+            )
             if not result.get("ok"):
                 if result.get("error") == "duplicate_client_order_id":
                     raise ValueError("Duplicate client_order_id — refuse re-POST NEW without a new id")
@@ -1604,7 +1613,9 @@ class Desk:
                 "source": "auto" if source == "auto" else "trade",
                 "tif": "DAY",
             }
-            result = self.oms.submit(intent, bars=bars, equity=equity, signal_bar=signal_bar)
+            result = self.oms.submit(
+                intent, bars=bars, equity=equity, signal_bar=signal_bar, quote_age_ms=self._quote_age_ms()
+            )
             if not result.get("ok"):
                 if result.get("error") == "risk_veto":
                     # Cancel working buys on flash-crash style vetoes.
