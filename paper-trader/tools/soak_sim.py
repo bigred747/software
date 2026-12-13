@@ -128,9 +128,27 @@ class Soak:
         expected = float(view["cash"]) + float(view["shares"]) * mark * float(view.get("multiplier") or 1.0)
         if not view.get("contract"):
             self.check(abs(expected - float(view["equity"])) <= max(1.0, 1e-4 * abs(expected)), "equity-identity", f"{symbol}: {expected:.2f} vs {view['equity']}")
+        self.audit_open_positions(desk)
         snapshot = desk.control.snapshot()
         self.check(snapshot["mode"] != "LIVE_ARMED", "live-armed", "desk entered LIVE_ARMED")
         self.check(bool(desk.adapter.dry_run), "adapter-live", "broker adapter left dry run")
+
+    def audit_open_positions(self, desk: Desk) -> None:
+        """The Journal's Open positions list must show every market the OMS says is held, and nothing else."""
+        book = desk.account_book(view_journal(desk.journal))
+        listed = {row["symbol"]: float(row["shares"]) for row in book["positions"]}
+        held = {}
+        for symbol in list(self.bars):
+            try:
+                shares = float(desk.oms.book(symbol).shares)
+            except Exception:  # noqa: BLE001 - a market the OMS never saw holds nothing
+                continue
+            if shares > 1e-9:
+                held[symbol] = shares
+        for symbol, shares in held.items():
+            self.check(abs(listed.get(symbol, 0.0) - shares) <= max(1e-6, 1e-6 * shares), "journal-lists-position", f"{symbol}: OMS holds {shares}, Journal lists {listed.get(symbol, 0.0)}")
+        for symbol, shares in listed.items():
+            self.check(symbol in held, "journal-lists-flat-market", f"{symbol}: Journal lists {shares} but OMS is flat")
 
     def recover_lock(self, desk: Desk) -> None:
         """What the operator does when the desk falls to LOCKED: read why, then unlock."""

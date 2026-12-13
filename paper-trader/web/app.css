@@ -2593,3 +2593,12 @@ tbody tr:hover { background: rgba(110, 168, 255, 0.05); }
 .bt-lights li { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
 .bt-lights .green-pill { min-width: 9.5rem; text-align: center; }
 .bt-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; }
+
+.limit-count { display: inline-block; min-width: 1.6em; padding: 0 8px; margin-left: 6px; border-radius: 999px; background: rgba(40, 200, 120, 0.18); color: #6ee7a8; font-size: 0.85em; text-align: center; }
+.limit-orders { display: grid; gap: 6px; margin: 6px 0; }
+.limit-card { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid rgba(110, 231, 168, 0.35); border-radius: 8px; background: rgba(110, 231, 168, 0.05); }
+.limit-card.limit-here { border-color: rgba(110, 231, 168, 0.8); background: rgba(110, 231, 168, 0.12); }
+.limit-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.95rem; }
+.limit-market { color: #6ee7a8; }
+.limit-detail { font-size: 0.8rem; color: var(--muted, #9aa7b5); overflow-wrap: anywhere; }
+.limit-card .row-actions { flex-wrap: nowrap; }

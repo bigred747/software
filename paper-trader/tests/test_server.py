@@ -901,7 +901,7 @@ class ServerTests(unittest.TestCase):
             b'id="tif"',
             b">GTC<",
             b"Confirm and Send",
-            b"Working orders",
+            b"Limit orders",
             b'id="working-body"',
             b'id="side-buy"',
             b'id="side-sell"',

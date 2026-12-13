@@ -428,14 +428,10 @@
         <p id="ticket-preview" class="ticket-preview muted tiny">Pick a side and order type. The preview shows size and cost before you send.</p>
         <label class="confirm"><input id="confirm" type="checkbox"> Confirm and Send</label>
         <button id="send" type="button" class="send">Send paper order</button>
-        <h3>Working orders</h3>
-        <div class="table-wrap">
-          <table class="working">
-            <thead><tr><th>Id</th><th>Side</th><th>Type</th><th>Stop</th><th>Limit</th><th>TIF</th><th></th></tr></thead>
-            <tbody id="working-body"></tbody>
-          </table>
-        </div>
-        <button id="cancel-all" type="button" class="quiet">Cancel all</button>
+        <h3 id="limit-orders-title">Limit orders <span id="limit-orders-count" class="limit-count">0</span></h3>
+        <p class="muted tiny">Every resting limit, stop, and stop-limit paper order in every market, all in one place. Open jumps to that market's chart.</p>
+        <div id="working-body" class="limit-orders" aria-live="polite"></div>
+        <button id="cancel-all" type="button" class="quiet">Cancel all limit orders</button>
       </section>
       <details class="desk-extras" open>
         <summary>Desk extras · breaker · Safe</summary>
@@ -1277,8 +1273,8 @@ AddOrder(Sell, sellFire);</textarea>
           </table>
         </div>
         <p id="book-total" class="muted"></p>
-        <h2>Working orders</h2>
-        <p class="muted">Limit, stop, and stop-limit paper orders across every market you are trading. Cancel here or on the Trade ticket.</p>
+        <h2>Limit orders</h2>
+        <p class="muted">Every limit, stop, and stop-limit paper order across every market you are trading. Cancel here or on the Trade ticket.</p>
         <div class="table-wrap">
           <table>
             <thead>
