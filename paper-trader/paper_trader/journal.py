@@ -25,6 +25,9 @@ class Journal:
     working: list[dict] = field(default_factory=list)
     next_order_id: int = 1
     fills: list[dict] = field(default_factory=list)
+    legacy_orders: list[tuple] = field(default_factory=list)
+    oms_cut: int = 0
+    auto_after: str = ""
 
 
 SIDES = {"buy", "sell"}
@@ -115,6 +118,28 @@ def clean_fill(item: object) -> dict | None:
         return None
 
 
+def parse_fill_rows(items: object) -> list[tuple]:
+    """Fill rows as (date, side[, price[, qty[, "contract"]]]). Bad rows are dropped, never repaired."""
+    rows: list[tuple] = []
+    for item in list(items or []):
+        try:
+            if isinstance(item, list) and len(item) == 2 and item[1] in {"buy", "sell"}:
+                rows.append((str(item[0]), str(item[1])))
+            elif isinstance(item, list) and len(item) == 3 and item[1] in {"buy", "sell"} and float(item[2]) > 0:
+                rows.append((str(item[0]), str(item[1]), float(item[2])))
+            elif isinstance(item, list) and len(item) >= 4 and item[1] in {"buy", "sell"} and float(item[2]) > 0:
+                qty = float(item[3]) if item[3] is not None else 0.0
+                if qty > 0 and len(item) >= 5 and item[4] == "contract":
+                    rows.append((str(item[0]), str(item[1]), float(item[2]), qty, "contract"))
+                elif qty > 0:
+                    rows.append((str(item[0]), str(item[1]), float(item[2]), qty))
+                else:
+                    rows.append((str(item[0]), str(item[1]), float(item[2])))
+        except (TypeError, ValueError):
+            continue
+    return rows
+
+
 def journal_from_dict(raw: dict) -> Journal:
     params = params_from_dict(raw["params"])
     symbol = str(raw["symbol"])
@@ -123,20 +148,8 @@ def journal_from_dict(raw: dict) -> Journal:
     for key, side in dict(raw.get("orders") or {}).items():
         if side in {"buy", "sell"}:
             orders[int(key)] = str(side)
-    close_orders: list[tuple] = []
-    for item in list(raw.get("close_orders") or []):
-        if isinstance(item, list) and len(item) == 2 and item[1] in {"buy", "sell"}:
-            close_orders.append((str(item[0]), str(item[1])))
-        elif isinstance(item, list) and len(item) == 3 and item[1] in {"buy", "sell"} and float(item[2]) > 0:
-            close_orders.append((str(item[0]), str(item[1]), float(item[2])))
-        elif isinstance(item, list) and len(item) >= 4 and item[1] in {"buy", "sell"} and float(item[2]) > 0:
-            qty = float(item[3]) if item[3] is not None else 0.0
-            if qty > 0 and len(item) >= 5 and item[4] == "contract":
-                close_orders.append((str(item[0]), str(item[1]), float(item[2]), qty, "contract"))
-            elif qty > 0:
-                close_orders.append((str(item[0]), str(item[1]), float(item[2]), qty))
-            else:
-                close_orders.append((str(item[0]), str(item[1]), float(item[2])))
+    close_orders = parse_fill_rows(raw.get("close_orders"))
+    legacy_orders = parse_fill_rows(raw.get("legacy_orders"))
     halt_days = [str(day) for day in list(raw.get("halt_days") or []) if isinstance(day, str)]
     working: list[dict] = []
     for item in list(raw.get("working") or []):
@@ -157,7 +170,20 @@ def journal_from_dict(raw: dict) -> Journal:
         working.append(ticket)
     next_order_id = max(int(raw.get("next_order_id") or 1), 1)
     fills = [row for row in (clean_fill(item) for item in list(raw.get("fills") or [])) if row][-500:]
-    return Journal(symbol, params, cursor, orders, close_orders, halt_days, working, next_order_id, fills)
+    return Journal(
+        symbol,
+        params,
+        cursor,
+        orders,
+        close_orders,
+        halt_days,
+        working,
+        next_order_id,
+        fills,
+        legacy_orders,
+        max(0, int(raw.get("oms_cut") or 0)),
+        str(raw.get("auto_after") or ""),
+    )
 
 
 def journal_to_dict(journal: Journal) -> dict:
@@ -172,6 +198,9 @@ def journal_to_dict(journal: Journal) -> dict:
         "working": list(journal.working),
         "next_order_id": journal.next_order_id,
         "fills": list(journal.fills[-500:]),
+        "legacy_orders": [list(item) for item in journal.legacy_orders],
+        "oms_cut": journal.oms_cut,
+        "auto_after": journal.auto_after,
     }
 
 
@@ -206,6 +235,7 @@ def view_journal(journal: Journal) -> dict:
         close_orders=journal.close_orders,
         halt_days=set(journal.halt_days),
         symbol=journal.symbol,
+        auto_after=journal.auto_after or None,
     )
     payload = present(result, journal.symbol, len(bars), journal.params, journal.cursor)
     payload["quote"] = "market"
@@ -225,6 +255,7 @@ def view_journal(journal: Journal) -> dict:
             close_orders=journal.close_orders,
             halt_days=set(journal.halt_days),
             symbol=journal.symbol,
+            auto_after=journal.auto_after or None,
         )
         signal = signal_name(closed)
         if result.shares > 0 and signal != "SELL":

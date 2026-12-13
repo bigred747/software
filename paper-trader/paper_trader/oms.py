@@ -185,9 +185,68 @@ class PaperOms:
         self.mode = "RECOVERING"
         self.orders: dict[str, Order] = {}
         self.seen_ids: set[str] = set()
-        self.position = Position(cash=float(starting_cash))
+        self.starting_cash = float(starting_cash)
+        self.books: dict[str, Position] = {}
+        self.active_symbol = ""
         self.fills: list[dict[str, Any]] = []
         self._recover()
+
+    def book(self, symbol: str) -> Position:
+        """The paper account for one market. Each market keeps its own cash, shares and cost."""
+        if symbol not in self.books:
+            self.books[symbol] = Position(symbol=symbol, cash=self.starting_cash)
+        return self.books[symbol]
+
+    @property
+    def position(self) -> Position:
+        return self.book(self.active_symbol)
+
+    @position.setter
+    def position(self, value: Position) -> None:
+        self.books[self.active_symbol] = value
+
+    def activate(self, symbol: str) -> Position:
+        self.active_symbol = symbol
+        return self.book(symbol)
+
+    def fills_for(self, symbol: str) -> list[dict[str, Any]]:
+        return [fill for fill in self.fills if str(fill.get("symbol") or "") == symbol]
+
+    def adopt(self, symbol: str, ledger: Ledger, accounting: str = "cash") -> None:
+        """Make this OMS book match an existing paper account. Logged, so replay reproduces it."""
+        book = self.book(symbol)
+        book.symbol = symbol
+        book.load(ledger)
+        book.accounting = accounting if ledger.shares > 0 else "cash"
+        self.active_symbol = symbol
+        self._snap(book)
+
+    def adopt_order(self, ticket: dict[str, Any], symbol: str) -> Order | None:
+        """Bring a pre-OMS working ticket under OMS control."""
+        order = Order.from_dict({**ticket, "symbol": symbol, "state": "OPEN"})
+        if not order.client_order_id or order.client_order_id in self.seen_ids:
+            return self.orders.get(order.client_order_id)
+        order.state = "OPEN"
+        order.remaining_qty = order.remaining_qty or order.qty
+        order.reserved_qty = order.remaining_qty
+        self.seen_ids.add(order.client_order_id)
+        self.orders[order.client_order_id] = order
+        self.log.append("ORDER_NEW", order.to_ticket(), client_order_id=order.client_order_id)
+        self.log.append("ORDER_ACK", {"state": "OPEN"}, client_order_id=order.client_order_id)
+        return order
+
+    def _snap(self, book: Position) -> None:
+        self.log.append(
+            "POSITION_SNAP",
+            {
+                "symbol": book.symbol,
+                "shares": book.shares,
+                "cash": book.cash,
+                "avg_price": book.avg_price,
+                "cost": book.cost,
+                "accounting": book.accounting,
+            },
+        )
 
     def _recover(self) -> None:
         self.mode = "RECOVERING"
@@ -195,9 +254,9 @@ class PaperOms:
         self.orders.clear()
         self.seen_ids.clear()
         self.fills.clear()
-        ledger = Ledger(self.position.cash)
-        symbol = self.position.symbol
-        acct = "cash"
+        ledgers: dict[str, Ledger] = {}
+        accts: dict[str, str] = {}
+        symbol = self.active_symbol
         for event in self.log.read_all():
             cid = event.client_order_id
             payload = event.payload
@@ -216,9 +275,11 @@ class PaperOms:
                 price = float(payload.get("price") or 0)
                 if fill_qty > 0 and price > 0:
                     fill_symbol = str(payload.get("symbol") or order.symbol or symbol)
+                    symbol = fill_symbol
+                    ledger = ledgers.setdefault(fill_symbol, Ledger(self.starting_cash))
                     if order.side == "buy":
-                        acct = str(payload.get("accounting") or "cash")
-                        symbol = fill_symbol
+                        accts[fill_symbol] = str(payload.get("accounting") or "cash")
+                    acct = accts.get(fill_symbol, "cash")
                     if order.side == "buy" or ledger.shares > 0:
                         recorded = payload.get("fee")
                         done = apply_fill(
@@ -230,7 +291,7 @@ class PaperOms:
                             self.fee_bps,
                             fee=float(recorded) if recorded is not None else None,
                         )
-                        ledger = done.ledger
+                        ledgers[fill_symbol] = done.ledger
                 prior = order.filled_qty
                 order.filled_qty = float(payload.get("cum_filled") or order.filled_qty + fill_qty)
                 order.remaining_qty = max(0.0, order.qty - order.filled_qty) if order.qty else 0.0
@@ -244,14 +305,15 @@ class PaperOms:
                 self.orders[cid].state = "CANCELED"
                 self.orders[cid].reserved_qty = 0.0
             elif event.type == "POSITION_SNAP":
-                ledger = Ledger(
-                    float(payload.get("cash", ledger.cash)),
-                    float(payload.get("shares", ledger.shares)),
-                    float(payload.get("avg_price", ledger.avg_price)),
-                    float(payload.get("cost", ledger.cost)),
-                )
                 symbol = str(payload.get("symbol") or symbol)
-                acct = str(payload.get("accounting") or "cash")
+                before = ledgers.get(symbol, Ledger(self.starting_cash))
+                ledgers[symbol] = Ledger(
+                    float(payload.get("cash", before.cash)),
+                    float(payload.get("shares", before.shares)),
+                    float(payload.get("avg_price", before.avg_price)),
+                    float(payload.get("cost", before.cost)),
+                )
+                accts[symbol] = str(payload.get("accounting") or "cash")
             elif event.type == "RECONCILE":
                 # Explicit reconcile payload may restore open orders list.
                 for raw in payload.get("orders") or []:
@@ -259,33 +321,44 @@ class PaperOms:
                         order = Order.from_dict(raw)
                         self.orders[order.client_order_id] = order
                         self.seen_ids.add(order.client_order_id)
-        self.position = Position(
-            symbol=symbol,
-            shares=ledger.shares,
-            cash=ledger.cash,
-            avg_price=ledger.avg_price,
-            cost=ledger.cost,
-            accounting=acct if ledger.shares > 0 else "cash",
-        )
+        self.books = {
+            name: Position(
+                symbol=name,
+                shares=ledger.shares,
+                cash=ledger.cash,
+                avg_price=ledger.avg_price,
+                cost=ledger.cost,
+                accounting=accts.get(name, "cash") if ledger.shares > 0 else "cash",
+            )
+            for name, ledger in ledgers.items()
+        }
+        self.active_symbol = symbol
         self.mode = "READY"
         self.log.append("MODE", {"mode": "READY"})
         self.log.append(
             "RECONCILE",
             {
                 "orders": [o.to_ticket() for o in self.working_orders()],
-                "position": {
-                    "symbol": self.position.symbol,
-                    "shares": self.position.shares,
-                    "cash": self.position.cash,
-                    "avg_price": self.position.avg_price,
-                    "cost": self.position.cost,
-                    "accounting": self.position.accounting,
-                },
+                "books": [
+                    {
+                        "symbol": book.symbol,
+                        "shares": book.shares,
+                        "cash": book.cash,
+                        "avg_price": book.avg_price,
+                        "cost": book.cost,
+                        "accounting": book.accounting,
+                    }
+                    for book in self.books.values()
+                ],
             },
         )
 
-    def working_orders(self) -> list[Order]:
-        return [order for order in self.orders.values() if order.state in OPENISH]
+    def working_orders(self, symbol: str | None = None) -> list[Order]:
+        return [
+            order
+            for order in self.orders.values()
+            if order.state in OPENISH and (symbol is None or (order.symbol or "") == symbol)
+        ]
 
     def snapshot(self) -> OmsSnapshot:
         return OmsSnapshot(mode=self.mode, orders=list(self.orders.values()), position=self.position, fills=list(self.fills))
@@ -316,15 +389,14 @@ class PaperOms:
 
         side = str(raw.get("side") or "").lower()
         kind = str(raw.get("kind") or "market").lower().replace(" ", "_").replace("-", "_")
-        symbol = str(raw.get("symbol") or (bars[-1].date and self.position.symbol) or self.position.symbol)
-        if raw.get("symbol"):
-            symbol = str(raw["symbol"])
+        symbol = str(raw.get("symbol") or self.active_symbol)
+        self.active_symbol = symbol
+        book = self.book(symbol)
         last = bars[-1].close if bars else 0.0
         day = session_day(symbol)
 
-        held = self.position.shares > 0 and (not self.position.symbol or self.position.symbol == symbol)
-        if held:
-            spec = spec_for_book(symbol, self.position.accounting, last or None)
+        if book.shares > 0:
+            spec = spec_for_book(symbol, book.accounting, last or None)
         else:
             spec = spec_for(symbol, price=last or None)
 
@@ -336,12 +408,12 @@ class PaperOms:
                 bars=bars,
                 fee_bps=self.fee_bps,
                 slip_bps=self.slip_bps,
-                cash=self.position.cash,
+                cash=book.cash,
                 spec=spec,
             )
             qty = float(sized["qty"] or 0)
         elif qty <= 0 and side == "sell":
-            qty = float(self.position.shares)
+            qty = float(book.shares)
 
         if side == "buy":
             try:
@@ -350,12 +422,12 @@ class PaperOms:
                 return self._reject(client_order_id, side, qty, [str(exc)], "invalid_quantity")
             if spec.is_contract and last > 0:
                 need = margin_required(last, qty, spec) + fee_for(qty, last, spec, self.fee_bps)
-                if need > self.position.cash + 1e-9:
+                if need > book.cash + 1e-9:
                     return self._reject(
                         client_order_id,
                         side,
                         qty,
-                        [f"{symbol} needs ${need:,.0f} margin for {qty:g} contract(s); cash is ${self.position.cash:,.0f}. A micro contract may fit."],
+                        [f"{symbol} needs ${need:,.0f} margin for {qty:g} contract(s); cash is ${book.cash:,.0f}. A micro contract may fit."],
                         "insufficient_margin",
                     )
         limit_px = float(raw.get("limit") or 0)
@@ -368,7 +440,7 @@ class PaperOms:
         if side == "buy":
             exposure = margin_required(last, qty, spec)
         else:
-            exposure = margin_required(last, self.position.shares, spec)
+            exposure = margin_required(last, book.shares, spec)
         decision = self.risk.veto(
             side=side,
             equity=equity,
@@ -457,21 +529,23 @@ class PaperOms:
             self.cancel(client_order_id)
         return canceled
 
-    def force_exit(self, *, price: float, bar: Bar, reason: str = "halt") -> dict[str, Any] | None:
-        """Flatten the paper position at ``price`` through the event log (Sell All). Paper only."""
-        if self.mode != "READY" or self.position.shares <= 0 or price <= 0:
+    def force_exit(self, *, price: float, bar: Bar, reason: str = "halt", symbol: str | None = None) -> dict[str, Any] | None:
+        """Flatten one market's paper position at ``price`` through the event log. Paper only."""
+        name = self.active_symbol if symbol is None else symbol
+        book = self.book(name)
+        if self.mode != "READY" or book.shares <= 0 or price <= 0:
             return None
         order = Order(
             client_order_id=new_client_order_id(),
             side="sell",
             kind="market",
-            qty=self.position.shares,
+            qty=book.shares,
             state="OPEN",
-            remaining_qty=self.position.shares,
+            remaining_qty=book.shares,
             fill_policy="path",
-            day=session_day(self.position.symbol),
-            reserved_qty=self.position.shares,
-            symbol=self.position.symbol,
+            day=session_day(name),
+            reserved_qty=book.shares,
+            symbol=name,
             source=reason,
             created_bar=bar.date,
         )
@@ -492,12 +566,13 @@ class PaperOms:
                 canceled.append(order.client_order_id)
         return canceled
 
-    def match_working(self, bars: list[Bar]) -> list[dict[str, Any]]:
-        """Run MatchingSimulator over working orders (path-dependent)."""
+    def match_working(self, bars: list[Bar], symbol: str | None = None) -> list[dict[str, Any]]:
+        """Run MatchingSimulator over working orders (path-dependent). ``symbol`` limits the run to
+        orders on the market these bars belong to."""
         fills: list[dict[str, Any]] = []
         if not bars:
             return fills
-        for order in list(self.working_orders()):
+        for order in list(self.working_orders(symbol)):
             note = self._try_match(order, bars)
             if note:
                 fills.append(note)
@@ -548,7 +623,7 @@ class PaperOms:
             fill_qty = min(fill_qty, order.remaining_qty or order.qty)
         # Long-only paper: sell cannot exceed position.
         if order.side == "sell":
-            fill_qty = min(fill_qty, self.position.shares)
+            fill_qty = min(fill_qty, self.book(order.symbol or self.active_symbol).shares)
         if fill_qty <= 0:
             return None
         note = self._apply_fill(order, fill_qty, result.price, bar)
@@ -557,9 +632,10 @@ class PaperOms:
         return note
 
     def _book_spec(self, order: Order, price: float) -> InstrumentSpec:
-        symbol = order.symbol or self.position.symbol
-        if self.position.shares > 0:
-            return spec_for_book(symbol, self.position.accounting, price)
+        symbol = order.symbol or self.active_symbol
+        book = self.book(symbol)
+        if book.shares > 0:
+            return spec_for_book(symbol, book.accounting, price)
         return spec_for(symbol, price=price)
 
     def _match_stop(self, order: Order, ticket: dict[str, Any], bar: Bar, spec: InstrumentSpec) -> Any:
@@ -574,8 +650,9 @@ class PaperOms:
         return match_on_print(ticket, bar.close, market)
 
     def _apply_fill(self, order: Order, qty: float, price: float, bar: Bar) -> dict[str, Any]:
-        position = self.position
-        symbol = order.symbol or position.symbol
+        symbol = order.symbol or self.active_symbol
+        self.active_symbol = symbol
+        position = self.book(symbol)
         if order.side == "buy" and position.shares <= 0:
             spec = spec_for(symbol, price=price)
             accounting = spec.accounting
@@ -634,7 +711,7 @@ class PaperOms:
             "price": price,
             "bar": bar.date,
             "side": order.side,
-            "symbol": order.symbol,
+            "symbol": symbol,
             "state": order.state,
             "quote": bar.close,
             "ts": utc_iso(),
@@ -646,17 +723,7 @@ class PaperOms:
         }
         self.log.append(event_type, payload, client_order_id=order.client_order_id)
         self.fills.append({**payload, "client_order_id": order.client_order_id})
-        self.log.append(
-            "POSITION_SNAP",
-            {
-                "symbol": self.position.symbol,
-                "shares": self.position.shares,
-                "cash": self.position.cash,
-                "avg_price": self.position.avg_price,
-                "cost": self.position.cost,
-                "accounting": self.position.accounting,
-            },
-        )
+        self._snap(position)
         log.info(
             "fill",
             extra={"order_id": order.client_order_id, "symbol": symbol, "side": order.side, "qty": qty, "price": price, "fee": fee},

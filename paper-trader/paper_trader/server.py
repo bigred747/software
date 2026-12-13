@@ -84,7 +84,8 @@ from paper_trader.desk_pool import civic_trades, desk_pool_open, form_prints, po
 from paper_trader.event_log import EventLogTamperError
 from paper_trader.execution_control import ARM_LIVE_PHRASE, KILL_PHRASE, UNLOCK_PAPER_PHRASE, ExecutionControl
 from paper_trader.health_monitor import HealthMonitor
-from paper_trader.instruments import slipped_price, spec_for
+from paper_trader.accounting import Ledger
+from paper_trader.instruments import round_price, slipped_price, spec_for
 from paper_trader.legacy import archive_legacy, has_legacy
 from paper_trader.matching import match_bar_path
 from paper_trader.ml_pipeline import run_monthly_job
@@ -406,11 +407,10 @@ class Desk:
             mode_snapshot=lambda: self.control.snapshot(),
         )
         self._archive_legacy_futures()
-        # Seed OMS cash from journal view when EventLog is empty of fills.
-        if not self.oms.fills and self.oms.position.shares <= 0:
-            view = view_journal(self.journal)
-            self.oms.position.cash = float(view.get("cash") or self.journal.params.cash)
-            self.oms.position.symbol = self.journal.symbol
+        try:
+            self._ensure_bound()
+        except ValueError as exc:
+            log.warning("journal not bound to the OMS yet (no quotes): %s", exc)
 
     def green_signals(self) -> dict:
         report = self.health.evaluate()
@@ -422,14 +422,97 @@ class Desk:
 
     def snapshot(self) -> dict:
         with self.lock:
-            if self.journal.working or self.oms.working_orders():
+            self._ensure_bound()
+            if self.journal.working or self.oms.working_orders(self.journal.symbol) or self.oms.book(self.journal.symbol).shares > 0:
                 self._work_locked(quotes.load_bars(self.journal.symbol))
             payload = self._guard(view_journal(self.journal))
             payload["oms_mode"] = self.oms.mode
-            payload["oms_orders"] = [order.to_ticket() for order in self.oms.working_orders()]
+            payload["oms_orders"] = [order.to_ticket() for order in self.oms.working_orders(self.journal.symbol)]
             self._decorate(payload)
             payload["green_signals"] = self.green_signals()
             return payload
+
+    def _ensure_bound(self) -> None:
+        """Make the OMS the single owner of this market's book, then rebuild the journal from it.
+
+        First time (or after the event log was reset) the journal's existing account is adopted into
+        the OMS once: its fills are frozen as ``legacy_orders`` and the replay stops opening or
+        closing positions on its own after ``auto_after``. From then on the journal's fills, working
+        orders, cash and shares are a projection of the OMS book and cannot be written separately.
+        """
+        journal = self.journal
+        symbol = journal.symbol
+        self.oms.activate(symbol)
+        fills = self.oms.fills_for(symbol)
+        if not journal.auto_after or journal.oms_cut > len(fills):
+            view = view_journal(journal)
+            shares = float(view.get("shares") or 0)
+            cost = float(view.get("cost") or 0)
+            contract = bool(view.get("contract"))
+            entry = float(view.get("entry_price") or 0)
+            avg = entry if contract else (cost / shares if shares > 0 else 0.0)
+            journal.legacy_orders = list(journal.close_orders)
+            journal.auto_after = str(view.get("last_date") or "")
+            journal.oms_cut = len(fills)
+            self.oms.adopt(
+                symbol,
+                Ledger(float(view.get("cash") or journal.params.cash), shares, avg if shares > 0 else 0.0, cost if shares > 0 else 0.0),
+                "contract" if contract else "cash",
+            )
+            keep = {str(item.get("client_order_id") or item.get("id") or "") for item in journal.working}
+            for order in self.oms.working_orders(symbol):
+                if order.client_order_id not in keep:
+                    self.oms.cancel(order.client_order_id)
+            for ticket in journal.working:
+                self.oms.adopt_order(ticket, symbol)
+            log.info("journal bound to OMS", extra={"symbol": symbol, "legacy_rows": len(journal.legacy_orders), "oms_cut": journal.oms_cut})
+            self._sync_working_from_oms()
+            save_journal(self.state_path, journal)
+        self._reproject()
+
+    def _reproject(self) -> None:
+        """journal.close_orders = frozen legacy rows + the OMS fills since cutover. Never edited elsewhere."""
+        journal = self.journal
+        if not journal.auto_after:
+            return
+        rows = list(journal.legacy_orders)
+        for fill in self.oms.fills_for(journal.symbol)[journal.oms_cut :]:
+            price = float(fill.get("price") or 0)
+            qty = float(fill.get("qty") or fill.get("filled_qty") or 0)
+            if not (price > 0 and qty > 0 and fill.get("bar") and fill.get("side")):
+                continue
+            row: tuple = (str(fill["bar"]), str(fill["side"]), price, qty)
+            if str(fill.get("accounting") or "") == "contract":
+                row = row + ("contract",)
+            rows.append(row)
+        journal.close_orders = rows
+
+    def _protective_stop_locked(self, bars: list) -> bool:
+        """The percent stop, executed through the OMS (the replay no longer exits on its own after cutover)."""
+        journal = self.journal
+        pct = float(journal.params.stop_pct)
+        book = self.oms.book(journal.symbol)
+        if pct <= 0 or book.shares <= 0 or not journal.auto_after:
+            return False
+        view = view_journal(journal)
+        entry = view.get("entry_price")
+        opened = str(view.get("entry_date") or "")
+        if not entry or not opened:
+            return False
+        stop = float(entry) * (1.0 - pct / 100.0)
+        for bar in bars:
+            if bar.date < opened or bar.low > stop:
+                continue
+            exit_price = bar.open if bar.open < stop else stop
+            spec = spec_for_book(journal.symbol, book.accounting, exit_price)
+            if spec.is_contract:
+                exit_price = round_price(exit_price, spec, "down")
+            fill = self.oms.force_exit(price=exit_price, bar=bar, reason="stop", symbol=journal.symbol)
+            if fill and fill.get("price"):
+                self._record_oms_fill(dict(fill), "stop")
+                return True
+            break
+        return False
 
     def _archive_legacy_futures(self) -> None:
         """Copy pre-contract futures fills into the append-only legacy archive (numbers untouched)."""
@@ -471,10 +554,8 @@ class Desk:
 
     def integrity(self, view: dict) -> dict:
         """Compare the journal book (what the screen shows) with the OMS book (what the event log replays)."""
-        oms = self.oms.position
+        oms = self.oms.book(self.journal.symbol)
         journal_shares = float(view.get("shares") or 0)
-        if oms.shares > 0 and oms.symbol and oms.symbol != self.journal.symbol:
-            return {"status": "n/a", "reason": f"OMS book is on {oms.symbol}"}
         share_gap = abs(oms.shares - journal_shares)
         cash_gap = abs(oms.cash - float(view.get("cash") or 0))
         ok = share_gap <= 1e-6 and cash_gap <= max(0.01, 1e-6 * abs(oms.cash))
@@ -501,8 +582,7 @@ class Desk:
 
     def broker_reconcile(self) -> dict:
         """Dry-run only: reports ``dry_run`` until a real broker feed exists, and never places or changes anything."""
-        position = self.oms.position
-        local = {position.symbol: position.shares} if position.shares > 0 and position.symbol else {}
+        local = {book.symbol: book.shares for book in self.oms.books.values() if book.shares > 0 and book.symbol}
         report = reconcile(
             local_positions=local,
             broker_positions=self.adapter.positions(),
@@ -513,30 +593,25 @@ class Desk:
         return report.to_dict()
 
     def _sync_working_from_oms(self) -> None:
-        self.journal.working = [order.to_ticket() for order in self.oms.working_orders()]
+        self.journal.working = [order.to_ticket() for order in self.oms.working_orders(self.journal.symbol)]
 
     def _record_oms_fill(self, fill: dict, reason: str) -> None:
+        """Mirror one OMS fill into the journal's fill log. The book itself is projected, not edited."""
         if not fill or not fill.get("price"):
             return
         side = str(fill.get("side") or "")
         price = float(fill["price"])
         qty = float(fill.get("qty") or fill.get("filled_qty") or 0)
-        bar_date = str(fill.get("bar") or "")
         quote = float(fill.get("quote") or price)
-        before = float(view_journal(self.journal)["shares"])
-        if bar_date and side:
-            if qty > 0 and str(fill.get("accounting") or "") == "contract":
-                self.journal.close_orders.append((bar_date, side, price, qty, "contract"))
-            elif qty > 0:
-                self.journal.close_orders.append((bar_date, side, price, qty))
-            else:
-                self.journal.close_orders.append((bar_date, side, price))
-            self._log_fill(side, quote, price, before, reason)
-            note = fill_note(side, quote, price, self.journal.params.fee_bps)
-            note["order_id"] = str(fill.get("client_order_id") or "")
-            note["qty"] = qty
-            note["kind"] = str(fill.get("kind") or "")
-            self.ticket_fills = (self.ticket_fills + [note])[-12:]
+        if not (str(fill.get("bar") or "") and side):
+            return
+        self._reproject()
+        self._log_fill(side, quote, price, qty, reason, qty=qty, pnl=float(fill.get("realized_pnl") or 0.0))
+        note = fill_note(side, quote, price, self.journal.params.fee_bps)
+        note["order_id"] = str(fill.get("client_order_id") or "")
+        note["qty"] = qty
+        note["kind"] = str(fill.get("kind") or "")
+        self.ticket_fills = (self.ticket_fills + [note])[-12:]
 
     def _work_locked(self, bars: list) -> bool:
         """MatchingSimulator over working OMS orders (path-dependent OHLC)."""
@@ -553,7 +628,7 @@ class Desk:
                 self.oms.orders[cid].day = str(ticket["day"])
             if cid in self.oms.orders and ticket.get("tif"):
                 self.oms.orders[cid].tif = str(ticket["tif"]).upper()
-        for order in list(self.oms.working_orders()):
+        for order in list(self.oms.working_orders(self.journal.symbol)):
             if order.tif == "DAY" and order.day and order.day != day:
                 self.oms.cancel(order.client_order_id)
                 changed = True
@@ -561,52 +636,13 @@ class Desk:
             if order.side == "buy" and tripped:
                 self.oms.cancel(order.client_order_id)
                 changed = True
-        fills = self.oms.match_working(bars)
+        fills = self.oms.match_working(bars, self.journal.symbol)
         for fill in fills:
             self._record_oms_fill(fill, "working order")
             changed = True
-        # Also path-match any legacy journal working tickets not yet in OMS.
-        held = view_journal(self.journal)["shares"] > 0
-        keep: list[dict] = []
-        for ticket in self.journal.working:
-            cid = str(ticket.get("client_order_id") or ticket.get("id") or "")
-            if cid and cid in self.oms.orders:
-                continue  # OMS owns it
-            if ticket.get("tif") == "DAY" and ticket.get("day") and ticket["day"] != day:
-                changed = True
-                continue
-            side = str(ticket["side"])
-            if side == "buy" and tripped:
-                changed = True
-                continue
-            if (side == "buy" and held) or (side == "sell" and not held):
-                keep.append(ticket)
-                continue
-            result = match_bar_path(ticket, bars[-1], slip_bps=PAPER_SLIP_BPS)
-            if result.triggered and not ticket.get("triggered"):
-                ticket["triggered"] = True
-                changed = True
-            if result.fills:
-                before = view_journal(self.journal)["shares"]
-                qty = float(ticket.get("qty") or 0) or None
-                row = (bars[-1].date, side, result.price, qty) if qty else (bars[-1].date, side, result.price)
-                self.journal.close_orders.append(row)
-                self._log_fill(side, bars[-1].close, result.price, before, "working order")
-                held = side == "buy"
-                changed = True
-                note = fill_note(side, bars[-1].close, result.price, self.journal.params.fee_bps)
-                note["order_id"] = ticket.get("id", "")
-                note["kind"] = ticket.get("kind", "")
-                self.ticket_fills = (self.ticket_fills + [note])[-12:]
-                continue
-            keep.append(ticket)
+        if self._protective_stop_locked(bars):
+            changed = True
         self._sync_working_from_oms()
-        # Preserve unmatched legacy tickets
-        legacy_ids = {str(t.get("client_order_id") or t.get("id") or "") for t in self.journal.working}
-        for ticket in keep:
-            tid = str(ticket.get("client_order_id") or ticket.get("id") or "")
-            if tid not in legacy_ids:
-                self.journal.working.append(ticket)
         if changed:
             save_journal(self.state_path, self.journal)
         return changed
@@ -624,6 +660,7 @@ class Desk:
         ticket = make_ticket(raw)
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
+            self._ensure_bound()
             last = bars[-1].close
             side = ticket["side"]
             view_before = float(view_journal(self.journal)["shares"])
@@ -751,16 +788,27 @@ class Desk:
         except OSError as exc:
             log.warning("fill archive write failed: %s", exc)
 
-    def _log_fill(self, side: str, quote: float, price: float, before_shares: float, reason: str) -> None:
+    def _log_fill(
+        self,
+        side: str,
+        quote: float,
+        price: float,
+        before_shares: float,
+        reason: str,
+        *,
+        qty: float | None = None,
+        pnl: float | None = None,
+    ) -> None:
         """Remember one paper fill so the Journal can list it even while the position stays open."""
-        after = view_journal(self.journal)
-        if side == "buy":
-            qty = float(after["shares"])
-            pnl = 0.0
-        else:
-            qty = float(before_shares)
-            rows = after.get("trades") or []
-            pnl = float(rows[-1]["pnl"]) if rows else 0.0
+        if qty is None or pnl is None:
+            after = view_journal(self.journal)
+            if side == "buy":
+                qty = float(after["shares"])
+                pnl = 0.0
+            else:
+                qty = float(before_shares)
+                rows = after.get("trades") or []
+                pnl = float(rows[-1]["pnl"]) if rows else 0.0
         process = current_process(self.learn_path, self.journal.symbol)
         fill = {
             "at": int(time.time()),
@@ -1137,22 +1185,17 @@ class Desk:
 
     def _halt_locked(self, reason: str) -> dict:
         bars = quotes.load_bars(self.journal.symbol, refresh=True)
+        self._ensure_bound()
         held = view_journal(self.journal)["shares"] > 0
         last = bars[-1].close
-        self.oms.cancel_all_working()
-        if held:
-            before = float(view_journal(self.journal)["shares"])
-            sell_at = fill_price(last, "sell")
-            exited = None
-            if self.oms.position.shares > 0:
-                book = spec_for_book(self.journal.symbol, self.oms.position.accounting, last)
-                sell_at = slipped_price(last, "sell", book, PAPER_SLIP_BPS)
-                exited = self.oms.force_exit(price=sell_at, bar=bars[-1], reason="halt")
+        for order in self.oms.working_orders(self.journal.symbol):
+            self.oms.cancel(order.client_order_id)
+        if held and self.oms.book(self.journal.symbol).shares > 0:
+            book = self.oms.book(self.journal.symbol)
+            sell_at = slipped_price(last, "sell", spec_for_book(self.journal.symbol, book.accounting, last), PAPER_SLIP_BPS)
+            exited = self.oms.force_exit(price=sell_at, bar=bars[-1], reason="halt", symbol=self.journal.symbol)
             if exited and exited.get("price"):
                 self._record_oms_fill(dict(exited), "sell all")
-            else:
-                self.journal.close_orders.append((bars[-1].date, "sell", fill_price(last, "sell")))
-                self._log_fill("sell", last, fill_price(last, "sell"), before, "sell all")
         if bars[-1].date not in self.journal.halt_days:
             self.journal.halt_days.append(bars[-1].date)
         self.journal.working = []
@@ -1467,6 +1510,7 @@ class Desk:
                     self._write_shelf(rows)
                 self.journal = Journal(symbol, params, len(bars))
             save_journal(self.state_path, self.journal)
+            self._ensure_bound()
             return self._guard(view_journal(self.journal), fresh_start=True)
 
     def step(self, days: int) -> dict:
@@ -1474,6 +1518,7 @@ class Desk:
             raise ValueError("Step must be from 1 to 500 days")
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
+            self._ensure_bound()
             self.journal.cursor = len(bars)
             self._work_locked(bars)
             save_journal(self.state_path, self.journal)
@@ -1494,6 +1539,7 @@ class Desk:
                     raise RuntimeError("Master Green Signal RED — new entries blocked")
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
+            self._ensure_bound()
             view = view_journal(self.journal)
             held = float(view["shares"]) > 0
             side = "sell" if held else "buy"
@@ -1538,6 +1584,7 @@ class Desk:
                         fee_bps=float(self.journal.params.fee_bps),
                         slip_bps=PAPER_SLIP_BPS,
                         cash=float(view.get("cash") or 0),
+                        spec=spec_for(self.journal.symbol, price=last),
                     )["qty"]
                     or 0
                 )
@@ -1590,6 +1637,7 @@ class Desk:
     def run_rest(self) -> dict:
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
+            self._ensure_bound()
             self.journal.cursor = len(bars)
             self._work_locked(bars)
             save_journal(self.state_path, self.journal)

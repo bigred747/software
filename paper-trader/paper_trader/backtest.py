@@ -26,6 +26,7 @@ class Result:
     start_cash: float
     multiplier: float = 1.0
     contract: bool = False
+    cost: float = 0.0
 
 
 def max_drawdown(values: list[float]) -> float:
@@ -40,9 +41,14 @@ def run_backtest(
     close_orders: list[tuple] | None = None,
     halt_days: set[str] | None = None,
     symbol: str = "",
+    auto_after: str | None = None,
 ) -> Result:
     """Replay. Fills tagged "contract" in ``close_orders`` use futures accounting for ``symbol``;
-    untagged fills (including every pre-existing journal entry) keep the original 1x fractional books."""
+    untagged fills (including every pre-existing journal entry) keep the original 1x fractional books.
+
+    ``auto_after`` is the last date on which the replay itself may open or close positions from
+    strategy signals or the percent stop. Later bars change the book only through ``close_orders``
+    (desk/OMS fills); signals are still computed so the desk can show and act on them."""
     validate_params(params)
     if end is None:
         end = len(bars)
@@ -82,6 +88,10 @@ def run_backtest(
     for index, bar in enumerate(view):
         halted = bar.date in halts
         manual_side = orders.get(index)
+        auto = auto_after is None or bar.date <= auto_after
+        if not auto:
+            pending = None
+            manual_side = None
         if halted and pending == "buy":
             pending = None
         if manual_side == "buy" and shares == 0 and cash > 0 and not halted:
@@ -115,7 +125,7 @@ def run_backtest(
             cost = 0.0
             pending = None
 
-        if shares > 0 and stop_fraction > 0 and entry_price is not None:
+        if auto and shares > 0 and stop_fraction > 0 and entry_price is not None:
             stop_price = entry_price * (1 - stop_fraction)
             if bar.low <= stop_price:
                 exit_price = bar.open if bar.open < stop_price else stop_price
@@ -218,6 +228,7 @@ def run_backtest(
         start_cash=params.cash,
         multiplier=cspec.multiplier if cspec else 1.0,
         contract=cspec is not None,
+        cost=cost,
     )
 
 
@@ -267,6 +278,7 @@ def present(result: Result, symbol: str, total_bars: int, params: Params, cursor
         "last_close": result.last_close,
         "last_date": result.equity_curve[-1][0] if result.equity_curve else None,
         "open_pnl": open_pnl,
+        "cost": result.cost,
         "multiplier": result.multiplier,
         "contract": result.contract,
         "accounting": "contract" if result.contract else "cash",
