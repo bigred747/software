@@ -5626,9 +5626,12 @@ function confirmOrder(plan) {
   const blockers = plan.checks.filter((check) => check.block && !check.ok);
   const blocked = blockers.length > 0;
   $("cm-yes").disabled = blocked;
+  $("cm-yes").textContent = plan.unlock ? "Unlock paper desk and do it" : "Yes, do it";
   $("cm-warn").textContent = blocked
     ? "This cannot go ahead until these are fixed: " + blockers.map((check) => check.label).join(", ") + ". Nothing was traded."
-    : "Do you really want to do this? It is paper money only and nothing goes to a broker.";
+    : plan.unlock
+      ? "The desk is LOCKED (it locks itself every time it restarts). Pressing the green button unlocks PAPER trading only, then places this order. Live stays locked."
+      : "Do you really want to do this? It is paper money only and nothing goes to a broker.";
   box.hidden = false;
   $("cm-no").focus();
   return new Promise((resolve) => {
@@ -5712,9 +5715,48 @@ function orderPlan(side, symbol, source, extra) {
   };
 }
 
+async function readExecution() {
+  if (state.offline) return null;
+  try {
+    return await getJSON("/api/system/execution");
+  } catch (error) {
+    return null;
+  }
+}
+
+function lockCheck(control, source) {
+  if (!control) return null;
+  const killed = !!(control.kill && control.kill.tripped);
+  if (killed) return { label: "Desk unlocked", ok: false, detail: "The kill-switch is on. Clear it first, then try again", block: true };
+  if (control.mode !== "LOCKED") return { label: "Desk unlocked", ok: true, detail: "Paper trading is unlocked", block: false };
+  if (source === "auto") return { label: "Desk unlocked", ok: false, detail: "The desk is LOCKED. Auto never unlocks it by itself: press Unlock, then try again", block: true };
+  return { label: "Desk unlocked", ok: false, detail: "LOCKED. The green button unlocks paper trading for you and then places the order", block: false, unlock: true };
+}
+
 async function askFirst(side, symbol, source, extra) {
-  const ok = await confirmOrder(orderPlan(side, symbol, source, extra));
-  if (!ok) $("status").textContent = "Canceled at the second warning. Nothing was traded.";
+  const plan = orderPlan(side, symbol, source, extra);
+  const control = await readExecution();
+  const lock = lockCheck(control, source);
+  if (lock) {
+    plan.checks.unshift({ label: lock.label, ok: lock.ok, detail: lock.detail, block: lock.block });
+    plan.unlock = !!lock.unlock;
+  }
+  const ok = await confirmOrder(plan);
+  if (!ok) {
+    $("status").textContent = "Canceled at the second warning. Nothing was traded.";
+    return ok;
+  }
+  if (plan.unlock) {
+    try {
+      const phrase = (control.phrases && control.phrases.unlock_paper) || "UNLOCK PAPER DESK";
+      await postJSON("/api/system/unlock", { phrase });
+      await refreshGreenSignals();
+      deskLine("Paper desk unlocked (PAPER_ACTIVE).");
+    } catch (error) {
+      $("status").textContent = "Could not unlock the paper desk: " + String((error && error.message) || error) + ". Nothing was traded.";
+      return false;
+    }
+  }
   return ok;
 }
 
@@ -15306,6 +15348,7 @@ bindVolumeWaveSettings();
 paintChartToolBoxes([]);
 
 boot().then(() => {
+  if (!state.offline && globalThis.PaperPrefs) globalThis.PaperPrefs.attach((body) => post("/api/prefs", body));
   hardLockPaperLive();
   document.body.classList.add("ready");
   paintChartToolBoxes(state.market && state.market.history);
