@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from paper_trader.model import Bar
@@ -30,6 +30,22 @@ class RiskConfig:
     max_open_orders: int = MAX_OPEN_ORDERS
     max_slip_bps: float = MAX_SLIP_BPS
     max_spread_bps: float = MAX_SPREAD_BPS
+
+
+VOL_SPIKE_BOUNDS = (1.5, 3.0)
+
+
+def apply_live_parameters(config: RiskConfig, live: Any) -> RiskConfig:
+    """Return ``config`` with the champion's volatility and slippage limits applied.
+
+    The champion may move the volatility spike limit inside a bounded band and may tighten the slippage
+    cap. It cannot raise the slippage cap, and it never touches the drawdown, day-loss, or concentration
+    limits.
+    """
+    low, high = VOL_SPIKE_BOUNDS
+    vol = min(high, max(low, float(getattr(live, "vol_spike", config.vol_spike))))
+    slip = min(MAX_SLIP_BPS, max(1.0, float(getattr(live, "max_slip_bps", config.max_slip_bps))))
+    return replace(config, vol_spike=vol, max_slip_bps=slip)
 
 
 @dataclass
@@ -89,6 +105,11 @@ class RiskGate:
     def __init__(self, config: RiskConfig | None = None) -> None:
         self.config = config or RiskConfig()
         self.state = RiskState()
+
+    def apply_live(self, live: Any) -> RiskConfig:
+        """Adopt the verified champion's limits. Called at start and after every retrain."""
+        self.config = apply_live_parameters(self.config, live)
+        return self.config
 
     def veto(
         self,

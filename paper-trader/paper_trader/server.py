@@ -88,7 +88,10 @@ from paper_trader.accounting import Ledger
 from paper_trader.instruments import round_price, slipped_price, spec_for
 from paper_trader.legacy import archive_legacy, has_legacy
 from paper_trader.matching import match_bar_path
-from paper_trader.ml_pipeline import run_monthly_job
+from paper_trader.ml_pipeline import LiveChampion, run_monthly_job
+from paper_trader.ml_pipeline.drift import drift_report
+from paper_trader.ml_pipeline.features import feature_rows
+from paper_trader.ml_pipeline.history import attach_history
 from paper_trader.oms import PaperOms, new_client_order_id, spec_for_book
 from paper_trader.reconcile import reconcile
 from paper_trader.regime import classify as classify_regime
@@ -370,6 +373,10 @@ class Desk:
         self.expect_learner = False
         self.ticket_fills: list[dict] = []
         self.risk = RiskGate()
+        self.champion = LiveChampion(self.models_dir)
+        self.risk.apply_live(self.champion.current())
+        self.history = attach_history(state_path.with_name("quote_history"))
+        self._drift_cache: tuple[float, dict] | None = None
         self.session = SessionAuth()
         self.control = ExecutionControl(self.control_path)
         self.adapter = SchwabAdapter(dry_run=True, state_path=state_path.with_name("schwab_dryrun_orders.json"))
@@ -398,7 +405,8 @@ class Desk:
             )
         self.health = HealthMonitor(
             event_log_path=self.event_log_path,
-            champion_path=self.models_dir / "champion.pkl",
+            champion_path=self.models_dir / "champion.json",
+            drift_status=self.feature_drift_status,
             quote_age_ms=lambda: 0.0,
             quote_status=self.quote_status,
             oms_ready=lambda: self.oms.mode == "READY" and not self.log_tampered,
@@ -413,6 +421,37 @@ class Desk:
             self._ensure_bound()
         except ValueError as exc:
             log.warning("journal not bound to the OMS yet (no quotes): %s", exc)
+
+    def reload_champion(self) -> dict:
+        """Apply the champion on disk to the regime filter and the risk gate."""
+        live = self.champion.current()
+        self.risk.apply_live(live)
+        self._drift_cache = None
+        return live.to_dict()
+
+    def feature_drift(self) -> dict:
+        """PSI and KS of the newest stored bars against the champion's training reference. Cached ten minutes."""
+        now = time.time()
+        cached = self._drift_cache
+        if cached and now - cached[0] < 600:
+            return cached[1]
+        reference = self.champion.reference()
+        if reference is None:
+            report = {"status": "no_reference", "rows": 0, "features": {}, "worst": None}
+        else:
+            recent = []
+            for symbol in self.history.symbols():
+                recent.extend(feature_rows(self.history.load(symbol))[-30:])
+            report = drift_report(reference, recent)
+        self._drift_cache = (now, report)
+        return report
+
+    def feature_drift_status(self) -> tuple[str, str]:
+        report = self.feature_drift()
+        status = str(report.get("status"))
+        if status in {"RED", "AMBER"}:
+            return status, f"feature drift {status.lower()} · worst {report.get('worst')}"
+        return "GREEN", "" if status == "GREEN" else f"feature drift {status}"
 
     def green_signals(self) -> dict:
         report = self.health.evaluate()
@@ -712,7 +751,7 @@ class Desk:
                     qty = view_before
             settled = closed_bars(bars, self.journal.symbol)
             signal_bar = settled[-1].date if settled else (bars[-2].date if len(bars) > 1 else bars[-1].date)
-            regime = classify_regime(settled or bars)
+            regime = classify_regime(settled or bars, self.champion.current().regime)
             if side == "buy" and not regime.get("allow_entry", True):
                 raise ValueError(f"Regime {regime.get('regime')} blocks new entries")
             # Send/Auto/strategy markets queue next_open. Manual tickets fill on the
@@ -1581,7 +1620,7 @@ class Desk:
                 if reason:
                     raise ValueError(reason)
                 remember_day_buy(self._day_path(), self.journal.symbol, day)
-            regime = classify_regime(settled or bars)
+            regime = classify_regime(settled or bars, self.champion.current().regime)
             if side == "buy" and not regime.get("allow_entry", True):
                 raise ValueError(f"Regime {regime.get('regime')} blocks new entries")
             last = bars[-1].close
@@ -2261,6 +2300,7 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "POST" and path == "/api/system/retrain":
             result = run_monthly_job(self.desk.state_path.parent)
+            result["live"] = self.desk.reload_champion()
             try:
                 self.desk.oms.log.append(
                     "ML_PROMOTE" if result.get("promoted") else "ML_QUARANTINE",

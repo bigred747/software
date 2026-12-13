@@ -8,6 +8,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from paper_trader.model import Bar, validate_bars
@@ -31,6 +32,15 @@ _FRAMES = {
     "1M": ("1mo", "max"),
     "1Q": ("1mo", "max"),
 }
+
+
+_HISTORY_SINK: Callable[[str, list[Bar]], None] | None = None
+
+
+def set_history_sink(sink: Callable[[str, list[Bar]], None] | None) -> None:
+    """Receive every validated daily load. The ML store uses it to keep real bars for training."""
+    global _HISTORY_SINK
+    _HISTORY_SINK = sink
 
 
 def frame_ids() -> tuple[str, ...]:
@@ -58,6 +68,12 @@ def load_bars(symbol: str, refresh: bool = False) -> list[Bar]:
     if len(bars) < 40:
         raise ValueError(f"The quote for {symbol} does not have enough daily bars yet")
     validate_bars(bars)
+    sink = _HISTORY_SINK
+    if sink is not None:
+        try:
+            sink(symbol, bars)
+        except Exception:  # noqa: BLE001 - storing history must never break a quote
+            log.warning("history sink failed", exc_info=True)
     return bars
 
 

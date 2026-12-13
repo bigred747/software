@@ -5,6 +5,10 @@ Edge 7/7 remains a candidate generator only — SHOCK vetoes new buys.
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, replace
+
 from paper_trader.indicators import atr
 from paper_trader.model import Bar
 
@@ -89,40 +93,87 @@ def atr_percentile_rank(bars: list[Bar], period: int = 14, lookback: int = 252) 
     return sum(1 for value in past if value <= now) / len(past)
 
 
-def classify(bars: list[Bar]) -> dict[str, object]:
+@dataclass(frozen=True)
+class RegimeThresholds:
+    """Cut-offs for the regime label. The monthly champion may replace the defaults."""
+
+    adx_trend: float = 20.0
+    atr_spike: float = 2.0
+    atr_rank_low: float = 0.2
+    atr_rank_high: float = 0.8
+    atr_rank_shock: float = 0.9
+
+    @classmethod
+    def from_mapping(cls, raw: Mapping[str, object] | None) -> "RegimeThresholds":
+        """Read a champion's thresholds. Unknown, missing, or out-of-range values keep the default."""
+        base = cls()
+        if not raw:
+            return base
+        values: dict[str, float] = {}
+        for name, limits in _LIMITS.items():
+            try:
+                value = float(raw.get(name, getattr(base, name)))  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                continue
+            low, high = limits
+            if math.isfinite(value) and low <= value <= high:
+                values[name] = value
+        return replace(base, **values)
+
+    def to_dict(self) -> dict[str, float]:
+        return asdict(self)
+
+
+_LIMITS: dict[str, tuple[float, float]] = {
+    "adx_trend": (10.0, 40.0),
+    "atr_spike": (1.3, 4.0),
+    "atr_rank_low": (0.05, 0.4),
+    "atr_rank_high": (0.6, 0.95),
+    "atr_rank_shock": (0.8, 0.99),
+}
+
+DEFAULT_THRESHOLDS = RegimeThresholds()
+
+
+def label_regime(
+    adx_now: float | None,
+    rank: float | None,
+    spike: float | None,
+    thresholds: RegimeThresholds = DEFAULT_THRESHOLDS,
+) -> Regime:
+    """The one rule that turns ADX, ATR rank and ATR spike into TREND, RANGE or SHOCK."""
+    if spike is not None and spike > thresholds.atr_spike:
+        return "SHOCK"
+    if adx_now is not None and adx_now > thresholds.adx_trend and rank is not None and thresholds.atr_rank_low <= rank <= thresholds.atr_rank_high:
+        return "TREND"
+    if adx_now is not None and adx_now <= thresholds.adx_trend:
+        return "RANGE"
+    if rank is not None and rank > thresholds.atr_rank_shock:
+        return "SHOCK"
+    return "RANGE" if adx_now is not None and adx_now <= thresholds.adx_trend + 5.0 else "TREND"
+
+
+def classify(bars: list[Bar], thresholds: RegimeThresholds | Mapping[str, object] | None = None) -> dict[str, object]:
     """Return regime label and diagnostics. SHOCK blocks new entries."""
     if len(bars) < 60:
         return {"regime": "UNKNOWN", "adx": None, "atr_rank": None, "allow_entry": True}
+    cuts = thresholds if isinstance(thresholds, RegimeThresholds) else RegimeThresholds.from_mapping(thresholds)
     adx_series = adx(bars, 14)
     adx_now = adx_series[-1]
     rank = atr_percentile_rank(bars, 14)
-    # Spike: ATR(5)/ATR(20)
     highs = [b.high for b in bars]
     lows = [b.low for b in bars]
     closes = [b.close for b in bars]
     a5 = atr(highs, lows, closes, 5)[-1]
     a20 = atr(highs, lows, closes, 20)[-1]
     spike = (float(a5) / float(a20)) if a5 and a20 and a20 > 0 else None
-
-    regime: Regime = "UNKNOWN"
-    if spike is not None and spike > 2.0:
-        regime = "SHOCK"
-    elif adx_now is not None and adx_now > 20 and rank is not None and 0.2 <= rank <= 0.8:
-        regime = "TREND"
-    elif adx_now is not None and adx_now <= 20:
-        regime = "RANGE"
-    elif rank is not None and rank > 0.9:
-        regime = "SHOCK"
-    else:
-        regime = "RANGE" if adx_now is not None and adx_now <= 25 else "TREND"
-
+    regime = label_regime(adx_now, rank, spike, cuts)
     # Only SHOCK hard-blocks. UNKNOWN (insufficient history) allows candidates
     # so RiskGate/OMS remain the binding pre-trade controls.
-    allow = regime != "SHOCK"
     return {
         "regime": regime,
         "adx": adx_now,
         "atr_rank": rank,
         "atr_spike": spike,
-        "allow_entry": allow,
+        "allow_entry": regime != "SHOCK",
     }

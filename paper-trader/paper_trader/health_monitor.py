@@ -64,6 +64,7 @@ class HealthMonitor:
         mode_snapshot: Callable[[], dict[str, Any]] | None = None,
         price_sync_ok: Callable[[], bool] | None = None,
         slippage_ok: Callable[[], tuple[bool, str]] | None = None,
+        drift_status: Callable[[], tuple[str, str]] | None = None,
     ) -> None:
         self.event_log_path = event_log_path
         self.champion_path = champion_path
@@ -77,6 +78,7 @@ class HealthMonitor:
         self.mode_snapshot = mode_snapshot or (lambda: {"mode": "LOCKED", "authority": "MANUAL_ONLY"})
         self.price_sync_ok = price_sync_ok or (lambda: True)
         self.slippage_ok = slippage_ok or (lambda: (True, "ok"))
+        self.drift_status = drift_status or (lambda: ("GREEN", ""))
 
     def _feed_signal(self, status: dict) -> Signal:
         """Feed health judged against the product's own limit, and only while its session is open."""
@@ -139,10 +141,15 @@ class HealthMonitor:
         if self.champion_path and self.champion_path.exists():
             age_days = (time.time() - self.champion_path.stat().st_mtime) / 86400.0
         slip_ok, slip_detail = self.slippage_ok()
-        if age_days is not None and age_days > 35:
+        drift_level, drift_detail = self.drift_status()
+        if drift_level == "RED":
+            signals.append(Signal("Model & Process Drift", "RED", drift_detail))
+        elif age_days is not None and age_days > 35:
             signals.append(Signal("Model & Process Drift", "RED", f"champion age {age_days:.1f}d > 35"))
         elif age_days is not None and age_days > 28:
             signals.append(Signal("Model & Process Drift", "AMBER", f"champion age {age_days:.1f}d"))
+        elif drift_level == "AMBER":
+            signals.append(Signal("Model & Process Drift", "AMBER", drift_detail))
         elif not slip_ok:
             signals.append(Signal("Model & Process Drift", "AMBER", slip_detail))
         else:

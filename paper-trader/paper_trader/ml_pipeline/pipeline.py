@@ -1,34 +1,44 @@
-"""Champion vs Challenger monthly learning pipeline.
+"""Champion vs challenger monthly learning pipeline.
 
-- Process learning: calibrate slippage from event_log fills
-- Purged walk-forward retrain of regime / edge weights
-- Zero-trust promotion: SHA-256 signed challenger → champion only if
-  OOS Calmar improves, MaxDD <= baseline, and ReplayHarness A–F pass
+- Trains only on real data: daily bars the desk stored from the quote feed and fills in the
+  hash-verified event log. Nothing synthetic is generated. Below the minimum sample size the
+  champion stays on safe rule-based settings.
+- Features are point-in-time; scalers and encoders are fitted on training folds only; folds are
+  walk-forward with purge and embargo (see ``training`` and ``validation``).
+- Promotion scores champion and challenger on the same out-of-sample folds by Calmar and max
+  drawdown. The champion is re-scored every run; no baseline is seeded.
+- Models are JSON signed with a keyed HMAC. Pickle is never read.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
-import math
+import logging
 import os
-import pickle
-import tempfile
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
-from paper_trader.backtest import max_drawdown
 from paper_trader.clock import utc_iso
-from paper_trader.event_log import EventLog
-from paper_trader.model import Bar
-from paper_trader.regime import classify
+from paper_trader.ml_pipeline import store
+from paper_trader.ml_pipeline.drift import FeatureReference
+from paper_trader.ml_pipeline.features import FEATURE_NAMES, snapshot
+from paper_trader.ml_pipeline.history import QuoteHistory, RoundTrip, read_fill_events, round_trips
+from paper_trader.ml_pipeline.signal_model import SignalModel
+from paper_trader.ml_pipeline.store import ModelIntegrityError
+from paper_trader.ml_pipeline.training import (
+    MIN_ROWS,
+    MIN_TRADES,
+    Config,
+    build_dataset,
+    final_fit,
+    make_folds,
+    walk_forward,
+)
+from paper_trader.regime import DEFAULT_THRESHOLDS
 from paper_trader.replay_harness import (
     ReplayHarness,
-    calmar,
-    make_bars,
     suite_a_idempotency_ghost_fill,
     suite_b_flash_crash,
     suite_c_crash_recovery,
@@ -37,7 +47,15 @@ from paper_trader.replay_harness import (
     suite_f_walk_forward_economic,
 )
 
+log = logging.getLogger("paper_trader.ml.pipeline")
+
 LOCK_NAME = "ml_monthly.lock"
+CHAMPION_FILE = "champion.json"
+LEGACY_CHAMPION = "champion.pkl"
+MAX_SLIP_CAP = 50.0
+DEFAULT_RISK = {"vol_spike": 2.0, "max_slip_bps": MAX_SLIP_CAP}
+SPIKE_RANGE = (1.5, 3.0)
+BROKER_PRIOR_WEIGHT = 20.0
 
 
 @dataclass
@@ -46,9 +64,27 @@ class SlippageModel:
     std_slip_bps: float = 2.0
     n: int = 0
     updated_at: str = ""
+    simulated_fills: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return {
+            "mean_slip_bps": self.mean_slip_bps,
+            "std_slip_bps": self.std_slip_bps,
+            "n": self.n,
+            "updated_at": self.updated_at,
+            "simulated_fills": self.simulated_fills,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any] | None) -> "SlippageModel":
+        raw = raw or {}
+        return cls(
+            float(raw.get("mean_slip_bps", 5.0)),
+            float(raw.get("std_slip_bps", 2.0)),
+            int(raw.get("n", 0)),
+            str(raw.get("updated_at", "")),
+            int(raw.get("simulated_fills", 0)),
+        )
 
 
 @dataclass
@@ -56,261 +92,361 @@ class ChampionBundle:
     version: str
     created_at: str
     regime_thresholds: dict[str, float]
-    edge_weights: dict[str, float]
     slippage: SlippageModel
+    risk: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_RISK))
+    entry_probability: float | None = None
+    signal: dict[str, Any] | None = None
+    drift_reference: dict[str, Any] | None = None
+    source: str = "rule_based"
+    data: dict[str, Any] = field(default_factory=dict)
     metrics: dict[str, float] = field(default_factory=dict)
-    sha256: str = ""
+    signature: str = ""
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "created_at": self.created_at,
+            "regime_thresholds": dict(self.regime_thresholds),
+            "slippage": self.slippage.to_dict(),
+            "risk": dict(self.risk),
+            "entry_probability": self.entry_probability,
+            "signal": self.signal,
+            "drift_reference": self.drift_reference,
+            "source": self.source,
+            "data": self.data,
+            "metrics": dict(self.metrics),
+        }
 
     def to_dict(self) -> dict[str, Any]:
-        raw = asdict(self)
-        raw["slippage"] = self.slippage.to_dict()
-        return raw
+        return {**self.to_payload(), "signature": self.signature}
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any], signature: str = "") -> "ChampionBundle":
+        entry = payload.get("entry_probability")
+        return cls(
+            version=str(payload.get("version") or "v0"),
+            created_at=str(payload.get("created_at") or ""),
+            regime_thresholds={str(k): float(v) for k, v in dict(payload.get("regime_thresholds") or {}).items()},
+            slippage=SlippageModel.from_dict(payload.get("slippage")),
+            risk={str(k): float(v) for k, v in dict(payload.get("risk") or DEFAULT_RISK).items()},
+            entry_probability=None if entry is None else float(entry),
+            signal=payload.get("signal"),
+            drift_reference=payload.get("drift_reference"),
+            source=str(payload.get("source") or "rule_based"),
+            data=dict(payload.get("data") or {}),
+            metrics={str(k): float(v) for k, v in dict(payload.get("metrics") or {}).items()},
+            signature=signature,
+        )
+
+    def config(self) -> Config:
+        return Config.from_bundle(self.regime_thresholds, self.entry_probability)
+
+    def signal_model(self) -> SignalModel | None:
+        return SignalModel.from_dict(self.signal) if self.signal else None
+
+    def reference(self) -> FeatureReference | None:
+        return FeatureReference.from_dict(self.drift_reference) if self.drift_reference else None
 
 
-def _default_bundle() -> ChampionBundle:
+def rule_based_bundle(*, reason: str = "default", slippage: SlippageModel | None = None) -> ChampionBundle:
+    """Safe settings that need no training data: the institutional regime cut-offs and the regime filter alone."""
     return ChampionBundle(
         version="v0",
         created_at=utc_iso(),
-        regime_thresholds={"adx_trend": 20.0, "atr_spike": 2.0, "atr_rank_low": 0.2, "atr_rank_high": 0.8},
-        edge_weights={"tmo": 1.0, "squeeze": 1.0, "cci": 1.0, "wave": 1.0, "vix": 1.0},
-        slippage=SlippageModel(updated_at=utc_iso()),
-        metrics={"calmar": 0.0, "max_dd": 0.0},
+        regime_thresholds=DEFAULT_THRESHOLDS.to_dict(),
+        slippage=slippage or SlippageModel(updated_at=utc_iso()),
+        data={"reason": reason},
+        metrics={},
     )
 
 
-def bundle_bytes(bundle: ChampionBundle) -> bytes:
-    payload = dict(bundle.to_dict())
-    payload.pop("sha256", None)
-    return pickle.dumps(payload, protocol=4)
-
-
-def sign_bundle(bundle: ChampionBundle) -> ChampionBundle:
-    digest = hashlib.sha256(bundle_bytes(bundle)).hexdigest()
-    bundle.sha256 = digest
+def sign_bundle(bundle: ChampionBundle, key: bytes) -> ChampionBundle:
+    bundle.signature = store.sign(bundle.to_payload(), key)
     return bundle
 
 
-def verify_bundle(bundle: ChampionBundle) -> bool:
-    if not bundle.sha256:
-        return False
-    expected = hashlib.sha256(bundle_bytes(bundle)).hexdigest()
-    return expected == bundle.sha256
+def verify_bundle(bundle: ChampionBundle, key: bytes) -> bool:
+    return store.verify(bundle.to_payload(), bundle.signature, key)
+
+
+def save_bundle(path: Path, bundle: ChampionBundle) -> Path:
+    """Write the bundle with the signature it carries, unchanged."""
+    return store.write_document(path, bundle.to_payload(), bundle.signature)
+
+
+def read_bundle(path: Path, key: bytes) -> ChampionBundle:
+    payload = store.read_signed(path, key)
+    try:
+        return ChampionBundle.from_payload(payload, store.sign(payload, key))
+    except (TypeError, ValueError, KeyError) as exc:
+        raise ModelIntegrityError(f"{Path(path).name} does not hold a valid model") from exc
 
 
 class ProcessLearner:
-    """Parse event_log fills vs predicted slip; recalibrate cost model."""
+    """Re-estimate slippage from fills.
+
+    A paper fill's price is computed by the simulator from the quote and an assumed slippage, so
+    measuring it against that same assumption tells nothing new. Only fills tagged as coming from a
+    broker move the estimate; paper fills are counted and left out.
+    """
 
     def __init__(self, log_path: Path) -> None:
         self.log_path = Path(log_path)
 
     def calibrate(self, assumed_slip_bps: float = 5.0) -> SlippageModel:
-        if not self.log_path.exists():
-            return SlippageModel(mean_slip_bps=assumed_slip_bps, updated_at=utc_iso())
-        # Read without raising on legacy
-        from paper_trader.event_log import verify_log_file
-
-        ok, _tip, _seq = verify_log_file(self.log_path)
-        if not ok:
-            return SlippageModel(mean_slip_bps=assumed_slip_bps, updated_at=utc_iso(), n=0)
+        fills = read_fill_events(self.log_path)
         residuals: list[float] = []
-        for line in self.log_path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
+        simulated = 0
+        for payload in fills:
+            if str(payload.get("venue") or "paper") != "broker":
+                simulated += 1
                 continue
             try:
-                raw = json.loads(line)
-            except json.JSONDecodeError:
+                price = float(payload.get("price") or 0)
+                quote = float(payload.get("quote") or 0)
+            except (TypeError, ValueError):
                 continue
-            if raw.get("type") not in {"FILL", "PARTIAL"}:
-                continue
-            payload = raw.get("payload") or {}
-            price = float(payload.get("price") or 0)
-            quote = float(payload.get("quote") or 0)
-            side = str(payload.get("side") or "buy")
             if price <= 0 or quote <= 0:
                 continue
-            # Actual slip bps vs quote
-            if side == "buy":
-                actual = (price / quote - 1.0) * 10_000.0
-            else:
-                actual = (1.0 - price / quote) * 10_000.0
+            side = str(payload.get("side") or "buy")
+            actual = (price / quote - 1.0) * 10_000.0 if side == "buy" else (1.0 - price / quote) * 10_000.0
             residuals.append(actual - assumed_slip_bps)
         if not residuals:
-            return SlippageModel(mean_slip_bps=assumed_slip_bps, updated_at=utc_iso())
-        mean_res = sum(residuals) / len(residuals)
-        var = sum((r - mean_res) ** 2 for r in residuals) / max(1, len(residuals) - 1)
+            return SlippageModel(mean_slip_bps=assumed_slip_bps, updated_at=utc_iso(), simulated_fills=simulated)
+        count = len(residuals)
+        mean_res = sum(residuals) / count
+        var = sum((r - mean_res) ** 2 for r in residuals) / max(1, count - 1)
+        weight = count / (count + BROKER_PRIOR_WEIGHT)
         return SlippageModel(
-            mean_slip_bps=assumed_slip_bps + mean_res,
-            std_slip_bps=math.sqrt(max(var, 0.0)),
-            n=len(residuals),
+            mean_slip_bps=assumed_slip_bps + weight * mean_res,
+            std_slip_bps=var**0.5,
+            n=count,
             updated_at=utc_iso(),
+            simulated_fills=simulated,
         )
 
 
 class PromotionGate:
-    def __init__(self, models_dir: Path) -> None:
+    def __init__(self, models_dir: Path, key: bytes | None = None) -> None:
         self.models_dir = Path(models_dir)
         self.models_dir.mkdir(parents=True, exist_ok=True)
-        self.champion_path = self.models_dir / "champion.pkl"
+        self.key = key if key is not None else store.load_key(self.models_dir)
+        self.champion_path = self.models_dir / CHAMPION_FILE
         self.quarantine_dir = self.models_dir / "quarantine"
         self.quarantine_dir.mkdir(parents=True, exist_ok=True)
+        self._retire_legacy_pickle()
+
+    def _retire_legacy_pickle(self) -> None:
+        """A champion.pkl from an older version is moved aside unread. Pickle is never loaded."""
+        legacy = self.models_dir / LEGACY_CHAMPION
+        if legacy.exists():
+            legacy.replace(self.quarantine_dir / f"{LEGACY_CHAMPION}.retired.{int(time.time())}")
+            log.warning("retired a legacy pickle champion without reading it")
 
     def load_champion(self) -> ChampionBundle:
         if not self.champion_path.exists():
-            bundle = sign_bundle(_default_bundle())
+            bundle = sign_bundle(rule_based_bundle(reason="first_run"), self.key)
             self.save_champion(bundle)
             return bundle
-        with self.champion_path.open("rb") as handle:
-            raw = pickle.load(handle)
-        slip = raw.get("slippage") or {}
-        bundle = ChampionBundle(
-            version=str(raw.get("version") or "v0"),
-            created_at=str(raw.get("created_at") or ""),
-            regime_thresholds=dict(raw.get("regime_thresholds") or {}),
-            edge_weights=dict(raw.get("edge_weights") or {}),
-            slippage=SlippageModel(**{k: slip[k] for k in ("mean_slip_bps", "std_slip_bps", "n", "updated_at") if k in slip})
-            if isinstance(slip, dict)
-            else SlippageModel(),
-            metrics=dict(raw.get("metrics") or {}),
-            sha256=str(raw.get("sha256") or ""),
-        )
-        if not verify_bundle(bundle):
-            raise RuntimeError("champion.pkl SHA-256 mismatch — refuse load")
-        return bundle
+        return read_bundle(self.champion_path, self.key)
+
+    def mark_reviewed(self) -> None:
+        """Touch the champion after a completed monthly run so its age means "last reviewed"."""
+        try:
+            os.utime(self.champion_path)
+        except OSError:
+            pass
+
+    def reset_champion(self, reason: str) -> ChampionBundle:
+        """Quarantine an unreadable or tampered champion and start again from rule-based settings."""
+        if self.champion_path.exists():
+            self.quarantine(self.champion_path, reason)
+            self.champion_path.unlink()
+        return self.load_champion()
 
     def save_champion(self, bundle: ChampionBundle) -> Path:
-        if not bundle.sha256:
-            sign_bundle(bundle)
-        elif not verify_bundle(bundle):
-            raise RuntimeError("refuse to overwrite champion.pkl with corrupt SHA-256")
-        temporary = self.champion_path.with_suffix(".pkl.tmp")
-        with temporary.open("wb") as handle:
-            pickle.dump(bundle.to_dict(), handle, protocol=4)
-        temporary.replace(self.champion_path)
-        return self.champion_path
+        if not bundle.signature:
+            sign_bundle(bundle, self.key)
+        elif not verify_bundle(bundle, self.key):
+            raise ModelIntegrityError("refuse to overwrite the champion with a bundle that fails its HMAC")
+        return save_bundle(self.champion_path, bundle)
 
     def save_challenger(self, bundle: ChampionBundle) -> Path:
-        # Never heal a corrupt signature — persist as-is for quarantine audit.
-        if not bundle.sha256:
-            sign_bundle(bundle)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        path = self.models_dir / f"challenger_v{stamp}.pkl"
-        with path.open("wb") as handle:
-            pickle.dump(bundle.to_dict(), handle, protocol=4)
-        return path
+        if not bundle.signature:
+            sign_bundle(bundle, self.key)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        return save_bundle(self.models_dir / f"challenger_{stamp}.json", bundle)
 
     def quarantine(self, path: Path, reason: str) -> Path:
-        dest = self.quarantine_dir / f"{path.stem}_{int(time.time())}.pkl"
-        dest.write_bytes(path.read_bytes())
-        meta = dest.with_suffix(".reason.txt")
-        meta.write_text(reason + "\n", encoding="utf-8")
+        dest = self.quarantine_dir / f"{Path(path).stem}_{time.time_ns()}.json"
+        dest.write_bytes(Path(path).read_bytes())
+        dest.with_suffix(".reason.txt").write_text(reason + "\n", encoding="utf-8")
         return dest
 
-    def maybe_promote(self, challenger: ChampionBundle, *, harness_ok: bool) -> dict[str, Any]:
-        champion = self.load_champion()
-        ch_cal = float(challenger.metrics.get("calmar") or 0)
-        cp_cal = float(champion.metrics.get("calmar") or 0)
-        ch_dd = float(challenger.metrics.get("max_dd") or 1)
-        cp_dd = float(champion.metrics.get("max_dd") or 1)
-        # Zero-trust: refuse promotion when SHA missing/corrupt. Never auto-heal.
-        if not challenger.sha256 or not verify_bundle(challenger):
-            stamp = int(time.time())
-            path = self.models_dir / f"challenger_corrupt_{stamp}.pkl"
-            with path.open("wb") as handle:
-                pickle.dump(challenger.to_dict(), handle, protocol=4)
-            self.quarantine(path, "sha256_failed")
-            return {"promoted": False, "reason": "sha256_failed", "path": str(path)}
+    def maybe_promote(
+        self,
+        challenger: ChampionBundle,
+        *,
+        harness_ok: bool,
+        champion_metrics: Mapping[str, float] | None = None,
+    ) -> dict[str, Any]:
+        """Promote only when the challenger beats the champion on the same out-of-sample folds.
+
+        ``champion_metrics`` come from scoring the champion in this run. With none, nothing is promoted.
+        """
         path = self.save_challenger(challenger)
-        if not verify_bundle(challenger):
-            self.quarantine(path, "sha256_failed")
-            return {"promoted": False, "reason": "sha256_failed", "path": str(path)}
+        if not challenger.signature or not verify_bundle(challenger, self.key):
+            self.quarantine(path, "signature_failed")
+            return {"promoted": False, "reason": "signature_failed", "path": str(path)}
         if not harness_ok:
             self.quarantine(path, "replay_harness_failed")
             return {"promoted": False, "reason": "replay_harness_failed", "path": str(path)}
+        if challenger.source == "rule_based":
+            return {"promoted": False, "reason": "rule_based_challenger", "path": str(path)}
+        if champion_metrics is None:
+            return {"promoted": False, "reason": "champion_not_scored", "path": str(path)}
+        ch_cal = float(challenger.metrics.get("calmar", 0.0))
+        ch_dd = float(challenger.metrics.get("max_dd", 1.0))
+        cp_cal = float(champion_metrics.get("calmar", 0.0))
+        cp_dd = float(champion_metrics.get("max_dd", 1.0))
+        if float(challenger.metrics.get("trades", 0.0)) < MIN_TRADES:
+            return {"promoted": False, "reason": "too_few_trades", "path": str(path)}
+        if ch_cal <= 0.0:
+            self.quarantine(path, f"oos calmar {ch_cal:.4f} is not positive")
+            return {"promoted": False, "reason": "non_positive_calmar", "path": str(path)}
         if ch_dd > cp_dd + 1e-12:
-            self.quarantine(path, f"maxdd {ch_dd} > champion {cp_dd}")
+            self.quarantine(path, f"max drawdown {ch_dd:.4f} > champion {cp_dd:.4f}")
             return {"promoted": False, "reason": "maxdd_regression", "path": str(path)}
-        if ch_cal + 1e-12 < cp_cal:
-            self.quarantine(path, f"calmar {ch_cal} < champion {cp_cal}")
+        if ch_cal <= cp_cal:
+            self.quarantine(path, f"calmar {ch_cal:.4f} <= champion {cp_cal:.4f}")
             return {"promoted": False, "reason": "calmar_not_improved", "path": str(path)}
         self.save_champion(challenger)
         return {"promoted": True, "reason": "beat_champion", "path": str(self.champion_path), "challenger": str(path)}
 
 
-def _purged_metrics(bars: list[Bar]) -> dict[str, float]:
-    """Toy OOS metrics from regime stability + equity path under ATR sizing proxy."""
-    equity = [10_000.0]
-    cash = 10_000.0
-    shares = 0.0
-    for index in range(25, len(bars) - 1):
-        window = bars[: index + 1]
-        regime = classify(window)
-        px = bars[index + 1].open
-        if regime.get("regime") != "SHOCK" and shares <= 0 and regime.get("allow_entry", True):
-            qty = min(cash * 0.2 / px, cash / (px * 1.001))
-            if qty > 0:
-                cash -= qty * px * 1.001
-                shares = qty
-        elif regime.get("regime") == "SHOCK" and shares > 0:
-            cash += shares * px * 0.999
-            shares = 0.0
-        equity.append(cash + shares * bars[index + 1].close)
-    return {"calmar": float(calmar(equity)), "max_dd": float(max_drawdown(equity))}
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
 
 
-def monthly_retrain(*, models_dir: Path, log_path: Path) -> dict[str, Any]:
+def _risk_for(config: Config, slip: SlippageModel) -> dict[str, float]:
+    """Limits the champion may set. They can sit anywhere in a bounded band and never above the desk's own caps."""
+    cap = MAX_SLIP_CAP
+    if slip.n >= 30:
+        cap = _clamp(slip.mean_slip_bps + 3.0 * slip.std_slip_bps, 10.0, MAX_SLIP_CAP)
+    return {"vol_spike": _clamp(config.atr_spike, *SPIKE_RANGE), "max_slip_bps": cap}
+
+
+def _fill_check(trips: list[RoundTrip], history: QuoteHistory, signal: SignalModel | None) -> dict[str, Any]:
+    """Does the calibrated probability match how real logged round trips turned out? Reported, not a gate."""
+    report: dict[str, Any] = {"round_trips": len(trips), "simulated": sum(1 for t in trips if t.simulated)}
+    if not trips:
+        return report
+    wins = sum(1 for trip in trips if trip.net_return > 0)
+    report["win_rate"] = wins / len(trips)
+    if signal is None:
+        return report
+    probs: list[float] = []
+    outcomes: list[int] = []
+    for trip in trips:
+        bars = [bar for bar in history.load(trip.symbol) if bar.date < trip.entry_bar]
+        row = snapshot(bars)
+        if row is None:
+            continue
+        probs.append(signal.probability(row.values, row.regime))
+        outcomes.append(1 if trip.net_return > 0 else 0)
+    if probs:
+        report["scored"] = len(probs)
+        report["mean_probability"] = sum(probs) / len(probs)
+        report["realized_rate"] = sum(outcomes) / len(outcomes)
+        report["brier"] = sum((p - y) ** 2 for p, y in zip(probs, outcomes)) / len(probs)
+    return report
+
+
+def monthly_retrain(*, models_dir: Path, log_path: Path, history_dir: Path | None = None) -> dict[str, Any]:
+    models_dir = Path(models_dir)
     gate = PromotionGate(models_dir)
-    learner = ProcessLearner(log_path)
-    slip = learner.calibrate()
-    champion = gate.load_champion()
-    # Challenger: nudge thresholds from process learning std
+    reset = ""
+    try:
+        champion = gate.load_champion()
+    except ModelIntegrityError as exc:
+        reset = str(exc)
+        log.error("champion failed verification; resetting to rule-based: %s", exc)
+        champion = gate.reset_champion("integrity_failed")
+    history = QuoteHistory(history_dir if history_dir is not None else models_dir.parent / "quote_history")
+    slip = ProcessLearner(log_path).calibrate()
+    trips = round_trips(read_fill_events(log_path))
+    dataset = build_dataset(history)
+    folds = make_folds(dataset) if len(dataset.samples) >= MIN_ROWS else []
+    base: dict[str, Any] = {
+        "slippage": slip.to_dict(),
+        "rows": len(dataset.samples),
+        "symbols": len(dataset.symbols),
+        "min_rows": MIN_ROWS,
+        "folds": len(folds),
+        "champion_reset": reset,
+        "fills": {"round_trips": len(trips), "simulated": sum(1 for t in trips if t.simulated)},
+    }
+    if len(folds) < 2:
+        gate.mark_reviewed()
+        champion_view = {"mode": "rule_based" if champion.source == "rule_based" else champion.source, "version": champion.version}
+        return {
+            **base,
+            "promoted": False,
+            "reason": "insufficient_data",
+            "harness_ok": None,
+            "harness_error": "",
+            "challenger_metrics": {},
+            "champion": champion_view,
+            "note": f"{len(dataset.samples)} labelled rows from stored real bars; {MIN_ROWS} needed. Champion keeps its settings.",
+        }
+
+    config, model, info, reference_rows = final_fit(dataset)
+    challenger_run = walk_forward(dataset, folds)
+    champion_run = walk_forward(dataset, folds, fixed=champion.config())
+    reference = FeatureReference.build(reference_rows, FEATURE_NAMES) if reference_rows else None
+    first_rank = min(dataset.ranks.values()) if dataset.ranks else 0
+    last_rank = max(dataset.ranks.values()) if dataset.ranks else 0
+    dates = sorted(dataset.ranks, key=dataset.ranks.get)  # type: ignore[arg-type]
     challenger = ChampionBundle(
         version=f"v{int(time.time())}",
         created_at=utc_iso(),
-        regime_thresholds={
-            **champion.regime_thresholds,
-            "atr_spike": max(1.5, float(champion.regime_thresholds.get("atr_spike") or 2.0) - 0.05),
-        },
-        edge_weights=dict(champion.edge_weights),
+        regime_thresholds=config.thresholds().to_dict(),
         slippage=slip,
-        metrics={},
+        risk=_risk_for(config, slip),
+        entry_probability=config.p_enter,
+        signal=model.to_dict() if model else None,
+        drift_reference=reference.to_dict() if reference else None,
+        source="trained" if model else "tuned_rules",
+        data={
+            "rows": len(dataset.samples),
+            "symbols": dataset.symbols,
+            "first_date": dates[0] if dates else "",
+            "last_date": dates[-1] if dates else "",
+            "horizon": dataset.horizon,
+            "ranks": [first_rank, last_rank],
+            "fit": info,
+            "fills": _fill_check(trips, history, model),
+        },
+        metrics={**challenger_run.metrics, "oos_rows": float(challenger_run.oos_rows), "folds": float(challenger_run.folds)},
     )
-    bars = make_bars(100, start_px=100.0, vol=0.8, drift=0.001)
-    # Purged folds with embargo gap
-    fold_a = _purged_metrics(bars[40:70])
-    fold_b = _purged_metrics(bars[75:100])
-    challenger.metrics = {
-        "calmar": min(fold_a["calmar"], fold_b["calmar"]),
-        "max_dd": max(fold_a["max_dd"], fold_b["max_dd"]),
-        "fold_a_calmar": fold_a["calmar"],
-        "fold_b_calmar": fold_b["calmar"],
-    }
-    # Ensure challenger can beat a weak default for first promotion tests:
-    if float(champion.metrics.get("calmar") or 0) == 0 and float(champion.metrics.get("max_dd") or 0) == 0:
-        # Seed champion baseline metrics from same folds so comparison is real.
-        champion.metrics = {
-            "calmar": min(fold_a["calmar"], fold_b["calmar"]) - 0.01,
-            "max_dd": max(fold_a["max_dd"], fold_b["max_dd"]) + 0.01,
-        }
-        champion.sha256 = ""
-        gate.save_champion(sign_bundle(champion))
-
-    harness_ok = False
+    harness_ok, harness_error = False, ""
     try:
-        result = _run_suites_af()
-        harness_ok = all(v == "PASS" for v in result.values())
+        harness_ok = all(value == "PASS" for value in _run_suites_af().values())
     except Exception as exc:  # noqa: BLE001
-        harness_ok = False
         harness_error = str(exc)
-    else:
-        harness_error = ""
-
-    sign_bundle(challenger)
-    decision = gate.maybe_promote(challenger, harness_ok=harness_ok)
-    decision["harness_ok"] = harness_ok
-    decision["harness_error"] = harness_error
-    decision["challenger_metrics"] = challenger.metrics
-    decision["slippage"] = slip.to_dict()
-    return decision
+    sign_bundle(challenger, gate.key)
+    decision = gate.maybe_promote(challenger, harness_ok=harness_ok, champion_metrics=champion_run.metrics)
+    gate.mark_reviewed()
+    return {
+        **base,
+        **decision,
+        "harness_ok": harness_ok,
+        "harness_error": harness_error,
+        "challenger_metrics": challenger.metrics,
+        "champion_metrics": champion_run.metrics,
+        "challenger_configs": challenger_run.configs,
+        "fill_check": challenger.data["fills"],
+    }
 
 
 def _run_suites_af() -> dict[str, str]:

@@ -525,12 +525,14 @@ def suite_g_sovereign_control() -> None:
 
 
 def suite_h_ml_promotion(harness: ReplayHarness) -> None:
-    """Champion/Challenger promotion gate + corrupt-model rollback."""
+    """Champion/Challenger promotion gate, HMAC-signed JSON, and corrupt-model rollback."""
+    from paper_trader.ml_pipeline import store
     from paper_trader.ml_pipeline.pipeline import (
         ChampionBundle,
         PromotionGate,
         SlippageModel,
         monthly_retrain,
+        rule_based_bundle,
         sign_bundle,
         verify_bundle,
     )
@@ -538,44 +540,40 @@ def suite_h_ml_promotion(harness: ReplayHarness) -> None:
     models = harness.root / "models"
     gate = PromotionGate(models)
     champ = gate.load_champion()
-    assert verify_bundle(champ)
-    # Corrupt challenger sha — must quarantine, never heal then promote
+    assert verify_bundle(champ, gate.key)
+    # A forged challenger signature must be quarantined, never repaired and then promoted.
     bad = ChampionBundle(
         version="bad",
         created_at="x",
         regime_thresholds=dict(champ.regime_thresholds),
-        edge_weights=dict(champ.edge_weights),
         slippage=SlippageModel(),
-        metrics={"calmar": 99.0, "max_dd": 0.0},
-        sha256="deadbeef",
+        source="trained",
+        metrics={"calmar": 99.0, "max_dd": 0.0, "trades": 500.0},
+        signature="deadbeef",
     )
     path = gate.save_challenger(bad)
     assert path.exists()
-    assert bad.sha256 == "deadbeef"  # save must not rewrite a corrupt digest
-    decision = gate.maybe_promote(bad, harness_ok=True)
+    assert bad.signature == "deadbeef"
+    decision = gate.maybe_promote(bad, harness_ok=True, champion_metrics={"calmar": 0.0, "max_dd": 1.0})
     assert decision["promoted"] is False
-    assert decision["reason"] == "sha256_failed"
-    # Honest monthly job
+    assert decision["reason"] == "signature_failed"
+    # Honest monthly job: no stored bars means rule-based settings and no promotion.
     log = harness.root / "event_log.jsonl"
     log.write_text("", encoding="utf-8")
     result = monthly_retrain(models_dir=models, log_path=log)
-    assert "promoted" in result
-    # Corrupt champion on disk → verify fails
-    gate.champion_path.write_bytes(b"not-a-pickle")
+    assert result["promoted"] is False
+    assert result["reason"] == "insufficient_data"
+    # A tampered champion on disk fails its HMAC and is refused.
+    gate.champion_path.write_text(gate.champion_path.read_text(encoding="utf-8").replace("rule_based", "trained"), encoding="utf-8")
     try:
         gate.load_champion()
-        # pickle may throw; treat as rollback path
-    except Exception:
+    except store.ModelIntegrityError:
         pass
-    # Restore default champion
-    gate.save_champion(sign_bundle(ChampionBundle(
-        version="restored",
-        created_at="now",
-        regime_thresholds=dict(champ.regime_thresholds),
-        edge_weights=dict(champ.edge_weights),
-        slippage=SlippageModel(),
-        metrics={"calmar": 0.0, "max_dd": 0.1},
-    )))
+    else:
+        raise AssertionError("tampered champion was accepted")
+    restored = gate.reset_champion("harness_tamper")
+    assert verify_bundle(sign_bundle(restored, gate.key), gate.key)
+    assert rule_based_bundle().source == "rule_based"
 
 
 def suite_i_security_green_tamper(harness: ReplayHarness) -> None:

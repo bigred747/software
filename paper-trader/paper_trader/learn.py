@@ -22,6 +22,7 @@ from pathlib import Path
 
 from paper_trader.indicators import squeeze, squeeze_alert
 from paper_trader.model import Bar
+from paper_trader.stats import deflated_hit_rate
 from paper_trader.strategy_board import strategy_snapshot
 from paper_trader.zones import zone
 from paper_trader import quotes
@@ -589,11 +590,12 @@ def remember_day_buy(path: Path, symbol: str, day: str) -> None:
     _store(path, {"date": day, "symbols": symbols})
 
 
-def choose(book: dict[str, dict[str, int]], default: str) -> tuple[str, dict[str, int]]:
+def choose(book: dict[str, dict[str, int]], default: str, trials: int = 1) -> tuple[str, dict[str, int]]:
     """Pick the reading with the highest next-close match rate.
 
-    A reading needs at least eight closed bars and a rate above one half.
-    Otherwise the desk keeps the default.
+    A reading needs at least eight closed bars and a rate above one half. When it was picked as the
+    best of ``trials`` readings, the rate must still beat one half after subtracting the luck of
+    choosing a winner (see ``stats.deflated_hit_rate``). Otherwise the desk keeps the default.
     """
     winner = default
     best_rate = -1.0
@@ -605,6 +607,8 @@ def choose(book: dict[str, dict[str, int]], default: str) -> tuple[str, dict[str
             continue
         rate = matched / seen
         if rate <= 0.5:
+            continue
+        if trials > 1 and deflated_hit_rate(matched, seen, trials)["deflated"] <= 0.5:
             continue
         if rate > best_rate or (rate == best_rate and seen > best_seen):
             winner = name
@@ -619,8 +623,9 @@ def fit(bars: list[Bar]) -> dict:
     signals = _signals(bars) if count else {}
     book = {name: {"seen": 0, "matched": 0} for name in signals}
     choice: list[str] = []
+    trials = max(1, len(book))
     for index in range(count):
-        rule, _row = choose(book, DEFAULT_RULE)
+        rule, _row = choose(book, DEFAULT_RULE, trials)
         choice.append(rule)
         if index < 1:
             continue
@@ -636,10 +641,11 @@ def fit(bars: list[Bar]) -> dict:
             book[name]["seen"] += 1
             if (side > 0 and move > 0) or (side < 0 and move < 0):
                 book[name]["matched"] += 1
-    rule, row = choose(book, DEFAULT_RULE)
-    tmo_name, _tmo_row = choose(_family(book, "True momentum"), "True momentum 5/3 with the candle")
-    squeeze_name, _squeeze_row = choose(_family(book, "Squeeze"), "Squeeze 20")
-    average_name, _average_row = choose(_family(book, "Average"), "Average 34")
+    rule, row = choose(book, DEFAULT_RULE, trials)
+    families = {name: _family(book, name) for name in ("True momentum", "Squeeze", "Average")}
+    tmo_name, _tmo_row = choose(families["True momentum"], "True momentum 5/3 with the candle", max(1, len(families["True momentum"])))
+    squeeze_name, _squeeze_row = choose(families["Squeeze"], "Squeeze 20", max(1, len(families["Squeeze"])))
+    average_name, _average_row = choose(families["Average"], "Average 34", max(1, len(families["Average"])))
     tmo = _parse(tmo_name)
     squeeze_choice = _parse(squeeze_name)
     average = _parse(average_name)
@@ -653,10 +659,13 @@ def fit(bars: list[Bar]) -> dict:
                 arrows.append({"date": bars[index].date, "side": "sell"})
     seen = row["seen"]
     matched = row["matched"]
+    luck = deflated_hit_rate(matched, seen, trials)
     return {
         "rule": rule,
         "seen": seen,
         "matched": matched,
+        "trials": trials,
+        "deflated_rate": luck["deflated"] if seen else None,
         "calc": int(tmo.get("calc", 5)),
         "smooth": int(tmo.get("smooth", 3)),
         "squeeze": int(squeeze_choice.get("squeeze", 20)),
@@ -1347,6 +1356,9 @@ def run_learner(state_path: Path) -> int:
         _console("Paper Trader Learn · already running in another window.")
         return 0
     try:
+        from paper_trader.ml_pipeline.history import attach_history
+
+        attach_history(state_path.with_name("quote_history"))
         watcher.run_forever()
     except KeyboardInterrupt:
         return 0
