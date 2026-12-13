@@ -101,6 +101,28 @@ class FullyInvestedAdoptionTests(unittest.TestCase):
             self.assertEqual(book.shares, 10.0)
 
 
+class RegimeFilterTests(unittest.TestCase):
+    def test_a_shock_regime_holds_back_auto_entries_but_not_a_ticket_you_type(self) -> None:
+        import os
+
+        from paper_trader.execution_control import UNLOCK_PAPER_PHRASE
+
+        start = date(2024, 1, 1)
+        bars = [Bar((start + timedelta(days=i)).isoformat(), 100.0, 101.0, 99.0, 100.0, 1.0) for i in range(60)]
+        shock = {"regime": "SHOCK", "allow_entry": False}
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"PAPER_TRADER_TEST_HARNESS": "1"}), patch(
+            "paper_trader.quotes.load_bars", return_value=bars
+        ), patch("paper_trader.server.classify_regime", return_value=shock):
+            desk = Desk(Path(folder) / "paper_state.json")
+            desk.control.unlock_paper(UNLOCK_PAPER_PHRASE, session_ok=True)
+            desk.control.set_authority("FULL_AUTO", session_ok=True)
+            with self.assertRaisesRegex(ValueError, "Regime SHOCK"):
+                desk.place({"side": "buy", "kind": "limit", "limit": 95, "tif": "GTC", "source": "auto"})
+            placed = desk.place({"side": "buy", "kind": "limit", "limit": 95, "tif": "GTC"})
+            self.assertEqual(placed["last_action"], "working")
+            self.assertEqual(len(placed["working"]), 1)
+
+
 class SoakSmokeTests(unittest.TestCase):
     def test_a_short_soak_on_stored_history_finds_nothing(self) -> None:
         symbols = ("SPY", "QQQ")

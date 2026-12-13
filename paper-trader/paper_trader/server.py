@@ -768,7 +768,8 @@ class Desk:
             settled = closed_bars(bars, self.journal.symbol)
             signal_bar = settled[-1].date if settled else (bars[-2].date if len(bars) > 1 else bars[-1].date)
             regime = classify_regime(settled or bars, self.champion.current().regime)
-            if side == "buy" and not regime.get("allow_entry", True):
+            # The regime filter holds back the bot's own entries. A ticket the operator types is their call.
+            if auto and side == "buy" and not regime.get("allow_entry", True):
                 raise ValueError(f"Regime {regime.get('regime')} blocks new entries")
             # Send/Auto/strategy markets queue next_open. Manual tickets fill on the
             # current bar path immediately (still path-dependent OHLC, not last-only).
@@ -1647,7 +1648,8 @@ class Desk:
                     raise ValueError(reason)
                 remember_day_buy(self._day_path(), self.journal.symbol, day)
             regime = classify_regime(settled or bars, self.champion.current().regime)
-            if side == "buy" and not regime.get("allow_entry", True):
+            # The regime filter holds back the bot's own entries. A ticket the operator types is their call.
+            if auto and side == "buy" and not regime.get("allow_entry", True):
                 raise ValueError(f"Regime {regime.get('regime')} blocks new entries")
             last = bars[-1].close
             equity = float(view.get("equity") or self.journal.params.cash)
