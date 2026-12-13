@@ -152,6 +152,21 @@ def build_phone() -> None:
     print(out, out.stat().st_size)
 
 
+USER_DATA_FILES = {
+    "paper_state.json", "learn_state.json", "learn.lock", "breaker.json", "scan_state.json", "learn_watch.json",
+    "paper_book.json", "event_log.jsonl", "day_buys.json", "desk_prefs.json", "carried_over.json",
+    "execution_control.json", "fills_archive.jsonl", "desk.pid", "schwab_tokens.json", ".env",
+    "schwab_dryrun_orders.json",
+}
+
+
+def _is_user_data(name: str) -> bool:
+    parts = name.replace("\\", "/").split("/")
+    if len(parts) == 2 and parts[0] == "paper-trader" and parts[1] in USER_DATA_FILES:
+        return True
+    return len(parts) > 2 and parts[0] == "paper-trader" and parts[1] in {"models", "quote_history"}
+
+
 def build_zips(version: str) -> None:
     full_zip = REPO / "Paper-Trader.zip"
     slim_zip = ROOT / f"Paper-Trader-{version}-slim.zip"
@@ -245,6 +260,9 @@ def build_zips(version: str) -> None:
             for info in zin.infolist():
                 name = info.filename.replace("\\", "/")
                 if name in skip or name.rstrip("/") in skip:
+                    continue
+                # The builder's own journal, learn files and models are never part of a release.
+                if _is_user_data(name):
                     continue
                 if slim and name.startswith("paper-trader/runtime/"):
                     continue
