@@ -160,9 +160,10 @@ def _crypto_tick(price: float | None) -> float:
 def spec_for(symbol: str, *, category: str | None = None, price: float | None = None) -> InstrumentSpec:
     """The trading rules for ``symbol``. Unknown names fall back to a cash stock."""
     name = str(symbol or "").strip().upper()
-    kind = _category_for(name, category)
+    root = name[:-2] if name.endswith("=F") else name
+    kind = _category_for(root, category)
     if kind == FUTURE:
-        tick, mult, margin, fee = _FUTURES.get(name, _FUTURE_DEFAULT)
+        tick, mult, margin, fee = _FUTURES.get(root, _FUTURE_DEFAULT)
         spec = InstrumentSpec(
             symbol=name,
             category=FUTURE,

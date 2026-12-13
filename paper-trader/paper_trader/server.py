@@ -89,6 +89,7 @@ from paper_trader.legacy import archive_legacy, has_legacy
 from paper_trader.matching import match_bar_path
 from paper_trader.ml_pipeline import run_monthly_job
 from paper_trader.oms import PaperOms, new_client_order_id, spec_for_book
+from paper_trader.reconcile import reconcile
 from paper_trader.regime import classify as classify_regime
 from paper_trader.risk_gate import RiskGate
 from paper_trader.samples import catalog_size, search_symbols, warm
@@ -368,7 +369,7 @@ class Desk:
         self.risk = RiskGate()
         self.session = SessionAuth()
         self.control = ExecutionControl(self.control_path)
-        self.adapter = SchwabAdapter(dry_run=True)
+        self.adapter = SchwabAdapter(dry_run=True, state_path=state_path.with_name("schwab_dryrun_orders.json"))
         self.log_tampered = False
         try:
             self.oms = PaperOms(
@@ -495,7 +496,21 @@ class Desk:
         payload["legacy_fractional"] = has_legacy(symbol, self.journal.close_orders)
         payload["quote_status"] = self.quote_status()
         payload["integrity"] = self.integrity(payload)
+        payload["broker_reconcile"] = self.broker_reconcile()
         return payload
+
+    def broker_reconcile(self) -> dict:
+        """Dry-run only: reports ``dry_run`` until a real broker feed exists, and never places or changes anything."""
+        position = self.oms.position
+        local = {position.symbol: position.shares} if position.shares > 0 and position.symbol else {}
+        report = reconcile(
+            local_positions=local,
+            broker_positions=self.adapter.positions(),
+            local_open_orders=[order.client_order_id for order in self.oms.working_orders()],
+            broker_open_orders=[str(row.get("client_order_id")) for row in self.adapter.reconcile_open_orders()],
+            dry_run=self.adapter.dry_run,
+        )
+        return report.to_dict()
 
     def _sync_working_from_oms(self) -> None:
         self.journal.working = [order.to_ticket() for order in self.oms.working_orders()]

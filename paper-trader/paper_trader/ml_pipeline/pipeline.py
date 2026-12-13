@@ -336,15 +336,48 @@ def _run_suites_af() -> dict[str, str]:
     return {k: "PASS" for k in "ABCDEF"}
 
 
+def pid_alive(pid: int) -> bool:
+    """True when a process with this id is running. Never signals the process."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def lock_holder(lock: Path) -> int:
+    """PID written on the lock's first line, or 0 for an old timestamp-only lock."""
+    try:
+        first = lock.read_text(encoding="utf-8", errors="ignore").strip().splitlines()[0]
+        return int(first)
+    except (OSError, IndexError, ValueError):
+        return 0
+
+
 def run_monthly_job(root: Path) -> dict[str, Any]:
-    """Lockfile-protected monthly entrypoint."""
+    """Lockfile-protected monthly entrypoint. The lock's first line is this process id so
+    Erase / Stop can end it; a lock whose process is gone is taken over at once."""
     root = Path(root)
     lock = root / LOCK_NAME
     if lock.exists():
         age = time.time() - lock.stat().st_mtime
-        if age < 3600:
-            return {"ok": False, "reason": "lockfile_held", "age_sec": age}
-    lock.write_text(utc_iso(), encoding="utf-8")
+        holder = lock_holder(lock)
+        held = age < 3600 and (pid_alive(holder) if holder else True)
+        if held and holder != os.getpid():
+            return {"ok": False, "reason": "lockfile_held", "age_sec": age, "pid": holder}
+    lock.write_text(f"{os.getpid()}\n{utc_iso()}\n", encoding="utf-8")
     try:
         models = root / "models"
         log_path = root / "event_log.jsonl"

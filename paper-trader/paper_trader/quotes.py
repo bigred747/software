@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import urllib.error
@@ -233,6 +234,34 @@ def _bar_dict(bar: Bar) -> dict[str, float | str]:
     }
 
 
+ATTEMPTS = 3
+_BACKOFF_S = 0.5
+_RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+log = logging.getLogger("paper_trader.quotes")
+
+
+def _fetch_json(url: str, yahoo: str) -> object:
+    """GET with bounded retries on transient failures. A missing symbol (404) fails at once."""
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    last: Exception | None = None
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            time.sleep(_BACKOFF_S * (2 ** (attempt - 1)))
+        try:
+            with urllib.request.urlopen(request, timeout=8) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code not in _RETRY_STATUS:
+                raise ValueError(f"No market quote for {yahoo}") from exc
+            last = exc
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            last = exc
+        log.warning("quote request retry", extra={"symbol": yahoo, "attempt": attempt + 1})
+    if isinstance(last, urllib.error.HTTPError):
+        raise ValueError(f"No market quote for {yahoo}") from last
+    raise ValueError("The quote feed did not answer. Check this computer's connection.") from last
+
+
 def _request(yahoo: str, interval: str, span: str, refresh: bool) -> dict:
     key = (yahoo, interval, span)
     now = time.monotonic()
@@ -241,14 +270,7 @@ def _request(yahoo: str, interval: str, span: str, refresh: bool) -> dict:
         if cached and not refresh and now - cached[0] < _TTL:
             return cached[1]
     url = _URL.format(symbol=urllib.request.quote(yahoo), interval=interval, span=span)
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=12) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise ValueError(f"No market quote for {yahoo}") from exc
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise ValueError("The quote feed did not answer. Check this computer's connection.") from exc
+    payload = _fetch_json(url, yahoo)
     if not isinstance(payload, dict):
         raise ValueError("The quote feed returned an unexpected response")
     with _LOCK:
