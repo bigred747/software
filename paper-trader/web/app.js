@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.19";
+const VERSION = "1.12.20";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -14936,8 +14936,10 @@ const layersToggle = $("layers-toggle");
 if (layersToggle) {
   layersToggle.addEventListener("click", () => {
     const panel = $("layers");
+    const feed = $("layers-feed");
     const open = panel.hidden;
     panel.hidden = !open;
+    if (feed) feed.hidden = !open;
     layersToggle.setAttribute("aria-expanded", open ? "true" : "false");
     requestAnimationFrame(() => drawCandles());
   });

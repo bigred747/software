@@ -134,10 +134,19 @@ body {
   font-size: 12px;
   font-weight: 650;
 }
+.layers-feed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.layers-feed[hidden] { display: none; }
+.layers-feed-note { font-size: 11px; }
 #schwab-market {
-  min-height: 28px;
+  min-height: 32px;
   flex: 0 0 auto;
-  padding: 3px 8px;
+  padding: 4px 10px;
   font-size: 12px;
   font-weight: 650;
 }
@@ -1534,6 +1543,7 @@ footer { display: none; }
   #schwab-test-2,
   #schwab-market,
   #schwab-market-2 { min-height: 36px; font-size: 13px; padding: 6px 10px; }
+  .layers-feed { margin-top: 4px; gap: 6px; }
   .schwab-top-status,
   #schwab-box-status { font-size: 12px; }
   #schwab-test,

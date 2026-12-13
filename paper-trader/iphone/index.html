@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.12.19">
+  <meta name="paper-build" content="1.12.20">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -151,10 +151,19 @@ body {
   font-size: 12px;
   font-weight: 650;
 }
+.layers-feed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.layers-feed[hidden] { display: none; }
+.layers-feed-note { font-size: 11px; }
 #schwab-market {
-  min-height: 28px;
+  min-height: 32px;
   flex: 0 0 auto;
-  padding: 3px 8px;
+  padding: 4px 10px;
   font-size: 12px;
   font-weight: 650;
 }
@@ -1551,6 +1560,7 @@ footer { display: none; }
   #schwab-test-2,
   #schwab-market,
   #schwab-market-2 { min-height: 36px; font-size: 13px; padding: 6px 10px; }
+  .layers-feed { margin-top: 4px; gap: 6px; }
   .schwab-top-status,
   #schwab-box-status { font-size: 12px; }
   #schwab-test,
@@ -2457,7 +2467,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.19</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.20</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2529,7 +2539,6 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <span id="schwab-top-dot" class="schwab-top-dot bad" title="Not connected" aria-hidden="true"></span>
         <button id="schwab-connect" type="button" aria-pressed="false">Connect</button>
         <button id="schwab-test" type="button" class="quiet">Test</button>
-        <button id="schwab-market" type="button" aria-pressed="false" disabled title="Turn on after Connect. TICK · ADD · TRIN · VOLD. Live stays locked.">Market Data</button>
         <strong id="schwab-top-status" class="schwab-top-status bad">OFF</strong>
       </div>
     </div>
@@ -2683,6 +2692,10 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button id="layers-toggle" type="button" class="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
         </div>
         <div id="layers" class="layers" role="group" aria-label="Chart layers" hidden></div>
+        <div id="layers-feed" class="layers-feed" aria-label="Schwab market data" hidden>
+          <button id="schwab-market" type="button" aria-pressed="false" disabled title="Turn on after Connect. TICK · ADD · TRIN · VOLD. Live stays locked.">Market Data</button>
+          <span class="layers-feed-note muted">Schwab · after Connect · Live locked</span>
+        </div>
         <div id="chart-flags" class="chart-flags" aria-label="Chart status"></div>
       </div>
       <div class="chart-below" aria-label="Tools pages">
@@ -14827,7 +14840,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.19";
+const VERSION = "1.12.20";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -29584,8 +29597,10 @@ const layersToggle = $("layers-toggle");
 if (layersToggle) {
   layersToggle.addEventListener("click", () => {
     const panel = $("layers");
+    const feed = $("layers-feed");
     const open = panel.hidden;
     panel.hidden = !open;
+    if (feed) feed.hidden = !open;
     layersToggle.setAttribute("aria-expanded", open ? "true" : "false");
     requestAnimationFrame(() => drawCandles());
   });
