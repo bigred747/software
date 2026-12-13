@@ -96,18 +96,44 @@ def is_install(folder: Path) -> bool:
 def find_installs(home: Path) -> list[Path]:
     found: list[Path] = []
     seen: set[Path] = set()
+
+    def _add(folder: Path) -> None:
+        if not is_install(folder):
+            return
+        try:
+            resolved = folder.resolve()
+        except OSError:
+            return
+        if resolved in seen:
+            return
+        seen.add(resolved)
+        found.append(resolved)
+
     for root in search_roots(home):
         for folder in _nearby_dirs(root):
-            if not is_install(folder):
+            _add(folder)
+        # Extra hunt: setup / extract trees Windows leaves under Documents + Downloads.
+        try:
+            children = list(root.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if not child.is_dir():
                 continue
+            name = child.name.lower()
+            if not (
+                name.startswith("papertrader-setup")
+                or name.startswith("paper-trader")
+                or name.startswith("paper trader")
+            ):
+                continue
+            _add(child)
             try:
-                resolved = folder.resolve()
+                for nested in child.iterdir():
+                    if nested.is_dir():
+                        _add(nested)
             except OSError:
                 continue
-            if resolved in seen:
-                continue
-            seen.add(resolved)
-            found.append(resolved)
     return found
 
 
@@ -1057,7 +1083,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.14"
+KEEP_VERSION = "1.12.15"
 
 
 def read_install_version(folder: Path) -> str:
@@ -1090,7 +1116,10 @@ def erase_other_installs(
     keep_version: str = KEEP_VERSION,
     killer=None,
 ) -> dict[str, object]:
-    """Keep the 2 most recent bots. Delete only older Paper Trader installs — never zips/files."""
+    """Keep the 2 most recent bots. Force-delete older installs + setup staging trees."""
+    import subprocess
+    import time
+
     from paper_trader.learn import end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid
@@ -1106,6 +1135,21 @@ def erase_other_installs(
     erased: list[str] = []
     zips_removed: list[str] = []  # always empty — erase never deletes zip downloads
     locked: list[str] = []
+    failed: list[str] = []
+
+    def _keep_inside(path: Path) -> bool:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            resolved = path
+        for kept in keep_set:
+            if kept == resolved:
+                return True
+            if str(kept).lower().startswith(str(resolved).lower() + os.sep):
+                return True
+            if str(resolved).lower().startswith(str(kept).lower() + os.sep):
+                return True
+        return False
 
     def _stop_folder_bots(folder: Path) -> None:
         try:
@@ -1116,78 +1160,125 @@ def erase_other_installs(
                 except (TypeError, ValueError):
                     continue
         except Exception:
-            pid = stop_learner(folder / "learn_state.json", killer=end_pid)
+            try:
+                pid = stop_learner(folder / "learn_state.json", killer=end_pid)
+            except Exception:
+                pid = None
             if pid:
                 closed.append(pid)
 
-    def _erase_tree(path: Path) -> bool:
-        """Stop bots, retry delete; on Windows rename locked trees out of the way."""
-        import time
+    def _windows_rmdir(path: Path) -> bool:
+        if os.name != "nt":
+            return False
+        flags = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            subprocess.run(
+                ["cmd", "/c", "rmdir", "/s", "/q", str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+                creationflags=flags,
+            )
+        except OSError:
+            return False
+        return not path.exists()
 
+    def _erase_tree(path: Path) -> bool:
+        """Stop bots, retry delete; Windows uses rmdir /s /q when shutil fails."""
+        print(f"erasing:{path}")
         _stop_folder_bots(path)
         last_error: OSError | None = None
-        for attempt in range(4):
+        for attempt in range(5):
             try:
-                shutil.rmtree(path)
+                if path.is_file():
+                    path.unlink()
+                else:
+                    shutil.rmtree(path)
+                print(f"erased:{path}")
                 return True
             except OSError as exc:
                 last_error = exc
-                time.sleep(0.35 * (attempt + 1))
+                time.sleep(0.4 * (attempt + 1))
                 _stop_folder_bots(path)
-        # Last resort: rename so FORCE-UPGRADE / Explorer is unblocked; delete later.
+                if _windows_rmdir(path):
+                    print(f"erased:{path}")
+                    return True
+        # Rename aside so Explorer is unblocked, then delete the trash name.
         try:
             trash = path.with_name(path.name + ".trash-" + str(int(time.time())))
             path.rename(trash)
+            if _windows_rmdir(trash):
+                print(f"erased:{trash}")
+                return True
             try:
                 shutil.rmtree(trash)
+                print(f"erased:{trash}")
+                return True
             except OSError:
                 locked.append(str(trash))
-            return True
+                print(f"locked:{trash}")
+                return False
         except OSError:
-            if last_error is not None:
-                locked.append(str(path))
+            locked.append(str(path))
+            failed.append(str(path))
+            print(f"failed:{path}" + (f" ({last_error})" if last_error else ""))
             return False
 
+    # 1) Delete older install folders.
     for folder in find_installs(home):
         try:
             resolved = folder.resolve()
         except OSError:
             continue
         if resolved in keep_set:
+            print(f"keep:{resolved}")
             continue
         if _erase_tree(resolved):
             erased.append(str(resolved))
 
-    # Wipe leftover PaperTrader-setup-* trees (Allow/extract staging). Never touch zip files.
+    # 2) Wipe staging / OLD aside trees even if they no longer look like full installs.
+    junk_prefixes = (
+        "papertrader-setup",
+        "paper trader-old-",
+        "papertrader-old-",
+        "papertrader-runtime-keep-",
+    )
     for root in search_roots(home):
         try:
             children = list(root.iterdir())
         except OSError:
             continue
         for child in children:
-            name = child.name.lower()
-            if not child.is_dir() or not name.startswith("papertrader-setup"):
+            if not child.is_dir():
                 continue
+            name = child.name.lower()
+            is_junk = any(name.startswith(prefix) for prefix in junk_prefixes)
+            is_extract = name.startswith("paper-trader") and name != "paper trader"
+            if not is_junk and not is_extract:
+                # Downloads\Paper-Trader (2) style extracts
+                if not (name.startswith("paper-trader") or name.startswith("paper trader")):
+                    continue
             try:
                 resolved = child.resolve()
             except OSError:
                 continue
-            # Keep the tree only if one of the two kept bots lives inside it.
-            keep_inside = any(
-                kept == resolved or str(kept).lower().startswith(str(resolved).lower() + os.sep)
-                for kept in keep_set
-            )
-            if keep_inside:
+            if _keep_inside(resolved):
+                print(f"keep_tree:{resolved}")
                 continue
             if _erase_tree(resolved):
                 erased.append(str(resolved))
 
-    # Desktop shortcuts → the kept desks only (never touch zips or other user files).
+    # Desktop shortcuts → the kept desks only (never touch zip downloads).
     for path in kept_list:
         if is_install(path):
             write_desktop_opener(path, home)
             _resume_learner(path)
 
+    remaining = [
+        str(path)
+        for path in find_installs(home)
+        if path.resolve() not in keep_set
+    ]
     kept = sorted(keep_set, key=lambda path: (0 if path == keep_path else 1, str(path)))
     return {
         "keep": str(keep_path),
@@ -1198,4 +1289,6 @@ def erase_other_installs(
         "erased": erased,
         "zips_removed": zips_removed,
         "locked": locked,
+        "failed": failed,
+        "remaining": remaining,
     }
