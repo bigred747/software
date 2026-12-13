@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.4">
+  <meta name="paper-build" content="2.0.5">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2600,12 +2600,23 @@ tbody tr:hover { background: rgba(110, 168, 255, 0.05); }
 .alert-banner.warning { color: #fde68a; border-color: #a16207; background: #422006; }
 .alert-banner.info { color: #bbf7d0; border-color: #166534; background: #052e16; }
 
+.bt-best { border: 1px solid var(--line, #2a3340); border-radius: 10px; padding: 0.75rem 0.9rem; margin: 0.5rem 0 0.9rem; }
+.bt-master { margin: 0 0 0.35rem; font-weight: 700; }
+.bt-master.GREEN { color: #86efac; }
+.bt-master.AMBER { color: #fde68a; }
+.bt-master.RED { color: #fecaca; }
+.bt-best h3 { margin: 0.2rem 0; }
+.bt-lights { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.35rem; }
+.bt-lights li { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; }
+.bt-lights .green-pill { min-width: 9.5rem; text-align: center; }
+.bt-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; }
+
 </style>
 </head>
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.4</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.5</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3898,7 +3909,28 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Market history</h2>
         </div>
+        <section id="bt-best" class="bt-best" hidden>
+          <p id="bt-master" class="bt-master"></p>
+          <h3 id="bt-name"></h3>
+          <p id="bt-idea" class="muted"></p>
+          <ul id="bt-lights" class="bt-lights"></ul>
+          <p id="bt-numbers" class="muted"></p>
+          <div class="bt-actions">
+            <button id="bt-open-strats" type="button" class="quiet">Check it on the Strategies tab</button>
+            <button id="bt-use" type="button" class="quiet">Use this strategy</button>
+          </div>
+          <details>
+            <summary>Every strategy ranked on this market</summary>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Strategy</th><th>Now</th><th>Trades</th><th>Factor</th><th>Result</th><th>Hold</th><th>Worst fall</th></tr></thead>
+                <tbody id="bt-rank-body"></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
         <p id="backtest-summary" class="muted">Replays the loaded market history. The paper session stays on the latest quote.</p>
+        <p id="bt-builtin" class="muted"></p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -9014,6 +9046,14 @@ AddOrder(Sell, sellFire);</textarea>
           why: trade.why,
         })),
         openSince: run.open ? list[run.open.entryIndex].date : null,
+        book: run.trades.map((trade) => ({
+          entryDate: list[trade.entryIndex].date,
+          exitDate: list[trade.exitIndex].date,
+          entry: trade.entry,
+          exit: trade.exit,
+          why: trade.why,
+        })),
+        lastClose: list.length ? list[Math.min(end, list.length) - 1].close : 0,
         ...(extra || {}),
       });
     };
@@ -9470,9 +9510,7 @@ AddOrder(Sell, sellFire);</textarea>
       finish("weeklow", run);
     } else notReady("weeklow", "Needs at least 220 bars.");
 
-    const ranked = rows
-      .filter((row) => row.ready && row.trades >= 5)
-      .sort((a, b) => b.total - a.total);
+    const ranked = rankStrategyRows(rows);
     return { rows, best: ranked.length ? ranked[0].id : "", end };
   }
 
@@ -12275,6 +12313,143 @@ AddOrder(Sell, sellFire);</textarea>
     };
   }
 
+  // Same rules as the Strategies board, re-run all-in with the desk fee so the numbers match a real paper book.
+  function strategyNetReport(row, options) {
+    const opts = options || {};
+    const cash = Number(opts.cash) > 0 ? Number(opts.cash) : 10000;
+    const fee = Math.max(0, Number(opts.feeBps) || 0) / 10000;
+    const trades = [];
+    let equity = cash;
+    let peak = cash;
+    let maxDD = 0;
+    let grossWin = 0;
+    let grossLoss = 0;
+    let wins = 0;
+    (row.book || []).forEach((raw) => {
+      const multiple = (raw.exit * (1 - fee)) / (raw.entry * (1 + fee));
+      const result = equity * (multiple - 1);
+      equity += result;
+      if (equity > peak) peak = equity;
+      maxDD = Math.max(maxDD, 1 - equity / peak);
+      if (result > 0) {
+        wins += 1;
+        grossWin += result;
+      } else if (result < 0) grossLoss += -result;
+      trades.push({ entryDate: raw.entryDate, exitDate: raw.exitDate, entry: raw.entry, exit: raw.exit, result, pct: multiple - 1, why: raw.why });
+    });
+    let openResult = null;
+    let marked = equity;
+    if (row.entry && row.lastClose > 0) {
+      const multiple = (row.lastClose * (1 - fee)) / (row.entry * (1 + fee));
+      openResult = equity * (multiple - 1);
+      marked = equity + openResult;
+      if (marked > peak) peak = marked;
+      maxDD = Math.max(maxDD, 1 - marked / peak);
+    }
+    const closed = trades.length;
+    const recent = trades.slice(-5);
+    return {
+      id: row.id,
+      trades,
+      closed,
+      wins,
+      winRatePct: closed ? (wins / closed) * 100 : 0,
+      profitFactor: grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? Infinity : null,
+      returnPct: (marked / cash - 1) * 100,
+      closedReturnPct: (equity / cash - 1) * 100,
+      maxDrawdownPct: maxDD * 100,
+      holdPct: (row.hold || 0) * 100,
+      openResult,
+      openSince: row.openSince || null,
+      recentResult: recent.reduce((sum, trade) => sum + trade.result, 0),
+      recentCount: recent.length,
+      cash,
+    };
+  }
+
+  function level(ok, soft) {
+    return ok ? "GREEN" : soft ? "AMBER" : "RED";
+  }
+
+  // The one ranking the Strategies tab and the Backtest tab share. Strategies with 8+ closed trades come first
+  // (5+ only when none has 8), money-makers before losers, then return per unit of drawdown.
+  function rankStrategyRows(rows) {
+    const ready = (rows || []).filter((row) => row.ready);
+    const deep = ready.filter((row) => row.trades >= 8);
+    const pool = deep.length ? deep : ready.filter((row) => row.trades >= 5);
+    const makesMoney = (row) => row.total > 0 && (row.profitFactor == null || row.profitFactor > 1);
+    const score = (row) => row.total / Math.max(Math.abs(row.maxDD || 0), 0.08);
+    return pool.slice().sort((a, b) => (makesMoney(b) ? 1 : 0) - (makesMoney(a) ? 1 : 0) || score(b) - score(a));
+  }
+
+  // Green signals for one strategy row. Every number is the one the Strategies tab shows for that row.
+  // Master is GREEN only when every test is GREEN; today's call is shown but never changes the grade.
+  function strategyLights(row) {
+    const factor = row.profitFactor;
+    const drawdown = Math.abs(row.maxDD || 0) * 100;
+    const recent = row.recent;
+    const lights = [
+      {
+        name: "Enough trades",
+        level: level(row.trades >= 12, row.trades >= 8),
+        detail: row.trades + " closed trades (12+ is solid, under 8 proves little)",
+      },
+      {
+        name: "Profit factor",
+        level: level(factor != null && factor >= 1.5, factor != null && factor >= 1.2),
+        detail: factor == null ? "no trades" : (factor === Infinity ? "no losing trades" : factor.toFixed(2)) + " (1.5+ is green, under 1.2 is red)",
+      },
+      {
+        name: "Beats buy and hold",
+        level: level(row.total > 0 && row.total > row.hold, row.total > 0),
+        detail: "Strategy " + (row.total * 100).toFixed(1) + "% vs buy and hold " + (row.hold * 100).toFixed(1) + "%",
+      },
+      {
+        name: "Drawdown",
+        level: level(drawdown <= 15, drawdown <= 25),
+        detail: "Worst fall " + drawdown.toFixed(1) + "% (15% or less is green, over 25% is red)",
+      },
+      {
+        name: "Recent form",
+        level: recent && recent.trades ? level(recent.total > 0, recent.total > -0.02) : "AMBER",
+        detail: recent && recent.trades ? "Last " + recent.trades + " trades " + (recent.total >= 0 ? "+" : "") + (recent.total * 100).toFixed(1) + "%" : "No trades yet",
+      },
+    ];
+    const call = row.call || "WAIT";
+    const signal = {
+      name: "Signal now",
+      level: call === "BUY" || call === "HOLD" ? "GREEN" : "AMBER",
+      detail: call === "BUY" ? "BUY on the last closed bar" : call === "HOLD" ? "In a trade: HOLD" : call === "SELL" ? "SELL signal on the last closed bar" : "WAIT: no entry today",
+      call,
+    };
+    const reds = lights.filter((item) => item.level === "RED").length;
+    const greens = lights.filter((item) => item.level === "GREEN").length;
+    const master = reds ? "RED" : greens === lights.length ? "GREEN" : "AMBER";
+    const label =
+      master === "GREEN"
+        ? "GREEN: the best strategy passes every test"
+        : master === "AMBER"
+          ? "AMBER: usable, but not every test is green"
+          : "RED: even the best strategy fails a test on this market";
+    return { lights, signal, master, label };
+  }
+
+  // Runs every strategy on the same bars (the Strategies board) and names the best one with its green signals.
+  function bestStrategy(bars, options) {
+    const opts = options || {};
+    const board = opts.board || strategies(bars, { live: !!opts.live });
+    const ranked = rankStrategyRows(board.rows);
+    const best = ranked[0] || null;
+    return {
+      board,
+      ranked,
+      best,
+      checks: best ? strategyLights(best) : null,
+      net: best ? strategyNetReport(best, opts) : null,
+      tested: board.rows.filter((row) => row.ready).length,
+    };
+  }
+
   root.PaperFrames = {
     edge,
     vixFallingOn,
@@ -12411,6 +12586,10 @@ AddOrder(Sell, sellFire);</textarea>
     DEFAULT_ZOOM,
     mood,
     lesson,
+    strategyNetReport,
+    strategyLights,
+    rankStrategyRows,
+    bestStrategy,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
@@ -15476,7 +15655,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.4";
+const VERSION = "2.0.5";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -21760,7 +21939,7 @@ function renderStrategies() {
       signedPercent(best.hold) +
       " for simply holding. Strat Health: " +
       stratHealth(best).label +
-      ". Picking the winner after the fact flatters it. Past closed bars, not a forecast."
+      ". The Backtest tab uses this same strategy and shows its green signals. Picking the winner after the fact flatters it. Past closed bars, not a forecast."
     : "No strategy has five closed trades on this market yet, so none is ranked (Incubate). More history is needed.";
   const cards = $("strat-cards");
   if (cards) {
@@ -29550,45 +29729,145 @@ $("reset").addEventListener("click", () => withBusy(async () => {
   $("status").textContent = "Session reset on the latest quote.";
 }));
 
+function renderBestBacktest() {
+  const panel = $("bt-best");
+  if (!panel || typeof PaperFrames === "undefined" || !PaperFrames.bestStrategy) return null;
+  const bars = seenBars();
+  const symbol = selectedSymbol() || ((state.paper && state.paper.symbol) || "");
+  if (bars.length < 80) {
+    panel.hidden = true;
+    return null;
+  }
+  const cash = Number($("cash-input") && $("cash-input").value) || 10000;
+  const feeBps = Number($("fee") && $("fee").value) || 0;
+  const out = PaperFrames.bestStrategy(bars, { cash, feeBps, board: currentBoard(bars) });
+  state.bestBacktest = out;
+  if (!out.best) {
+    panel.hidden = false;
+    $("bt-master").className = "bt-master RED";
+    $("bt-master").textContent = "RED: no strategy has enough closed trades on " + (symbol || "this market") + " yet";
+    $("bt-name").textContent = "No best strategy yet";
+    $("bt-idea").textContent = "A strategy needs at least 5 closed trades (8 or more is better) before it can be ranked. Load more history or pick a market with more bars.";
+    $("bt-lights").replaceChildren();
+    $("bt-numbers").textContent = "";
+    $("bt-rank-body").replaceChildren();
+    $("bt-open-strats").disabled = false;
+    $("bt-use").disabled = true;
+    return out;
+  }
+  const row = out.best;
+  const checks = out.checks;
+  const net = out.net;
+  panel.hidden = false;
+  $("bt-master").className = "bt-master " + checks.master;
+  $("bt-master").textContent = checks.label;
+  $("bt-name").textContent = "Best strategy on " + (symbol || "this market") + ": " + row.name;
+  $("bt-idea").textContent = row.idea;
+  const lights = $("bt-lights");
+  lights.replaceChildren();
+  checks.lights.concat([checks.signal]).forEach((light) => {
+    const item = document.createElement("li");
+    const pill = document.createElement("span");
+    pill.className = "green-pill " + light.level;
+    pill.textContent = light.name;
+    const detail = document.createElement("span");
+    detail.textContent = light.detail;
+    item.append(pill, detail);
+    lights.appendChild(item);
+  });
+  const health = stratHealth(row);
+  $("bt-numbers").textContent =
+    "Same numbers as the Strategies tab (before fees): Trades " + row.trades +
+    " · Wins " + Math.round(row.winRate * 100) + "% · Factor " + formatFactor(row.profitFactor) +
+    " · Result " + signedPercent(row.total) + " · Hold " + signedPercent(row.hold) +
+    " · Worst trade " + signedPercent(row.worst) + " · Strat Health " + health.label +
+    ". After the " + (feeBps / 100).toFixed(2) + "% fee on each side and all-in on " + formatMoney(cash) +
+    ": return " + net.returnPct.toFixed(1) + "% · drawdown " + net.maxDrawdownPct.toFixed(1) +
+    "%. Best of " + out.tested + " strategies tested on the same history, so it looks better than it will trade. Not a forecast.";
+  $("bt-use").disabled = false;
+  const rank = $("bt-rank-body");
+  rank.replaceChildren();
+  out.ranked.forEach((item, index) => {
+    const tr = document.createElement("tr");
+    if (index === 0) tr.className = "best";
+    addCells(tr, [
+      String(index + 1),
+      item.name,
+      item.ready && item.call ? item.call : "WAIT",
+      String(item.trades),
+      formatFactor(item.profitFactor),
+      { text: signedPercent(item.total), cls: item.total > 0 ? "up" : item.total < 0 ? "down" : "" },
+      signedPercent(item.hold),
+      signedPercent(item.maxDD),
+    ]);
+    rank.appendChild(tr);
+  });
+  const trades = net.trades.map((trade) => ({
+    entry_date: trade.entryDate,
+    exit_date: trade.exitDate,
+    entry_price: trade.entry,
+    exit_price: trade.exit,
+    pnl: trade.result,
+    reason: trade.why === "signal exit" ? "signal" : trade.why,
+  }));
+  if (net.openResult != null) {
+    trades.push({ entry_date: row.openSince || "", exit_date: "open now", entry_price: row.entry, exit_price: row.lastClose, pnl: net.openResult, reason: "still open" });
+  }
+  fillTrades($("backtest-body"), trades);
+  if ($("backtest-summary")) {
+    $("backtest-summary").textContent =
+      (symbol || "Market") + " · " + row.name + " · Return " + net.returnPct.toFixed(2) + "% · drawdown " +
+      net.maxDrawdownPct.toFixed(2) + "% · closed trades " + net.closed + (net.openResult != null ? " + 1 open" : "") +
+      " · win rate " + net.winRatePct.toFixed(1) + "% · profit factor " +
+      (net.profitFactor == null ? "—" : Number.isFinite(net.profitFactor) ? net.profitFactor.toFixed(2) : "∞") +
+      ". Fees included, so factor and return run a little lower than the Strategies tab. Paper session stays on the latest quote.";
+  }
+  return out;
+}
+
 async function runBacktestReport() {
   const symbol = selectedSymbol() || ((state.paper && state.paper.symbol) || "");
+  const best = renderBestBacktest();
   if (state.offline) {
-    if ($("backtest-summary")) {
+    if (!best && $("backtest-summary")) {
       $("backtest-summary").textContent =
         "On the phone, the quote stays current. Open " +
         (symbol || "this market") +
         " on the Windows desk and press Run full backtest (or Tools → Backtest) for the trade table.";
     }
-    if ($("backtest-body")) $("backtest-body").innerHTML = "";
-    showDock("backtest");
+    if (!best && $("backtest-body")) $("backtest-body").innerHTML = "";
+    showDock("backtest", { skipRun: true });
     return;
   }
-  if ($("backtest-summary")) {
+  if (!best && $("backtest-summary")) {
     $("backtest-summary").textContent = "Replaying " + (symbol || "market") + " history…";
   }
   const report = await post("/api/backtest", formParams());
   const factor = report.profit_factor == null ? "—" : report.profit_factor.toFixed(2);
-  if ($("backtest-summary")) {
-    $("backtest-summary").textContent =
-      (symbol || "Market") +
-      " · Return " +
-      report.return_pct.toFixed(2) +
-      "% · drawdown " +
-      report.max_drawdown_pct.toFixed(2) +
-      "% · trades " +
-      report.trade_count +
-      " · win rate " +
-      report.win_rate_pct.toFixed(1) +
-      "% · profit factor " +
-      factor +
-      ". Paper session stays on the latest quote.";
+  const builtin =
+    "Old built-in test (10/30 average cross + RSI + Squeeze, for comparison): Return " +
+    report.return_pct.toFixed(2) + "% · drawdown " + report.max_drawdown_pct.toFixed(2) + "% · trades " +
+    report.trade_count + " · win rate " + report.win_rate_pct.toFixed(1) + "% · profit factor " + factor + ".";
+  if (best) {
+    if ($("bt-builtin")) $("bt-builtin").textContent = builtin;
+  } else {
+    if ($("backtest-summary")) $("backtest-summary").textContent = (symbol || "Market") + " · " + builtin;
+    fillTrades($("backtest-body"), report.trades || []);
   }
-  fillTrades($("backtest-body"), report.trades || []);
   showDock("backtest", { skipRun: true });
   if ($("status")) {
+    const count = best ? best.net.closed : report.trade_count;
     $("status").textContent =
-      "Backtest " + (symbol || "") + ": " + report.trade_count + " trade" + (report.trade_count === 1 ? "" : "s") + ".";
+      "Backtest " + (symbol || "") + (best ? " · " + best.best.name : "") + ": " + count + " trade" + (count === 1 ? "" : "s") + ".";
   }
+}
+
+if ($("bt-open-strats")) $("bt-open-strats").addEventListener("click", () => showDock("strategies"));
+if ($("bt-use")) {
+  $("bt-use").addEventListener("click", () => {
+    const out = state.bestBacktest;
+    if (out && out.best) pickStrategy(out.best.id);
+  });
 }
 
 $("full").addEventListener("click", () => {
