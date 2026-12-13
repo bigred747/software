@@ -17005,17 +17005,6 @@ function buildSchwabAuthorizeUrl(appKey) {
   return SCHWAB_AUTH_URL + "?" + query.toString();
 }
 
-function schwabPopupStillBlank(win) {
-  if (!win || win.closed) return true;
-  try {
-    const href = String((win.location && win.location.href) || "");
-    return !href || href === "about:blank" || href.indexOf("about:") === 0;
-  } catch (error) {
-    // Cross-origin means we left about:blank — good.
-    return false;
-  }
-}
-
 function setSchwabOpenLink(url) {
   const wrap = $("schwab-open-link-wrap");
   const link = $("schwab-open-link");
