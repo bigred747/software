@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.5">
+  <meta name="paper-build" content="2.0.6">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2611,12 +2611,21 @@ tbody tr:hover { background: rgba(110, 168, 255, 0.05); }
 .bt-lights .green-pill { min-width: 9.5rem; text-align: center; }
 .bt-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; }
 
+.limit-count { display: inline-block; min-width: 1.6em; padding: 0 8px; margin-left: 6px; border-radius: 999px; background: rgba(40, 200, 120, 0.18); color: #6ee7a8; font-size: 0.85em; text-align: center; }
+.limit-orders { display: grid; gap: 6px; margin: 6px 0; }
+.limit-card { display: grid; gap: 3px; padding: 8px 10px; border: 1px solid rgba(110, 231, 168, 0.35); border-radius: 8px; background: rgba(110, 231, 168, 0.05); }
+.limit-card.limit-here { border-color: rgba(110, 231, 168, 0.8); background: rgba(110, 231, 168, 0.12); }
+.limit-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.95rem; }
+.limit-market { color: #6ee7a8; }
+.limit-detail { font-size: 0.8rem; color: var(--muted, #9aa7b5); overflow-wrap: anywhere; }
+.limit-card .row-actions { flex-wrap: nowrap; }
+
 </style>
 </head>
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.5</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.6</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3025,14 +3034,10 @@ tbody tr:hover { background: rgba(110, 168, 255, 0.05); }
         <p id="ticket-preview" class="ticket-preview muted tiny">Pick a side and order type. The preview shows size and cost before you send.</p>
         <label class="confirm"><input id="confirm" type="checkbox"> Confirm and Send</label>
         <button id="send" type="button" class="send">Send paper order</button>
-        <h3>Working orders</h3>
-        <div class="table-wrap">
-          <table class="working">
-            <thead><tr><th>Id</th><th>Side</th><th>Type</th><th>Stop</th><th>Limit</th><th>TIF</th><th></th></tr></thead>
-            <tbody id="working-body"></tbody>
-          </table>
-        </div>
-        <button id="cancel-all" type="button" class="quiet">Cancel all</button>
+        <h3 id="limit-orders-title">Limit orders <span id="limit-orders-count" class="limit-count">0</span></h3>
+        <p class="muted tiny">Every resting limit, stop, and stop-limit paper order in every market, all in one place. Open jumps to that market's chart.</p>
+        <div id="working-body" class="limit-orders" aria-live="polite"></div>
+        <button id="cancel-all" type="button" class="quiet">Cancel all limit orders</button>
       </section>
       <details class="desk-extras" open>
         <summary>Desk extras · breaker · Safe</summary>
@@ -3874,8 +3879,8 @@ AddOrder(Sell, sellFire);</textarea>
           </table>
         </div>
         <p id="book-total" class="muted"></p>
-        <h2>Working orders</h2>
-        <p class="muted">Limit, stop, and stop-limit paper orders across every market you are trading. Cancel here or on the Trade ticket.</p>
+        <h2>Limit orders</h2>
+        <p class="muted">Every limit, stop, and stop-limit paper order across every market you are trading. Cancel here or on the Trade ticket.</p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -15655,7 +15660,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.5";
+const VERSION = "2.0.6";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -20985,7 +20990,7 @@ function renderBook(paper) {
     });
     if (!working.length) {
       const row = document.createElement("tr");
-      addCells(row, ["No working limit, stop, or stop-limit orders. They show here for every market.", "", "", "", "", "", "", "", ""]);
+      addCells(row, ["No limit, stop, or stop-limit orders. They show here for every market.", "", "", "", "", "", "", "", ""]);
       workingBody.appendChild(row);
     }
   }
@@ -28817,49 +28822,65 @@ function seedTicketPrices(paper) {
   $("stop-price").value = last.toFixed(digits);
 }
 
+function limitOrderRows(paper) {
+  const book = state.offline ? phoneBook() : paper && paper.book;
+  if (book && Array.isArray(book.working)) return book.working;
+  const symbol = (paper && paper.symbol) || "";
+  return ((paper && paper.working) || []).map((order) => ({ ...order, symbol: order.symbol || symbol }));
+}
+
 function renderWorking(paper) {
   const body = $("working-body");
   if (!body) return;
+  const rows = limitOrderRows(paper);
+  const stamp = JSON.stringify([rows, (paper && paper.symbol) || ""]);
+  if (sameStamp(body, stamp)) return;
   body.replaceChildren();
-  const rows = (paper && paper.working) || [];
+  const count = $("limit-orders-count");
+  if (count) count.textContent = String(rows.length);
   if (!rows.length) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    cell.colSpan = 7;
-    cell.textContent = "No working paper orders.";
-    row.appendChild(cell);
-    body.appendChild(row);
+    const empty = document.createElement("p");
+    empty.className = "limit-empty muted tiny";
+    empty.textContent = "No limit orders resting in any market.";
+    body.appendChild(empty);
   }
+  const here = (paper && paper.symbol) || "";
   rows.forEach((order) => {
-    const row = document.createElement("tr");
-    const kind = order.kind === "stop_limit" ? "STP LMT" : String(order.kind || "").toUpperCase();
-    const values = [
-      order.id,
-      String(order.side || "").toUpperCase(),
-      kind,
-      order.stop > 0 ? formatPrice(order.stop) : "—",
-      order.limit > 0 ? formatPrice(order.limit) : "—",
-      order.tif,
-    ];
-    values.forEach((value, index) => {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      if (index === 1) cell.className = order.side === "buy" ? "up" : "down";
-      row.appendChild(cell);
-    });
-    const cell = document.createElement("td");
+    const card = document.createElement("div");
+    card.className = "limit-card" + (order.symbol && order.symbol === here ? " limit-here" : "");
+    const kind = order.kind === "stop_limit" ? "STOP LIMIT" : String(order.kind || "limit").toUpperCase();
+    const price = order.limit > 0 ? formatPrice(order.limit) : order.stop > 0 ? formatPrice(order.stop) : "—";
+    const head = document.createElement("div");
+    head.className = "limit-head";
+    const market = document.createElement("strong");
+    market.className = "limit-market";
+    market.textContent = order.symbol || here;
+    const side = document.createElement("span");
+    side.className = order.side === "buy" ? "up" : "down";
+    side.textContent = String(order.side || "").toUpperCase();
+    head.append(market, side);
+    const detail = document.createElement("div");
+    detail.className = "limit-detail";
+    const parts = [kind, "@ " + price];
+    if (order.kind === "stop_limit" && order.stop > 0 && order.limit > 0) parts.push("stop " + formatPrice(order.stop));
+    parts.push(order.tif || "GTC");
+    detail.textContent = parts.join(" · ");
+    detail.title = "Order " + String(order.id || "");
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    if (order.symbol && order.symbol !== here) actions.appendChild(openChartButton(order.symbol));
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "quiet";
     cancel.textContent = "Cancel";
     cancel.addEventListener("click", () => withBusy(async () => {
-      const next = await paperCall("/api/paper/cancel", { id: order.id });
+      const next = await paperCall("/api/paper/cancel", { id: order.id, symbol: order.symbol || here });
       render(next);
-      $("status").textContent = "Canceled working paper order " + order.id + ".";
+      $("status").textContent = "Canceled limit order " + order.id + " on " + (order.symbol || "this market") + ".";
     }));
-    cell.appendChild(cancel);
-    row.appendChild(cell);
-    body.appendChild(row);
+    actions.appendChild(cancel);
+    card.append(head, detail, actions);
+    body.appendChild(card);
   });
   const all = $("cancel-all");
   if (all) all.disabled = !rows.length;
@@ -28936,9 +28957,13 @@ $("send").addEventListener("click", () => withBusy(async () => {
 }));
 
 $("cancel-all").addEventListener("click", () => withBusy(async () => {
-  const paper = await paperCall("/api/paper/cancel", { id: "all" });
+  const symbols = [...new Set(limitOrderRows(state.paper).map((order) => order.symbol).filter(Boolean))];
+  let paper = null;
+  for (const symbol of symbols.length ? symbols : [""]) {
+    paper = await paperCall("/api/paper/cancel", symbol ? { id: "all", symbol } : { id: "all" });
+  }
   render(paper);
-  $("status").textContent = "Canceled every working paper order.";
+  $("status").textContent = "Canceled every limit order in every market.";
 }));
 
 const bookPush = $("book-push");
