@@ -258,12 +258,11 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(report["zips_removed"], [])
             self.assertFalse(old.exists())
             self.assertFalse(mid.exists())
-            self.assertFalse((setup / "paper-trader").exists())
-            self.assertTrue(setup.exists(), "erase must not delete non-bot folders")
+            self.assertFalse(setup.exists(), "PaperTrader-setup-* staging trees must be erased")
             self.assertTrue(is_install(keep))
             self.assertTrue(is_install(lab))
             self.assertEqual((notes / "keep.txt").read_text(encoding="utf-8"), "leave\n")
-            # Zips and other files stay — erase only removes older bots.
+            # Zips and other files stay — erase only removes older bots + setup staging.
             self.assertTrue(old_zip.is_file())
             self.assertTrue(seal_zip.is_file())
             self.assertTrue(lab_zip.is_file())

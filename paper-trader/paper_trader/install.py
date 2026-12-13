@@ -1033,7 +1033,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.11"
+KEEP_VERSION = "1.12.12"
 
 
 def read_install_version(folder: Path) -> str:
@@ -1133,6 +1133,30 @@ def erase_other_installs(
             continue
         if _erase_tree(resolved):
             erased.append(str(resolved))
+
+    # Wipe leftover PaperTrader-setup-* trees (Allow/extract staging). Never touch zip files.
+    for root in search_roots(home):
+        try:
+            children = list(root.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            name = child.name.lower()
+            if not child.is_dir() or not name.startswith("papertrader-setup"):
+                continue
+            try:
+                resolved = child.resolve()
+            except OSError:
+                continue
+            # Keep the tree only if one of the two kept bots lives inside it.
+            keep_inside = any(
+                kept == resolved or str(kept).lower().startswith(str(resolved).lower() + os.sep)
+                for kept in keep_set
+            )
+            if keep_inside:
+                continue
+            if _erase_tree(resolved):
+                erased.append(str(resolved))
 
     # Desktop shortcuts → the kept desks only (never touch zips or other user files).
     for path in kept_list:

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.12.11">
+  <meta name="paper-build" content="1.12.12">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2440,7 +2440,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.11</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">1.12.12</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -14806,7 +14806,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.11";
+const VERSION = "1.12.12";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -17003,24 +17003,33 @@ function buildSchwabAuthorizeUrl(appKey) {
 }
 
 function openSchwabAuthorize(url, popup) {
-  // Exact 1.10.72 connect open path.
+  // Open Schwab in a NEW window only — never replace this desk tab.
+  // location.assign was closing the bot window (and causing WinError 10053).
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
   if (popup && !popup.closed) {
     try {
       popup.location = url;
-      return popup;
+      return { win: popup, blocked: false };
     } catch (error) {
       /* Fall through to a fresh open. */
     }
   }
-  const win = window.open(url, "schwab-oauth", "popup=yes,width=720,height=820");
-  if (!win) {
-    // Last resort so iPhone still reaches Schwab sign-in (.72 behavior).
-    location.assign(url);
+  let win = null;
+  try {
+    win = window.open(url, "schwab-oauth", "popup=yes,width=720,height=820");
+  } catch (error) {
+    win = null;
   }
-  return win;
+  if (!win) {
+    try {
+      win = window.open(url, "_blank");
+    } catch (error) {
+      win = null;
+    }
+  }
+  return { win: win, blocked: !win };
 }
 
 function closeSchwabModal() {
@@ -28248,14 +28257,26 @@ async function runSchwabConnect() {
   }
   try {
     const authorizeUrl = await startSchwabConnect(popup);
-    openSchwabAuthorize(authorizeUrl, popup);
+    state.schwabAuthorizeUrl = authorizeUrl;
+    const opened = openSchwabAuthorize(authorizeUrl, popup);
+    if (opened.blocked && popup && !popup.closed) {
+      try {
+        popup.close();
+      } catch (closeBlank) {
+        /* ignore */
+      }
+    }
     openSchwabModal(
-      state.offline
-        ? "Schwab window opened. After sign-in, paste the https://127.0.0.1/?code=... URL here. App Key is saved on this device; finishing the link still uses the computer desk App Secret when the desk is running."
-        : "Browser opened to Schwab. After sign-in, paste the https://127.0.0.1 redirect URL below."
+      opened.blocked
+        ? "Edge blocked the Schwab window. Press Open Schwab again (allow pop-ups for 127.0.0.1), then paste the redirect URL here. This desk tab stays open."
+        : state.offline
+          ? "Schwab window opened. After sign-in, paste the https://127.0.0.1/?code=... URL here. Keep THIS desk tab open."
+          : "Schwab opened in a new window. Keep THIS desk tab open. After sign-in, paste the https://127.0.0.1 redirect URL below."
     );
-    $("status").textContent = "Schwab window opened. Paste the redirect URL to finish.";
-    if ($("schwab-note")) $("schwab-note").textContent = "Schwab window opened. Finish with the redirect URL, then press Test.";
+    $("status").textContent = opened.blocked
+      ? "Allow pop-ups, press Open Schwab again. Desk stays here."
+      : "Schwab window opened. Paste the redirect URL to finish. Keep this desk open.";
+    if ($("schwab-note")) $("schwab-note").textContent = $("status").textContent;
   } catch (error) {
     if (popup && !popup.closed) {
       try {

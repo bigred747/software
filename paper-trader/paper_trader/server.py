@@ -1779,12 +1779,28 @@ def load_static() -> None:
         _STATIC_BYTES[name] = file_path.read_bytes()
 
 
+class DeskHTTPServer(ThreadingHTTPServer):
+    """Local desk server that stays quiet when Edge closes a request mid-flight."""
+
+    def handle_error(self, request, client_address) -> None:  # noqa: D401
+        import sys
+        import traceback
+
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        # WinError 10053 / 10054 show up as OSError on some Python builds.
+        if getattr(exc, "winerror", None) in {10053, 10054}:
+            return
+        traceback.print_exception(*sys.exc_info())
+
+
 def create_server(state_path: Path, port: int = 8765) -> ThreadingHTTPServer:
     warm()
     load_static()
     desk = Desk(state_path)
     handler = type("DeskHandler", (DeskHandler,), {"desk": desk})
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server = DeskHTTPServer(("127.0.0.1", port), handler)
     if server.server_address[0] != "127.0.0.1":
         server.server_close()
         raise RuntimeError("The desk refused to listen outside this computer")
@@ -2290,7 +2306,12 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
     except OSError:
         extra = []
     if extra:
-        print("Other Paper Trader folders were found. Nothing was deleted. You can delete them yourself:")
+        print("Other Paper Trader folders were found (old bots / setup extracts).")
+        print("To erase them and keep only the 2 most recent bots:")
+        print("  1) Desktop !!! STOP Paper Trader.bat")
+        print("  2) Run Documents\\Paper Trader\\Erase-Other-Paper-Traders.bat")
+        print("  3) Type YES")
+        print("Old bots listed (not deleted until you run Erase-Other):")
         for folder in extra:
             print("  " + str(folder))
     host, bound = server.server_address[:2]

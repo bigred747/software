@@ -23,7 +23,7 @@ echo    3^) Close other black Paper Trader windows
 echo  Then type YES below.
 echo.
 echo  Keeps ONLY the 2 most recent Paper Trader bots (by VERSION).
-echo  Deletes older bot folders only.
+echo  Deletes older bot folders + PaperTrader-setup-* staging folders.
 echo  Does NOT delete zip downloads, .env, tokens, or other files.
 echo.
 set /p CONFIRM=Type YES to erase older bots: 
