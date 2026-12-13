@@ -521,14 +521,28 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
         "echo.\r\n"
         f'call "{collect_bat.name}"\r\n'
     )
+    collect_erase_bat = install / "Collect-Then-Erase.bat"
+    collect_erase_script = (
+        "@echo off\r\n"
+        f'cd /d "{install}"\r\n'
+        "title COLLECT THEN ERASE OLD BOTS\r\n"
+        "color 0B\r\n"
+        "echo.\r\n"
+        "echo  COLLECT every ticket book, then ERASE older bots\r\n"
+        "echo  Keeps 2 newest · rescue on Desktop\\PT-ticket-rescue\\\r\n"
+        "echo.\r\n"
+        f'call "{collect_erase_bat.name}"\r\n'
+    )
     readme = (
         "PAPER TRADER — LOOK HERE\r\n"
         "========================\r\n"
         "\r\n"
         "1) Double-click:  !!! START Paper Trader.bat\r\n"
         "2) To shut down:  !!! STOP Paper Trader.bat\r\n"
-        "3) Too many bots: !!! ERASE OLD BOTS.bat  (type YES)\r\n"
-        "4) Save all ticket fills: !!! COLLECT ALL TICKET FILLS.bat\r\n"
+        "3) Clean house: !!! COLLECT THEN ERASE.bat  (type YES)\r\n"
+        "   — saves all ticket fills, then erases older bots\r\n"
+        "4) Collect only: !!! COLLECT ALL TICKET FILLS.bat\r\n"
+        "5) Erase only: !!! ERASE OLD BOTS.bat\r\n"
         "\r\n"
         "The window BLINKS green (start) or red (stop) a couple times so you know it took.\r\n"
         "These icons also sit on your Desktop (names start with !!! so they float to the top).\r\n"
@@ -624,6 +638,13 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
                 written.append(collect_path)
             except OSError:
                 pass
+        if (not lab) and collect_erase_bat.is_file():
+            collect_erase_path = folder / COLLECT_ERASE_NAME
+            try:
+                collect_erase_path.write_bytes(collect_erase_script.encode("utf-8"))
+                written.append(collect_erase_path)
+            except OSError:
+                pass
 
         # Loud control folder on the Desktop (easy to spot).
         try:
@@ -640,6 +661,9 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
             if (not lab) and collect_bat.is_file():
                 (box / COLLECT_NAME).write_bytes(collect_script.encode("utf-8"))
                 written.append(box / COLLECT_NAME)
+            if (not lab) and collect_erase_bat.is_file():
+                (box / COLLECT_ERASE_NAME).write_bytes(collect_erase_script.encode("utf-8"))
+                written.append(box / COLLECT_ERASE_NAME)
             guide = box / ("READ ME - CLICK START.txt" if not lab else "READ ME - FIBS LAB.txt")
             guide.write_bytes(readme.encode("utf-8"))
             written.append(guide)
@@ -895,6 +919,7 @@ OPENER_NAME = "!!! START Paper Trader.bat"
 STOPPER_NAME = "!!! STOP Paper Trader.bat"
 ERASE_NAME = "!!! ERASE OLD BOTS.bat"
 COLLECT_NAME = "!!! COLLECT ALL TICKET FILLS.bat"
+COLLECT_ERASE_NAME = "!!! COLLECT THEN ERASE.bat"
 CONTROL_FOLDER = "!!! PAPER TRADER"
 
 LAB_MARKER = "FIBS-LAB.txt"
@@ -1109,7 +1134,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.21"
+KEEP_VERSION = "1.12.22"
 
 
 def read_install_version(folder: Path) -> str:
