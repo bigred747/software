@@ -3,25 +3,28 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 title Stop Paper Trader Fibs Lab
 echo Stopping Fibs Lab desk + Bot score on this computer...
-echo Paper only — Live stays locked. Main Paper Trader desk is untouched.
-set "PY="
-if exist "%~dp0runtime\python.exe" set "PY=%~dp0runtime\python.exe"
-if not defined PY (
-  where python >nul 2>&1
-  if not errorlevel 1 set "PY=python"
+echo Paper only - Live stays locked. Main Paper Trader desk is untouched.
+if exist "%~dp0runtime\python.exe" (
+  "%~dp0runtime\python.exe" "%~dp0launch.py" stop
+  goto Done
 )
-if not defined PY (
-  where py >nul 2>&1
-  if not errorlevel 1 set "PY=py -3"
+where python >nul 2>&1
+if not errorlevel 1 (
+  python "%~dp0launch.py" stop
+  goto Done
 )
-if not defined PY (
-  echo Python was not found. Close the Fibs Lab black window and Edge tab.
-  timeout /t 4 >nul
-  exit /b 1
+where py >nul 2>&1
+if not errorlevel 1 (
+  py -3 "%~dp0launch.py" stop
+  goto Done
 )
-"%PY%" "%~dp0launch.py" stop
+echo Python was not found. Close the Fibs Lab black window and Edge tab.
+timeout /t 4 >nul
+exit /b 1
+
+:Done
 echo.
 echo Done. Fibs Lab stopped.
-echo Start again with Desktop\Paper Trader Fibs Lab.bat
+echo Start again with Desktop !!! START Paper Trader Fibs Lab.bat
 timeout /t 2 >nul
 exit /b 0

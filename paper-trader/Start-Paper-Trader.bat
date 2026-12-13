@@ -17,6 +17,7 @@ goto Normal
 echo Opened from inside the zip Temp folder.
 echo Finding the NEWEST Paper-Trader zip by VERSION seal...
 set "PY="
+set "PYARGS="
 if exist "%~dp0runtime\python.exe" set "PY=%~dp0runtime\python.exe"
 if not defined PY if exist "%USERPROFILE%\Documents\Paper Trader\runtime\python.exe" set "PY=%USERPROFILE%\Documents\Paper Trader\runtime\python.exe"
 if not defined PY (
@@ -25,7 +26,10 @@ if not defined PY (
 )
 if not defined PY (
   where py >nul 2>&1
-  if not errorlevel 1 set "PY=py -3"
+  if not errorlevel 1 (
+    set "PY=py"
+    set "PYARGS=-3"
+  )
 )
 if not defined PY (
   echo Python was not found. Right-click the NEW zip - Extract All - open Start-Paper-Trader.bat there.
@@ -39,7 +43,7 @@ if exist "%~dp0launch.py" if exist "%~dp0VERSION" if exist "%~dp0paper_trader\__
   echo Temp pack seal: !TEMPSEAL!
   echo !TEMPSEAL! | findstr /B /C:"1.9." >nul
   if errorlevel 1 (
-    "%PY%" "%~dp0launch.py" rescue > "%TEMP%\paper-trader-rescue.txt" 2>&1
+    "%PY%" !PYARGS! "%~dp0launch.py" rescue > "%TEMP%\paper-trader-rescue.txt" 2>&1
     if not errorlevel 1 (
       type "%TEMP%\paper-trader-rescue.txt"
       goto AfterRescue
@@ -70,9 +74,9 @@ rem Build a tiny picker in TEMP so we do not need tools\ from the incomplete zip
 >> "%TEMP%\paper-trader-pick-zip.py" echo raise SystemExit(0 if ver(best) ^>= (1, 10, 40) else 2)
 
 if exist "%~dp0tools\pick_upgrade_zip.py" (
-  "%PY%" "%~dp0tools\pick_upgrade_zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
+  "%PY%" !PYARGS! "%~dp0tools\pick_upgrade_zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
 ) else (
-  "%PY%" "%TEMP%\paper-trader-pick-zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
+  "%PY%" !PYARGS! "%TEMP%\paper-trader-pick-zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
 )
 set "PICKERR=!errorlevel!"
 set "ZIP="
@@ -97,7 +101,7 @@ mkdir "%STAGE%" 2>nul
 if not exist "%STAGE%\." goto BadZip
 
 echo Unpacking full pack...
-"%PY%" -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2]);print(sys.argv[2])" "!ZIP!" "!STAGE!" > "%TEMP%\paper-trader-extract.txt" 2>&1
+"%PY%" !PYARGS! -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2]);print(sys.argv[2])" "!ZIP!" "!STAGE!" > "%TEMP%\paper-trader-extract.txt" 2>&1
 if errorlevel 1 (
   type "%TEMP%\paper-trader-extract.txt"
   goto BadZip
@@ -167,10 +171,17 @@ if not errorlevel 1 (
   exit /b 1
 )
 
-set "PY=%~dp0runtime\python.exe"
-if not exist "%PY%" set "PY=python"
 if exist "%~dp0launch.py" (
-  "%PY%" "%~dp0launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
+  if exist "%~dp0runtime\python.exe" (
+    "%~dp0runtime\python.exe" "%~dp0launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
+  ) else (
+    where python >nul 2>&1
+    if not errorlevel 1 (
+      python "%~dp0launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
+    ) else (
+      py -3 "%~dp0launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
+    )
+  )
   type "%TEMP%\paper-trader-desktop.txt"
 )
 call :DeskLink "%~dp0"

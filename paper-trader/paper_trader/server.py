@@ -912,7 +912,7 @@ class Desk:
             if loaded <= 0:
                 raise ValueError("That paper book had no open trades or working orders.")
             # Never call view_journal / quotes here — that was the Journal "Working…" hang.
-            day = desk_day()
+            day = session_day(self.journal.symbol)
             data = load_breaker(self.breaker_path)
             if current_snap_view is not None:
                 payload_view = {
@@ -1023,7 +1023,8 @@ class Desk:
         return {"positions": positions, "working": working, "fills": fills[:300], "markets": markets, "total_pnl": total}
 
     def breaker(self) -> dict:
-        return breaker_view(load_breaker(self.breaker_path), desk_day())
+        # Same calendar as _guard — market session day (not Denver desk_day).
+        return breaker_view(load_breaker(self.breaker_path), session_day(self.journal.symbol))
 
     def halt(self, reason: str = "") -> dict:
         with self.lock:
@@ -1041,7 +1042,7 @@ class Desk:
             self.journal.halt_days.append(bars[-1].date)
         self.journal.working = []
         save_journal(self.state_path, self.journal)
-        day = desk_day()
+        day = session_day(self.journal.symbol)
         data = load_breaker(self.breaker_path)
         data.update({"day": day, "reason": reason, "at": int(time.time())})
         save_breaker(self.breaker_path, data)

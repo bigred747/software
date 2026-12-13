@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.16";
+const VERSION = "1.12.17";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -2375,17 +2375,6 @@ function buildSchwabAuthorizeUrl(appKey) {
   return SCHWAB_AUTH_URL + "?" + query.toString();
 }
 
-function schwabPopupStillBlank(win) {
-  if (!win || win.closed) return true;
-  try {
-    const href = String((win.location && win.location.href) || "");
-    return !href || href === "about:blank" || href.indexOf("about:") === 0;
-  } catch (error) {
-    // Cross-origin means we left about:blank — good.
-    return false;
-  }
-}
-
 function setSchwabOpenLink(url) {
   const wrap = $("schwab-open-link-wrap");
   const link = $("schwab-open-link");
@@ -2406,6 +2395,7 @@ function openSchwabAuthorize(url, popup) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
   setSchwabOpenLink(url);
+  // Never close the gesture popup — Edge will block a second window.open after await.
   if (popup && !popup.closed) {
     try {
       popup.location.replace(url);
@@ -2413,18 +2403,11 @@ function openSchwabAuthorize(url, popup) {
       try {
         popup.location.href = url;
       } catch (error2) {
-        /* Fall through. */
+        /* ignore — link in modal is the fallback */
       }
     }
-    // Cross-origin after navigate = success. Still about:blank = stuck.
-    if (!schwabPopupStillBlank(popup)) {
-      return { win: popup, blocked: false };
-    }
-    try {
-      popup.close();
-    } catch (closeBlank) {
-      /* ignore */
-    }
+    setSchwabOpenLink(url);
+    return { win: popup, blocked: false };
   }
   let win = null;
   try {
@@ -2439,7 +2422,7 @@ function openSchwabAuthorize(url, popup) {
       win = null;
     }
   }
-  // Do not treat a brand-new window as blank — navigation is still starting.
+  setSchwabOpenLink(url);
   return { win: win, blocked: !win };
 }
 

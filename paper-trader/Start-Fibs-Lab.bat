@@ -16,6 +16,7 @@ if not exist "%~dp0FIBS-LAB.txt" (
 )
 
 set "PY="
+set "PYARGS="
 if exist "%~dp0runtime\python.exe" set "PY=%~dp0runtime\python.exe"
 if not defined PY (
   where python >nul 2>&1
@@ -23,7 +24,10 @@ if not defined PY (
 )
 if not defined PY (
   where py >nul 2>&1
-  if not errorlevel 1 set "PY=py -3"
+  if not errorlevel 1 (
+    set "PY=py"
+    set "PYARGS=-3"
+  )
 )
 if not defined PY (
   echo Python was not found. Extract All this Fibs Lab zip, then open Start-Fibs-Lab.bat.
@@ -31,7 +35,7 @@ if not defined PY (
   exit /b 1
 )
 
-"%PY%" "%~dp0launch.py" desktop-link
+"%PY%" !PYARGS! "%~dp0launch.py" desktop-link
 call :LabLink "%USERPROFILE%\Desktop"
 call :LabLink "%USERPROFILE%\OneDrive\Desktop"
 if defined OneDrive call :LabLink "%OneDrive%\Desktop"
@@ -42,7 +46,7 @@ if exist "%USERPROFILE%\Desktop\Paper Trader Fibs Lab.bat" (
 echo.
 echo Working desk shortcut "Paper Trader.bat" is left alone.
 echo.
-"%PY%" "%~dp0launch.py" serve --port 8787
+"%PY%" !PYARGS! "%~dp0launch.py" serve --port 8787
 pause
 exit /b 0
 

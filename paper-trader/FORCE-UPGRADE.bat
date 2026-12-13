@@ -42,8 +42,6 @@ pause
 exit /b 1
 
 :Ready
-set "PY=%~dp0runtime\python.exe"
-if not exist "%PY%" set "PY=python"
 if not exist "%USERPROFILE%\Documents" mkdir "%USERPROFILE%\Documents"
 
 set "SEAL="
@@ -57,8 +55,30 @@ echo  - any black cmd window titled Paper Trader
 echo.
 timeout /t 5 >nul
 
-"%PY%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
-set "ERR=!errorlevel!"
+set "ERR=1"
+if exist "%~dp0runtime\python.exe" (
+  "%~dp0runtime\python.exe" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  set "ERR=!errorlevel!"
+  goto UpgradeDone
+)
+where python >nul 2>&1
+if not errorlevel 1 (
+  python "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  set "ERR=!errorlevel!"
+  goto UpgradeDone
+)
+where py >nul 2>&1
+if not errorlevel 1 (
+  py -3 "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  set "ERR=!errorlevel!"
+  goto UpgradeDone
+)
+echo Python was not found. This pack should include runtime\python.exe.
+echo Re-download the FULL Paper-Trader.zip and Extract All again.
+pause
+exit /b 1
+
+:UpgradeDone
 type "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt"
 echo.
 if not "!ERR!"=="0" (
@@ -95,7 +115,12 @@ echo Writing loud Desktop !!! START / !!! STOP shortcuts...
 if exist "!DEST!\runtime\python.exe" (
   "!DEST!\runtime\python.exe" "!DEST!\launch.py" desktop-link
 ) else (
-  "%PY%" "!DEST!\launch.py" desktop-link
+  where python >nul 2>&1
+  if not errorlevel 1 (
+    python "!DEST!\launch.py" desktop-link
+  ) else (
+    py -3 "!DEST!\launch.py" desktop-link
+  )
 )
 echo.
 echo LOOK ON YOUR DESKTOP for:
