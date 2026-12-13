@@ -183,6 +183,7 @@ def build_zips(version: str) -> None:
         "tools/pick_upgrade_zip.py",
         "1 Allow Paper Trader.bat",
         "1 INSTALL Paper Trader.bat",
+        "!!! ONE-CLICK INSTALL Paper Trader.bat",
         "2 Open Paper Trader.bat",
         "FORCE-UPGRADE.bat",
         "CHECK-SEAL.bat",
@@ -205,6 +206,7 @@ def build_zips(version: str) -> None:
         "paper-trader/Stop-Fibs-Lab.bat",
         "paper-trader/FIBS-LAB-README.txt",
     }
+    one_click_name = "!!! ONE-CLICK INSTALL Paper Trader.bat"
 
     def refresh(zip_path: Path, slim: bool, base: Path | None = None) -> None:
         source = base if base and base.exists() else zip_path
@@ -213,6 +215,7 @@ def build_zips(version: str) -> None:
         tmp = zip_path.with_suffix(zip_path.suffix + ".tmp")
         skip = {("paper-trader/" + rel).replace("\\", "/") for rel in update}
         skip |= main_strip
+        skip.add(one_click_name)
         with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zout:
             for info in zin.infolist():
                 name = info.filename.replace("\\", "/")
@@ -230,6 +233,13 @@ def build_zips(version: str) -> None:
                 path = ROOT / rel
                 if path.exists():
                     zout.write(path, "paper-trader/" + rel)
+            # Zip root: double-click this first (also lives next to Paper-Trader.zip on GitHub).
+            one_click = REPO / one_click_name
+            if not one_click.is_file():
+                one_click = ROOT / one_click_name
+            if one_click.is_file():
+                zout.write(one_click, one_click_name)
+                zout.write(one_click, "paper-trader/" + one_click_name)
             note = ROOT / f"Paper-Trader-{version}-slim.txt"
             if note.exists():
                 zout.write(note, "paper-trader/" + note.name)

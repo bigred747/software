@@ -90,18 +90,26 @@ if errorlevel 1 (
 )
 
 echo SUCCESS — Documents\Paper Trader is !CHECK!
-> "%USERPROFILE%\Desktop\Paper Trader.bat" (
-  echo @echo off
-  echo cd /d "!DEST!"
-  echo title Paper Trader !CHECK!
-  echo if exist "SEAL.txt" type "SEAL.txt"
-  echo call "2 Open Paper Trader.bat"
+echo.
+echo Writing loud Desktop !!! START / !!! STOP shortcuts...
+if exist "!DEST!\runtime\python.exe" (
+  "!DEST!\runtime\python.exe" "!DEST!\launch.py" desktop-link
+) else (
+  "%PY%" "!DEST!\launch.py" desktop-link
 )
-echo Desktop Paper Trader.bat rewritten.
+echo.
+echo LOOK ON YOUR DESKTOP for:
+echo   !!! START Paper Trader.bat
+echo   !!! STOP Paper Trader.bat
+echo   !!! PAPER TRADER  (folder)
 echo.
 echo Opening the new desk. Seal must say Paper !CHECK!
 echo If you still see an old seal, close that old Edge tab.
 echo.
 start "Paper Trader" /D "!DEST!" cmd /c "2 Open Paper Trader.bat"
+echo.
+echo NEXT (optional old bots): run Erase-Other-Paper-Traders.bat and type YES.
+echo Schwab: on the desk press Connect - keep THIS desk tab open - paste redirect - Save.
+echo.
 pause
 exit /b 0

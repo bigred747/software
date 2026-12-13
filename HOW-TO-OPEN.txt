@@ -1,0 +1,20 @@
+PAPER TRADER — HOW TO OPEN (ONE CLICK)
+
+1) Download BOTH into your Downloads folder:
+   • Paper-Trader.zip
+     https://github.com/bigred747/software/raw/cursor/paper-trader-zip-ed57/Paper-Trader.zip
+   • !!! ONE-CLICK INSTALL Paper Trader.bat
+     https://github.com/bigred747/software/raw/cursor/paper-trader-zip-ed57/%21%21%21%20ONE-CLICK%20INSTALL%20Paper%20Trader.bat
+
+2) Double-click:  !!! ONE-CLICK INSTALL Paper Trader.bat
+
+That installs into Documents\Paper Trader, writes Desktop !!! START / !!! STOP,
+and opens the desk.
+
+AFTER IT OPENS
+• Connect Schwab on the desk (keep the desk tab open — Schwab opens in a NEW window)
+• Optional: Documents\Paper Trader\Erase-Other-Paper-Traders.bat → type YES
+  (keeps only the 2 newest bots; deletes old PaperTrader-setup-* folders)
+
+LATER DAYS
+• Desktop: !!! START Paper Trader.bat

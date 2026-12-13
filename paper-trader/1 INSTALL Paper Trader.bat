@@ -10,6 +10,11 @@ echo.
 echo Close every Paper Trader window and black cmd desk window.
 echo.
 
+if exist "%USERPROFILE%\Documents\Paper Trader\Stop-Paper-Trader.bat" (
+  echo Stopping any running desk...
+  call "%USERPROFILE%\Documents\Paper Trader\Stop-Paper-Trader.bat"
+)
+
 set "ZIP="
 set "PY="
 if exist "%~dp0runtime\python.exe" set "PY=%~dp0runtime\python.exe"
@@ -49,6 +54,8 @@ exit /b %errorlevel%
 :NoZip
 echo Could not find Paper-Trader.zip in Downloads.
 echo Save the zip to Downloads, then double-click this INSTALL file again.
+echo Or download:
+echo   https://github.com/bigred747/software/raw/cursor/paper-trader-zip-ed57/Paper-Trader.zip
 pause
 exit /b 1
 
