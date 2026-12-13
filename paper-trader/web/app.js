@@ -292,6 +292,12 @@ if (window.PaperAlerts) {
   alertWatcher = window.PaperAlerts.createWatcher(alertPlayer);
 }
 
+function announceOrder(outcome, detail) {
+  if (!alertPlayer || !window.PaperAlerts) return;
+  const alert = window.PaperAlerts.orderAlert(outcome, detail);
+  if (alert) alertPlayer.notify(alert);
+}
+
 function syncAlertSound() {
   if (!alertPlayer) return;
   alertPlayer.setEnabled(!!state.voice);
@@ -768,11 +774,7 @@ function formatMoney(value) {
 }
 
 function post(url, body) {
-  return getJSON(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
+  return postJSON(url, body);
 }
 
 function phoneCrypto(symbol, row) {
@@ -5730,18 +5732,29 @@ function whenIdle(maxMs) {
   });
 }
 
-function postWithTimeout(url, body, ms) {
+async function postWithTimeout(url, body, ms) {
   const control = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = control ? setTimeout(() => control.abort(), ms || 45000) : 0;
-  return getJSON(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-    signal: control ? control.signal : undefined,
-    cache: "no-store",
-  }).finally(() => {
+  const send = () =>
+    getJSON(url, {
+      method: "POST",
+      headers: sessionHeaders(),
+      body: JSON.stringify(body || {}),
+      signal: control ? control.signal : undefined,
+      cache: "no-store",
+    });
+  try {
+    await ensureDeskSession(false);
+    try {
+      return await send();
+    } catch (error) {
+      if (!/session|CSRF|401|Unauthorized/i.test(String((error && error.message) || error || ""))) throw error;
+      await ensureDeskSession(true);
+      return await send();
+    }
+  } finally {
     if (timer) clearTimeout(timer);
-  });
+  }
 }
 
 const STRAT_KEY = "paper_trader_strategy_v1";
@@ -11224,7 +11237,8 @@ state.ef = { symbol: "", at: 0, busy: false, rows: {}, bars: {}, token: 0 };
 
 async function fetchFrameBars(symbol, frameId) {
   const row = (state.frames || []).find((item) => item.id === frameId);
-  if (frameId === "1D" && row && row.bars && row.bars.length) return row.bars;
+  const loaded = String((state.market && state.market.symbol) || (state.paper && state.paper.symbol) || "").toUpperCase();
+  if (frameId === "1D" && row && row.bars && row.bars.length && loaded && loaded === String(symbol || "").toUpperCase()) return row.bars;
   if (state.offline) {
     const entry = state.catalog.find((item) => item.symbol === symbol);
     return PaperLive.frame(symbol, entry ? entry.category : "", frameId);
@@ -13222,6 +13236,9 @@ if (voiceButton) {
     voiceButton.setAttribute("aria-pressed", state.voice ? "true" : "false");
     if (!state.voice && window.speechSynthesis) window.speechSynthesis.cancel();
     syncAlertSound();
+    if (state.voice && alertPlayer) {
+      alertPlayer.notify({ key: "voice-test:" + Date.now(), kind: "voice", severity: "info", text: "Voice is on." });
+    }
     $("status").textContent = state.voice
       ? "Voice is on. Buy and Sell warnings, risk vetoes, drift alerts and lock changes speak and chime."
       : "Voice is off.";
@@ -13378,14 +13395,22 @@ $("send").addEventListener("click", () => withBusy(async () => {
     limit: kind === "limit" || kind === "stop_limit" ? Number($("limit-price").value) || 0 : 0,
   };
   if (!(await askFirst(ticket.side, (state.paper && state.paper.symbol) || selectedSymbol(), "you", { ticket }))) return;
-  const paper = await paperCall("/api/paper/ticket", { ...ticket, confirmed: true });
+  let paper;
+  try {
+    paper = await paperCall("/api/paper/ticket", { ...ticket, confirmed: true });
+  } catch (error) {
+    announceOrder("error", error);
+    throw error;
+  }
   $("confirm").checked = false;
   render(paper);
   if (paper.last_action === "working") {
     $("status").textContent = "Working paper order placed. It fills when the real quote reaches it. Nothing was sent to a broker.";
+    announceOrder("working", ticket);
   } else {
     const verb = paper.last_action === "sell" ? "Sold" : "Bought";
     $("status").textContent = (fillText(paper) || verb + " on the paper account.") + " Nothing was sent to a broker.";
+    announceOrder("filled", { side: paper.last_action === "sell" ? "sell" : "buy" });
   }
   await loadSignals();
 }));

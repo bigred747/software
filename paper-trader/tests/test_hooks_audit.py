@@ -11,7 +11,8 @@ import threading
 import unittest
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from unittest.mock import patch
+from urllib.request import Request, urlopen
 
 from paper_trader import quotes
 from paper_trader.execution_control import ExecutionControl
@@ -101,6 +102,35 @@ class FrontendHookTests(DeskHarness):
         self.assertIn("root.PaperAlerts = api", phone)
         self.assertIn("speechSynthesis", phone)
         self.assertNotIn('src="alerts.js', phone)
+
+
+class ProductionSessionTests(DeskHarness):
+    """The page must reach the mutating routes the way a real browser does, with the test bypass off."""
+
+    def post(self, path: str, body: dict, headers: dict[str, str] | None = None) -> int:
+        request = Request(self.base + path, json.dumps(body).encode(), {"Content-Type": "application/json", **(headers or {})}, method="POST")
+        try:
+            with urlopen(request, timeout=30) as response:
+                return response.status
+        except HTTPError as exc:
+            return exc.code
+
+    def test_a_ticket_with_the_page_session_headers_is_not_refused_as_unauthenticated(self) -> None:
+        with patch.dict("os.environ", {"PAPER_TRADER_TEST_HARNESS": "0"}):
+            status, body, _ = self.get("/api/system/session")
+            tokens = json.loads(body)
+            headers = {"X-Paper-Session": tokens["bearer"], "X-Paper-CSRF": tokens["csrf"]}
+            ticket = {"side": "buy", "kind": "limit", "tif": "GTC", "limit": 1.0, "stop": 0, "confirmed": True}
+            self.assertEqual(self.post("/api/paper/ticket", ticket), 401)
+            self.assertNotEqual(self.post("/api/paper/ticket", ticket, headers), 401)
+
+    def test_every_post_the_page_makes_carries_the_session_headers(self) -> None:
+        source = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertRegex(source, r"function post\(url, body\) \{\s*return postJSON\(url, body\);")
+        block = source[source.index("async function postWithTimeout"):]
+        block = block[: block.index("\n}\n")]
+        self.assertIn("sessionHeaders()", block)
+        self.assertIn("ensureDeskSession", block)
 
 
 class DeskWiringTests(DeskHarness):

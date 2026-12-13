@@ -150,9 +150,8 @@
     let fish = 0;
     let prev = 0;
     raw.forEach((v) => {
-      const val = 0.33 * 2 * ((v - 0.5) / 0.5) + 0.67 * prev;
-      prev = val;
-      fish = 0.5 * Math.log((1 + val) / (1 - val + 1e-9)) + 0.5 * fish;
+      prev = Math.max(-0.999, Math.min(0.999, 0.33 * v + 0.67 * prev));
+      fish = 0.5 * Math.log((1 + prev) / (1 - prev)) + 0.5 * fish;
     });
     const soap = rsi(slice, len) || 50;
     return { fisher: fish, soap };

@@ -112,6 +112,25 @@
     return null;
   }
 
+  /* Spoken result of a ticket the desk was asked to place. */
+  function orderAlert(outcome, detail) {
+    if (outcome === "error") {
+      const text = clean(detail && detail.message ? detail.message : detail);
+      const veto = vetoAlert(text);
+      if (veto) return veto;
+      return { key: "order:error:" + text.slice(0, 60), kind: "execution", severity: "warning", text: "Order not placed. " + text.slice(0, 140) };
+    }
+    if (outcome === "working") {
+      const side = String((detail && detail.side) || "").toLowerCase() === "sell" ? "sell" : "buy";
+      return { key: "order:working:" + Date.now(), kind: "execution", severity: "info", text: "Working paper " + side + " order placed." };
+    }
+    if (outcome === "filled") {
+      const side = String((detail && detail.side) || "").toLowerCase() === "sell" ? "Sold" : "Bought";
+      return { key: "order:filled:" + Date.now(), kind: "execution", severity: "info", text: side + " on the paper account." };
+    }
+    return null;
+  }
+
   const CHIMES = {
     critical: { wave: "square", gain: 0.07, notes: [[880, 0.16], [660, 0.16], [880, 0.16], [660, 0.22]] },
     warning: { wave: "triangle", gain: 0.06, notes: [[660, 0.2], [523, 0.24]] },
@@ -245,7 +264,7 @@
     };
   }
 
-  const api = { diffHealth, diffExecution, vetoAlert, createPlayer, createWatcher, COOLDOWN_MS };
+  const api = { diffHealth, diffExecution, vetoAlert, orderAlert, createPlayer, createWatcher, COOLDOWN_MS };
   root.PaperAlerts = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

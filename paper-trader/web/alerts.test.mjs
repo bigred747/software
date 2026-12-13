@@ -130,6 +130,18 @@ test("risk vetoes and a tripped breaker are read from the desk's error text", ()
   assert.equal(A.vetoAlert("Port must be from 1024 to 65535"), null);
 });
 
+test("order outcomes are spoken: refusals with the reason, working orders, and fills", () => {
+  const refused = A.orderAlert("error", new Error("Desk is LOCKED — unlock paper or clear kill-switch first"));
+  assert.match(refused.text, /desk is locked/i);
+  const blocked = A.orderAlert("error", "Regime SHOCK blocks new entries");
+  assert.equal(blocked.severity, "warning");
+  assert.match(blocked.text, /Order not placed\. Regime SHOCK/);
+  assert.match(A.orderAlert("error", "RiskGate veto: vol_spike").text, /Risk veto/);
+  assert.match(A.orderAlert("working", { side: "buy" }).text, /Working paper buy order placed/);
+  assert.match(A.orderAlert("filled", { side: "sell" }).text, /Sold/);
+  assert.equal(A.orderAlert("other", {}), null);
+});
+
 test("an alert chimes and speaks once, then respects the cooldown", () => {
   const { player, audio, speech, seen, tick } = rig();
   const alert = { key: "drift:RED", kind: "drift", severity: "critical", text: "Model drift is red." };
