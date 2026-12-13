@@ -1135,7 +1135,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "2.0.1"
+KEEP_VERSION = "2.0.2"
 
 
 def read_install_version(folder: Path) -> str:
