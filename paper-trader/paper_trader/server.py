@@ -14,6 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from paper_trader.atomic import atomic_write_text
+from paper_trader.prefs import PrefStore
 from paper_trader import __version__
 from paper_trader.breadth import snapshot as breadth_snapshot
 from paper_trader.backtest import present, run_backtest
@@ -123,6 +125,7 @@ STATIC = {
     "/engine.js": "engine.js",
     "/accounting.js": "accounting.js",
     "/alerts.js": "alerts.js",
+    "/prefs.js": "prefs.js",
     "/live.js": "live.js",
     "/study.js": "study.js",
     "/frames.js": "frames.js",
@@ -142,6 +145,7 @@ TYPES = {
     "engine.js": "text/javascript; charset=utf-8",
     "accounting.js": "text/javascript; charset=utf-8",
     "alerts.js": "text/javascript; charset=utf-8",
+    "prefs.js": "text/javascript; charset=utf-8",
     "live.js": "text/javascript; charset=utf-8",
     "study.js": "text/javascript; charset=utf-8",
     "frames.js": "text/javascript; charset=utf-8",
@@ -204,10 +208,7 @@ def load_breaker(path: Path) -> dict:
 
 
 def save_breaker(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_write_text(path, json.dumps(data, indent=2) + "\n")
 
 
 def breaker_book(data: dict, symbol: str) -> dict:
@@ -274,6 +275,7 @@ MUTATING_PATHS = frozenset(
         "/api/paper/cancel",
         "/api/paper/reset",
         "/api/paper/mode",
+        "/api/prefs",
         "/api/system/unlock",
         "/api/system/arm-live",
         "/api/system/authority",
@@ -383,6 +385,7 @@ class Desk:
         self.event_log_path = state_path.with_name("event_log.jsonl")
         self.control_path = state_path.with_name("execution_control.json")
         self.models_dir = state_path.with_name("models")
+        self.prefs = PrefStore(state_path.with_name("desk_prefs.json"))
         self.fills_archive_path = state_path.with_name("fills_archive.jsonl")
         self.fingerprint = program_fingerprint()
         self.expect_learner = False
@@ -2150,6 +2153,9 @@ class DeskHandler(BaseHTTPRequestHandler):
                 limit = 40
             self._json(search_symbols(query.get("q", ""), query.get("category", ""), limit))
             return
+        if method == "GET" and path == "/api/prefs":
+            self._json({"prefs": self.desk.prefs.load()})
+            return
         if method == "GET" and path == "/api/paper":
             self._json(self.desk.snapshot())
             return
@@ -2239,6 +2245,9 @@ class DeskHandler(BaseHTTPRequestHandler):
             raise PermissionError(SESSION_NOTE)
         if method == "POST" and path in CONFIRM_PATHS and body.get("confirmed") is not True:
             raise ValueError(CONFIRM_NOTE)
+        if method == "POST" and path == "/api/prefs":
+            self._json({"prefs": self.desk.prefs.update(body.get("prefs"), body.get("remove"))})
+            return
         if method == "POST" and path == "/api/windows":
             self._json(self.desk.windows_set(body))
             return

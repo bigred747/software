@@ -22,7 +22,15 @@ SKIP_FILES = {
     "breaker.json",
     "paper_book.json",
     "desk.pid",
+    "event_log.jsonl",
+    "fills_archive.jsonl",
+    "day_buys.json",
+    "scan_state.json",
+    "desk_prefs.json",
+    "carried_over.json",
 }
+# Folders that hold the trader's own data; an upgrade in place must leave them alone.
+KEEP_DIRS = {"models", "quote_history"}
 
 
 def version_key(text: str) -> tuple[int, ...]:
@@ -334,6 +342,14 @@ def force_upgrade(source: Path, home: Path) -> Path:
             (dest / name).write_bytes(payload)
         except OSError:
             continue
+    if aside is not None and aside.is_dir():
+        for name in KEEP_DIRS:
+            old_dir = aside / name
+            if old_dir.is_dir() and not (dest / name).exists():
+                try:
+                    shutil.copytree(old_dir, dest / name)
+                except OSError:
+                    continue
     (dest / "VERSION").write_text(__version__ + "\n", encoding="utf-8")
     (dest / "SEAL.txt").write_text(
         f"Paper Trader {__version__}\nInstalled to: {dest}\nIf the desk seal still shows an older number, you opened an old window.\n",
@@ -893,7 +909,7 @@ def _replace_install(source: Path, dest: Path) -> None:
             if path.is_file():
                 saved[name] = path.read_bytes()
         for child in list(dest.iterdir()):
-            if child.name in SKIP_FILES:
+            if child.name in SKIP_FILES or child.name in KEEP_DIRS:
                 continue
             if child.is_dir():
                 shutil.rmtree(child)

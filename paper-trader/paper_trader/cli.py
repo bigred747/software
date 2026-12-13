@@ -9,7 +9,7 @@ from pathlib import Path
 
 from paper_trader.backtest import run_backtest, signal_name
 from paper_trader.guard import assert_safe_launch
-from paper_trader.install import erase_other_installs, install_newest
+from paper_trader.install import erase_other_installs, find_installs, install_newest
 from paper_trader.model import Params
 from paper_trader import quotes
 from paper_trader.learn import run_learner
@@ -220,6 +220,15 @@ def main(argv: list[str] | None = None) -> int:
                 pass
             ensure_env_file(install_root)
             heal_env_from_documents(install_root)
+            if not lab:
+                try:
+                    from paper_trader.carry_over import carry_over
+
+                    carried = carry_over(install_root, find_installs(home))
+                    if carried.get("carried"):
+                        print(f"Kept your data from the earlier desk: {carried.get('from')}")
+                except Exception as error:  # carrying data over must never stop the desk starting
+                    print(f"Could not copy data from the earlier desk ({error}); starting fresh.")
             if lab:
                 print(f"Fibs Lab desk on http://127.0.0.1:{port}/")
                 print("Working Paper Trader desk is untouched (separate folder + shortcut).")

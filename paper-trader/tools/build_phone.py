@@ -46,6 +46,8 @@ def build() -> Path:
         pattern = _re.compile(rf'<script\s+src="(?:/?{_re.escape(name)})(?:\?[^"]*)?"\s*></script>')
         return pattern.sub(lambda _m: block, page, count=1)
 
+    # The phone page keeps its settings on the phone; the desk mirror only exists on a local desk.
+    html = _re.sub(r'<script\s+src="prefs\.js[^"]*"\s*></script>\s*', "", html, count=1)
     html = inline(html, "live.js", live)
     html = inline(html, "accounting.js", accounting)
     html = inline(html, "alerts.js", alerts)
