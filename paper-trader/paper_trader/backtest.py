@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from paper_trader.accounting import Ledger, apply_fill, drawdown, mark_equity
 from paper_trader.indicators import rsi, sma, squeeze_marks
+from paper_trader.instruments import InstrumentSpec, spec_for
 from paper_trader.model import Bar, Params, Trade, validate_bars, validate_params
 
 
@@ -22,18 +24,13 @@ class Result:
     last_rsi: float | None
     last_close: float | None
     start_cash: float
+    multiplier: float = 1.0
+    contract: bool = False
+    cost: float = 0.0
 
 
 def max_drawdown(values: list[float]) -> float:
-    if not values:
-        return 0.0
-    peak = values[0]
-    worst = 0.0
-    for value in values:
-        peak = max(peak, value)
-        if peak > 0:
-            worst = max(worst, (peak - value) / peak)
-    return worst
+    return drawdown(values)
 
 
 def run_backtest(
@@ -43,7 +40,15 @@ def run_backtest(
     manual: dict[int, str] | None = None,
     close_orders: list[tuple] | None = None,
     halt_days: set[str] | None = None,
+    symbol: str = "",
+    auto_after: str | None = None,
 ) -> Result:
+    """Replay. Fills tagged "contract" in ``close_orders`` use futures accounting for ``symbol``;
+    untagged fills (including every pre-existing journal entry) keep the original 1x fractional books.
+
+    ``auto_after`` is the last date on which the replay itself may open or close positions from
+    strategy signals or the percent stop. Later bars change the book only through ``close_orders``
+    (desk/OMS fills); signals are still computed so the desk can show and act on them."""
     validate_params(params)
     if end is None:
         end = len(bars)
@@ -74,10 +79,19 @@ def run_backtest(
     orders = manual or {}
     fills = close_orders or []
     halts = halt_days or set()
+    contract_spec: InstrumentSpec | None = None
+    if symbol:
+        candidate = spec_for(symbol)
+        contract_spec = candidate if candidate.is_contract else None
+    cspec: InstrumentSpec | None = None
 
     for index, bar in enumerate(view):
         halted = bar.date in halts
         manual_side = orders.get(index)
+        auto = auto_after is None or bar.date <= auto_after
+        if not auto:
+            pending = None
+            manual_side = None
         if halted and pending == "buy":
             pending = None
         if manual_side == "buy" and shares == 0 and cash > 0 and not halted:
@@ -85,12 +99,13 @@ def run_backtest(
             entry_date = bar.date
             pending = None
         elif manual_side == "sell" and shares > 0 and entry_price is not None:
-            cash, pnl = _close_long(cash, shares, bar.open, fee_rate, cost)
+            cash, pnl = _close(cash, shares, bar.open, fee_rate, cost, entry_price, cspec)
             trades.append(
                 Trade(entry_date or bar.date, bar.date, entry_price, bar.open, shares, pnl, "trade")
             )
             shares = 0.0
             entry_price = None
+            cspec = None
             entry_date = None
             cost = 0.0
             pending = None
@@ -99,26 +114,28 @@ def run_backtest(
             entry_date = bar.date
             pending = None
         elif pending == "sell" and shares > 0 and entry_price is not None:
-            cash, pnl = _close_long(cash, shares, bar.open, fee_rate, cost)
+            cash, pnl = _close(cash, shares, bar.open, fee_rate, cost, entry_price, cspec)
             trades.append(
                 Trade(entry_date or bar.date, bar.date, entry_price, bar.open, shares, pnl, pending_reason)
             )
             shares = 0.0
             entry_price = None
+            cspec = None
             entry_date = None
             cost = 0.0
             pending = None
 
-        if shares > 0 and stop_fraction > 0 and entry_price is not None:
+        if auto and shares > 0 and stop_fraction > 0 and entry_price is not None:
             stop_price = entry_price * (1 - stop_fraction)
             if bar.low <= stop_price:
                 exit_price = bar.open if bar.open < stop_price else stop_price
-                cash, pnl = _close_long(cash, shares, exit_price, fee_rate, cost)
+                cash, pnl = _close(cash, shares, exit_price, fee_rate, cost, entry_price, cspec)
                 trades.append(
                     Trade(entry_date or bar.date, bar.date, entry_price, exit_price, shares, pnl, "stop")
                 )
                 shares = 0.0
                 entry_price = None
+                cspec = None
                 entry_date = None
                 cost = 0.0
                 pending = None
@@ -158,23 +175,44 @@ def run_backtest(
         for item in [item for item in fills if item[0] == bar.date]:
             side = item[1]
             price = float(item[2]) if len(item) > 2 and item[2] else bar.close
-            if side == "buy" and shares == 0 and cash > 0 and not halted:
-                shares, cash, cost, entry_price = _open_long(cash, price, fee_rate)
+            qty = float(item[3]) if len(item) > 3 and item[3] else None
+            tagged = len(item) > 4 and item[4] == "contract" and contract_spec is not None
+            executed = len(item) > 4 and item[4] in {"contract", "oms"}
+            if side == "buy" and shares == 0 and cash > 0 and (not halted or executed):
+                if tagged and qty:
+                    done = apply_fill(Ledger(cash), "buy", qty, price, contract_spec, params.fee_bps)
+                    shares, cash, cost, entry_price = done.qty, done.ledger.cash, done.ledger.cost, price
+                    cspec = contract_spec
+                else:
+                    shares, cash, cost, entry_price = _open_long(cash, price, fee_rate, qty=qty)
                 entry_date = bar.date
                 pending = None
             elif side == "sell" and shares > 0 and entry_price is not None:
-                cash, pnl = _close_long(cash, shares, price, fee_rate, cost)
-                trades.append(
-                    Trade(entry_date or bar.date, bar.date, entry_price, price, shares, pnl, "trade")
-                )
-                shares = 0.0
-                entry_price = None
-                entry_date = None
-                cost = 0.0
-                pending = None
+                sell_qty = min(shares, qty) if qty and qty > 0 else shares
+                if sell_qty < shares - 1e-12:
+                    # Partial sell: close a slice of cost basis.
+                    frac = sell_qty / shares
+                    slice_cost = cost * frac
+                    cash, pnl = _close(cash, sell_qty, price, fee_rate, slice_cost, entry_price, cspec)
+                    trades.append(
+                        Trade(entry_date or bar.date, bar.date, entry_price, price, sell_qty, pnl, "trade")
+                    )
+                    shares -= sell_qty
+                    cost -= slice_cost
+                else:
+                    cash, pnl = _close(cash, shares, price, fee_rate, cost, entry_price, cspec)
+                    trades.append(
+                        Trade(entry_date or bar.date, bar.date, entry_price, price, shares, pnl, "trade")
+                    )
+                    shares = 0.0
+                    entry_price = None
+                    cspec = None
+                    entry_date = None
+                    cost = 0.0
+                    pending = None
         if halted and pending == "buy":
             pending = None
-        curve.append((bar.date, cash + shares * bar.close))
+        curve.append((bar.date, _mark(cash, shares, bar.close, cost, entry_price, cspec)))
 
     return Result(
         trades=trades,
@@ -189,6 +227,9 @@ def run_backtest(
         last_rsi=rsi_values[-1] if rsi_values else None,
         last_close=view[-1].close,
         start_cash=params.cash,
+        multiplier=cspec.multiplier if cspec else 1.0,
+        contract=cspec is not None,
+        cost=cost,
     )
 
 
@@ -217,7 +258,7 @@ def present(result: Result, symbol: str, total_bars: int, params: Params, cursor
         points.append({"date": result.entry_date, "price": result.entry_price, "side": "buy"})
     open_pnl = 0.0
     if result.shares > 0 and result.entry_price is not None and result.last_close is not None:
-        open_pnl = result.shares * (result.last_close - result.entry_price)
+        open_pnl = result.shares * result.multiplier * (result.last_close - result.entry_price)
     return {
         "symbol": symbol,
         "cursor": cursor,
@@ -238,6 +279,10 @@ def present(result: Result, symbol: str, total_bars: int, params: Params, cursor
         "last_close": result.last_close,
         "last_date": result.equity_curve[-1][0] if result.equity_curve else None,
         "open_pnl": open_pnl,
+        "cost": result.cost,
+        "multiplier": result.multiplier,
+        "contract": result.contract,
+        "accounting": "contract" if result.contract else "cash",
         "trades": [trade.to_dict() for trade in result.trades],
         "trade_count": len(result.trades),
         "win_rate_pct": (len(wins) / len(result.trades) * 100.0) if result.trades else 0.0,
@@ -251,7 +296,24 @@ def present(result: Result, symbol: str, total_bars: int, params: Params, cursor
     }
 
 
-def _open_long(cash: float, price: float, fee_rate: float) -> tuple[float, float, float, float]:
+def _open_long(
+    cash: float,
+    price: float,
+    fee_rate: float,
+    qty: float | None = None,
+) -> tuple[float, float, float, float]:
+    """Open a long. When qty is set, use ATR/OMS size; otherwise legacy all-cash."""
+    if qty is not None and qty > 0:
+        shares = float(qty)
+        notional = shares * price
+        fee = notional * fee_rate
+        spent = notional + fee
+        if spent > cash and price > 0:
+            shares = cash / (price * (1.0 + fee_rate))
+            notional = shares * price
+            fee = notional * fee_rate
+            spent = notional + fee
+        return shares, cash - spent, spent, price
     shares = cash / (price * (1.0 + fee_rate))
     notional = shares * price
     fee = notional * fee_rate
@@ -266,3 +328,34 @@ def _close_long(
     fee = notional * fee_rate
     proceeds = notional - fee
     return cash + proceeds, proceeds - cost
+
+
+def _close(
+    cash: float,
+    shares: float,
+    price: float,
+    fee_rate: float,
+    cost: float,
+    entry_price: float | None,
+    cspec: InstrumentSpec | None,
+) -> tuple[float, float]:
+    """Close ``shares`` and return (cash, realised P/L) under the position's own accounting."""
+    if cspec is None or entry_price is None:
+        return _close_long(cash, shares, price, fee_rate, cost)
+    done = apply_fill(
+        Ledger(cash, shares, entry_price, cost), "sell", shares, price, cspec, fee_rate * 10_000.0
+    )
+    return done.ledger.cash, done.realized_pnl
+
+
+def _mark(
+    cash: float,
+    shares: float,
+    last: float,
+    cost: float,
+    entry_price: float | None,
+    cspec: InstrumentSpec | None,
+) -> float:
+    if cspec is None or entry_price is None:
+        return cash + shares * last
+    return mark_equity(Ledger(cash, shares, entry_price, cost), last, cspec)

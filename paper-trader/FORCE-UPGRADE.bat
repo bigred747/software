@@ -42,8 +42,6 @@ pause
 exit /b 1
 
 :Ready
-set "PY=%~dp0runtime\python.exe"
-if not exist "%PY%" set "PY=python"
 if not exist "%USERPROFILE%\Documents" mkdir "%USERPROFILE%\Documents"
 
 set "SEAL="
@@ -57,8 +55,30 @@ echo  - any black cmd window titled Paper Trader
 echo.
 timeout /t 5 >nul
 
-"%PY%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
-set "ERR=!errorlevel!"
+set "ERR=1"
+if exist "%~dp0runtime\python.exe" (
+  "%~dp0runtime\python.exe" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  set "ERR=!errorlevel!"
+  goto UpgradeDone
+)
+where python >nul 2>&1
+if not errorlevel 1 (
+  python "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  set "ERR=!errorlevel!"
+  goto UpgradeDone
+)
+where py >nul 2>&1
+if not errorlevel 1 (
+  py -3 "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  set "ERR=!errorlevel!"
+  goto UpgradeDone
+)
+echo Python was not found. This pack should include runtime\python.exe.
+echo Re-download the FULL Paper-Trader.zip and Extract All again.
+pause
+exit /b 1
+
+:UpgradeDone
 type "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt"
 echo.
 if not "!ERR!"=="0" (
@@ -90,18 +110,43 @@ if errorlevel 1 (
 )
 
 echo SUCCESS — Documents\Paper Trader is !CHECK!
-> "%USERPROFILE%\Desktop\Paper Trader.bat" (
-  echo @echo off
-  echo cd /d "!DEST!"
-  echo title Paper Trader !CHECK!
-  echo if exist "SEAL.txt" type "SEAL.txt"
-  echo call "2 Open Paper Trader.bat"
+echo.
+echo Writing loud Desktop !!! START / !!! STOP shortcuts...
+if exist "!DEST!\runtime\python.exe" (
+  "!DEST!\runtime\python.exe" "!DEST!\launch.py" desktop-link
+) else (
+  where python >nul 2>&1
+  if not errorlevel 1 (
+    python "!DEST!\launch.py" desktop-link
+  ) else (
+    py -3 "!DEST!\launch.py" desktop-link
+  )
 )
-echo Desktop Paper Trader.bat rewritten.
+echo.
+echo LOOK ON YOUR DESKTOP for:
+echo   !!! START Paper Trader.bat
+echo   !!! STOP Paper Trader.bat
+echo   !!! PAPER TRADER  (folder)
+echo.
+echo.
+echo ============================================================
+echo  ERASE OLD BOTS NOW?  (you have many PaperTrader-setup-* folders)
+echo  Keeps only the 2 most recent bots. Type YES to erase them.
+echo ============================================================
+set /p KILLBOTS=Type YES to erase old bots now: 
+if /I "!KILLBOTS!"=="YES" (
+  call "!DEST!\Erase-Other-Paper-Traders.bat" YES
+) else (
+  echo Skipped erase. Later: Desktop !!! ERASE OLD BOTS.bat
+)
 echo.
 echo Opening the new desk. Seal must say Paper !CHECK!
 echo If you still see an old seal, close that old Edge tab.
 echo.
 start "Paper Trader" /D "!DEST!" cmd /c "2 Open Paper Trader.bat"
+echo.
+echo Schwab: Connect - keep desk tab open - if Schwab window is blank click
+echo   Open Schwab login in the box - paste a FRESH redirect URL - Save - Test.
+echo.
 pause
 exit /b 0

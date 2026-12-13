@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -13,6 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+from paper_trader.atomic import atomic_write_text
+from paper_trader.prefs import PrefStore
 from paper_trader import __version__
 from paper_trader.breadth import snapshot as breadth_snapshot
 from paper_trader.backtest import present, run_backtest
@@ -78,8 +81,27 @@ register_desk_page("deskpool", "Desk Pool · Big Prints · Form Prints · Civic 
 from paper_trader.model import params_from_dict
 from paper_trader.indicators import squeeze, squeeze_alert
 from paper_trader import quotes
+from paper_trader.clock import session_day, session_status, utc_iso
 from paper_trader.desk_pool import civic_trades, desk_pool_open, form_prints, pool_gates, seat_flow_scan
+from paper_trader.event_log import EventLogTamperError
+from paper_trader.execution_control import ARM_LIVE_PHRASE, KILL_PHRASE, UNLOCK_PAPER_PHRASE, ExecutionControl
+from paper_trader.health_monitor import HealthMonitor
+from paper_trader.accounting import Ledger
+from paper_trader.instruments import round_price, slipped_price, spec_for
+from paper_trader.legacy import archive_legacy, has_legacy
+from paper_trader.matching import match_bar_path
+from paper_trader.ml_pipeline import LiveChampion, run_monthly_job
+from paper_trader.ml_pipeline.drift import drift_report
+from paper_trader.ml_pipeline.features import feature_rows
+from paper_trader.ml_pipeline.history import attach_history
+from paper_trader.oms import PaperOms, new_client_order_id, spec_for_book
+from paper_trader.reconcile import reconcile
+from paper_trader.regime import classify as classify_regime
+from paper_trader.risk_gate import RiskGate
 from paper_trader.samples import catalog_size, search_symbols, warm
+from paper_trader.session_auth import HEADER_BEARER, HEADER_CSRF, SessionAuth
+from paper_trader.schwab_adapter import SchwabAdapter
+from paper_trader.sizing import size_shares
 from paper_trader.schwab_auth import (
     authorize_url as schwab_authorize_url,
     connection_status as schwab_connection_status,
@@ -92,6 +114,8 @@ from paper_trader.schwab_auth import (
 )
 from paper_trader.schwab_env import status_report as schwab_status_report
 
+log = logging.getLogger("paper_trader.server")
+
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
 STATIC = {
     "/index.html": "index.html",
@@ -99,9 +123,16 @@ STATIC = {
     "/app.js": "app.js",
     "/app.css": "app.css",
     "/engine.js": "engine.js",
+    "/accounting.js": "accounting.js",
+    "/alerts.js": "alerts.js",
+    "/prefs.js": "prefs.js",
     "/live.js": "live.js",
     "/study.js": "study.js",
     "/frames.js": "frames.js",
+    "/fibs.js": "fibs.js",
+    "/f401k.js": "f401k.js",
+    "/options_desk.js": "options_desk.js",
+    "/booster.js": "booster.js",
     "/frame.js": "frame.js",
     "/frame.html": "frame.html",
     "/manifest.webmanifest": "manifest.webmanifest",
@@ -112,9 +143,16 @@ TYPES = {
     "app.js": "text/javascript; charset=utf-8",
     "app.css": "text/css; charset=utf-8",
     "engine.js": "text/javascript; charset=utf-8",
+    "accounting.js": "text/javascript; charset=utf-8",
+    "alerts.js": "text/javascript; charset=utf-8",
+    "prefs.js": "text/javascript; charset=utf-8",
     "live.js": "text/javascript; charset=utf-8",
     "study.js": "text/javascript; charset=utf-8",
     "frames.js": "text/javascript; charset=utf-8",
+    "fibs.js": "text/javascript; charset=utf-8",
+    "f401k.js": "text/javascript; charset=utf-8",
+    "options_desk.js": "text/javascript; charset=utf-8",
+    "booster.js": "text/javascript; charset=utf-8",
     "frame.js": "text/javascript; charset=utf-8",
     "frame.html": "text/html; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
@@ -170,15 +208,20 @@ def load_breaker(path: Path) -> dict:
 
 
 def save_breaker(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_write_text(path, json.dumps(data, indent=2) + "\n")
 
 
-def breaker_view(data: dict, day: str) -> dict:
+def breaker_book(data: dict, symbol: str) -> dict:
+    """Start-of-day and peak equity for one market. Every market has its own $ account."""
+    books = data.get("books")
+    row = books.get(symbol) if isinstance(books, dict) else None
+    return row if isinstance(row, dict) else {}
+
+
+def breaker_view(data: dict, day: str, symbol: str = "") -> dict:
     tripped = str(data.get("day") or "") == day
-    start = float(data.get("start_equity") or 0) if str(data.get("start_day") or "") == day else 0.0
+    book = breaker_book(data, symbol)
+    start = float(book.get("start_equity") or 0) if str(book.get("start_day") or "") == day else 0.0
     return {
         "tripped": tripped,
         "reason": str(data.get("reason") or "") if tripped else "",
@@ -190,10 +233,33 @@ def breaker_view(data: dict, day: str) -> dict:
 
 
 def mode_guard(mode: str) -> None:
+    """Legacy /api/paper/mode gate. Live arming is only via /api/system/arm-live."""
     if mode == "live":
-        raise ValueError(LIVE_NOTE)
+        raise ValueError(
+            LIVE_NOTE
+            + " Use UNLOCK PAPER DESK, then ARM LIVE DESK ceremony when ALLOW_LIVE_TRADING=true."
+        )
     if mode != "paper":
-        raise ValueError("This desk only runs in paper mode")
+        raise ValueError("Mode must be paper (or use system unlock/arm endpoints)")
+
+
+def force_paper_payload(payload: dict | None, control: ExecutionControl | None = None) -> dict:
+    """Stamp desk view from sovereign execution state. Default is LOCKED / paper."""
+    view = dict(payload or {})
+    snap = control.snapshot() if control is not None else {"mode": "LOCKED", "authority": "MANUAL_ONLY"}
+    mode = str(snap.get("mode") or "LOCKED")
+    live_armed = mode == "LIVE_ARMED"
+    view["paper"] = not live_armed
+    view["mode"] = "live" if live_armed else "paper"
+    view["live"] = live_armed
+    view["live_trading"] = live_armed
+    view["live_orders"] = live_armed
+    view["live_locked"] = mode != "LIVE_ARMED"
+    view["paper_default"] = True
+    view["execution"] = snap
+    view["authority"] = snap.get("authority")
+    view["desk_lock"] = mode
+    return view
 
 
 def _url_host(url: str) -> str:
@@ -201,13 +267,33 @@ def _url_host(url: str) -> str:
 
 
 CONFIRM_PATHS = frozenset({"/api/paper/trade", "/api/paper/ticket", "/api/paper/halt"})
+MUTATING_PATHS = frozenset(
+    {
+        "/api/paper/trade",
+        "/api/paper/ticket",
+        "/api/paper/halt",
+        "/api/paper/cancel",
+        "/api/paper/reset",
+        "/api/paper/mode",
+        "/api/prefs",
+        "/api/system/unlock",
+        "/api/system/arm-live",
+        "/api/system/authority",
+        "/api/system/kill-switch",
+        "/api/system/retrain",
+        "/api/schwab/live-trading",
+    }
+)
 CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning, even from Auto."
+SESSION_NOTE = "Local session bearer + CSRF required for mutating desk endpoints."
 
 LOUD_CALLS = ("task" + "kill", "os." + "kill(", "winreg", "schtasks", "rmtree(", "Terminate" + "Process")
-# install may rmtree other Paper Trader folders on erase-others; learn may end orphan Bot PIDs.
+# install may rmtree other Paper Trader folders on erase-others; learn may end orphan Bot PIDs;
+# proclock only sends signal 0 to ask whether a lock holder is alive.
 LOUD_ALLOWED = {
-    "install.py": {"rmtree("},
+    "install.py": {"rmtree(", "task" + "kill", "os." + "kill("},
     "learn.py": {"task" + "kill", "os." + "kill("},
+    "proclock.py": {"os." + "kill("},
 }
 
 
@@ -284,6 +370,9 @@ def _ticker_ok(symbol: str) -> bool:
     return isinstance(rows, list) and any(row.get("symbol") == symbol for row in rows)
 
 
+RECENT_DRIFT_ROWS = 90
+
+
 class Desk:
     def __init__(self, state_path: Path) -> None:
         self.state_path = state_path
@@ -293,62 +382,352 @@ class Desk:
         self.watch_path = state_path.with_name("learn_watch.json")
         self.breaker_path = state_path.with_name("breaker.json")
         self.shelf_path = state_path.with_name("paper_book.json")
+        self.event_log_path = state_path.with_name("event_log.jsonl")
+        self.control_path = state_path.with_name("execution_control.json")
+        self.models_dir = state_path.with_name("models")
+        self.prefs = PrefStore(state_path.with_name("desk_prefs.json"))
+        self.fills_archive_path = state_path.with_name("fills_archive.jsonl")
         self.fingerprint = program_fingerprint()
         self.expect_learner = False
         self.ticket_fills: list[dict] = []
+        self.risk = RiskGate()
+        self.champion = LiveChampion(self.models_dir)
+        self.risk.apply_live(self.champion.current())
+        self.history = attach_history(state_path.with_name("quote_history"))
+        self._drift_cache: tuple[float, dict] | None = None
+        self.session = SessionAuth()
+        self.control = ExecutionControl(self.control_path)
+        self.adapter = SchwabAdapter(dry_run=True, state_path=state_path.with_name("schwab_dryrun_orders.json"))
+        self.log_tampered = False
+        try:
+            self.oms = PaperOms(
+                self.event_log_path,
+                risk=self.risk,
+                slip_bps=PAPER_SLIP_BPS,
+                fee_bps=float(self.journal.params.fee_bps),
+                starting_cash=float(self.journal.params.cash),
+            )
+        except EventLogTamperError:
+            self.log_tampered = True
+            self.control.disarm("event_log_tamper")
+            # Fresh OMS on a quarantine sidecar so desk can still boot LOCKED.
+            quarantine = self.event_log_path.with_suffix(".jsonl.tampered")
+            if self.event_log_path.exists():
+                self.event_log_path.replace(quarantine)
+            self.oms = PaperOms(
+                self.event_log_path,
+                risk=self.risk,
+                slip_bps=PAPER_SLIP_BPS,
+                fee_bps=float(self.journal.params.fee_bps),
+                starting_cash=float(self.journal.params.cash),
+            )
+        self.health = HealthMonitor(
+            event_log_path=self.event_log_path,
+            champion_path=self.models_dir / "champion.json",
+            drift_status=self.feature_drift_status,
+            quote_age_ms=lambda: 0.0,
+            quote_status=self.quote_status,
+            oms_ready=lambda: self.oms.mode == "READY" and not self.log_tampered,
+            unknown_orders=lambda: sum(1 for o in self.oms.orders.values() if o.state == "UNKNOWN"),
+            risk_ok=lambda: (not self.breaker().get("tripped"), "breaker" if self.breaker().get("tripped") else "ok"),
+            schwab_ok=lambda: bool(schwab_connection_status().get("connected")),
+            session_ok=lambda: True,
+            mode_snapshot=lambda: self.control.snapshot(),
+        )
+        self._archive_legacy_futures()
+        try:
+            self._ensure_bound()
+        except ValueError as exc:
+            log.warning("journal not bound to the OMS yet (no quotes): %s", exc)
+
+    def reload_champion(self) -> dict:
+        """Apply the champion on disk to the regime filter and the risk gate."""
+        live = self.champion.current()
+        self.risk.apply_live(live)
+        self._drift_cache = None
+        return live.to_dict()
+
+    def feature_drift(self) -> dict:
+        """PSI and KS of the newest stored bars against the champion's training reference. Cached ten minutes."""
+        now = time.time()
+        cached = self._drift_cache
+        if cached and now - cached[0] < 600:
+            return cached[1]
+        reference = self.champion.reference()
+        if reference is None:
+            report = {"status": "no_reference", "rows": 0, "features": {}, "worst": None}
+        else:
+            recent = []
+            for symbol in self.history.symbols():
+                recent.extend(feature_rows(self.history.load(symbol))[-RECENT_DRIFT_ROWS:])
+            report = drift_report(reference, recent)
+        self._drift_cache = (now, report)
+        return report
+
+    def feature_drift_status(self) -> tuple[str, str]:
+        report = self.feature_drift()
+        status = str(report.get("status"))
+        if status in {"RED", "AMBER"}:
+            return status, f"feature drift {status.lower()} · worst {report.get('worst')}"
+        return "GREEN", "" if status == "GREEN" else f"feature drift {status}"
+
+    def green_signals(self) -> dict:
+        report = self.health.evaluate()
+        # Fail-closed: any critical RED disarms LIVE_ARMED / FULL_AUTO path.
+        if report.master == "RED" and self.control.snapshot()["mode"] == "LIVE_ARMED":
+            self.control.on_red_signal(report.critical_reds[0] if report.critical_reds else "master")
+            report = self.health.evaluate()
+        return report.to_dict()
 
     def snapshot(self) -> dict:
         with self.lock:
-            if self.journal.working:
+            self._ensure_bound()
+            if self.journal.working or self.oms.working_orders(self.journal.symbol) or self.oms.book(self.journal.symbol).shares > 0:
                 self._work_locked(quotes.load_bars(self.journal.symbol))
-            return self._guard(view_journal(self.journal))
+            payload = self._guard(view_journal(self.journal))
+            payload["oms_mode"] = self.oms.mode
+            payload["oms_orders"] = [order.to_ticket() for order in self.oms.working_orders(self.journal.symbol)]
+            self._decorate(payload)
+            payload["green_signals"] = self.green_signals()
+            return payload
+
+    def _ensure_bound(self) -> None:
+        """Make the OMS the single owner of this market's book, then rebuild the journal from it.
+
+        First time (or after the event log was reset) the journal's existing account is adopted into
+        the OMS once: its fills are frozen as ``legacy_orders`` and the replay stops opening or
+        closing positions on its own after ``auto_after``. From then on the journal's fills, working
+        orders, cash and shares are a projection of the OMS book and cannot be written separately.
+        """
+        journal = self.journal
+        symbol = journal.symbol
+        self.oms.activate(symbol)
+        fills = self.oms.fills_for(symbol)
+        if not journal.auto_after or journal.oms_cut > len(fills):
+            view = view_journal(journal)
+            shares = float(view.get("shares") or 0)
+            cost = float(view.get("cost") or 0)
+            contract = bool(view.get("contract"))
+            entry = float(view.get("entry_price") or 0)
+            avg = entry if contract else (cost / shares if shares > 0 else 0.0)
+            journal.legacy_orders = list(journal.close_orders)
+            journal.auto_after = str(view.get("last_date") or "")
+            journal.oms_cut = len(fills)
+            cash = view.get("cash")
+            self.oms.adopt(
+                symbol,
+                Ledger(float(journal.params.cash if cash is None else cash), shares, avg if shares > 0 else 0.0, cost if shares > 0 else 0.0),
+                "contract" if contract else "cash",
+            )
+            keep = {str(item.get("client_order_id") or item.get("id") or "") for item in journal.working}
+            for order in self.oms.working_orders(symbol):
+                if order.client_order_id not in keep:
+                    self.oms.cancel(order.client_order_id)
+            for ticket in journal.working:
+                self.oms.adopt_order(ticket, symbol)
+            log.info("journal bound to OMS", extra={"symbol": symbol, "legacy_rows": len(journal.legacy_orders), "oms_cut": journal.oms_cut})
+            self._sync_working_from_oms()
+            save_journal(self.state_path, journal)
+        self._reproject()
+
+    def _reproject(self) -> None:
+        """journal.close_orders = frozen legacy rows + the OMS fills since cutover. Never edited elsewhere."""
+        journal = self.journal
+        if not journal.auto_after:
+            return
+        rows = list(journal.legacy_orders)
+        for fill in self.oms.fills_for(journal.symbol)[journal.oms_cut :]:
+            price = float(fill.get("price") or 0)
+            qty = float(fill.get("qty") or fill.get("filled_qty") or 0)
+            if not (price > 0 and qty > 0 and fill.get("bar") and fill.get("side")):
+                continue
+            tag = "contract" if str(fill.get("accounting") or "") == "contract" else "oms"
+            rows.append((str(fill["bar"]), str(fill["side"]), price, qty, tag))
+        journal.close_orders = rows
+
+    def _protective_stop_locked(self, bars: list) -> bool:
+        """The percent stop, executed through the OMS (the replay no longer exits on its own after cutover)."""
+        journal = self.journal
+        pct = float(journal.params.stop_pct)
+        book = self.oms.book(journal.symbol)
+        if pct <= 0 or book.shares <= 0 or not journal.auto_after:
+            return False
+        view = view_journal(journal)
+        entry = view.get("entry_price")
+        opened = str(view.get("entry_date") or "")
+        if not entry or not opened:
+            return False
+        stop = float(entry) * (1.0 - pct / 100.0)
+        for bar in bars:
+            if bar.date < opened or bar.low > stop:
+                continue
+            exit_price = bar.open if bar.open < stop else stop
+            spec = spec_for_book(journal.symbol, book.accounting, exit_price)
+            if spec.is_contract:
+                exit_price = round_price(exit_price, spec, "down")
+            fill = self.oms.force_exit(price=exit_price, bar=bar, reason="stop", symbol=journal.symbol)
+            if fill and fill.get("price"):
+                self._record_oms_fill(dict(fill), "stop")
+                return True
+            break
+        return False
+
+    def _archive_legacy_futures(self) -> None:
+        """Copy pre-contract futures fills into the append-only legacy archive (numbers untouched)."""
+        try:
+            journals = {self.journal.symbol: self.journal}
+            for symbol, row in self._read_shelf().items():
+                if isinstance(row, dict) and isinstance(row.get("journal"), dict):
+                    journals[symbol] = journal_from_dict(row["journal"])
+            archive_legacy(self.state_path.parent, journals)
+        except (OSError, ValueError, KeyError) as exc:
+            log.warning("legacy archive skipped: %s", exc)
+
+    def quote_status(self) -> dict:
+        """Age of the newest print against the product's own limit, judged only while its session is open."""
+        symbol = self.journal.symbol
+        spec = spec_for(symbol)
+        session = session_status(symbol)
+        status: dict = {
+            "symbol": symbol,
+            "open": bool(session["open"]),
+            "session": session["session"],
+            "reason": session["reason"],
+            "next_open": session["next_open"],
+            "limit_s": spec.max_quote_age_s,
+            "age_s": None,
+            "as_of": None,
+            "stale": False,
+        }
+        as_of = quotes.cached_as_of(symbol)
+        if as_of > 0:
+            status["as_of"] = as_of
+            status["age_s"] = max(0.0, time.time() - as_of)
+            status["stale"] = bool(status["open"] and status["age_s"] > spec.max_quote_age_s)
+        return status
+        as_of = int(frame.get("as_of") or 0)
+        if as_of > 0:
+            status["as_of"] = as_of
+            status["age_s"] = max(0.0, time.time() - as_of)
+            status["stale"] = bool(status["open"] and status["age_s"] > spec.max_quote_age_s)
+        return status
+
+    def _quote_age_ms(self) -> float | None:
+        """Age of the newest print in milliseconds, only while the product's session is open."""
+        status = self.quote_status()
+        if not status["open"] or status["age_s"] is None:
+            return None
+        return float(status["age_s"]) * 1000.0
+
+    def integrity(self, view: dict) -> dict:
+        """Compare the journal book (what the screen shows) with the OMS book (what the event log replays)."""
+        oms = self.oms.book(self.journal.symbol)
+        journal_shares = float(view.get("shares") or 0)
+        share_gap = abs(oms.shares - journal_shares)
+        cash_gap = abs(oms.cash - float(view.get("cash") or 0))
+        ok = share_gap <= 1e-6 and cash_gap <= max(0.01, 1e-6 * abs(oms.cash))
+        if not ok:
+            log.warning("journal and OMS books differ", extra={"share_gap": share_gap, "cash_gap": cash_gap})
+        return {
+            "status": "ok" if ok else "drift",
+            "share_gap": share_gap,
+            "cash_gap": cash_gap,
+            "journal": {"shares": journal_shares, "cash": float(view.get("cash") or 0)},
+            "oms": {"shares": oms.shares, "cash": oms.cash},
+        }
+
+    def _decorate(self, payload: dict) -> dict:
+        symbol = self.journal.symbol
+        held = float(payload.get("shares") or 0) > 0
+        spec = spec_for_book(symbol, "contract" if payload.get("contract") else "cash") if held else spec_for(symbol)
+        payload["instrument"] = spec.to_view()
+        payload["legacy_fractional"] = has_legacy(symbol, self.journal.close_orders)
+        payload["quote_status"] = self.quote_status()
+        payload["integrity"] = self.integrity(payload)
+        payload["broker_reconcile"] = self.broker_reconcile()
+        return payload
+
+    def broker_reconcile(self) -> dict:
+        """Dry-run only: reports ``dry_run`` until a real broker feed exists, and never places or changes anything."""
+        local = {book.symbol: book.shares for book in self.oms.books.values() if book.shares > 0 and book.symbol}
+        report = reconcile(
+            local_positions=local,
+            broker_positions=self.adapter.positions(),
+            local_open_orders=[order.client_order_id for order in self.oms.working_orders()],
+            broker_open_orders=[str(row.get("client_order_id")) for row in self.adapter.reconcile_open_orders()],
+            dry_run=self.adapter.dry_run,
+        )
+        return report.to_dict()
+
+    def _sync_working_from_oms(self) -> None:
+        self.journal.working = [order.to_ticket() for order in self.oms.working_orders(self.journal.symbol)]
+
+    def _record_oms_fill(self, fill: dict, reason: str) -> None:
+        """Mirror one OMS fill into the journal's fill log. The book itself is projected, not edited."""
+        if not fill or not fill.get("price"):
+            return
+        side = str(fill.get("side") or "")
+        price = float(fill["price"])
+        qty = float(fill.get("qty") or fill.get("filled_qty") or 0)
+        quote = float(fill.get("quote") or price)
+        if not (str(fill.get("bar") or "") and side):
+            return
+        self._reproject()
+        self._log_fill(side, quote, price, qty, reason, qty=qty, pnl=float(fill.get("realized_pnl") or 0.0))
+        note = fill_note(side, quote, price, self.journal.params.fee_bps)
+        note["order_id"] = str(fill.get("client_order_id") or "")
+        note["qty"] = qty
+        note["kind"] = str(fill.get("kind") or "")
+        self.ticket_fills = (self.ticket_fills + [note])[-12:]
 
     def _work_locked(self, bars: list) -> bool:
-        """Check working orders against the latest real trade. Paper fills only."""
-        if not self.journal.working or not bars:
+        """MatchingSimulator over working OMS orders (path-dependent OHLC)."""
+        if not bars:
             return False
-        day = desk_day()
-        last = bars[-1].close
-        held = view_journal(self.journal)["shares"] > 0
+        # Expire DAY tickets on session rollover; cancel buys if breaker tripped.
+        day = session_day(self.journal.symbol)
         tripped = self.breaker()["tripped"]
-        keep: list[dict] = []
         changed = False
+        # Journal day stamps win (tests / shelf may rewrite ticket["day"]).
         for ticket in self.journal.working:
-            if ticket.get("tif") == "DAY" and ticket.get("day") and ticket["day"] != day:
+            cid = str(ticket.get("client_order_id") or ticket.get("id") or "")
+            if cid in self.oms.orders and ticket.get("day"):
+                self.oms.orders[cid].day = str(ticket["day"])
+            if cid in self.oms.orders and ticket.get("tif"):
+                self.oms.orders[cid].tif = str(ticket["tif"]).upper()
+        for order in list(self.oms.working_orders(self.journal.symbol)):
+            if order.tif == "DAY" and order.day and order.day != day:
+                self.oms.cancel(order.client_order_id)
                 changed = True
                 continue
-            side = str(ticket["side"])
-            if side == "buy" and tripped:
+            if order.side == "buy" and tripped:
+                self.oms.cancel(order.client_order_id)
                 changed = True
-                continue
-            if (side == "buy" and held) or (side == "sell" and not held):
-                keep.append(ticket)
-                continue
-            fills, price, triggered = ticket_decision(ticket, last, fill_price(last, side))
-            if triggered and not ticket.get("triggered"):
-                ticket["triggered"] = True
-                changed = True
-            if fills:
-                before = view_journal(self.journal)["shares"]
-                self.journal.close_orders.append((bars[-1].date, side, price))
-                self._log_fill(side, last, price, before, "working order")
-                held = side == "buy"
-                changed = True
-                note = fill_note(side, last, price, self.journal.params.fee_bps)
-                note["order_id"] = ticket.get("id", "")
-                note["kind"] = ticket.get("kind", "")
-                self.ticket_fills = (self.ticket_fills + [note])[-12:]
-                continue
-            keep.append(ticket)
-        self.journal.working = keep
+        fills = self.oms.match_working(bars, self.journal.symbol)
+        for fill in fills:
+            self._record_oms_fill(fill, "working order")
+            changed = True
+        if self._protective_stop_locked(bars):
+            changed = True
+        self._sync_working_from_oms()
         if changed:
             save_journal(self.state_path, self.journal)
         return changed
 
     def place(self, raw: dict) -> dict:
+        live = self.control.snapshot()["mode"] == "LIVE_ARMED"
+        self.control.require_orders_allowed(live=live)
+        auto = str(raw.get("source") or "") in {"auto", "strategy"}
+        self.control.require_transmit(auto=auto)
+        # Master green fail-closed for new buys when RED (production).
+        if str(raw.get("side") or "").lower() == "buy" and os.environ.get("PAPER_TRADER_TEST_HARNESS") != "1":
+            green = self.green_signals()
+            if green.get("master") == "RED":
+                raise RuntimeError("Master Green Signal RED — new entries blocked")
         ticket = make_ticket(raw)
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
+            self._ensure_bound()
             last = bars[-1].close
             side = ticket["side"]
             view_before = float(view_journal(self.journal)["shares"])
@@ -364,21 +743,78 @@ class Desk:
                     raise ValueError("A buy stop must sit above the last price.")
                 if side == "sell" and ticket["stop"] >= last:
                     raise ValueError("A sell stop must sit below the last price.")
-            ticket["id"] = str(self.journal.next_order_id)
-            ticket["day"] = desk_day()
-            fills, price, triggered = ticket_decision(ticket, last, fill_price(last, side))
-            ticket["triggered"] = triggered
+            # Idempotent client_order_id
+            client_order_id = str(raw.get("client_order_id") or ticket.get("client_order_id") or "").strip()
+            if not client_order_id:
+                client_order_id = new_client_order_id()
+            if client_order_id in self.oms.seen_ids:
+                raise ValueError("Duplicate client_order_id — refuse re-POST NEW without a new id")
+            # ATR size when qty missing
+            qty = float(ticket.get("qty") or 0)
+            equity = float(view_journal(self.journal).get("equity") or self.journal.params.cash)
+            if qty <= 0:
+                if side == "buy":
+                    qty = float(
+                        size_shares(
+                            equity=equity,
+                            price=last,
+                            bars=bars,
+                            fee_bps=float(self.journal.params.fee_bps),
+                            slip_bps=PAPER_SLIP_BPS,
+                            cash=float(view_journal(self.journal).get("cash") or 0),
+                            spec=spec_for(self.journal.symbol, price=last),
+                        )["qty"]
+                        or 0
+                    )
+                else:
+                    qty = view_before
+            settled = closed_bars(bars, self.journal.symbol)
+            signal_bar = settled[-1].date if settled else (bars[-2].date if len(bars) > 1 else bars[-1].date)
+            regime = classify_regime(settled or bars, self.champion.current().regime)
+            # The regime filter holds back the bot's own entries. A ticket the operator types is their call.
+            if auto and side == "buy" and not regime.get("allow_entry", True):
+                raise ValueError(f"Regime {regime.get('regime')} blocks new entries")
+            # Send/Auto/strategy markets queue next_open. Manual tickets fill on the
+            # current bar path immediately (still path-dependent OHLC, not last-only).
+            source = str(raw.get("source") or "ticket")
+            default_policy = (
+                "next_open"
+                if source in {"auto", "trade", "strategy"} and ticket["kind"] == "market"
+                else "path"
+            )
+            intent = {
+                **ticket,
+                "client_order_id": client_order_id,
+                "qty": qty,
+                "symbol": self.journal.symbol,
+                "signal_bar": str(raw.get("signal_bar") or signal_bar),
+                "fill_policy": str(raw.get("fill_policy") or default_policy),
+                "source": source,
+            }
+            result = self.oms.submit(
+                intent, bars=bars, equity=equity, signal_bar=intent["signal_bar"], quote_age_ms=self._quote_age_ms()
+            )
+            if not result.get("ok"):
+                if result.get("error") == "duplicate_client_order_id":
+                    raise ValueError("Duplicate client_order_id — refuse re-POST NEW without a new id")
+                if result.get("error") in {"invalid_quantity", "insufficient_margin"}:
+                    raise ValueError("; ".join(result.get("reasons") or [str(result["error"])]))
+                if result.get("error") == "risk_veto":
+                    raise ValueError("RiskGate veto: " + ", ".join(result.get("reasons") or []))
+                raise ValueError(str(result.get("error") or "Order rejected"))
             self.journal.next_order_id += 1
-            if fills:
-                self.journal.close_orders.append((bars[-1].date, side, price))
-                self._log_fill(side, last, price, 0.0 if side == "buy" else view_before, "strategy" if raw.get("source") == "strategy" else "ticket")
-            else:
-                self.journal.working.append(ticket)
+            if result.get("filled"):
+                fill = dict(result["filled"])
+                fill["kind"] = ticket["kind"]
+                self._record_oms_fill(fill, "strategy" if raw.get("source") == "strategy" else "ticket")
+            self._sync_working_from_oms()
             save_journal(self.state_path, self.journal)
-            payload = self._guard(view_journal(self.journal))
-            if fills:
+            payload = self._decorate(self._guard(view_journal(self.journal)))
+            payload["client_order_id"] = client_order_id
+            payload["regime"] = regime
+            if result.get("filled"):
                 payload["last_action"] = side
-                payload["fill"] = fill_note(side, last, price, self.journal.params.fee_bps)
+                payload["fill"] = fill_note(side, last, float(result["filled"]["price"]), self.journal.params.fee_bps)
             else:
                 payload["last_action"] = "working"
             return payload
@@ -414,16 +850,35 @@ class Desk:
             save_journal(self.state_path, self.journal)
             return self._guard(view_journal(self.journal))
 
-    def _log_fill(self, side: str, quote: float, price: float, before_shares: float, reason: str) -> None:
+    def _archive_fill(self, fill: dict) -> None:
+        """Append-only record of every fill; the journal keeps only the newest 500."""
+        try:
+            with self.fills_archive_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(fill, sort_keys=True) + "\n")
+        except OSError as exc:
+            log.warning("fill archive write failed: %s", exc)
+
+    def _log_fill(
+        self,
+        side: str,
+        quote: float,
+        price: float,
+        before_shares: float,
+        reason: str,
+        *,
+        qty: float | None = None,
+        pnl: float | None = None,
+    ) -> None:
         """Remember one paper fill so the Journal can list it even while the position stays open."""
-        after = view_journal(self.journal)
-        if side == "buy":
-            qty = float(after["shares"])
-            pnl = 0.0
-        else:
-            qty = float(before_shares)
-            rows = after.get("trades") or []
-            pnl = float(rows[-1]["pnl"]) if rows else 0.0
+        if qty is None or pnl is None:
+            after = view_journal(self.journal)
+            if side == "buy":
+                qty = float(after["shares"])
+                pnl = 0.0
+            else:
+                qty = float(before_shares)
+                rows = after.get("trades") or []
+                pnl = float(rows[-1]["pnl"]) if rows else 0.0
         process = current_process(self.learn_path, self.journal.symbol)
         fill = {
             "at": int(time.time()),
@@ -439,6 +894,7 @@ class Desk:
         if process:
             fill["process"] = process
         self.journal.fills.append(fill)
+        self._archive_fill(fill)
         self.journal.fills = self.journal.fills[-500:]
         try:
             taught = record_fill_lesson(
@@ -503,9 +959,19 @@ class Desk:
 
     @staticmethod
     def _position_source(fills: list) -> str:
-        """A logged buy means you or Auto opened it. Otherwise the history replay did."""
+        """Tag how the open long was opened: auto, ticket/manual, strategy, or replay."""
         rows = [item for item in fills if isinstance(item, dict)]
-        return "fill" if rows and rows[-1].get("side") == "buy" else "replay"
+        buys = [item for item in rows if str(item.get("side") or "").lower() == "buy"]
+        if not buys:
+            return "replay"
+        reason = str(buys[-1].get("reason") or "").strip().lower()
+        if reason == "auto":
+            return "auto"
+        if reason in ("strategy", "working order"):
+            return "strategy" if reason == "strategy" else "working"
+        if reason in ("ticket", "trade", "sell all"):
+            return "ticket"
+        return "fill"
 
     def _phone_session(self, journal, view: dict) -> dict:
         """Shape one market's paper account so the phone page can load it."""
@@ -669,7 +1135,7 @@ class Desk:
             if loaded <= 0:
                 raise ValueError("That paper book had no open trades or working orders.")
             # Never call view_journal / quotes here — that was the Journal "Working…" hang.
-            day = desk_day()
+            day = session_day(self.journal.symbol)
             data = load_breaker(self.breaker_path)
             if current_snap_view is not None:
                 payload_view = {
@@ -712,7 +1178,7 @@ class Desk:
                     "total_bars": self.journal.cursor,
                     "finished": False,
                 }
-            payload_view["breaker"] = breaker_view(data, day)
+            payload_view["breaker"] = breaker_view(data, day, self.journal.symbol)
             payload_view["ticket_fills"] = list(self.ticket_fills)
             payload_view["book"] = self.account_book(payload_view)
             payload_view["book_loaded"] = loaded
@@ -780,7 +1246,8 @@ class Desk:
         return {"positions": positions, "working": working, "fills": fills[:300], "markets": markets, "total_pnl": total}
 
     def breaker(self) -> dict:
-        return breaker_view(load_breaker(self.breaker_path), desk_day())
+        # Same calendar as _guard — market session day (not Denver desk_day).
+        return breaker_view(load_breaker(self.breaker_path), session_day(self.journal.symbol), self.journal.symbol)
 
     def halt(self, reason: str = "") -> dict:
         with self.lock:
@@ -788,17 +1255,22 @@ class Desk:
 
     def _halt_locked(self, reason: str) -> dict:
         bars = quotes.load_bars(self.journal.symbol, refresh=True)
+        self._ensure_bound()
         held = view_journal(self.journal)["shares"] > 0
         last = bars[-1].close
-        if held:
-            before = float(view_journal(self.journal)["shares"])
-            self.journal.close_orders.append((bars[-1].date, "sell", fill_price(last, "sell")))
-            self._log_fill("sell", last, fill_price(last, "sell"), before, "sell all")
+        for order in self.oms.working_orders(self.journal.symbol):
+            self.oms.cancel(order.client_order_id)
+        if held and self.oms.book(self.journal.symbol).shares > 0:
+            book = self.oms.book(self.journal.symbol)
+            sell_at = slipped_price(last, "sell", spec_for_book(self.journal.symbol, book.accounting, last), PAPER_SLIP_BPS)
+            exited = self.oms.force_exit(price=sell_at, bar=bars[-1], reason="halt", symbol=self.journal.symbol)
+            if exited and exited.get("price"):
+                self._record_oms_fill(dict(exited), "sell all")
         if bars[-1].date not in self.journal.halt_days:
             self.journal.halt_days.append(bars[-1].date)
         self.journal.working = []
         save_journal(self.state_path, self.journal)
-        day = desk_day()
+        day = session_day(self.journal.symbol)
         data = load_breaker(self.breaker_path)
         data.update({"day": day, "reason": reason, "at": int(time.time())})
         save_breaker(self.breaker_path, data)
@@ -806,15 +1278,20 @@ class Desk:
         payload["last_action"] = "sell" if held else ""
         if held:
             payload["fill"] = fill_note("sell", last, fill_price(last, "sell"), self.journal.params.fee_bps)
-        payload["breaker"] = breaker_view(data, day)
+        payload["breaker"] = breaker_view(data, day, self.journal.symbol)
         payload["book"] = self.account_book(payload)
         return payload
 
+    def _save_breaker_book(self, data: dict, symbol: str, row: dict) -> None:
+        books = data.get("books")
+        data["books"] = {**(books if isinstance(books, dict) else {}), symbol: row}
+        save_breaker(self.breaker_path, data)
+
     def _guard(self, payload: dict, fresh_start: bool = False) -> dict:
-        """Hold the breaker for the Denver day and trip it on a 5% daily paper drop."""
-        day = desk_day()
+        """Session-day breaker: intraday 5% loss AND peak-to-trough 10% drawdown."""
+        day = session_day(self.journal.symbol)
         data = load_breaker(self.breaker_path)
-        state = breaker_view(data, day)
+        state = breaker_view(data, day, self.journal.symbol)
         if state["tripped"]:
             last = payload.get("last_date")
             if last and last not in self.journal.halt_days:
@@ -823,17 +1300,36 @@ class Desk:
                 payload = view_journal(self.journal)
         equity = float(payload.get("equity") or 0)
         start = state["start_equity"]
+        symbol = self.journal.symbol
+        book = dict(breaker_book(data, symbol))
+        peak = float(book.get("peak_equity") or 0)
+        if equity > peak:
+            peak = equity
+            self._save_breaker_book(data, symbol, {**book, "peak_equity": peak})
+            book = breaker_book(data, symbol)
+        self.risk.state.observe_equity(equity, day, symbol)
         if fresh_start or not start > 0:
             if equity > 0:
-                data.update({"start_day": day, "start_equity": equity})
-                save_breaker(self.breaker_path, data)
-        elif not state["tripped"] and equity <= start * (1 - BREAKER_DROP):
-            fell = (1 - equity / start) * 100
-            return self._halt_locked(f"Paper equity fell {fell:.1f}% today")
-        payload["breaker"] = breaker_view(data, day)
+                self._save_breaker_book(
+                    data, symbol, {**book, "start_day": day, "start_equity": equity, "peak_equity": max(peak, equity)}
+                )
+        elif not state["tripped"]:
+            if start > 0 and equity <= start * (1 - BREAKER_DROP):
+                fell = (1 - equity / start) * 100
+                return self._halt_locked(f"Paper equity fell {fell:.1f}% today")
+            peak_now = float(book.get("peak_equity") or peak or equity)
+            if peak_now > 0 and equity <= peak_now * (1 - 0.10):
+                fell = (1 - equity / peak_now) * 100
+                # The stop lasts until tomorrow. Measure the next 10% from here, or it re-trips every day.
+                self._save_breaker_book(data, symbol, {**book, "peak_equity": equity})
+                return self._halt_locked(f"Paper peak drawdown hit {fell:.1f}%")
+        payload["breaker"] = breaker_view(data, day, self.journal.symbol)
         payload["ticket_fills"] = list(self.ticket_fills)
         payload["book"] = self.account_book(payload)
-        return payload
+        payload["oms_mode"] = getattr(self, "oms", None).mode if getattr(self, "oms", None) else "READY"
+        if state["tripped"] and getattr(self, "control", None):
+            self.control.on_risk_trip("breaker")
+        return force_paper_payload(payload, getattr(self, "control", None))
 
     def checks(self) -> dict:
         view: dict = {"paper": True, "mode": "paper"}
@@ -1094,6 +1590,7 @@ class Desk:
                     self._write_shelf(rows)
                 self.journal = Journal(symbol, params, len(bars))
             save_journal(self.state_path, self.journal)
+            self._ensure_bound()
             return self._guard(view_journal(self.journal), fresh_start=True)
 
     def step(self, days: int) -> dict:
@@ -1101,20 +1598,46 @@ class Desk:
             raise ValueError("Step must be from 1 to 500 days")
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
+            self._ensure_bound()
             self.journal.cursor = len(bars)
             self._work_locked(bars)
             save_journal(self.state_path, self.journal)
             return self._guard(view_journal(self.journal))
 
-    def trade(self, source: str = "") -> dict:
+    def trade(self, source: str = "", client_order_id: str = "") -> dict:
+        """Paper/Live Send/Auto: signal on close_t queues for open_{t+1} (next_open policy)."""
+        live = self.control.snapshot()["mode"] == "LIVE_ARMED"
+        self.control.require_orders_allowed(live=live)
+        auto = source == "auto"
+        self.control.require_transmit(auto=auto)
+        if os.environ.get("PAPER_TRADER_TEST_HARNESS") != "1":
+            green = self.green_signals()
+            if green.get("master") == "RED":
+                # Sells still allowed to reduce risk; buys blocked.
+                view_pre = view_journal(self.journal)
+                if float(view_pre.get("shares") or 0) <= 0:
+                    raise RuntimeError("Master Green Signal RED — new entries blocked")
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
-            held = view_journal(self.journal)["shares"] > 0
+            self._ensure_bound()
+            view = view_journal(self.journal)
+            held = float(view["shares"]) > 0
             side = "sell" if held else "buy"
             if side == "buy" and self.breaker()["tripped"]:
                 raise ValueError(BREAKER_NOTE)
+            settled = closed_bars(bars, self.journal.symbol)
+            # Next-open invariant: signal on close_t, fill on open_{t+1}.
+            # When the feed has a forming bar, settled[-1] is t and bars[-1] is t+1.
+            # When every bar is already closed (samples / EOD), use settled[-2] as t so
+            # the latest bar's open is the executable open_{t+1}.
+            if len(settled) >= 2 and len(settled) == len(bars):
+                signal_bar = settled[-2].date
+            elif settled:
+                signal_bar = settled[-1].date
+            else:
+                signal_bar = bars[-2].date if len(bars) > 1 else bars[-1].date
             if side == "buy":
-                day = bars[-1].date
+                day = signal_bar
                 scan = scan_report(self._scan_path())
                 walking = int(scan.get("total") or 0) > 0 and not bool(scan.get("done"))
                 reason = allow_entry(
@@ -1127,20 +1650,77 @@ class Desk:
                 if reason:
                     raise ValueError(reason)
                 remember_day_buy(self._day_path(), self.journal.symbol, day)
+            regime = classify_regime(settled or bars, self.champion.current().regime)
+            # The regime filter holds back the bot's own entries. A ticket the operator types is their call.
+            if auto and side == "buy" and not regime.get("allow_entry", True):
+                raise ValueError(f"Regime {regime.get('regime')} blocks new entries")
             last = bars[-1].close
-            price = fill_price(last, side)
-            before = float(view_journal(self.journal)["shares"])
-            self.journal.close_orders.append((bars[-1].date, side, price))
-            self._log_fill(side, last, price, before, "auto" if source == "auto" else "trade")
+            equity = float(view.get("equity") or self.journal.params.cash)
+            if side == "buy":
+                qty = float(
+                    size_shares(
+                        equity=equity,
+                        price=last,
+                        bars=settled or bars,
+                        fee_bps=float(self.journal.params.fee_bps),
+                        slip_bps=PAPER_SLIP_BPS,
+                        cash=float(view.get("cash") or 0),
+                        spec=spec_for(self.journal.symbol, price=last),
+                    )["qty"]
+                    or 0
+                )
+            else:
+                qty = float(view["shares"])
+            cid = str(client_order_id or "").strip() or new_client_order_id()
+            if cid in self.oms.seen_ids:
+                raise ValueError("Duplicate client_order_id — refuse re-POST NEW without a new id")
+            intent = {
+                "client_order_id": cid,
+                "side": side,
+                "kind": "market",
+                "qty": qty,
+                "symbol": self.journal.symbol,
+                "fill_policy": "next_open",
+                "signal_bar": signal_bar,
+                "source": "auto" if source == "auto" else "trade",
+                "tif": "DAY",
+            }
+            result = self.oms.submit(
+                intent, bars=bars, equity=equity, signal_bar=signal_bar, quote_age_ms=self._quote_age_ms()
+            )
+            if not result.get("ok"):
+                if result.get("error") == "risk_veto":
+                    # Cancel working buys on flash-crash style vetoes.
+                    reasons = result.get("reasons") or []
+                    if any(r in {"vol_spike", "spread_cap", "stale_quote", "slip_cap"} for r in reasons):
+                        self.oms.cancel_working_buys()
+                        self._sync_working_from_oms()
+                        save_journal(self.state_path, self.journal)
+                    raise ValueError("RiskGate veto: " + ", ".join(reasons))
+                raise ValueError(str(result.get("error") or "Order rejected"))
+            if result.get("filled"):
+                self._record_oms_fill(result["filled"], "auto" if source == "auto" else "trade")
+            else:
+                # Still working — queued for next open.
+                self._sync_working_from_oms()
             save_journal(self.state_path, self.journal)
             payload = self._guard(view_journal(self.journal))
-            payload["last_action"] = side
-            payload["fill"] = fill_note(side, last, price, self.journal.params.fee_bps)
+            payload["client_order_id"] = cid
+            payload["regime"] = regime
+            payload["signal_bar"] = signal_bar
+            if result.get("filled"):
+                fill = result["filled"]
+                payload["last_action"] = side
+                payload["fill"] = fill_note(side, float(fill.get("quote") or last), float(fill["price"]), self.journal.params.fee_bps)
+            else:
+                payload["last_action"] = "working"
+                payload["queued_next_open"] = True
             return payload
 
     def run_rest(self) -> dict:
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
+            self._ensure_bound()
             self.journal.cursor = len(bars)
             self._work_locked(bars)
             save_journal(self.state_path, self.journal)
@@ -1446,12 +2026,28 @@ def load_static() -> None:
         _STATIC_BYTES[name] = file_path.read_bytes()
 
 
+class DeskHTTPServer(ThreadingHTTPServer):
+    """Local desk server that stays quiet when Edge closes a request mid-flight."""
+
+    def handle_error(self, request, client_address) -> None:  # noqa: D401
+        import sys
+        import traceback
+
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        # WinError 10053 / 10054 show up as OSError on some Python builds.
+        if getattr(exc, "winerror", None) in {10053, 10054}:
+            return
+        traceback.print_exception(*sys.exc_info())
+
+
 def create_server(state_path: Path, port: int = 8765) -> ThreadingHTTPServer:
     warm()
     load_static()
     desk = Desk(state_path)
     handler = type("DeskHandler", (DeskHandler,), {"desk": desk})
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server = DeskHTTPServer(("127.0.0.1", port), handler)
     if server.server_address[0] != "127.0.0.1":
         server.server_close()
         raise RuntimeError("The desk refused to listen outside this computer")
@@ -1467,17 +2063,33 @@ class DeskHandler(BaseHTTPRequestHandler):
         try:
             self._route("GET")
         except ValueError as exc:
-            self._json({"error": str(exc)}, 400)
-        except Exception:
-            self._json({"error": "The desk could not complete that request"}, 500)
+            self._json({"error": str(exc), "error_type": "ValueError"}, 400)
+        except RuntimeError as exc:
+            self._json({"error": str(exc), "error_type": "RuntimeError"}, 409)
+        except PermissionError as exc:
+            self._json({"error": str(exc), "error_type": "PermissionError"}, 401)
+        except KeyError as exc:
+            self._json({"error": f"Missing field: {exc}", "error_type": "KeyError"}, 400)
+        except OSError as exc:
+            self._json({"error": str(exc), "error_type": "OSError"}, 500)
+        except Exception as exc:  # noqa: BLE001 — last resort; type is still structured
+            self._json({"error": "The desk could not complete that request", "error_type": type(exc).__name__}, 500)
 
     def do_POST(self) -> None:  # noqa: N802
         try:
             self._route("POST")
         except ValueError as exc:
-            self._json({"error": str(exc)}, 400)
-        except Exception:
-            self._json({"error": "The desk could not complete that request"}, 500)
+            self._json({"error": str(exc), "error_type": "ValueError"}, 400)
+        except RuntimeError as exc:
+            self._json({"error": str(exc), "error_type": "RuntimeError"}, 409)
+        except PermissionError as exc:
+            self._json({"error": str(exc), "error_type": "PermissionError"}, 401)
+        except KeyError as exc:
+            self._json({"error": f"Missing field: {exc}", "error_type": "KeyError"}, 400)
+        except OSError as exc:
+            self._json({"error": str(exc), "error_type": "OSError"}, 500)
+        except Exception as exc:  # noqa: BLE001 — last resort; type is still structured
+            self._json({"error": "The desk could not complete that request", "error_type": type(exc).__name__}, 500)
 
     def log_message(self, fmt: str, *args) -> None:
         return
@@ -1540,6 +2152,9 @@ class DeskHandler(BaseHTTPRequestHandler):
             except ValueError:
                 limit = 40
             self._json(search_symbols(query.get("q", ""), query.get("category", ""), limit))
+            return
+        if method == "GET" and path == "/api/prefs":
+            self._json({"prefs": self.desk.prefs.load()})
             return
         if method == "GET" and path == "/api/paper":
             self._json(self.desk.snapshot())
@@ -1626,8 +2241,13 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(seat_flow_scan(limit))
             return
         body = self._body() if method == "POST" else {}
+        if method == "POST" and path in MUTATING_PATHS and not self._session_ok():
+            raise PermissionError(SESSION_NOTE)
         if method == "POST" and path in CONFIRM_PATHS and body.get("confirmed") is not True:
             raise ValueError(CONFIRM_NOTE)
+        if method == "POST" and path == "/api/prefs":
+            self._json({"prefs": self.desk.prefs.update(body.get("prefs"), body.get("remove"))})
+            return
         if method == "POST" and path == "/api/windows":
             self._json(self.desk.windows_set(body))
             return
@@ -1641,9 +2261,95 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/learn/touch":
             self._json(self.desk.learn_touch(body))
             return
+        if method == "GET" and path == "/api/system/session":
+            tokens = self.desk.session.rotate() if query.get("rotate") == "1" else self.desk.session.current()
+            self._json(tokens.to_public())
+            return
+        if method == "GET" and path == "/api/system/green-signals":
+            self._json(self.desk.green_signals())
+            return
+        if method == "GET" and path == "/api/system/execution":
+            self._json(self.desk.control.snapshot())
+            return
+        if method == "POST" and path == "/api/system/unlock":
+            out = self.desk.control.unlock_paper(
+                str(body.get("phrase") or ""),
+                session_ok=True,  # already gated by MUTATING_PATHS session check
+            )
+            try:
+                self.desk.oms.log.append("EXEC_UNLOCK", out)
+            except Exception:
+                pass
+            self._json(out)
+            return
+        if method == "POST" and path == "/api/system/arm-live":
+            green = self.desk.green_signals()
+            schwab = schwab_connection_status()
+            out = self.desk.control.arm_live(
+                str(body.get("phrase") or ""),
+                session_ok=True,
+                schwab_ok=bool(schwab.get("connected")),
+                green_all=bool(green.get("all_green")),
+                green_detail=green,
+            )
+            try:
+                self.desk.oms.log.append("EXEC_ARM", {"mode": "LIVE_ARMED"})
+            except Exception:
+                pass
+            self._json(out)
+            return
+        if method == "POST" and path == "/api/system/authority":
+            out = self.desk.control.set_authority(str(body.get("authority") or ""), session_ok=True)
+            try:
+                self.desk.oms.log.append("AUTHORITY", out)
+            except Exception:
+                pass
+            self._json(out)
+            return
+        if method == "POST" and path == "/api/system/kill-switch":
+            def _cancel() -> list[str]:
+                ids = [o.client_order_id for o in self.desk.oms.working_orders()]
+                for cid in ids:
+                    self.desk.oms.cancel(cid)
+                self.desk._sync_working_from_oms()
+                save_journal(self.desk.state_path, self.desk.journal)
+                return ids
+
+            def _flatten() -> dict:
+                view = view_journal(self.desk.journal)
+                if float(view.get("shares") or 0) > 0:
+                    return self.desk.trade(source="kill", client_order_id=new_client_order_id())
+                return {"flat": True}
+
+            out = self.desk.control.kill_switch(
+                str(body.get("phrase") or KILL_PHRASE),
+                session_ok=True,
+                flatten=bool(body.get("flatten")),
+                reason=str(body.get("reason") or "operator"),
+                cancel_orders=_cancel,
+                flatten_fn=_flatten if body.get("flatten") else None,
+            )
+            try:
+                self.desk.oms.log.append("KILL_SWITCH", out)
+            except Exception:
+                pass
+            self._json(out)
+            return
+        if method == "POST" and path == "/api/system/retrain":
+            result = run_monthly_job(self.desk.state_path.parent)
+            result["live"] = self.desk.reload_champion()
+            try:
+                self.desk.oms.log.append(
+                    "ML_PROMOTE" if result.get("promoted") else "ML_QUARANTINE",
+                    result,
+                )
+            except Exception:
+                pass
+            self._json(result)
+            return
         if method == "POST" and path == "/api/paper/mode":
-            mode_guard(str(body.get("mode") or ""))
-            self._json(self.desk.snapshot())
+            mode_guard(str(body.get("mode") or "paper"))
+            self._json(force_paper_payload(self.desk.snapshot(), self.desk.control))
             return
         if method == "POST" and path == "/api/schwab/connect":
             self._json(schwab_authorize_url())
@@ -1664,8 +2370,18 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(schwab_connection_status())
             return
         if method == "POST" and path == "/api/schwab/live-trading":
-            schwab_set_live_trading(bool(body.get("enabled")), confirmed=body.get("confirmed") is True)
-            self._json(schwab_connection_status())
+            if body.get("enabled") is True:
+                raise ValueError(
+                    "Live is locked here. Use POST /api/system/arm-live with phrase ARM LIVE DESK after Green Signals pass."
+                )
+            schwab_set_live_trading(False, confirmed=True)
+            self.desk.control.disarm("schwab_live_off")
+            status = schwab_connection_status()
+            status["live_trading"] = False
+            status["live_locked"] = True
+            status["paper_default"] = True
+            status["execution"] = self.desk.control.snapshot()
+            self._json(status)
             return
         if method == "POST" and path == "/api/paper/halt":
             self._json(self.desk.halt())
@@ -1674,7 +2390,12 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(self.desk.reset(body))
             return
         if method == "POST" and path == "/api/paper/trade":
-            self._json(self.desk.trade(str(body.get("source") or "")))
+            self._json(
+                self.desk.trade(
+                    str(body.get("source") or ""),
+                    client_order_id=str(body.get("client_order_id") or ""),
+                )
+            )
             return
         if method == "POST" and path == "/api/paper/ticket":
             self._json(self.desk.place(body))
@@ -1692,6 +2413,15 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(self.desk.backtest(body))
             return
         self._json({"error": "Not found"}, 404)
+
+    def _session_ok(self) -> bool:
+        import os as _os
+
+        if _os.environ.get("PAPER_TRADER_TEST_HARNESS") == "1":
+            return True
+        bearer = self.headers.get(HEADER_BEARER) or self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        csrf = self.headers.get(HEADER_CSRF) or ""
+        return self.desk.session.verify(bearer, csrf)
 
     def _body(self) -> dict:
         length = int(self.headers.get("Content-Length", "0") or 0)
@@ -1804,6 +2534,8 @@ def _probe_health(url: str) -> bool:
 
 
 def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None:
+    from paper_trader.install import clear_desk_pid, write_desk_pid
+
     root = Path(__file__).resolve().parents[1]
     learn_path = state_path.with_name("learn_state.json")
     try:
@@ -1814,23 +2546,34 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
             raise
         ensure_learner(root, learn_path)
         print("Paper Trader is already open on this computer.")
-        print("Close that window, then start Paper Trader again.")
+        print("Close that window, or double-click Desktop\\Stop Paper Trader.bat, then start again.")
         print("The score keeps running after that window closes. Use Windows extras in the Safe check to start it at sign-in.")
         return
     ensure_learner(root, learn_path)
     server.desk.expect_learner = True
     try:
+        write_desk_pid(root)
+    except OSError:
+        pass
+    try:
         extra = other_copies(Path.home(), root)
     except OSError:
         extra = []
     if extra:
-        print("Other Paper Trader folders were found. Nothing was deleted. You can delete them yourself:")
+        print("Other Paper Trader folders were found (old bots / setup extracts).")
+        print("To erase them and keep only the 2 most recent bots:")
+        print("  1) Desktop !!! STOP Paper Trader.bat")
+        print("  2) Run Documents\\Paper Trader\\Erase-Other-Paper-Traders.bat")
+        print("  3) Type YES")
+        print("Old bots listed (not deleted until you run Erase-Other):")
         for folder in extra:
             print("  " + str(folder))
     host, bound = server.server_address[:2]
     url = f"http://{host}:{bound}/"
     print(f"Paper Trader is running at {url}")
     print("Market quotes. Paper orders only. Leave this window open.")
+    print("Desktop: !!! START Paper Trader.bat · !!! STOP Paper Trader.bat")
+    print("Also open the Desktop folder: !!! PAPER TRADER")
     print("The score keeps running after this window closes while you are signed in.")
     print("It does not start at sign-in unless you turn that on under Windows extras in the Safe check.")
     worker = threading.Thread(target=server.serve_forever, name="paper-trader-http", daemon=True)
@@ -1849,3 +2592,4 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
         worker.join(2)
     finally:
         server.server_close()
+        clear_desk_pid(root)

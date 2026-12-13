@@ -7,7 +7,7 @@ const context = {};
 context.globalThis = context;
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(new URL("./frames.js", import.meta.url), "utf8"), context);
-const { FRAMES, barsFor, analyze, brief, intradayDay, averages, stackAverages, compression, candlePlace, squeezeName, trendPivots, trueMomentum, cci, cciPane, volumeWave, hull, wma, deskClearRead, big4Indicator, zoomBars, zoomStep, mood, lesson, edge, pro, liveBar, closedBars, barIndexAt, hiddenTape, volatility, volumeProfile, rollingVwap, bollinger, macd, strategies, openingRange, squeezeRead, squeezeScore, internals, deskInternals, INTERNAL_SYMBOLS, describeBar, edgeLine, strengthRead, isAPlusSqueeze, dayBias, tideRead, fadeRead, bestFades, marketScorecard, marketOutlook, cycleMapRead, marketTankRead, defensiveShieldScan, riskReboundScan, marketForecastRead, forecastBoard, seatTrailRead, seatTrailMult, rangeSeat, leanBookRead, leanBookCashGuard, SCORECARD_INDEXES, SCORECARD_SECTORS, gatePrint, edgeDeskCall, firePrecision, fireFreshFlip, confirmLock, resolveDeskCard, DESK_CARDS, EDGE_SCORE, momentumBars } = context.PaperFrames;
+const { FRAMES, barsFor, analyze, brief, intradayDay, averages, stackAverages, compression, candlePlace, squeezeName, trendPivots, trueMomentum, cci, cciPane, volumeWave, hull, wma, deskClearRead, big4Indicator, zoomBars, zoomStep, mood, lesson, edge, pro, liveBar, closedBars, barIndexAt, hiddenTape, volatility, volumeProfile, rollingVwap, bollinger, macd, strategies, openingRange, squeezeRead, squeezeScore, internals, deskInternals, INTERNAL_SYMBOLS, describeBar, edgeLine, strengthRead, isAPlusSqueeze, dayBias, tideRead, fadeRead, bestFades, marketScorecard, averagePinRead, scoutSheetRead, SCOUT_PIN_SYMBOLS, marketOutlook, cycleMapRead, marketTankRead, defensiveShieldScan, riskReboundScan, marketForecastRead, forecastBoard, seatTrailRead, seatTrailMult, rangeSeat, leanBookRead, leanBookCashGuard, SCORECARD_INDEXES, SCORECARD_SECTORS, gatePrint, edgeDeskCall, firePrecision, fireFreshFlip, confirmLock, resolveDeskCard, DESK_CARDS, EDGE_SCORE, momentumBars, strategyNetReport, strategyLights, rankStrategyRows, bestStrategy } = context.PaperFrames;
 
 function day(date, open, high, low, close) {
   return { date, open, high, low, close, volume: 1000 };
@@ -591,7 +591,7 @@ test("the price box lists open, high, low, close, change and the Edge checks for
   assert.equal(describeBar(bars, 0, { crypto: true }).rows.some((row) => row[0] === "Change"), false);
 });
 
-test("Big 3 Market Scorecard ranks strength and day bias", () => {
+test("Rank Board ranks strength and day bias", () => {
   assert.ok(SCORECARD_INDEXES.includes("SPY"));
   assert.ok(SCORECARD_SECTORS.includes("XLK"));
   const up = [];
@@ -629,6 +629,47 @@ test("Big 3 Market Scorecard ranks strength and day bias", () => {
   assert.equal(card.day.bias, "Swing trades");
   assert.equal(isAPlusSqueeze({ ready: true, direction: "bear", rising: true, stack: "positive", level: 3, dots: 6, clean: true }, { score: 90 }), false);
   assert.equal(isAPlusSqueeze({ ready: true, direction: "bull", rising: true, stack: "positive", level: 3, dots: 6, clean: true }, { score: 90 }), true);
+});
+
+test("Scout Sheet builds stance, flow split, pins, and night rule", () => {
+  assert.ok(SCOUT_PIN_SYMBOLS.includes("SPY"));
+  assert.ok(SCOUT_PIN_SYMBOLS.includes("NVDA"));
+  const up = [];
+  for (let index = 0; index < 220; index += 1) {
+    const close = 100 + index * 0.4;
+    up.push(day("2024-05-" + String((index % 28) + 1).padStart(2, "0"), close - 1, close + 1, close - 2, close));
+  }
+  const down = [];
+  for (let index = 0; index < 220; index += 1) {
+    const close = 200 - index * 0.35;
+    down.push(day("2024-05-" + String((index % 28) + 1).padStart(2, "0"), close + 1, close + 2, close - 1, close));
+  }
+  const pin = averagePinRead(up);
+  assert.equal(pin.ready, true);
+  assert.equal(pin.above21, true);
+  assert.equal(pin.above200, true);
+  const sheet = scoutSheetRead({
+    bars: { SPY: up, QQQ: up, SMH: up, NVDA: up, IWM: up, DIA: up, XLK: up, XLU: down },
+    internals: { ready: true, label: "Supportive", score: 70 },
+    squeezes: [],
+    indexSymbols: ["SPY", "QQQ"],
+    sectorSymbols: ["XLK", "XLU"],
+  });
+  assert.equal(sheet.ready, true);
+  assert.equal(sheet.stance.bias, "Swing trades");
+  assert.equal(sheet.nightRule.flat, false);
+  assert.ok(sheet.leaders.some((row) => row.symbol === "XLK"));
+  assert.ok(sheet.laggards.some((row) => row.symbol === "XLU"));
+  assert.ok(sheet.pins.length >= 4);
+  const soft = scoutSheetRead({
+    bars: { SPY: down, QQQ: down, XLK: down, XLU: down },
+    internals: { ready: true, label: "Defensive", score: 20 },
+    squeezes: [],
+    indexSymbols: ["SPY", "QQQ"],
+    sectorSymbols: ["XLK", "XLU"],
+  });
+  assert.equal(soft.nightRule.flat, true);
+  assert.match(soft.nightRule.label, /flat overnight/i);
 });
 
 test("Tide Alert drains soft sectors and Go Long 5 ranks pressure names", () => {
@@ -935,11 +976,24 @@ test("Gate Print · Desk Call · Fire Precision · Confirm Lock", () => {
     fire: true,
     call: "BUY",
     stage: "fire",
-    precision: 78,
+    precision: 82,
     lane: "closed",
     seat: "mid",
   });
   assert.equal(coin.ok, true);
+
+  const coinLow = confirmLock({
+    cardId: "coinseat",
+    crypto: true,
+    fire: true,
+    call: "BUY",
+    stage: "fire",
+    precision: 78,
+    lane: "closed",
+    seat: "mid",
+  });
+  assert.equal(coinLow.ok, false);
+  assert.match(coinLow.why, /82/);
 
   assert.equal(typeof fireFreshFlip, "function");
 });
@@ -1020,4 +1074,74 @@ test("Lean Book strategy is registered", () => {
   assert.ok(lean);
   assert.equal(lean.name, "Lean Book");
   assert.equal(lean.ready, true);
+});
+
+
+test("net report compounds all-in with the fee and marks an open trade", () => {
+  const row = {
+    id: "x",
+    hold: 0.1,
+    entry: 100,
+    lastClose: 110,
+    openSince: "2026-03-01",
+    book: [
+      { entryDate: "2026-01-01", exitDate: "2026-01-10", entry: 100, exit: 110, why: "signal exit" },
+      { entryDate: "2026-01-12", exitDate: "2026-01-20", entry: 110, exit: 99, why: "stop" },
+    ],
+  };
+  const report = strategyNetReport(row, { cash: 10000, feeBps: 0 });
+  assert.equal(report.closed, 2);
+  assert.ok(Math.abs(report.trades[0].result - 1000) < 1e-9);
+  assert.ok(Math.abs(report.trades[1].result - -1100) < 1e-9);
+  assert.equal(report.wins, 1);
+  assert.ok(Math.abs(report.profitFactor - 1000 / 1100) < 1e-9);
+  assert.ok(Math.abs(report.closedReturnPct - -1) < 1e-9);
+  assert.ok(Math.abs(report.openResult - 9900 * 0.1) < 1e-9);
+  assert.ok(Math.abs(report.returnPct - 8.9) < 1e-9);
+  assert.ok(Math.abs(report.maxDrawdownPct - 10) < 1e-9);
+  const withFee = strategyNetReport(row, { cash: 10000, feeBps: 5 });
+  assert.ok(withFee.trades[0].result < 1000);
+});
+
+function lightRow(extra) {
+  return Object.assign({ ready: true, trades: 15, profitFactor: 2, total: 0.4, hold: 0.1, maxDD: -0.09, recent: { trades: 8, total: 0.05 }, call: "BUY" }, extra || {});
+}
+
+test("lights are green only when every test passes, and the master follows the worst light", () => {
+  const ok = strategyLights(lightRow());
+  assert.equal(ok.master, "GREEN");
+  assert.deepEqual(Array.from(ok.lights.map((item) => item.level)), ["GREEN", "GREEN", "GREEN", "GREEN", "GREEN"]);
+  assert.equal(ok.signal.level, "GREEN");
+  assert.equal(strategyLights(lightRow({ call: "WAIT" })).master, "GREEN", "today's call never changes the grade");
+  assert.equal(strategyLights(lightRow({ trades: 9 })).master, "AMBER");
+  const losing = strategyLights(lightRow({ profitFactor: 0.74, total: -0.13, maxDD: -0.253, call: "WAIT" }));
+  assert.equal(losing.master, "RED");
+  assert.equal(losing.signal.level, "AMBER");
+});
+
+test("ranking puts deep money-makers first, then return per drawdown, and ignores thin or losing rows", () => {
+  const rows = [
+    lightRow({ id: "thin", trades: 6, total: 2, maxDD: -0.01 }),
+    lightRow({ id: "loser", trades: 20, total: -0.2, profitFactor: 0.8, maxDD: -0.3 }),
+    lightRow({ id: "steady", trades: 12, total: 0.3, maxDD: -0.1 }),
+    lightRow({ id: "wild", trades: 12, total: 0.5, maxDD: -0.4 }),
+    lightRow({ id: "off", ready: false }),
+  ];
+  assert.deepEqual(Array.from(rankStrategyRows(rows).map((row) => row.id)), ["steady", "wild", "loser"]);
+  const sparse = [lightRow({ id: "five", trades: 5 }), lightRow({ id: "four", trades: 4 })];
+  assert.deepEqual(Array.from(rankStrategyRows(sparse).map((row) => row.id)), ["five"], "5+ trades only when nothing has 8");
+});
+
+test("best strategy comes from the same board the Strategies tab shows, with its lights", () => {
+  const bars = walk(700, 5, 0.0009);
+  const out = bestStrategy(bars, { cash: 10000, feeBps: 5, live: false });
+  const board = strategies(bars, { live: false });
+  assert.ok(out.tested >= 10);
+  assert.ok(out.best, "a best strategy is named");
+  assert.equal(out.best.id, board.best, "the Strategies tab marks the same one");
+  assert.equal(out.best.id, out.ranked[0].id);
+  assert.equal(out.checks.lights.length, 5);
+  assert.ok(["GREEN", "AMBER", "RED"].includes(out.checks.master));
+  assert.equal(out.net.closed, out.best.trades);
+  assert.equal(bestStrategy(bars.slice(0, 40), {}).best, null, "too little history gives no pick");
 });

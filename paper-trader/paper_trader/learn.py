@@ -20,8 +20,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from paper_trader.atomic import atomic_write_text
 from paper_trader.indicators import squeeze, squeeze_alert
 from paper_trader.model import Bar
+from paper_trader.stats import deflated_hit_rate
 from paper_trader.strategy_board import strategy_snapshot
 from paper_trader.zones import zone
 from paper_trader import quotes
@@ -61,7 +63,8 @@ _DESK_PAGES: list[tuple[str, str]] = [
     ("strategies", "Strategies · classic board"),
     ("productscan", "Product Scan · top 20 per type · best strategy"),
     ("squeeze", "Squeeze scan · catalog walk"),
-    ("scorecard", "Big 3 Market Scorecard · indexes, A+ squeezes, day bias"),
+    ("scorecard", "Rank Board · indexes, Coil A+, day bias"),
+    ("scout", "Scout Sheet · Stance, Flow Split, Coil A+, Average Pins, Night Rule"),
     ("cycle", "Cycle Desk · stages, Defensive Shield, Risk Rebound"),
     ("forecast", "Forecaster · price levels confidence Swing Guard"),
     ("home", "Tools home · full-screen desk index"),
@@ -71,6 +74,9 @@ _DESK_PAGES: list[tuple[str, str]] = [
     ("readings", "big4indicator · tape proxies"),
     ("deskpool", "Desk Pool · Big Prints · Form Prints · Civic Trades"),
     ("leanbook", "Lean Book · Coil Spark · Stack Climb · Seat High · Cash Guard"),
+    ("fibs", "Fibs Lab · multi-TF pivot forecast"),
+    ("f401k", "401(k) · raise · tax · ratchet board"),
+    ("optionsdesk", "Options Desk · MAP · SOAP research"),
     ("journal", "Journal · paper fills and timing"),
     ("backtest", "Backtest · closed-bar replay"),
     ("signals", "Signals · desk checks"),
@@ -154,7 +160,13 @@ def page_snapshot(
     elif page == "scorecard":
         base.update(
             {
-                "note": "Big 3 Market Scorecard: index/sector strength, A+ squeezes, and swing/day/flat day bias from closed bars.",
+                "note": "Rank Board: index/sector strength, Coil A+, and swing/day/flat day bias from closed bars. Own desk name only.",
+            }
+        )
+    elif page == "scout":
+        base.update(
+            {
+                "note": "Scout Sheet: Desk Stance, Flow Split, Coil A+, Average Pins, Night Rule from closed bars. Own desk names only.",
             }
         )
     elif page == "cycle":
@@ -579,11 +591,12 @@ def remember_day_buy(path: Path, symbol: str, day: str) -> None:
     _store(path, {"date": day, "symbols": symbols})
 
 
-def choose(book: dict[str, dict[str, int]], default: str) -> tuple[str, dict[str, int]]:
+def choose(book: dict[str, dict[str, int]], default: str, trials: int = 1) -> tuple[str, dict[str, int]]:
     """Pick the reading with the highest next-close match rate.
 
-    A reading needs at least eight closed bars and a rate above one half.
-    Otherwise the desk keeps the default.
+    A reading needs at least eight closed bars and a rate above one half. When it was picked as the
+    best of ``trials`` readings, the rate must still beat one half after subtracting the luck of
+    choosing a winner (see ``stats.deflated_hit_rate``). Otherwise the desk keeps the default.
     """
     winner = default
     best_rate = -1.0
@@ -595,6 +608,8 @@ def choose(book: dict[str, dict[str, int]], default: str) -> tuple[str, dict[str
             continue
         rate = matched / seen
         if rate <= 0.5:
+            continue
+        if trials > 1 and deflated_hit_rate(matched, seen, trials)["deflated"] <= 0.5:
             continue
         if rate > best_rate or (rate == best_rate and seen > best_seen):
             winner = name
@@ -609,8 +624,9 @@ def fit(bars: list[Bar]) -> dict:
     signals = _signals(bars) if count else {}
     book = {name: {"seen": 0, "matched": 0} for name in signals}
     choice: list[str] = []
+    trials = max(1, len(book))
     for index in range(count):
-        rule, _row = choose(book, DEFAULT_RULE)
+        rule, _row = choose(book, DEFAULT_RULE, trials)
         choice.append(rule)
         if index < 1:
             continue
@@ -626,10 +642,11 @@ def fit(bars: list[Bar]) -> dict:
             book[name]["seen"] += 1
             if (side > 0 and move > 0) or (side < 0 and move < 0):
                 book[name]["matched"] += 1
-    rule, row = choose(book, DEFAULT_RULE)
-    tmo_name, _tmo_row = choose(_family(book, "True momentum"), "True momentum 5/3 with the candle")
-    squeeze_name, _squeeze_row = choose(_family(book, "Squeeze"), "Squeeze 20")
-    average_name, _average_row = choose(_family(book, "Average"), "Average 34")
+    rule, row = choose(book, DEFAULT_RULE, trials)
+    families = {name: _family(book, name) for name in ("True momentum", "Squeeze", "Average")}
+    tmo_name, _tmo_row = choose(families["True momentum"], "True momentum 5/3 with the candle", max(1, len(families["True momentum"])))
+    squeeze_name, _squeeze_row = choose(families["Squeeze"], "Squeeze 20", max(1, len(families["Squeeze"])))
+    average_name, _average_row = choose(families["Average"], "Average 34", max(1, len(families["Average"])))
     tmo = _parse(tmo_name)
     squeeze_choice = _parse(squeeze_name)
     average = _parse(average_name)
@@ -643,10 +660,13 @@ def fit(bars: list[Bar]) -> dict:
                 arrows.append({"date": bars[index].date, "side": "sell"})
     seen = row["seen"]
     matched = row["matched"]
+    luck = deflated_hit_rate(matched, seen, trials)
     return {
         "rule": rule,
         "seen": seen,
         "matched": matched,
+        "trials": trials,
+        "deflated_rate": luck["deflated"] if seen else None,
         "calc": int(tmo.get("calc", 5)),
         "smooth": int(tmo.get("smooth", 3)),
         "squeeze": int(squeeze_choice.get("squeeze", 20)),
@@ -1181,11 +1201,12 @@ def end_learner_pid(pid: int) -> None:
         return
 
 
-def stop_learner(state_path: Path, killer=None) -> int | None:
+def stop_learner(state_path: Path, killer=None, *, wait: float = 8.0) -> int | None:
     """Ask the scorer recorded in this folder to close itself. It never ends another program.
 
     A request file is left next to the lock. The scorer checks for it every second and
     exits on its own. A killer is only used when a caller passes one in.
+    wait=0 + killer → force-end immediately (erase / FORCE-UPGRADE path).
     """
     lock_path = state_path.with_name("learn.lock")
     pid = lock_holder(lock_path)
@@ -1195,8 +1216,14 @@ def stop_learner(state_path: Path, killer=None) -> int | None:
     try:
         flag.write_text("close\n", encoding="utf-8")
     except OSError:
+        if killer is not None:
+            killer(pid)
         return pid
-    deadline = time.monotonic() + 8
+    if wait <= 0 and killer is not None:
+        killer(pid)
+        flag.unlink(missing_ok=True)
+        return pid
+    deadline = time.monotonic() + max(0.0, float(wait))
     while time.monotonic() < deadline:
         if lock_holder(lock_path) != pid:
             flag.unlink(missing_ok=True)
@@ -1209,21 +1236,46 @@ def stop_learner(state_path: Path, killer=None) -> int | None:
 
 
 def ask_learners_to_close(home: Path, source: Path | None = None, killer=None) -> list[int]:
-    from paper_trader.install import desk_folders
+    from paper_trader.install import desk_folders, find_installs, search_roots
 
     folders = list(desk_folders(home))
+    try:
+        folders.extend(find_installs(home))
+    except Exception:
+        pass
     if source is not None:
         folders.append(source)
     stopped: list[int] = []
     seen: set[Path] = set()
     for folder in folders:
-        resolved = folder.resolve()
+        try:
+            resolved = folder.resolve()
+        except OSError:
+            continue
         if resolved in seen:
             continue
         seen.add(resolved)
-        pid = stop_learner(resolved / "learn_state.json", killer=killer)
+        pid = stop_learner(resolved / "learn_state.json", killer=killer, wait=0.5 if killer else 8.0)
         if pid:
             stopped.append(pid)
+    # Any leftover learn.lock under Documents/Downloads setup trees.
+    for root in search_roots(home):
+        try:
+            locks = root.rglob("learn.lock")
+        except OSError:
+            continue
+        for lock in locks:
+            try:
+                parent = lock.parent
+                resolved = parent.resolve()
+            except OSError:
+                continue
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            pid = stop_learner(parent / "learn_state.json", killer=killer, wait=0.0 if killer else 2.0)
+            if pid:
+                stopped.append(pid)
     return stopped
 
 
@@ -1305,6 +1357,9 @@ def run_learner(state_path: Path) -> int:
         _console("Paper Trader Learn · already running in another window.")
         return 0
     try:
+        from paper_trader.ml_pipeline.history import attach_history
+
+        attach_history(state_path.with_name("quote_history"))
         watcher.run_forever()
     except KeyboardInterrupt:
         return 0
@@ -1599,10 +1654,15 @@ class Watcher:
         rows = dict(raw.get("rows") or {})
         if row:
             rows[symbol] = row
+            # Soft success clears only when we actually scored a row.
             raw["last_error"] = ""
         else:
             raw["errors"] = int(raw.get("errors") or 0) + 1
-            raw["last_error"] = ""
+            # Keep last_error when a soft-fail produced no row (do not wipe diagnostics).
+            if message:
+                raw["last_error"] = message
+            elif not raw.get("last_error"):
+                raw["last_error"] = f"No score for {symbol}"
         raw["rows"] = rows
         raw["cursor"] = cursor + 1
         raw["total"] = total
@@ -1830,7 +1890,4 @@ def _empty_book() -> dict:
 
 
 def _store(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_write_text(path, json.dumps(payload, indent=2) + "\n")

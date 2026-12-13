@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from paper_trader.model import Bar, validate_bars
@@ -27,9 +29,19 @@ _FRAMES = {
     "4h": ("60m", "6mo"),
     "1D": ("1d", "2y"),
     "1W": ("1wk", "5y"),
-    "1M": ("1mo", "max"),
-    "1Q": ("1mo", "max"),
+    # "max" makes Yahoo answer with 3-month bars, which would make the monthly frame a quarterly one.
+    "1M": ("1mo", "20y"),
+    "1Q": ("1mo", "20y"),
 }
+
+
+_HISTORY_SINK: Callable[[str, list[Bar]], None] | None = None
+
+
+def set_history_sink(sink: Callable[[str, list[Bar]], None] | None) -> None:
+    """Receive every validated daily load. The ML store uses it to keep real bars for training."""
+    global _HISTORY_SINK
+    _HISTORY_SINK = sink
 
 
 def frame_ids() -> tuple[str, ...]:
@@ -57,7 +69,29 @@ def load_bars(symbol: str, refresh: bool = False) -> list[Bar]:
     if len(bars) < 40:
         raise ValueError(f"The quote for {symbol} does not have enough daily bars yet")
     validate_bars(bars)
+    sink = _HISTORY_SINK
+    if sink is not None:
+        try:
+            sink(symbol, bars)
+        except Exception:  # noqa: BLE001 - storing history must never break a quote
+            log.warning("history sink failed", exc_info=True)
     return bars
+
+
+def cached_as_of(symbol: str) -> int:
+    """Epoch seconds of the newest print in the daily-quote cache, or 0. Never touches the network."""
+    key = (yahoo_symbol(symbol), "1d", "2y")
+    with _LOCK:
+        cached = _CACHE.get(key)
+    if not cached:
+        return 0
+    try:
+        result = (cached[1].get("chart") or {}).get("result") or []
+        meta = result[0].get("meta") or {}
+        stamps = result[0].get("timestamp") or []
+        return int(_latest_price(meta, stamps)[0])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return 0
 
 
 def ping() -> str:
@@ -73,7 +107,11 @@ def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
     interval, span = _FRAMES[frame]
     yahoo = yahoo_symbol(symbol)
     raw = _request(yahoo, interval, span, refresh=refresh)
-    bars, meta = parse_chart(raw, intraday=interval not in {"1d", "1wk", "1mo"})
+    bars, meta = parse_chart(
+        raw, intraday=interval not in {"1d", "1wk", "1mo"}, symbol=symbol, period=interval in {"1wk", "1mo"}
+    )
+    if interval in {"1wk", "1mo"}:
+        bars = merge_duplicate_period(bars, interval)
     if frame == "4h":
         bars = aggregate_hours(bars, 4)
     elif frame == "1Q":
@@ -87,11 +125,44 @@ def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
         "as_of": meta["as_of"],
         "price": meta["price"],
         "exchange": meta["exchange"],
+        "live_price": meta.get("live_price"),
         "note": "Market quote. Paper orders stay on this device.",
     }
 
 
-def parse_chart(payload: dict, intraday: bool) -> tuple[list[Bar], dict]:
+def _period_key(date_label: str, interval: str) -> str:
+    if interval == "1mo":
+        return date_label[:7]
+    try:
+        year, week, _ = datetime.strptime(date_label[:10], "%Y-%m-%d").isocalendar()
+    except ValueError:
+        return date_label
+    return f"{year}-W{week:02d}"
+
+
+def merge_duplicate_period(bars: list[Bar], interval: str) -> list[Bar]:
+    """Yahoo ends weekly and monthly history with the current period AND a second row for today.
+
+    Left alone, the forming week or month shows up twice, so the newest bar looks like a new period
+    and every swing, pivot and settled-bar rule reads the wrong bar. Fold today's row into the period.
+    """
+    if len(bars) < 2:
+        return bars
+    period, today = bars[-2], bars[-1]
+    if _period_key(period.date, interval) != _period_key(today.date, interval):
+        return bars
+    merged = Bar(
+        period.date,
+        period.open,
+        max(period.high, today.high),
+        min(period.low, today.low),
+        today.close,
+        period.volume,
+    )
+    return [*bars[:-2], merged]
+
+
+def parse_chart(payload: dict, intraday: bool, symbol: str = "", period: bool = False) -> tuple[list[Bar], dict]:
     chart = payload.get("chart") or {}
     rows = chart.get("result") or []
     if not rows:
@@ -117,6 +188,10 @@ def parse_chart(payload: dict, intraday: bool) -> tuple[list[Bar], dict]:
         if None in (opens[index], highs[index], lows[index], closes[index]):
             continue
         moment = datetime.fromtimestamp(int(stamp), zone)
+        if period and moment.hour >= 20:
+            # Weekly and monthly rows are stamped at local midnight; the fixed winter offset reads a
+            # summer-time stamp as 23:00 the evening before, which would file July under June.
+            moment += timedelta(hours=12)
         label = moment.strftime("%Y-%m-%d %H:%M") if intraday else moment.strftime("%Y-%m-%d")
         if label <= previous:
             continue
@@ -134,21 +209,28 @@ def parse_chart(payload: dict, intraday: bool) -> tuple[list[Bar], dict]:
         bars.append(Bar(label, open_, high, low, close, volume))
         previous = label
     as_of, live = _latest_price(meta, stamps)
+    # Only overlay a live print onto today's *forming* bar. Never mutate a closed
+    # historical bar (that was a lookahead / history-corruption leak).
     if bars and live > 0 and not intraday:
+        from paper_trader.clock import bar_is_forming
+
         last = bars[-1]
-        bars[-1] = Bar(
-            last.date,
-            last.open,
-            max(last.high, live, last.open),
-            min(last.low, live, last.open),
-            live,
-            last.volume,
-        )
+        probe = symbol or str(meta.get("symbol") or "SPY")
+        if bar_is_forming(probe, last.date):
+            bars[-1] = Bar(
+                last.date,
+                last.open,
+                max(last.high, live, last.open),
+                min(last.low, live, last.open),
+                live,
+                last.volume,
+            )
     shown = live if live > 0 else (bars[-1].close if bars else 0.0)
     return bars, {
         "as_of": as_of,
         "price": shown,
         "exchange": str(meta.get("exchangeName") or ""),
+        "live_price": live if live > 0 else None,
     }
 
 
@@ -225,6 +307,34 @@ def _bar_dict(bar: Bar) -> dict[str, float | str]:
     }
 
 
+ATTEMPTS = 3
+_BACKOFF_S = 0.5
+_RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+log = logging.getLogger("paper_trader.quotes")
+
+
+def _fetch_json(url: str, yahoo: str) -> object:
+    """GET with bounded retries on transient failures. A missing symbol (404) fails at once."""
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    last: Exception | None = None
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            time.sleep(_BACKOFF_S * (2 ** (attempt - 1)))
+        try:
+            with urllib.request.urlopen(request, timeout=8) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code not in _RETRY_STATUS:
+                raise ValueError(f"No market quote for {yahoo}") from exc
+            last = exc
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            last = exc
+        log.warning("quote request retry", extra={"symbol": yahoo, "attempt": attempt + 1})
+    if isinstance(last, urllib.error.HTTPError):
+        raise ValueError(f"No market quote for {yahoo}") from last
+    raise ValueError("The quote feed did not answer. Check this computer's connection.") from last
+
+
 def _request(yahoo: str, interval: str, span: str, refresh: bool) -> dict:
     key = (yahoo, interval, span)
     now = time.monotonic()
@@ -233,14 +343,7 @@ def _request(yahoo: str, interval: str, span: str, refresh: bool) -> dict:
         if cached and not refresh and now - cached[0] < _TTL:
             return cached[1]
     url = _URL.format(symbol=urllib.request.quote(yahoo), interval=interval, span=span)
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=12) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise ValueError(f"No market quote for {yahoo}") from exc
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise ValueError("The quote feed did not answer. Check this computer's connection.") from exc
+    payload = _fetch_json(url, yahoo)
     if not isinstance(payload, dict):
         raise ValueError("The quote feed returned an unexpected response")
     with _LOCK:

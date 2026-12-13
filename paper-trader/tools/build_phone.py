@@ -28,8 +28,13 @@ def build() -> Path:
     catalog = "\n".join(lines) + "\n"
     live = (web / "live.js").read_text(encoding="utf-8")
     engine = (web / "engine.js").read_text(encoding="utf-8")
+    accounting = (web / "accounting.js").read_text(encoding="utf-8")
+    alerts = (web / "alerts.js").read_text(encoding="utf-8")
     study = (web / "study.js").read_text(encoding="utf-8")
     frames = (web / "frames.js").read_text(encoding="utf-8")
+    fibs = (web / "fibs.js").read_text(encoding="utf-8")
+    f401k = (web / "f401k.js").read_text(encoding="utf-8")
+    options_desk = (web / "options_desk.js").read_text(encoding="utf-8")
     booster = (web / "booster.js").read_text(encoding="utf-8")
     app = (web / "app.js").read_text(encoding="utf-8")
 
@@ -41,16 +46,36 @@ def build() -> Path:
         pattern = _re.compile(rf'<script\s+src="(?:/?{_re.escape(name)})(?:\?[^"]*)?"\s*></script>')
         return pattern.sub(lambda _m: block, page, count=1)
 
+    # The phone page keeps its settings on the phone; the desk mirror only exists on a local desk.
+    html = _re.sub(r'<script\s+src="prefs\.js[^"]*"\s*></script>\s*', "", html, count=1)
     html = inline(html, "live.js", live)
+    html = inline(html, "accounting.js", accounting)
+    html = inline(html, "alerts.js", alerts)
     catalog_script = "<script>globalThis.PAPER_CATALOG = " + json.dumps(catalog) + ";</script>\n"
     engine_block = catalog_script + "<script>\n" + engine + "\n</script>"
     engine_pattern = _re.compile(r'<script\s+src="(?:/?engine\.js)(?:\?[^"]*)?"\s*></script>')
     html = engine_pattern.sub(lambda _m: engine_block, html, count=1)
     html = inline(html, "study.js", study)
     html = inline(html, "frames.js", frames)
+    html = inline(html, "fibs.js", fibs)
+    html = inline(html, "f401k.js", f401k)
+    html = inline(html, "options_desk.js", options_desk)
     html = inline(html, "booster.js", booster)
     html = inline(html, "app.js", app)
-    for name in ("live.js", "engine.js", "study.js", "frames.js", "booster.js", "app.js", "app.css"):
+    for name in (
+        "live.js",
+        "accounting.js",
+        "alerts.js",
+        "engine.js",
+        "study.js",
+        "frames.js",
+        "fibs.js",
+        "f401k.js",
+        "options_desk.js",
+        "booster.js",
+        "app.js",
+        "app.css",
+    ):
         if _re.search(rf'(?:src|href)="/?{_re.escape(name)}(?:\?[^"]*)?"', html):
             raise RuntimeError(f"{name} was not inlined")
     folder = ROOT / "iphone"
