@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tests.quiet_logs  # noqa: F401
 import sys
 import tempfile
 import unittest

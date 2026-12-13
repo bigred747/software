@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import bisect
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from paper_trader.ml_pipeline.features import FEATURE_NAMES, FeatureRow
@@ -65,6 +65,24 @@ def bins_for(sample_size: int) -> int:
         if sample_size >= count * MIN_PER_BIN:
             return count
     return 2
+
+
+def effective_size(values: Sequence[float]) -> float:
+    """Independent observations worth of ``values``, from the lag-1 autocorrelation of the series in time order.
+
+    Daily features such as a 50-day average gap barely change from one bar to the next, so 90 rows
+    carry far less evidence than 90 independent draws. The result is clamped to ``[2, len(values)]``.
+    """
+    count = len(values)
+    if count < 4:
+        return float(max(count, 1))
+    mean = sum(values) / count
+    var = sum((v - mean) ** 2 for v in values)
+    if var <= 0:
+        return float(count)
+    cov = sum((values[i] - mean) * (values[i + 1] - mean) for i in range(count - 1))
+    rho = max(0.0, min(0.99, cov / var))
+    return max(2.0, min(float(count), count * (1.0 - rho) / (1.0 + rho)))
 
 
 def psi_from_shares(expected: Sequence[float], actual: Sequence[float]) -> float:
@@ -124,6 +142,7 @@ class FeatureReference:
     shares: dict[str, list[float]]
     sample: dict[str, list[float]]
     rows: int
+    effective: dict[str, float] = field(default_factory=dict)
 
     @classmethod
     def build(cls, rows: Sequence[FeatureRow], names: Sequence[str] = FEATURE_NAMES) -> "FeatureReference":
@@ -132,13 +151,15 @@ class FeatureReference:
         edges: dict[str, list[float]] = {}
         shares: dict[str, list[float]] = {}
         sample: dict[str, list[float]] = {}
+        effective: dict[str, float] = {}
         for column, name in enumerate(names):
             values = [row.values[column] for row in rows]
+            effective[name] = effective_size(values)
             cuts = quantile_edges(values)
             edges[name] = cuts
             shares[name] = bin_shares(values, cuts)
             sample[name] = quantile_edges(values, SAMPLE_POINTS + 1)
-        return cls(tuple(names), edges, shares, sample, len(rows))
+        return cls(tuple(names), edges, shares, sample, len(rows), effective)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -147,6 +168,7 @@ class FeatureReference:
             "shares": self.shares,
             "sample": self.sample,
             "rows": self.rows,
+            "effective": self.effective,
         }
 
     @classmethod
@@ -158,12 +180,16 @@ class FeatureReference:
         for name in names:
             if len(shares[name]) != len(edges[name]) + 1:
                 raise ValueError(f"drift reference for {name} is malformed")
-        return cls(names, edges, shares, sample, int(raw.get("rows") or 0))
+        rows = int(raw.get("rows") or 0)
+        effective = {name: float((raw.get("effective") or {}).get(name, rows)) for name in names}
+        return cls(names, edges, shares, sample, rows, effective)
 
 
 def drift_report(reference: FeatureReference, recent: Sequence[FeatureRow]) -> dict[str, Any]:
     """Per-feature PSI and KS against the reference, and one overall verdict.
 
+    PSI is reported net of the noise expected from the effective (serial-dependence adjusted) sample
+    sizes of both sides, so persistent features cannot raise an alarm on a short window.
     Fewer than ``MIN_RECENT`` recent rows is reported as ``insufficient`` rather than a pass. Because
     fifteen features are tested at once, one noisy feature only raises AMBER; RED needs two.
     """
@@ -180,11 +206,22 @@ def drift_report(reference: FeatureReference, recent: Sequence[FeatureRow]) -> d
         expected = reference.shares[name]
         if len(expected) == BINS and len(edges) == BINS - 1:
             expected, edges = coarsen(expected, edges, bins)
-        value_psi = psi_from_shares(expected, bin_shares(values, edges))
+        raw_psi = psi_from_shares(expected, bin_shares(values, edges))
+        n_new = effective_size(values)
+        n_ref = max(2.0, reference.effective.get(name, float(reference.rows)))
+        noise = (len(expected) - 1) * (1.0 / n_ref + 1.0 / n_new)
+        value_psi = max(0.0, raw_psi - noise)
         stat = ks_statistic(reference.sample[name], values)
-        p = ks_pvalue(stat, reference.rows, count)
+        p = ks_pvalue(stat, int(round(n_ref)), int(round(n_new)))
         level = "RED" if value_psi >= PSI_RED else "AMBER" if value_psi >= PSI_AMBER or p < KS_P_ALERT else "GREEN"
-        features[name] = {"psi": round(value_psi, 6), "ks": round(stat, 6), "ks_p": round(p, 6), "status": level}
+        features[name] = {
+            "psi": round(value_psi, 6),
+            "psi_raw": round(raw_psi, 6),
+            "effective_rows": round(n_new, 1),
+            "ks": round(stat, 6),
+            "ks_p": round(p, 6),
+            "status": level,
+        }
         reds += level == "RED"
         ambers += level == "AMBER"
         if value_psi > worst_psi:

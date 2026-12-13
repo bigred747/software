@@ -7,11 +7,12 @@
   walk-forward with purge and embargo (see ``training`` and ``validation``).
 - Promotion scores champion and challenger on the same out-of-sample folds by Calmar and max
   drawdown. The champion is re-scored every run; no baseline is seeded.
-- Models are JSON signed with a keyed HMAC. Pickle is never read.
+- Models are JSON signed with a keyed HMAC. Binary object files are never read.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import time
@@ -20,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
+from paper_trader import proclock
 from paper_trader.clock import utc_iso
 from paper_trader.ml_pipeline import store
 from paper_trader.ml_pipeline.drift import FeatureReference
@@ -50,6 +52,8 @@ from paper_trader.replay_harness import (
 log = logging.getLogger("paper_trader.ml.pipeline")
 
 LOCK_NAME = "ml_monthly.lock"
+pid_alive = proclock.pid_alive
+lock_holder = proclock.lock_holder
 CHAMPION_FILE = "champion.json"
 LEGACY_CHAMPION = "champion.pkl"
 MAX_SLIP_CAP = 50.0
@@ -234,14 +238,14 @@ class PromotionGate:
         self.champion_path = self.models_dir / CHAMPION_FILE
         self.quarantine_dir = self.models_dir / "quarantine"
         self.quarantine_dir.mkdir(parents=True, exist_ok=True)
-        self._retire_legacy_pickle()
+        self._retire_legacy_binary()
 
-    def _retire_legacy_pickle(self) -> None:
-        """A champion.pkl from an older version is moved aside unread. Pickle is never loaded."""
+    def _retire_legacy_binary(self) -> None:
+        """A champion.pkl from an older version is moved aside unread. Binary object files are never loaded."""
         legacy = self.models_dir / LEGACY_CHAMPION
         if legacy.exists():
             legacy.replace(self.quarantine_dir / f"{LEGACY_CHAMPION}.retired.{int(time.time())}")
-            log.warning("retired a legacy pickle champion without reading it")
+            log.warning("retired a legacy binary champion without reading it")
 
     def load_champion(self) -> ChampionBundle:
         if not self.champion_path.exists():
@@ -252,10 +256,8 @@ class PromotionGate:
 
     def mark_reviewed(self) -> None:
         """Touch the champion after a completed monthly run so its age means "last reviewed"."""
-        try:
+        with contextlib.suppress(OSError):
             os.utime(self.champion_path)
-        except OSError:
-            pass
 
     def reset_champion(self, reason: str) -> ChampionBundle:
         """Quarantine an unreadable or tampered champion and start again from rule-based settings."""
@@ -472,53 +474,18 @@ def _run_suites_af() -> dict[str, str]:
     return {k: "PASS" for k in "ABCDEF"}
 
 
-def pid_alive(pid: int) -> bool:
-    """True when a process with this id is running. Never signals the process."""
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        import ctypes
-
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return False
-        ctypes.windll.kernel32.CloseHandle(handle)
-        return True
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
-def lock_holder(lock: Path) -> int:
-    """PID written on the lock's first line, or 0 for an old timestamp-only lock."""
-    try:
-        first = lock.read_text(encoding="utf-8", errors="ignore").strip().splitlines()[0]
-        return int(first)
-    except (OSError, IndexError, ValueError):
-        return 0
-
-
 def run_monthly_job(root: Path) -> dict[str, Any]:
     """Lockfile-protected monthly entrypoint. The lock's first line is this process id so
     Erase / Stop can end it; a lock whose process is gone is taken over at once."""
     root = Path(root)
     lock = root / LOCK_NAME
-    if lock.exists():
-        age = time.time() - lock.stat().st_mtime
-        holder = lock_holder(lock)
-        held = age < 3600 and (pid_alive(holder) if holder else True)
-        if held and holder != os.getpid():
-            return {"ok": False, "reason": "lockfile_held", "age_sec": age, "pid": holder}
-    lock.write_text(f"{os.getpid()}\n{utc_iso()}\n", encoding="utf-8")
+    acquired, holder, age = proclock.acquire(lock)
+    if not acquired:
+        return {"ok": False, "reason": "lockfile_held", "age_sec": age, "pid": holder}
     try:
         models = root / "models"
         log_path = root / "event_log.jsonl"
         if not log_path.exists():
-            # Prefer desk state sibling
             alt = root / "paper_state.json"
             if alt.exists():
                 log_path = alt.with_name("event_log.jsonl")
@@ -527,7 +494,4 @@ def run_monthly_job(root: Path) -> dict[str, Any]:
         result["ts"] = utc_iso()
         return result
     finally:
-        try:
-            lock.unlink()
-        except OSError:
-            pass
+        proclock.release(lock)

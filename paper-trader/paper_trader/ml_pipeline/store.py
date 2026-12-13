@@ -1,4 +1,4 @@
-"""Model files as JSON with a keyed HMAC. Nothing is ever unpickled.
+"""Model files as JSON with a keyed HMAC. Binary object formats are never loaded.
 
 The key lives beside the models (or in ``PAPER_TRADER_MODEL_KEY``). A file is parsed only as JSON,
 its signature is checked in constant time, and only then is the content used. A file with no
@@ -7,14 +7,18 @@ signature, a wrong one, or no key to check it against is refused.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import tempfile
 from pathlib import Path
 from typing import Any, Mapping
+
+log = logging.getLogger("paper_trader.ml.store")
 
 KEY_ENV = "PAPER_TRADER_MODEL_KEY"
 KEY_FILE = "model.key"
@@ -39,8 +43,10 @@ def load_key(models_dir: Path, *, create: bool = True) -> bytes:
     path = Path(models_dir) / KEY_FILE
     try:
         return bytes.fromhex(path.read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
-        pass
+    except FileNotFoundError:
+        log.info("no model key yet", extra={"path": str(path)})
+    except (OSError, ValueError) as exc:
+        log.warning("model key unreadable; a new key will invalidate signed models", extra={"error": str(exc)})
     if not create:
         raise ModelIntegrityError("no model key")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -49,16 +55,12 @@ def load_key(models_dir: Path, *, create: bool = True) -> bytes:
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             stream.write(key.hex())
-        try:
+        with contextlib.suppress(OSError):
             os.chmod(name, 0o600)
-        except OSError:
-            pass
         os.replace(name, path)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(name)
-        except OSError:
-            pass
         raise
     return key
 
@@ -94,10 +96,8 @@ def write_document(path: Path, payload: Mapping[str, Any], signature: str) -> Pa
             stream.write(text)
         os.replace(name, path)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(name)
-        except OSError:
-            pass
         raise
     return path
 

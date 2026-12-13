@@ -5,6 +5,7 @@ The bar series below are test fixtures only. Production training reads stored re
 
 from __future__ import annotations
 
+import tests.quiet_logs  # noqa: F401
 import json
 import math
 import os

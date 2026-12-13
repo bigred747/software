@@ -65,7 +65,7 @@ Banner pills (fail-closed master):
 - **Data:** only real daily bars the desk has stored in `quote_history/` (written each time the quote feed loads) and fills in the hash-verified `event_log.jsonl`. Nothing is generated. Below 600 labelled rows the champion stays on rule-based settings and the run reports `insufficient_data`.
 - **Validation:** point-in-time features, scalers and encoders fitted on each training fold only, purged and embargoed walk-forward folds, probabilities calibrated with Platt or isotonic.
 - **Promotion:** champion and challenger are scored on the same out-of-sample folds by Calmar and max drawdown. The champion is re-scored every run; no baseline is seeded. A bad signature, a failed harness, too few trades, a worse drawdown or a lower Calmar never promotes.
-- **Storage:** `models/champion.json` is JSON signed with an HMAC (`models/model.key`, or `PAPER_TRADER_MODEL_KEY`). Nothing is ever unpickled; an old `champion.pkl` is moved to `models/quarantine` unread. A tampered champion is refused and the desk uses default limits.
+- **Storage:** `models/champion.json` is JSON signed with an HMAC (`models/model.key`, or `PAPER_TRADER_MODEL_KEY`). No binary object file is ever loaded; an old `champion.pkl` is moved to `models/quarantine` unread. A tampered champion is refused and the desk uses default limits.
 - **Live use:** the verified champion sets the regime cut-offs and the RiskGate volatility and slippage limits (bounded; it can never loosen drawdown, day-loss or concentration limits). Feature drift (PSI and KS against the training reference) feeds the Model & Process Drift signal.
 
 ## 8. Env secrets

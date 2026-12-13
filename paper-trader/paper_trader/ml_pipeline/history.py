@@ -7,6 +7,7 @@ so nothing in this file is ever generated.
 from __future__ import annotations
 
 import json
+import contextlib
 import logging
 import math
 import os
@@ -97,10 +98,8 @@ class QuoteHistory:
                         json.dump(payload, stream, separators=(",", ":"))
                     os.replace(name, self.path(symbol))
                 except BaseException:
-                    try:
+                    with contextlib.suppress(OSError):
                         os.unlink(name)
-                    except OSError:
-                        pass
                     raise
                 return len(ordered)
         except OSError as exc:

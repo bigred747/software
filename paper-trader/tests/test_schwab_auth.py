@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tests.quiet_logs  # noqa: F401
 import json
 import sys
 import tempfile
@@ -19,6 +20,7 @@ class SchwabAuthTests(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.token_path = Path(self.folder.name) / "schwab_tokens.json"
         self.env = {
+            "PAPER_TRADER_TEST_HARNESS": "1",
             "SCHWAB_APP_KEY": "demo-key",
             "SCHWAB_APP_SECRET": "demo-secret",
             "SCHWAB_CALLBACK_URL": "https://127.0.0.1",
@@ -164,7 +166,8 @@ class SchwabApiRouteTests(unittest.TestCase):
         self._env_patch = patch.dict(
             "os.environ",
             {
-                "SCHWAB_APP_KEY": "demo-key",
+                "PAPER_TRADER_TEST_HARNESS": "1",
+            "SCHWAB_APP_KEY": "demo-key",
                 "SCHWAB_APP_SECRET": "demo-secret",
                 "SCHWAB_CALLBACK_URL": "https://127.0.0.1",
             },

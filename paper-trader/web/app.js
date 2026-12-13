@@ -166,11 +166,15 @@ function rememberDeskBars(symbol, frame, bars) {
   return bars;
 }
 
+let alertPlayer = null;
+let alertWatcher = null;
+
 async function getJSON(url, options) {
   const read = async () => {
     const response = await fetch(url, options);
     const payload = await response.json();
     if (!response.ok) {
+      if (alertWatcher) alertWatcher.onError(payload.error);
       throw new Error(payload.error || "Request failed");
     }
     return payload;
@@ -179,7 +183,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.23";
+const VERSION = "2.0.0";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 
@@ -270,14 +274,45 @@ function paintGreenBanner(report) {
   if (authSelect && authSelect.value !== authority) authSelect.value = authority;
 }
 
+function showAlertBanner(alert) {
+  const banner = $("alert-banner");
+  if (!banner || !alert) return;
+  banner.textContent = alert.text;
+  banner.className = "alert-banner " + alert.severity;
+  banner.hidden = false;
+  clearTimeout(showAlertBanner.timer);
+  const hold = alert.severity === "critical" ? 60000 : 12000;
+  showAlertBanner.timer = setTimeout(() => {
+    banner.hidden = true;
+  }, hold);
+}
+
+if (window.PaperAlerts) {
+  alertPlayer = window.PaperAlerts.createPlayer({ onAlert: showAlertBanner });
+  alertWatcher = window.PaperAlerts.createWatcher(alertPlayer);
+}
+
+function syncAlertSound() {
+  if (!alertPlayer) return;
+  alertPlayer.setEnabled(!!state.voice);
+  if (state.voice) alertPlayer.unlock();
+}
+
+// Browsers start audio only after a gesture, so the first click anywhere unlocks the chimes.
+document.addEventListener("pointerdown", () => syncAlertSound(), { once: true });
+
 async function refreshGreenSignals() {
   if (state.offline) return null;
   try {
     await ensureDeskSession(false);
     const report = await getJSON("/api/system/green-signals");
     paintGreenBanner(report);
+    if (alertWatcher) alertWatcher.onHealth(report);
     return report;
   } catch (error) {
+    if (alertPlayer) {
+      alertPlayer.notify({ key: "telemetry:down", kind: "health", severity: "warning", text: "Desk telemetry is down." });
+    }
     paintGreenBanner({
       signals: [],
       master: "RED",
@@ -13186,8 +13221,9 @@ if (voiceButton) {
     state.voice = !state.voice;
     voiceButton.setAttribute("aria-pressed", state.voice ? "true" : "false");
     if (!state.voice && window.speechSynthesis) window.speechSynthesis.cancel();
+    syncAlertSound();
     $("status").textContent = state.voice
-      ? "Voice is on. Buy warning and Sell warning speak on closed bars."
+      ? "Voice is on. Buy and Sell warnings, risk vetoes, drift alerts and lock changes speak and chime."
       : "Voice is off.";
     if (state.voice) warnDesk();
   });

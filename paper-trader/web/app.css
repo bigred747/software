@@ -2569,3 +2569,16 @@ tbody tr:hover { background: rgba(110, 168, 255, 0.05); }
 }
 .desk-extras > summary:hover,
 .edge-fold > summary:hover { color: var(--text); }
+
+.alert-banner {
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #a16207;
+  font-weight: 600;
+  flex: 1 1 100%;
+}
+.alert-banner[hidden] { display: none; }
+.alert-banner.critical { color: #fecaca; border-color: #991b1b; background: #450a0a; }
+.alert-banner.warning { color: #fde68a; border-color: #a16207; background: #422006; }
+.alert-banner.info { color: #bbf7d0; border-color: #166534; background: #052e16; }

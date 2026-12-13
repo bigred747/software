@@ -8,6 +8,7 @@ from pathlib import Path
 
 from paper_trader import __version__
 from paper_trader.guard import assert_safe_install, path_looks_foreign
+from paper_trader.proclock import stop_holder as stop_monthly_lock
 
 LAUNCHER = "Start-Paper-Trader.bat"
 PACKAGE = Path("paper_trader") / "__init__.py"
@@ -1134,7 +1135,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.23"
+KEEP_VERSION = "2.0.0"
 
 
 def read_install_version(folder: Path) -> str:
@@ -1455,18 +1456,9 @@ def erase_other_installs(
             pass
         try:
             for lock in folder.rglob("ml_monthly.lock"):
-                try:
-                    raw = lock.read_text(encoding="utf-8", errors="ignore").strip().splitlines()[0]
-                    pid = int(raw)
-                except (OSError, IndexError, ValueError):
-                    continue
-                if pid > 0:
-                    end_pid(pid)
+                pid = stop_monthly_lock(lock, end_pid)
+                if pid:
                     closed.append(pid)
-                    try:
-                        lock.unlink(missing_ok=True)
-                    except OSError:
-                        pass
         except OSError:
             pass
 

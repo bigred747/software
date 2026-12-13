@@ -51,9 +51,7 @@ def adx(bars: list[Bar], period: int = 14) -> list[float | None]:
             atr_s += tr[index]
             plus_s += plus_dm[index]
             minus_s += minus_dm[index]
-            if index == period:
-                pass
-            else:
+            if index < period:
                 continue
         else:
             atr_s = atr_s - (atr_s / period) + tr[index]

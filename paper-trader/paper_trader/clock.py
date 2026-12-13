@@ -8,7 +8,7 @@ breaker resets use the equity session calendar (NY) for stocks and UTC for crypt
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
 
 from paper_trader.zones import zone
@@ -33,7 +33,7 @@ def is_crypto_symbol(symbol: str) -> bool:
     return str(symbol or "").upper().endswith("-USD")
 
 
-def session_zone(symbol: str):
+def session_zone(symbol: str) -> tzinfo:
     return UTC if is_crypto_symbol(symbol) else _NY
 
 

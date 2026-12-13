@@ -29,6 +29,7 @@ def build() -> Path:
     live = (web / "live.js").read_text(encoding="utf-8")
     engine = (web / "engine.js").read_text(encoding="utf-8")
     accounting = (web / "accounting.js").read_text(encoding="utf-8")
+    alerts = (web / "alerts.js").read_text(encoding="utf-8")
     study = (web / "study.js").read_text(encoding="utf-8")
     frames = (web / "frames.js").read_text(encoding="utf-8")
     fibs = (web / "fibs.js").read_text(encoding="utf-8")
@@ -47,6 +48,7 @@ def build() -> Path:
 
     html = inline(html, "live.js", live)
     html = inline(html, "accounting.js", accounting)
+    html = inline(html, "alerts.js", alerts)
     catalog_script = "<script>globalThis.PAPER_CATALOG = " + json.dumps(catalog) + ";</script>\n"
     engine_block = catalog_script + "<script>\n" + engine + "\n</script>"
     engine_pattern = _re.compile(r'<script\s+src="(?:/?engine\.js)(?:\?[^"]*)?"\s*></script>')
@@ -61,6 +63,7 @@ def build() -> Path:
     for name in (
         "live.js",
         "accounting.js",
+        "alerts.js",
         "engine.js",
         "study.js",
         "frames.js",

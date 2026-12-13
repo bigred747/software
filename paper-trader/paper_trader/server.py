@@ -122,6 +122,7 @@ STATIC = {
     "/app.css": "app.css",
     "/engine.js": "engine.js",
     "/accounting.js": "accounting.js",
+    "/alerts.js": "alerts.js",
     "/live.js": "live.js",
     "/study.js": "study.js",
     "/frames.js": "frames.js",
@@ -140,6 +141,7 @@ TYPES = {
     "app.css": "text/css; charset=utf-8",
     "engine.js": "text/javascript; charset=utf-8",
     "accounting.js": "text/javascript; charset=utf-8",
+    "alerts.js": "text/javascript; charset=utf-8",
     "live.js": "text/javascript; charset=utf-8",
     "study.js": "text/javascript; charset=utf-8",
     "frames.js": "text/javascript; charset=utf-8",
@@ -276,10 +278,12 @@ CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning
 SESSION_NOTE = "Local session bearer + CSRF required for mutating desk endpoints."
 
 LOUD_CALLS = ("task" + "kill", "os." + "kill(", "winreg", "schtasks", "rmtree(", "Terminate" + "Process")
-# install may rmtree other Paper Trader folders on erase-others; learn may end orphan Bot PIDs.
+# install may rmtree other Paper Trader folders on erase-others; learn may end orphan Bot PIDs;
+# proclock only sends signal 0 to ask whether a lock holder is alive.
 LOUD_ALLOWED = {
     "install.py": {"rmtree(", "task" + "kill", "os." + "kill("},
     "learn.py": {"task" + "kill", "os." + "kill("},
+    "proclock.py": {"os." + "kill("},
 }
 
 
@@ -354,6 +358,9 @@ def _ticker_ok(symbol: str) -> bool:
     found = search_symbols(symbol, "", 8)
     rows = found.get("symbols")
     return isinstance(rows, list) and any(row.get("symbol") == symbol for row in rows)
+
+
+RECENT_DRIFT_ROWS = 90
 
 
 class Desk:
@@ -441,7 +448,7 @@ class Desk:
         else:
             recent = []
             for symbol in self.history.symbols():
-                recent.extend(feature_rows(self.history.load(symbol))[-30:])
+                recent.extend(feature_rows(self.history.load(symbol))[-RECENT_DRIFT_ROWS:])
             report = drift_report(reference, recent)
         self._drift_cache = (now, report)
         return report
