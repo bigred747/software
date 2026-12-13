@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from paper_trader.install import (
     canonical_folder,
+    collect_ticket_fills,
     erase_other_installs,
     find_installs,
     install_newest,
@@ -19,6 +20,7 @@ from paper_trader.install import (
     other_copies,
     read_install_version,
     remove_desktop_opener,
+    rescue_from_temp_zip,
     single_copy_status,
     write_desktop_opener,
 )
@@ -112,7 +114,7 @@ class InstallTests(unittest.TestCase):
             self.assertFalse(is_install(junk))
             status = single_copy_status(home)
             self.assertTrue(status["ok"])
-            self.assertIn("One copy", str(status["detail"]))
+            self.assertIn("1 of 2 kept", str(status["detail"]))
             self.assertEqual(find_installs(home), [dest.resolve()])
 
     def test_installing_never_ends_programs_or_deletes_other_folders(self) -> None:
@@ -135,16 +137,62 @@ class InstallTests(unittest.TestCase):
             home = Path(folder)
             dest = canonical_folder(home)
             make_install(dest, "1.9.18")
+            (dest / "Start-Paper-Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
             (dest / "2 Open Paper Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
+            (dest / "Stop-Paper-Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
             (home / "Desktop").mkdir()
             (home / "OneDrive" / "Desktop").mkdir(parents=True)
             written = write_desktop_opener(dest, home)
-            self.assertEqual(len(written), 2)
-            text = (home / "Desktop" / "Paper Trader.bat").read_text(encoding="utf-8").lower()
-            self.assertIn("2 open paper trader.bat", text)
+            # 2 desktops × (START + STOP + folder START/STOP + README + folder beacon + root beacon)
+            self.assertEqual(len(written), 14)
+            text = (home / "Desktop" / "!!! START Paper Trader.bat").read_text(encoding="utf-8").lower()
+            self.assertIn("start-paper-trader.bat", text)
+            self.assertIn("color 0a", text)
+            self.assertIn("for %%i in (1 2 3)", text)
             self.assertIn(str(dest).lower(), text)
             self.assertNotIn("powershell", text)
             self.assertNotIn("wscript", text)
+            stop = (home / "Desktop" / "!!! STOP Paper Trader.bat").read_text(encoding="utf-8").lower()
+            self.assertIn("stop-paper-trader.bat", stop)
+            self.assertIn("color 0c", stop)
+            self.assertIn(str(dest).lower(), stop)
+            box = home / "Desktop" / "!!! PAPER TRADER"
+            self.assertTrue(box.is_dir())
+            self.assertTrue((box / "!!! START Paper Trader.bat").is_file())
+            self.assertTrue((box / "READ ME - CLICK START.txt").is_file())
+            beacon = home / "Desktop" / "!!! BLINKS - PAPER TRADER.html"
+            self.assertTrue(beacon.is_file())
+            self.assertIn("@keyframes blink", beacon.read_text(encoding="utf-8"))
+
+    def test_stop_desk_clears_pid_and_asks_learner_to_close(self) -> None:
+        from paper_trader.install import stop_desk, write_desk_pid
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            write_desk_pid(root, pid=4242)
+            with patch("paper_trader.learn.stop_learner", return_value=5151) as stop_learn, patch(
+                "paper_trader.learn.end_learner_pid"
+            ) as end_pid, patch("paper_trader.install._pids_listening_on_port", return_value=[]):
+                report = stop_desk(root, port=8765)
+            stop_learn.assert_called_once()
+            end_pid.assert_called_with(4242)
+            self.assertEqual(report["closed"], [5151, 4242])
+            self.assertFalse((root / "desk.pid").is_file())
+
+    def test_rescue_from_temp_zip_copies_out_and_writes_desktop(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            temp_zip = home / "AppData" / "Local" / "Temp" / "Temp1_Paper-Trader.zip" / "paper-trader"
+            make_install(temp_zip, "1.10.55")
+            (temp_zip / "web").mkdir(parents=True, exist_ok=True)
+            (temp_zip / "web" / "app.js").write_text('const VERSION = "1.10.55";\n', encoding="utf-8")
+            landed = rescue_from_temp_zip(temp_zip, home)
+            self.assertTrue((landed / "Start-Paper-Trader.bat").is_file())
+            self.assertNotIn(".zip.", str(landed).lower().replace("/", "\\"))
+            desktop = home / "Desktop" / "!!! START Paper Trader.bat"
+            self.assertTrue(desktop.is_file())
+            self.assertIn("start-paper-trader.bat", desktop.read_text(encoding="utf-8").lower())
+            self.assertTrue((home / "Desktop" / "!!! PAPER TRADER").is_dir())
 
     def test_a_locked_folder_reports_a_clean_failure(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -168,47 +216,86 @@ class InstallTests(unittest.TestCase):
                 install_newest(foreign, home)
             self.assertIn("artex", str(blocked.exception).lower())
 
-    def test_erase_others_keeps_current_seal_and_deletes_the_rest(self) -> None:
-        from paper_trader.install import KEEP_VERSION
+    def test_erase_others_keeps_two_most_recent_bots_only(self) -> None:
+        from paper_trader.install import KEEP_VERSION, LAB_MARKER, lab_folder
 
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
             keep = canonical_folder(home)
+            lab = lab_folder(home)
             old = home / "Downloads" / "paper-trader"
-            newer = home / "Desktop" / "Paper Trader 1.10.50"
+            mid = home / "Desktop" / "Paper Trader 1.10.50"
             notes = home / "Documents" / "taxes"
             make_install(keep, KEEP_VERSION)
             (keep / "2 Open Paper Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
+            make_install(lab, KEEP_VERSION)
+            (lab / LAB_MARKER).write_text("Fibs Lab\n", encoding="utf-8")
+            (lab / "2 Open Paper Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
             make_install(old, "1.10.39")
-            make_install(newer, "1.10.50")
+            make_install(mid, "1.10.50")
             notes.mkdir(parents=True)
             (notes / "keep.txt").write_text("leave\n", encoding="utf-8")
             (home / "Desktop").mkdir(exist_ok=True)
-            (home / "Downloads" / "Paper-Trader-1.10.50-slim.zip").write_bytes(b"zip")
-            (home / "Downloads" / f"Paper-Trader-{KEEP_VERSION}-slim.zip").write_bytes(b"keep")
-            (home / "Documents" / "PaperTrader-setup").mkdir()
-            make_install(home / "Documents" / "PaperTrader-setup" / "paper-trader", "1.10.48")
+            old_zip = home / "Downloads" / "Paper-Trader-1.10.50-slim.zip"
+            seal_zip = home / "Downloads" / f"Paper-Trader-{KEEP_VERSION}-slim.zip"
+            lab_zip = home / "Downloads" / "Paper-Trader-Fibs-Lab.zip"
+            old_zip.write_bytes(b"zip")
+            seal_zip.write_bytes(b"keep")
+            lab_zip.write_bytes(b"labzip")
+            setup = home / "Documents" / "PaperTrader-setup"
+            setup.mkdir()
+            make_install(setup / "paper-trader", "1.10.48")
             closed: list[int] = []
 
             def fake_killer(pid: int) -> None:
                 closed.append(pid)
 
-            with patch("paper_trader.learn.stop_learner", side_effect=lambda state, killer=None: 4242):
+            with patch("paper_trader.learn.stop_learner", side_effect=lambda state, killer=None, wait=0.0: 4242):
                 with patch("paper_trader.install._resume_learner"):
                     report = erase_other_installs(home, keep=keep, killer=fake_killer)
             self.assertEqual(Path(str(report["keep"])), keep.resolve())
+            self.assertEqual(Path(str(report["keep_lab"])), lab.resolve())
             self.assertEqual(report["keep_version"], KEEP_VERSION)
+            self.assertEqual(report["zips_removed"], [])
             self.assertFalse(old.exists())
-            self.assertFalse(newer.exists())
-            self.assertFalse((home / "Documents" / "PaperTrader-setup").exists())
+            self.assertFalse(mid.exists())
+            self.assertFalse(setup.exists(), "PaperTrader-setup-* staging trees must be erased")
             self.assertTrue(is_install(keep))
+            self.assertTrue(is_install(lab))
             self.assertEqual((notes / "keep.txt").read_text(encoding="utf-8"), "leave\n")
-            self.assertFalse((home / "Downloads" / "Paper-Trader-1.10.50-slim.zip").exists())
-            self.assertTrue((home / "Downloads" / f"Paper-Trader-{KEEP_VERSION}-slim.zip").is_file())
-            self.assertEqual(find_installs(home), [keep.resolve()])
-            opener = home / "Desktop" / "Paper Trader.bat"
+            # Zips and other files stay — erase only removes older bots + setup staging.
+            self.assertTrue(old_zip.is_file())
+            self.assertTrue(seal_zip.is_file())
+            self.assertTrue(lab_zip.is_file())
+            self.assertEqual(set(find_installs(home)), {keep.resolve(), lab.resolve()})
+            opener = home / "Desktop" / "!!! START Paper Trader.bat"
             self.assertTrue(opener.is_file())
             self.assertIn(str(keep), opener.read_text(encoding="utf-8"))
+            self.assertTrue((home / "Desktop" / "!!! PAPER TRADER").is_dir())
+            status = single_copy_status(home)
+            self.assertTrue(status["ok"])
+            self.assertIn("2 of 2", str(status["detail"]))
+
+    def test_erase_others_keeps_two_newest_when_lab_missing(self) -> None:
+        from paper_trader.install import KEEP_VERSION
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            newest = canonical_folder(home)
+            second = home / "Desktop" / "Paper Trader recent"
+            older = home / "Downloads" / "paper-trader-old"
+            make_install(newest, KEEP_VERSION)
+            make_install(second, "1.12.0")
+            make_install(older, "1.10.40")
+            (home / "Desktop").mkdir(exist_ok=True)
+            with patch("paper_trader.learn.stop_learner", side_effect=lambda state, killer=None, wait=0.0: None):
+                with patch("paper_trader.install._resume_learner"):
+                    report = erase_other_installs(home, keep=newest)
+            self.assertTrue(is_install(newest))
+            self.assertTrue(is_install(second))
+            self.assertFalse(older.exists())
+            self.assertEqual(set(Path(p).resolve() for p in report["keeps"]), {newest.resolve(), second.resolve()})
+            self.assertEqual(report["zips_removed"], [])
 
     def test_force_upgrade_replaces_old_documents_desk(self) -> None:
         from paper_trader.install import KEEP_VERSION, force_upgrade
@@ -292,13 +379,79 @@ class InstallTests(unittest.TestCase):
             dest = canonical_folder(home)
             make_install(dest, "1.9.18")
             (dest / "2 Open Paper Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
+            (dest / "Stop-Paper-Trader.bat").write_text("@echo off\r\n", encoding="utf-8")
             (home / "Desktop").mkdir()
             write_desktop_opener(dest, home)
-            self.assertEqual(len(remove_desktop_opener(home)), 1)
-            self.assertFalse((home / "Desktop" / "Paper Trader.bat").exists())
-            (home / "Desktop" / "Paper Trader.bat").write_text("someone else's file\n", encoding="utf-8")
+            removed = remove_desktop_opener(home)
+            self.assertGreaterEqual(len(removed), 2)
+            self.assertFalse((home / "Desktop" / "!!! START Paper Trader.bat").exists())
+            self.assertFalse((home / "Desktop" / "!!! STOP Paper Trader.bat").exists())
+            (home / "Desktop" / "!!! START Paper Trader.bat").write_text("someone else's file\n", encoding="utf-8")
             self.assertEqual(remove_desktop_opener(home), [])
-            self.assertTrue((home / "Desktop" / "Paper Trader.bat").exists())
+            self.assertTrue((home / "Desktop" / "!!! START Paper Trader.bat").exists())
+
+    def test_collect_ticket_fills_scans_every_bot_book(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            main = canonical_folder(home)
+            other = home / "Documents" / "PaperTrader-setup-9" / "paper-trader"
+            make_install(main, "1.12.20")
+            make_install(other, "1.12.15")
+            book = {
+                "version": 1,
+                "sessions": {
+                    "AAPL": {
+                        "symbol": "AAPL",
+                        "shares": 28.1599,
+                        "entryPrice": 354.94,
+                        "entryDate": "2026-11-12",
+                        "last": 353.21,
+                        "lastAction": "buy",
+                        "working": [],
+                        "fills": [
+                            {
+                                "at": 1794532601,
+                                "symbol": "AAPL",
+                                "side": "buy",
+                                "qty": 28.1599,
+                                "price": 354.94,
+                                "pnl": 0.0,
+                                "reason": "ticket · True momentum",
+                            }
+                        ],
+                    }
+                },
+            }
+            (main / "paper_book.json").write_text(json.dumps(book), encoding="utf-8")
+            other_book = json.loads(json.dumps(book))
+            other_book["sessions"]["ES"] = {
+                "symbol": "ES",
+                "shares": 0,
+                "working": [{"id": 3, "side": "buy", "type": "limit", "limit": 100}],
+                "fills": [
+                    {
+                        "at": 1794532336,
+                        "symbol": "ES",
+                        "side": "sell",
+                        "qty": 1.3,
+                        "price": 7630.68,
+                        "pnl": -19.65,
+                        "reason": "ticket · Average 55",
+                    }
+                ],
+            }
+            (other / "paper_book.json").write_text(json.dumps(other_book), encoding="utf-8")
+            out = home / "Desktop" / "rescue-out"
+            report = collect_ticket_fills(home, out_dir=out)
+            self.assertEqual(len(report["books"]), 2)
+            self.assertEqual(len(report["fills"]), 3)
+            self.assertEqual(len(report["working"]), 1)
+            self.assertTrue(Path(str(report["report"])).is_file())
+            text = Path(str(report["report"])).read_text(encoding="utf-8")
+            self.assertIn("AAPL", text)
+            self.assertIn("ES", text)
 
 
 if __name__ == "__main__":

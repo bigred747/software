@@ -30,7 +30,16 @@ REFRESH_SKEW_SEC = 60
 
 def _callback_url() -> str:
     load_dotenv()
-    return _configured_value("SCHWAB_CALLBACK_URL") or "https://127.0.0.1"
+    raw = (_configured_value("SCHWAB_CALLBACK_URL") or "https://127.0.0.1").strip()
+    # Hard lock: only the Schwab portal loopback callback is allowed.
+    try:
+        parsed = urllib.parse.urlparse(raw)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or host not in {"127.0.0.1", "localhost"}:
+            return "https://127.0.0.1"
+    except ValueError:
+        return "https://127.0.0.1"
+    return "https://127.0.0.1"
 
 
 def _app_key() -> str:
@@ -41,6 +50,16 @@ def _app_key() -> str:
 def _app_secret() -> str:
     load_dotenv()
     return _configured_value("SCHWAB_APP_SECRET")
+
+
+def _public_error(message: str) -> str:
+    text = str(message or "Schwab request failed.").replace("\x00", " ")[:220]
+    if any(
+        needle in text.lower()
+        for needle in ("access_token", "refresh_token", "client_secret", "bearer ", "code=")
+    ):
+        return "Schwab request failed. Try Connect again with a fresh redirect URL."
+    return text
 
 
 def _default_store() -> dict[str, Any]:
@@ -71,14 +90,15 @@ def load_store(path: Path | None = None) -> dict[str, Any]:
         if key in raw:
             data[key] = raw[key]
     data["market_data"] = bool(data.get("market_data"))
-    data["live_trading"] = bool(data.get("live_trading"))
+    # Always disarm Live on read — stale files cannot re-enable it.
+    data["live_trading"] = False
     try:
         data["expires_at"] = int(data.get("expires_at") or 0)
     except (TypeError, ValueError):
         data["expires_at"] = 0
     data["access_token"] = str(data.get("access_token") or "")
     data["refresh_token"] = str(data.get("refresh_token") or "")
-    data["last_error"] = str(data.get("last_error") or "")
+    data["last_error"] = _public_error(data.get("last_error") or "")
     return data
 
 
@@ -88,8 +108,18 @@ def save_store(data: dict[str, Any], path: Path | None = None) -> dict[str, Any]
     payload.update(data)
     payload["updated_at"] = int(time.time())
     payload["market_data"] = bool(payload.get("market_data"))
-    payload["live_trading"] = bool(payload.get("live_trading"))
+    # Hard lock — token file can never persist Live Trading on.
+    payload["live_trading"] = False
+    payload["last_error"] = _public_error(payload.get("last_error") or "")
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    try:
+        # Owner-only token file on POSIX; Windows ACLs still keep the desk local-only.
+        import os
+
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
     return payload
 
 
@@ -121,6 +151,8 @@ def authorize_url(state: str | None = None) -> dict[str, str]:
 def _clean_paste(raw: str) -> str:
     """Normalize a pasted redirect URL / code from Edge or CMD."""
     text = (raw or "").strip()
+    if len(text) > 4000:
+        text = text[:4000]
     # Strip wrapping quotes Edge / Notepad sometimes add.
     if len(text) >= 2 and text[0] == text[-1] and text[0] in {"'", '"'}:
         text = text[1:-1].strip()
@@ -143,15 +175,25 @@ def extract_code(raw: str) -> str:
         if "://" not in text and not text.startswith("?"):
             text = "?" + text
         parsed = urllib.parse.urlparse(text if "://" in text else f"https://127.0.0.1{text}")
+        if "://" in text:
+            host = (parsed.hostname or "").lower()
+            if host not in {"127.0.0.1", "localhost"}:
+                raise ValueError(
+                    "Redirect must be the Schwab callback on https://127.0.0.1 — not another site."
+                )
+            if parsed.scheme not in {"https", "http"}:
+                raise ValueError("Redirect URL protocol is not allowed.")
         query = parsed.query or parsed.fragment
         params = urllib.parse.parse_qs(query)
         if params.get("error"):
             desc = (params.get("error_description") or params.get("error") or ["error"])[0]
-            raise ValueError(f"Schwab returned an error: {desc}")
+            raise ValueError(_public_error(f"Schwab returned an error: {desc}"))
         code = (params.get("code") or [""])[0].strip()
-        if not code:
+        if not code or len(code) > 2048:
             raise ValueError("No code= was found in that URL. Finish sign-in, then copy the whole address bar.")
         return code
+    if len(text) > 2048 or any(ch in text for ch in "<> \t"):
+        raise ValueError("That paste does not look like a Schwab code. Paste the full https://127.0.0.1/?code=... URL.")
     if "%" in text:
         text = urllib.parse.unquote(text)
     return text
@@ -195,8 +237,12 @@ def _token_request(form: dict[str, str]) -> dict[str, Any]:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=18) as response:
             payload = json.loads(_read_http_body(response).decode("utf-8"))
+    except TimeoutError as exc:
+        raise ValueError(
+            "Schwab token request timed out. Press Connect, sign in again, and paste a new code right away."
+        ) from exc
     except urllib.error.HTTPError as exc:
         detail = _read_http_body(exc).decode("utf-8", errors="ignore")
         try:
@@ -205,22 +251,35 @@ def _token_request(form: dict[str, str]) -> dict[str, Any]:
         except ValueError:
             message = detail or str(exc.reason)
         lower = message.lower()
-        if "invalid_grant" in lower or "code" in lower:
+        if "invalid_grant" in lower or "expired" in lower or "used" in lower:
             message = (
-                f"{message} — the code was already used or expired. "
+                "That Schwab code was already used or expired. "
                 "Run Connect again, sign in, and paste the new address bar URL right away."
             )
-        if "redirect" in lower or "mismatch" in lower:
+        elif "redirect" in lower or "mismatch" in lower:
             message = (
-                f"{message} — SCHWAB_CALLBACK_URL in .env must match the Developer Portal "
-                "exactly (usually https://127.0.0.1 with no trailing slash)."
+                "SCHWAB_CALLBACK_URL in .env must match the Developer Portal "
+                "exactly (https://127.0.0.1 with no trailing slash)."
             )
+        else:
+            message = _public_error(message)
         raise ValueError(f"Schwab token request failed: {message}") from exc
     except urllib.error.URLError as exc:
+        reason = str(getattr(exc, "reason", exc) or exc)
+        if "timed out" in reason.lower() or isinstance(getattr(exc, "reason", None), TimeoutError):
+            raise ValueError(
+                "Schwab token request timed out. Press Connect, sign in again, and paste a new code right away."
+            ) from exc
         raise ValueError(f"Could not reach Schwab: {exc.reason}") from exc
     if not isinstance(payload, dict) or not payload.get("access_token"):
         raise ValueError("Schwab did not return an access token")
-    return payload
+    # Keep only the token fields we need — drop any unexpected Schwab extras.
+    return {
+        "access_token": str(payload.get("access_token") or ""),
+        "refresh_token": str(payload.get("refresh_token") or ""),
+        "token_type": str(payload.get("token_type") or "Bearer"),
+        "expires_in": int(payload.get("expires_in") or 1800),
+    }
 
 
 def _apply_token_payload(store: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
@@ -312,12 +371,17 @@ def set_market_data(enabled: bool, path: Path | None = None) -> dict[str, Any]:
 
 
 def set_live_trading(enabled: bool, *, confirmed: bool = False, path: Path | None = None) -> dict[str, Any]:
-    """Live Trading stays locked off. Enabling is refused; only disarm is allowed."""
-    del confirmed  # kept for API shape; ON is never allowed
+    """Live cannot arm through this endpoint alone.
+
+    Sovereign arming requires ALLOW_LIVE_TRADING=true, Green Signals, Schwab OAuth,
+    and POST /api/system/arm-live with phrase ARM LIVE DESK + session token.
+    """
+    del confirmed
     if enabled:
         raise ValueError(
-            "Live Trading is locked. This desk stays paper only. No broker orders. "
-            "Use your broker's own app for real money."
+            "Live Trading is locked from this switch. Set ALLOW_LIVE_TRADING=true, "
+            "unlock paper, confirm all Green Signals, then POST /api/system/arm-live "
+            "with phrase 'ARM LIVE DESK' and a local session token."
         )
     store = load_store(path)
     store["live_trading"] = False
@@ -336,7 +400,7 @@ def _detail_for(store: dict[str, Any], connected: bool, credentials: bool) -> st
         bits.append("Live locked · paper only")
         return " · ".join(bits)
     if store.get("last_error"):
-        return "not connected · " + str(store["last_error"])
+        return "not connected · " + _public_error(store["last_error"])
     if not credentials:
         return "not connected · missing keys"
     if store.get("refresh_token") or store.get("access_token"):
@@ -391,11 +455,18 @@ def signal_item(path: Path | None = None) -> dict[str, Any]:
 QUOTE_TEST_URL = "https://api.schwabapi.com/marketdata/v1/quotes?symbols=SPY"
 
 # NYSE market internals (StreetSmart / thinkorswim index tickers). Not equities.
+# Primary Schwab/TOS symbols first; aliases cover API key variants ($TICK vs /TICK).
 BREADTH_SYMBOLS = {
     "TICK": "$TICK",
     "ADD": "$ADD",
     "TRIN": "$TRIN",
     "VOLD": "$VOLD",
+}
+BREADTH_SYMBOL_ALIASES = {
+    "TICK": ("$TICK", "/$TICK", "/TICK", "TICK"),
+    "ADD": ("$ADD", "/$ADD", "/ADD", "ADD"),
+    "TRIN": ("$TRIN", "/$TRIN", "/TRIN", "TRIN"),
+    "VOLD": ("$VOLD", "/$VOLD", "/VOLD", "VOLD"),
 }
 
 
@@ -459,6 +530,30 @@ def _quote_last_and_change(entry: Any) -> tuple[float | None, float | None]:
     return last, change
 
 
+def _breadth_payload_map(payload: Any) -> dict[str, Any]:
+    """Normalize Schwab quote JSON into SYMBOL → entry (upper-case keys)."""
+    if not isinstance(payload, dict):
+        return {}
+    layers: list[Any] = [payload]
+    nested = payload.get("quotes")
+    if isinstance(nested, dict):
+        layers.append(nested)
+    out: dict[str, Any] = {}
+    for root in layers:
+        if not isinstance(root, dict):
+            continue
+        for key, value in root.items():
+            name = str(key or "").strip().upper()
+            if not name or name in {"ERRORS", "INVALIDSYMBOLS", "QUOTES"}:
+                continue
+            out[name] = value
+            # Also index without leading $ or /
+            bare = name.lstrip("$/")
+            if bare and bare not in out:
+                out[bare] = value
+    return out
+
+
 def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float | None]]:
     """Real $TICK / $ADD / $TRIN / $VOLD quotes when Schwab is connected. Empty if not entitled."""
     out: dict[str, dict[str, float | None]] = {}
@@ -469,9 +564,17 @@ def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float 
     token = str(store.get("access_token") or "")
     if not token:
         return out
-    symbols = ",".join(BREADTH_SYMBOLS.values())
+    # Request primary + aliases in one shot so Chart boxes use the correct Schwab tickers.
+    wanted: list[str] = []
+    seen: set[str] = set()
+    for key in BREADTH_SYMBOLS:
+        for symbol in BREADTH_SYMBOL_ALIASES.get(key, (BREADTH_SYMBOLS[key],)):
+            if symbol in seen:
+                continue
+            seen.add(symbol)
+            wanted.append(symbol)
     url = "https://api.schwabapi.com/marketdata/v1/quotes?" + urllib.parse.urlencode(
-        {"symbols": symbols, "fields": "quote,reference"}
+        {"symbols": ",".join(wanted), "fields": "quote,reference"}
     )
     try:
         code, body = _bearer_get(url, token)
@@ -483,20 +586,21 @@ def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float 
         payload = json.loads(body)
     except json.JSONDecodeError:
         return out
-    if not isinstance(payload, dict):
-        return out
-    # Schwab keys by the requested symbol; also accept bare names without $.
-    lower_map = {str(k).upper(): v for k, v in payload.items()}
-    for key, symbol in BREADTH_SYMBOLS.items():
-        entry = lower_map.get(symbol.upper())
-        if entry is None:
-            entry = lower_map.get(symbol.lstrip("$").upper())
+    lower_map = _breadth_payload_map(payload)
+    for key in BREADTH_SYMBOLS:
+        entry = None
+        for symbol in BREADTH_SYMBOL_ALIASES.get(key, (BREADTH_SYMBOLS[key],)):
+            entry = lower_map.get(symbol.upper())
+            if entry is None:
+                entry = lower_map.get(symbol.lstrip("$/").upper())
+            if entry is not None:
+                break
         if entry is None:
             continue
         last, change = _quote_last_and_change(entry)
         if last is None:
             continue
-        out[key] = {"value": last, "change": change}
+        out[key] = {"value": last, "change": change, "symbol": BREADTH_SYMBOLS[key]}
     return out
 
 
