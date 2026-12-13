@@ -210,9 +210,17 @@ def save_breaker(path: Path, data: dict) -> None:
     temporary.replace(path)
 
 
-def breaker_view(data: dict, day: str) -> dict:
+def breaker_book(data: dict, symbol: str) -> dict:
+    """Start-of-day and peak equity for one market. Every market has its own $ account."""
+    books = data.get("books")
+    row = books.get(symbol) if isinstance(books, dict) else None
+    return row if isinstance(row, dict) else {}
+
+
+def breaker_view(data: dict, day: str, symbol: str = "") -> dict:
     tripped = str(data.get("day") or "") == day
-    start = float(data.get("start_equity") or 0) if str(data.get("start_day") or "") == day else 0.0
+    book = breaker_book(data, symbol)
+    start = float(book.get("start_equity") or 0) if str(book.get("start_day") or "") == day else 0.0
     return {
         "tripped": tripped,
         "reason": str(data.get("reason") or "") if tripped else "",
@@ -502,9 +510,10 @@ class Desk:
             journal.legacy_orders = list(journal.close_orders)
             journal.auto_after = str(view.get("last_date") or "")
             journal.oms_cut = len(fills)
+            cash = view.get("cash")
             self.oms.adopt(
                 symbol,
-                Ledger(float(view.get("cash") or journal.params.cash), shares, avg if shares > 0 else 0.0, cost if shares > 0 else 0.0),
+                Ledger(float(journal.params.cash if cash is None else cash), shares, avg if shares > 0 else 0.0, cost if shares > 0 else 0.0),
                 "contract" if contract else "cash",
             )
             keep = {str(item.get("client_order_id") or item.get("id") or "") for item in journal.working}
@@ -1165,7 +1174,7 @@ class Desk:
                     "total_bars": self.journal.cursor,
                     "finished": False,
                 }
-            payload_view["breaker"] = breaker_view(data, day)
+            payload_view["breaker"] = breaker_view(data, day, self.journal.symbol)
             payload_view["ticket_fills"] = list(self.ticket_fills)
             payload_view["book"] = self.account_book(payload_view)
             payload_view["book_loaded"] = loaded
@@ -1234,7 +1243,7 @@ class Desk:
 
     def breaker(self) -> dict:
         # Same calendar as _guard — market session day (not Denver desk_day).
-        return breaker_view(load_breaker(self.breaker_path), session_day(self.journal.symbol))
+        return breaker_view(load_breaker(self.breaker_path), session_day(self.journal.symbol), self.journal.symbol)
 
     def halt(self, reason: str = "") -> dict:
         with self.lock:
@@ -1265,15 +1274,20 @@ class Desk:
         payload["last_action"] = "sell" if held else ""
         if held:
             payload["fill"] = fill_note("sell", last, fill_price(last, "sell"), self.journal.params.fee_bps)
-        payload["breaker"] = breaker_view(data, day)
+        payload["breaker"] = breaker_view(data, day, self.journal.symbol)
         payload["book"] = self.account_book(payload)
         return payload
+
+    def _save_breaker_book(self, data: dict, symbol: str, row: dict) -> None:
+        books = data.get("books")
+        data["books"] = {**(books if isinstance(books, dict) else {}), symbol: row}
+        save_breaker(self.breaker_path, data)
 
     def _guard(self, payload: dict, fresh_start: bool = False) -> dict:
         """Session-day breaker: intraday 5% loss AND peak-to-trough 10% drawdown."""
         day = session_day(self.journal.symbol)
         data = load_breaker(self.breaker_path)
-        state = breaker_view(data, day)
+        state = breaker_view(data, day, self.journal.symbol)
         if state["tripped"]:
             last = payload.get("last_date")
             if last and last not in self.journal.halt_days:
@@ -1282,25 +1296,30 @@ class Desk:
                 payload = view_journal(self.journal)
         equity = float(payload.get("equity") or 0)
         start = state["start_equity"]
-        peak = float(data.get("peak_equity") or 0)
+        symbol = self.journal.symbol
+        book = dict(breaker_book(data, symbol))
+        peak = float(book.get("peak_equity") or 0)
         if equity > peak:
             peak = equity
-            data["peak_equity"] = peak
-            save_breaker(self.breaker_path, data)
-        self.risk.state.observe_equity(equity, day)
+            self._save_breaker_book(data, symbol, {**book, "peak_equity": peak})
+            book = breaker_book(data, symbol)
+        self.risk.state.observe_equity(equity, day, symbol)
         if fresh_start or not start > 0:
             if equity > 0:
-                data.update({"start_day": day, "start_equity": equity, "peak_equity": max(peak, equity)})
-                save_breaker(self.breaker_path, data)
+                self._save_breaker_book(
+                    data, symbol, {**book, "start_day": day, "start_equity": equity, "peak_equity": max(peak, equity)}
+                )
         elif not state["tripped"]:
             if start > 0 and equity <= start * (1 - BREAKER_DROP):
                 fell = (1 - equity / start) * 100
                 return self._halt_locked(f"Paper equity fell {fell:.1f}% today")
-            peak_now = float(data.get("peak_equity") or peak or equity)
+            peak_now = float(book.get("peak_equity") or peak or equity)
             if peak_now > 0 and equity <= peak_now * (1 - 0.10):
                 fell = (1 - equity / peak_now) * 100
+                # The stop lasts until tomorrow. Measure the next 10% from here, or it re-trips every day.
+                self._save_breaker_book(data, symbol, {**book, "peak_equity": equity})
                 return self._halt_locked(f"Paper peak drawdown hit {fell:.1f}%")
-        payload["breaker"] = breaker_view(data, day)
+        payload["breaker"] = breaker_view(data, day, self.journal.symbol)
         payload["ticket_fills"] = list(self.ticket_fills)
         payload["book"] = self.account_book(payload)
         payload["oms_mode"] = getattr(self, "oms", None).mode if getattr(self, "oms", None) else "READY"

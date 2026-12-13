@@ -29,8 +29,9 @@ _FRAMES = {
     "4h": ("60m", "6mo"),
     "1D": ("1d", "2y"),
     "1W": ("1wk", "5y"),
-    "1M": ("1mo", "max"),
-    "1Q": ("1mo", "max"),
+    # "max" makes Yahoo answer with 3-month bars, which would make the monthly frame a quarterly one.
+    "1M": ("1mo", "20y"),
+    "1Q": ("1mo", "20y"),
 }
 
 
@@ -106,7 +107,11 @@ def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
     interval, span = _FRAMES[frame]
     yahoo = yahoo_symbol(symbol)
     raw = _request(yahoo, interval, span, refresh=refresh)
-    bars, meta = parse_chart(raw, intraday=interval not in {"1d", "1wk", "1mo"}, symbol=symbol)
+    bars, meta = parse_chart(
+        raw, intraday=interval not in {"1d", "1wk", "1mo"}, symbol=symbol, period=interval in {"1wk", "1mo"}
+    )
+    if interval in {"1wk", "1mo"}:
+        bars = merge_duplicate_period(bars, interval)
     if frame == "4h":
         bars = aggregate_hours(bars, 4)
     elif frame == "1Q":
@@ -125,7 +130,39 @@ def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
     }
 
 
-def parse_chart(payload: dict, intraday: bool, symbol: str = "") -> tuple[list[Bar], dict]:
+def _period_key(date_label: str, interval: str) -> str:
+    if interval == "1mo":
+        return date_label[:7]
+    try:
+        year, week, _ = datetime.strptime(date_label[:10], "%Y-%m-%d").isocalendar()
+    except ValueError:
+        return date_label
+    return f"{year}-W{week:02d}"
+
+
+def merge_duplicate_period(bars: list[Bar], interval: str) -> list[Bar]:
+    """Yahoo ends weekly and monthly history with the current period AND a second row for today.
+
+    Left alone, the forming week or month shows up twice, so the newest bar looks like a new period
+    and every swing, pivot and settled-bar rule reads the wrong bar. Fold today's row into the period.
+    """
+    if len(bars) < 2:
+        return bars
+    period, today = bars[-2], bars[-1]
+    if _period_key(period.date, interval) != _period_key(today.date, interval):
+        return bars
+    merged = Bar(
+        period.date,
+        period.open,
+        max(period.high, today.high),
+        min(period.low, today.low),
+        today.close,
+        period.volume,
+    )
+    return [*bars[:-2], merged]
+
+
+def parse_chart(payload: dict, intraday: bool, symbol: str = "", period: bool = False) -> tuple[list[Bar], dict]:
     chart = payload.get("chart") or {}
     rows = chart.get("result") or []
     if not rows:
@@ -151,6 +188,10 @@ def parse_chart(payload: dict, intraday: bool, symbol: str = "") -> tuple[list[B
         if None in (opens[index], highs[index], lows[index], closes[index]):
             continue
         moment = datetime.fromtimestamp(int(stamp), zone)
+        if period and moment.hour >= 20:
+            # Weekly and monthly rows are stamped at local midnight; the fixed winter offset reads a
+            # summer-time stamp as 23:00 the evening before, which would file July under June.
+            moment += timedelta(hours=12)
         label = moment.strftime("%Y-%m-%d %H:%M") if intraday else moment.strftime("%Y-%m-%d")
         if label <= previous:
             continue

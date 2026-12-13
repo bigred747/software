@@ -66,6 +66,16 @@ class RiskState:
     api_calls: int = 0
     open_orders: int = 0
     live_mode_attempt: bool = False
+    active: str = ""
+    books: dict = field(default_factory=dict)
+
+    def use_book(self, symbol: str) -> None:
+        """Each market is its own $ account, so its peak and day start never mix with another market's."""
+        if symbol == self.active:
+            return
+        self.books[self.active] = (self.peak_equity, self.day_start_equity, self.day)
+        self.peak_equity, self.day_start_equity, self.day = self.books.get(symbol, (0.0, 0.0, ""))
+        self.active = symbol
 
     def note_api(self, ok: bool) -> None:
         self.api_calls += 1
@@ -77,7 +87,8 @@ class RiskState:
             return 0.0
         return self.api_errors / self.api_calls
 
-    def observe_equity(self, equity: float, day: str) -> None:
+    def observe_equity(self, equity: float, day: str, symbol: str = "") -> None:
+        self.use_book(symbol)
         if day != self.day:
             self.day = day
             self.day_start_equity = equity
@@ -125,12 +136,14 @@ class RiskGate:
         open_orders: int | None = None,
         live_mode_attempt: bool = False,
         day: str = "",
+        symbol: str = "",
     ) -> RiskDecision:
         reasons: list[str] = []
         cfg = self.config
         if day:
-            self.state.observe_equity(equity, day)
+            self.state.observe_equity(equity, day, symbol)
         else:
+            self.state.use_book(symbol)
             if equity > self.state.peak_equity:
                 self.state.peak_equity = equity
 

@@ -416,8 +416,13 @@ class ServerTests(unittest.TestCase):
                 self.assertFalse(bought["breaker"]["tripped"])
                 data = load_breaker(desk.breaker_path)
                 # Breaker day follows the market session calendar, not Denver desk_day.
-                self.assertEqual(data["start_day"], session_day(desk.journal.symbol))
-                save_breaker(desk.breaker_path, {**data, "start_equity": bought["equity"] / 0.94})
+                symbol = desk.journal.symbol
+                book = data["books"][symbol]
+                self.assertEqual(book["start_day"], session_day(symbol))
+                save_breaker(
+                    desk.breaker_path,
+                    {**data, "books": {symbol: {**book, "start_equity": bought["equity"] / 0.94}}},
+                )
                 tripped = desk.step(1)
                 self.assertEqual(tripped["shares"], 0)
                 self.assertTrue(tripped["breaker"]["tripped"])
@@ -637,7 +642,8 @@ class ServerTests(unittest.TestCase):
                 filled = desk.step(1)
                 self.assertGreater(filled["shares"], 0)
                 self.assertEqual(filled["working"], [])
-                self.assertAlmostEqual(desk.journal.close_orders[-1][2], 94.0)
+                # The price walked down from 100 through the 95 limit, so the print is the limit, not the 94 low.
+                self.assertAlmostEqual(desk.journal.close_orders[-1][2], 95.0)
                 self.assertEqual(filled["ticket_fills"][-1]["kind"], "limit")
 
     def test_ticket_stop_rules_and_stop_limit_trigger(self) -> None:

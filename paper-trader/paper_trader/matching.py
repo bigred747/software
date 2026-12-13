@@ -159,10 +159,14 @@ def _path_limit_or_stop(
         return MatchResult(True, price, False, qty, 0.0, "market_path")
 
     if kind == "limit":
-        for px in points:
+        for index, px in enumerate(points):
             hit = px <= limit if buy else px >= limit
             if hit:
-                fill_px = min(px, limit) if buy else max(px, limit)
+                # Only the open can gap through the limit. Later the price walks to it, so the print is the limit.
+                if index == 0:
+                    fill_px = min(px, limit) if buy else max(px, limit)
+                else:
+                    fill_px = limit
                 return MatchResult(True, fill_px, False, qty, 0.0, "limit_path")
         return MatchResult(False, 0.0, False, 0.0, qty, "limit_rest")
 

@@ -453,6 +453,7 @@ class PaperOms:
             open_orders=len(self.working_orders()),
             live_mode_attempt=bool(raw.get("live") or raw.get("live_trading")),
             day=day,
+            symbol=symbol,
         )
         if not decision.ok:
             self.log.append(
