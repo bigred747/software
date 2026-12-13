@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.12.20";
+const VERSION = "1.12.21";
 const SESSION_KEY = "paperTraderSessionV1";
 let deskSession = { bearer: "", csrf: "", expires_at: 0 };
 

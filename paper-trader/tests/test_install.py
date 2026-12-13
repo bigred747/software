@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from paper_trader.install import (
     canonical_folder,
+    collect_ticket_fills,
     erase_other_installs,
     find_installs,
     install_newest,
@@ -388,6 +389,69 @@ class InstallTests(unittest.TestCase):
             (home / "Desktop" / "!!! START Paper Trader.bat").write_text("someone else's file\n", encoding="utf-8")
             self.assertEqual(remove_desktop_opener(home), [])
             self.assertTrue((home / "Desktop" / "!!! START Paper Trader.bat").exists())
+
+    def test_collect_ticket_fills_scans_every_bot_book(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            main = canonical_folder(home)
+            other = home / "Documents" / "PaperTrader-setup-9" / "paper-trader"
+            make_install(main, "1.12.20")
+            make_install(other, "1.12.15")
+            book = {
+                "version": 1,
+                "sessions": {
+                    "AAPL": {
+                        "symbol": "AAPL",
+                        "shares": 28.1599,
+                        "entryPrice": 354.94,
+                        "entryDate": "2026-11-12",
+                        "last": 353.21,
+                        "lastAction": "buy",
+                        "working": [],
+                        "fills": [
+                            {
+                                "at": 1794532601,
+                                "symbol": "AAPL",
+                                "side": "buy",
+                                "qty": 28.1599,
+                                "price": 354.94,
+                                "pnl": 0.0,
+                                "reason": "ticket · True momentum",
+                            }
+                        ],
+                    }
+                },
+            }
+            (main / "paper_book.json").write_text(json.dumps(book), encoding="utf-8")
+            other_book = json.loads(json.dumps(book))
+            other_book["sessions"]["ES"] = {
+                "symbol": "ES",
+                "shares": 0,
+                "working": [{"id": 3, "side": "buy", "type": "limit", "limit": 100}],
+                "fills": [
+                    {
+                        "at": 1794532336,
+                        "symbol": "ES",
+                        "side": "sell",
+                        "qty": 1.3,
+                        "price": 7630.68,
+                        "pnl": -19.65,
+                        "reason": "ticket · Average 55",
+                    }
+                ],
+            }
+            (other / "paper_book.json").write_text(json.dumps(other_book), encoding="utf-8")
+            out = home / "Desktop" / "rescue-out"
+            report = collect_ticket_fills(home, out_dir=out)
+            self.assertEqual(len(report["books"]), 2)
+            self.assertEqual(len(report["fills"]), 3)
+            self.assertEqual(len(report["working"]), 1)
+            self.assertTrue(Path(str(report["report"])).is_file())
+            text = Path(str(report["report"])).read_text(encoding="utf-8")
+            self.assertIn("AAPL", text)
+            self.assertIn("ES", text)
 
 
 if __name__ == "__main__":

@@ -504,8 +504,22 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
         "echo.\r\n"
         "echo  ERASE OLD BOTS — keeps only the 2 most recent\r\n"
         "echo  Deletes PaperTrader-setup-* and older extracts\r\n"
+        "echo  First rescues every paper_book.json ticket fill to Desktop\r\n"
         "echo.\r\n"
         f'call "{erase_bat.name}"\r\n'
+    )
+    collect_bat = install / "Collect-All-Ticket-Fills.bat"
+    collect_script = (
+        "@echo off\r\n"
+        f'cd /d "{install}"\r\n'
+        "title COLLECT ALL PAPER TICKET FILLS\r\n"
+        "color 0B\r\n"
+        "echo.\r\n"
+        "echo  COLLECT ticket buys/sells from EVERY bot folder\r\n"
+        "echo  Writes Desktop\\PT-ticket-rescue\\\r\n"
+        "echo  Paper only. Live locked.\r\n"
+        "echo.\r\n"
+        f'call "{collect_bat.name}"\r\n'
     )
     readme = (
         "PAPER TRADER — LOOK HERE\r\n"
@@ -514,6 +528,7 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
         "1) Double-click:  !!! START Paper Trader.bat\r\n"
         "2) To shut down:  !!! STOP Paper Trader.bat\r\n"
         "3) Too many bots: !!! ERASE OLD BOTS.bat  (type YES)\r\n"
+        "4) Save all ticket fills: !!! COLLECT ALL TICKET FILLS.bat\r\n"
         "\r\n"
         "The window BLINKS green (start) or red (stop) a couple times so you know it took.\r\n"
         "These icons also sit on your Desktop (names start with !!! so they float to the top).\r\n"
@@ -602,6 +617,13 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
                 written.append(erase_path)
             except OSError:
                 pass
+        if (not lab) and collect_bat.is_file():
+            collect_path = folder / COLLECT_NAME
+            try:
+                collect_path.write_bytes(collect_script.encode("utf-8"))
+                written.append(collect_path)
+            except OSError:
+                pass
 
         # Loud control folder on the Desktop (easy to spot).
         try:
@@ -615,6 +637,9 @@ def write_desktop_opener(install: Path, home: Path, *, name: str | None = None) 
             if (not lab) and erase_bat.is_file():
                 (box / ERASE_NAME).write_bytes(erase_script.encode("utf-8"))
                 written.append(box / ERASE_NAME)
+            if (not lab) and collect_bat.is_file():
+                (box / COLLECT_NAME).write_bytes(collect_script.encode("utf-8"))
+                written.append(box / COLLECT_NAME)
             guide = box / ("READ ME - CLICK START.txt" if not lab else "READ ME - FIBS LAB.txt")
             guide.write_bytes(readme.encode("utf-8"))
             written.append(guide)
@@ -869,6 +894,7 @@ def _replace_install(source: Path, dest: Path) -> None:
 OPENER_NAME = "!!! START Paper Trader.bat"
 STOPPER_NAME = "!!! STOP Paper Trader.bat"
 ERASE_NAME = "!!! ERASE OLD BOTS.bat"
+COLLECT_NAME = "!!! COLLECT ALL TICKET FILLS.bat"
 CONTROL_FOLDER = "!!! PAPER TRADER"
 
 LAB_MARKER = "FIBS-LAB.txt"
@@ -1083,7 +1109,7 @@ def stop_desk(root: Path | None = None, *, port: int | None = None) -> dict[str,
     }
 
 
-KEEP_VERSION = "1.12.20"
+KEEP_VERSION = "1.12.21"
 
 
 def read_install_version(folder: Path) -> str:
@@ -1109,6 +1135,228 @@ def _zip_version_label(path: Path) -> str:
     return after
 
 
+def _denver_stamp(epoch: object) -> str:
+    """Format a fill timestamp in America/Denver for the ticket report."""
+    import datetime as dt
+
+    try:
+        seconds = float(epoch)
+    except (TypeError, ValueError):
+        return "—"
+    if seconds <= 0:
+        return "—"
+    try:
+        from zoneinfo import ZoneInfo
+
+        zone = ZoneInfo("America/Denver")
+    except Exception:
+        zone = dt.timezone(dt.timedelta(hours=-7))
+    when = dt.datetime.fromtimestamp(seconds, tz=dt.timezone.utc).astimezone(zone)
+    return when.strftime("%b %d, %I:%M:%S %p").lstrip("0").replace(" 0", " ")
+
+
+def _ticket_like(reason: object) -> bool:
+    text = str(reason or "").lower()
+    return (
+        "ticket" in text
+        or "working order" in text
+        or "manual" in text
+        or text.strip() == ""
+    )
+
+
+def collect_ticket_fills(home: Path, *, out_dir: Path | None = None) -> dict[str, object]:
+    """Scan every bot install for paper_book.json and dump ticket + working fills.
+
+    Writes Desktop\\Paper-Trader-ticket-rescue\\ (books + report). Paper only.
+    """
+    import json
+    import time
+
+    home = Path(home)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    desktop = home / "Desktop"
+    # Name must NOT start with paper-trader — erase would treat it as a leftover extract.
+    rescue = Path(out_dir) if out_dir is not None else desktop / "PT-ticket-rescue"
+    rescue.mkdir(parents=True, exist_ok=True)
+    books_dir = rescue / f"books-{stamp}"
+    books_dir.mkdir(parents=True, exist_ok=True)
+
+    books: list[Path] = []
+    seen_books: set[Path] = set()
+    for folder in find_installs(home):
+        book = folder / "paper_book.json"
+        if book.is_file():
+            try:
+                resolved = book.resolve()
+            except OSError:
+                continue
+            if resolved in seen_books:
+                continue
+            seen_books.add(resolved)
+            books.append(resolved)
+    for root in search_roots(home):
+        try:
+            found = root.rglob("paper_book.json")
+        except OSError:
+            continue
+        for book in found:
+            if not book.is_file():
+                continue
+            try:
+                resolved = book.resolve()
+            except OSError:
+                continue
+            if resolved in seen_books:
+                continue
+            seen_books.add(resolved)
+            books.append(resolved)
+
+    rows: list[dict[str, object]] = []
+    working_rows: list[dict[str, object]] = []
+    open_rows: list[dict[str, object]] = []
+    copied: list[str] = []
+    for index, book in enumerate(books, start=1):
+        try:
+            raw = json.loads(book.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeError):
+            continue
+        try:
+            target = books_dir / f"{index:02d}-{book.parent.name}-paper_book.json"
+            shutil.copy2(book, target)
+            copied.append(str(target))
+        except OSError:
+            pass
+        sessions = raw.get("sessions") if isinstance(raw, dict) else None
+        if not isinstance(sessions, dict):
+            continue
+        bot = str(book.parent)
+        for symbol, session in sessions.items():
+            if not isinstance(session, dict):
+                continue
+            market = str(session.get("symbol") or symbol)
+            shares = float(session.get("shares") or 0)
+            if shares:
+                open_rows.append(
+                    {
+                        "bot": bot,
+                        "market": market,
+                        "shares": shares,
+                        "entry": session.get("entryPrice"),
+                        "last": session.get("last"),
+                        "opened": session.get("entryDate"),
+                        "last_action": session.get("lastAction"),
+                    }
+                )
+            for fill in session.get("fills") or []:
+                if not isinstance(fill, dict):
+                    continue
+                reason = fill.get("reason") or ""
+                if not _ticket_like(reason):
+                    continue
+                rows.append(
+                    {
+                        "bot": bot,
+                        "at": fill.get("at"),
+                        "denver": _denver_stamp(fill.get("at")),
+                        "market": str(fill.get("symbol") or market),
+                        "side": str(fill.get("side") or "").title(),
+                        "shares": fill.get("qty"),
+                        "price": fill.get("price"),
+                        "why": (
+                            str(reason)
+                            if str(reason).lower().startswith("manual")
+                            else f"Manual · {reason}"
+                        ),
+                        "result": fill.get("pnl"),
+                        "kind": "ticket" if "ticket" in str(reason).lower() else "fill",
+                    }
+                )
+            for order in session.get("working") or []:
+                if not isinstance(order, dict):
+                    continue
+                working_rows.append(
+                    {
+                        "bot": bot,
+                        "market": market,
+                        "id": order.get("id"),
+                        "side": order.get("side"),
+                        "type": order.get("type") or order.get("kind"),
+                        "stop": order.get("stop"),
+                        "limit": order.get("limit"),
+                        "tif": order.get("tif"),
+                    }
+                )
+
+    rows.sort(key=lambda row: float(row.get("at") or 0), reverse=True)
+    report_txt = rescue / f"ALL-TICKET-FILLS-{stamp}.txt"
+    report_json = rescue / f"ALL-TICKET-FILLS-{stamp}.json"
+    lines = [
+        "Paper Trader — ticket buys/sells + working orders from EVERY bot on this computer",
+        "Paper only. Live locked. Never broker orders.",
+        f"Books scanned: {len(books)}",
+        f"Ticket-like fills: {len(rows)}",
+        f"Working orders: {len(working_rows)}",
+        f"Open positions: {len(open_rows)}",
+        "",
+        "=== Every ticket / working-order fill (Denver) ===",
+        "Time (Denver)\tMarket\tSide\tShares\tPrice\tWhy\tResult\tBot",
+    ]
+    for row in rows:
+        pnl = row.get("result")
+        pnl_text = "—" if pnl in (None, 0, 0.0) else str(pnl)
+        lines.append(
+            f"{row.get('denver')}\t{row.get('market')}\t{row.get('side')}\t"
+            f"{row.get('shares')}\t{row.get('price')}\t{row.get('why')}\t{pnl_text}\t{row.get('bot')}"
+        )
+    lines.extend(["", "=== Open positions ===", "Market\tShares\tEntry\tLast\tOpened\tBot"])
+    for row in open_rows:
+        lines.append(
+            f"{row.get('market')}\t{row.get('shares')}\t{row.get('entry')}\t"
+            f"{row.get('last')}\t{row.get('opened')}\t{row.get('bot')}"
+        )
+    lines.extend(["", "=== Working orders ===", "Market\tId\tSide\tType\tStop\tLimit\tTIF\tBot"])
+    if not working_rows:
+        lines.append("(none)")
+    for row in working_rows:
+        lines.append(
+            f"{row.get('market')}\t{row.get('id')}\t{row.get('side')}\t{row.get('type')}\t"
+            f"{row.get('stop')}\t{row.get('limit')}\t{row.get('tif')}\t{row.get('bot')}"
+        )
+    report_txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    report_json.write_text(
+        json.dumps(
+            {
+                "books": [str(path) for path in books],
+                "fills": rows,
+                "working": working_rows,
+                "open": open_rows,
+                "copied": copied,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    print(f"collect:books:{len(books)}")
+    print(f"collect:fills:{len(rows)}")
+    print(f"collect:working:{len(working_rows)}")
+    print(f"collect:open:{len(open_rows)}")
+    print(f"collect:report:{report_txt}")
+    print(f"collect:json:{report_json}")
+    print(f"collect:books_dir:{books_dir}")
+    return {
+        "books": [str(path) for path in books],
+        "fills": rows,
+        "working": working_rows,
+        "open": open_rows,
+        "report": str(report_txt),
+        "json": str(report_json),
+        "books_dir": str(books_dir),
+        "copied": copied,
+    }
+
+
 def erase_other_installs(
     home: Path,
     keep: Path | None = None,
@@ -1130,6 +1378,12 @@ def erase_other_installs(
     # Primary keep path for desktop opener / report: preferred if kept, else newest.
     keep_path = preferred if preferred in keep_set else (kept_list[0] if kept_list else preferred)
     lab_path = lab_folder(home).resolve()
+
+    # Rescue every paper_book before deleting old bots — ticket history lives only on disk.
+    try:
+        collect_ticket_fills(home)
+    except Exception as err:
+        print(f"collect:warn:{err}")
 
     closed: list[int] = []
     erased: list[str] = []
@@ -1276,6 +1530,12 @@ def erase_other_installs(
         "papertrader-old-",
         "papertrader-runtime-keep-",
     )
+    protect_names = {
+        "pt-ticket-rescue",
+        "paper-trader-ticket-rescue",  # older collect name, if present
+        "!!! paper trader",
+        "!!! paper trader fibs lab",
+    }
     for root in search_roots(home):
         try:
             children = list(root.iterdir())
@@ -1285,6 +1545,9 @@ def erase_other_installs(
             if not child.is_dir():
                 continue
             name = child.name.lower()
+            if name in protect_names or name.startswith("pt-ticket-rescue"):
+                print(f"keep_tree:{child}")
+                continue
             is_junk = any(name.startswith(prefix) for prefix in junk_prefixes)
             is_extract = name.startswith("paper-trader") and name != "paper trader"
             if not is_junk and not is_extract:

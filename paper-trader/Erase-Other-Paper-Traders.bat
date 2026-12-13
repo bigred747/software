@@ -26,6 +26,8 @@ echo  Never deletes: zip downloads, .env, Schwab tokens
 echo.
 echo  NOTE: Bot score learning + monthly ML hold files open.
 echo  This erase STOPS those processes first, then deletes.
+echo  FIRST rescues every paper_book.json ticket fill to
+echo  Desktop\PT-ticket-rescue\  (before delete).
 echo  CLOSE Edge tabs on 127.0.0.1 before YES.
 echo.
 

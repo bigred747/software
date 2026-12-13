@@ -43,6 +43,12 @@ def main(argv: list[str] | None = None) -> int:
         help="OPTIONAL: keep the 2 most recent bots; erase older installs only (never zips). Open/Start never does this.",
     )
     erase.add_argument("--home", type=Path, default=None)
+    collect = commands.add_parser(
+        "collect-tickets",
+        help="Scan every bot for paper_book.json ticket fills; write Desktop\\PT-ticket-rescue\\",
+    )
+    collect.add_argument("--home", type=Path, default=None)
+    collect.add_argument("--out", type=Path, default=None, help="Optional output folder")
     commands.add_parser(
         "rescue",
         help="Copy out of a Windows Temp zip folder into Documents and write loud Desktop Start/Stop",
@@ -104,6 +110,13 @@ def main(argv: list[str] | None = None) -> int:
             from paper_trader.install import desk_seal_report
 
             print(desk_seal_report(Path.home()))
+            return 0
+        if args.command == "collect-tickets":
+            from paper_trader.install import collect_ticket_fills
+
+            home = args.home or Path.home()
+            report = collect_ticket_fills(home, out_dir=args.out)
+            print(report["report"])
             return 0
         if args.command == "erase-others":
             home = args.home or Path.home()
