@@ -155,8 +155,17 @@ class Luxe_MSR_Handshake {
 	 * @return bool
 	 */
 	private static function blog_master_active() {
+		if ( class_exists( 'Luxe_Blog_Master', false ) || class_exists( 'Luxe_BMC_Companion', false ) ) {
+			return true;
+		}
 		if ( ! function_exists( 'is_plugin_active' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+			$plugin_php = ABSPATH . 'wp-admin/includes/plugin.php';
+			if ( is_readable( $plugin_php ) ) {
+				require_once $plugin_php;
+			}
+		}
+		if ( ! function_exists( 'is_plugin_active' ) ) {
+			return false;
 		}
 		$candidates = array(
 			'luxe-blog-master/luxe-blog-master.php',
@@ -164,10 +173,10 @@ class Luxe_MSR_Handshake {
 			'luxe-blog-master-command-center/luxe-bmc.php',
 		);
 		foreach ( $candidates as $file ) {
-			if ( function_exists( 'is_plugin_active' ) && is_plugin_active( $file ) ) {
+			if ( is_plugin_active( $file ) ) {
 				return true;
 			}
 		}
-		return class_exists( 'Luxe_Blog_Master', false ) || class_exists( 'Luxe_BMC_Companion', false );
+		return false;
 	}
 }
