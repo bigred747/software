@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.34";
+const VERSION = "2.0.35";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -730,7 +730,12 @@ async function probeDesk() {
     const type = String(response.headers.get("content-type") || "").toLowerCase();
     if (type && type.indexOf("json") < 0) return false;
     const payload = await response.json();
-    return !!(payload && payload.ok === true);
+    // Computer desk only — phone host health is JSON too but has no loopback.
+    return !!(
+      payload &&
+      payload.ok === true &&
+      (payload.loopback === true || payload.bind === "127.0.0.1")
+    );
   } catch (error) {
     return false;
   }
@@ -2113,17 +2118,27 @@ function openSchwabModal(message) {
   const box = $("schwab-modal");
   if (!box) return;
   const keyBox = $("schwab-app-key");
+  const secretBox = $("schwab-app-secret");
   if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
+  if (secretBox && !secretBox.value && state.schwab && state.schwab.app_key_hint) {
+    secretBox.placeholder = "Secret already in .env — paste again only to replace";
+  }
   if ($("schwab-redirect")) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
   box.hidden = false;
   if (keyBox && !keyBox.value) keyBox.focus();
+  else if (secretBox && !secretBox.value && !(state.schwab && state.schwab.credentials)) secretBox.focus();
   else if ($("schwab-redirect")) $("schwab-redirect").focus();
 }
 
 function currentSchwabAppKey() {
   const keyBox = $("schwab-app-key");
   return ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
+}
+
+function currentSchwabAppSecret() {
+  const secretBox = $("schwab-app-secret");
+  return ((secretBox && secretBox.value) || "").trim();
 }
 
 function syncSchwabLoginUrl() {
@@ -12889,8 +12904,15 @@ if ($("schwab-modal-save")) {
   $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
     const redirect = $("schwab-redirect").value.trim();
     const app_key = currentSchwabAppKey();
+    const app_secret = currentSchwabAppSecret();
+    if (!redirect) {
+      const message = "Paste the full https://127.0.0.1/?code=... URL after Schwab sign-in.";
+      if ($("schwab-modal-note")) $("schwab-modal-note").textContent = message;
+      $("status").textContent = message;
+      return;
+    }
     try {
-      const status = await postJSON("/api/schwab/finish", { redirect, app_key });
+      const status = await postJSON("/api/schwab/finish", { redirect, app_key, app_secret });
       paintSchwabButtons(status);
       closeSchwabModal();
       await loadSignals();

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.34">
+  <meta name="paper-build" content="2.0.35">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2248,7 +2248,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.34</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.35</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3769,9 +3769,11 @@ AddOrder(Sell, sellFire);</textarea>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p class="breaker-note">Connect opens Schwab sign-in like 2.0.6. Paste App Key if asked. After sign-in, copy the whole <code>https://127.0.0.1/?code=...</code> address and Save.</p>
+      <p class="breaker-note">Paste App Key + App Secret from developer.schwab.com (skip either field if that key is already saved on this desk). After sign-in, copy the whole <code>https://127.0.0.1/?code=...</code> address and Save.</p>
       <label for="schwab-app-key">Schwab App Key</label>
-      <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Same SCHWAB_APP_KEY as the computer .env">
+      <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID from developer.schwab.com">
+      <label for="schwab-app-secret">Schwab App Secret</label>
+      <input id="schwab-app-secret" type="password" autocomplete="off" spellcheck="false" placeholder="Client Secret from developer.schwab.com">
       <label for="schwab-redirect">Redirect URL</label>
       <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
@@ -11983,7 +11985,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.34";
+const VERSION = "2.0.35";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -12534,7 +12536,12 @@ async function probeDesk() {
     const type = String(response.headers.get("content-type") || "").toLowerCase();
     if (type && type.indexOf("json") < 0) return false;
     const payload = await response.json();
-    return !!(payload && payload.ok === true);
+    // Computer desk only — phone host health is JSON too but has no loopback.
+    return !!(
+      payload &&
+      payload.ok === true &&
+      (payload.loopback === true || payload.bind === "127.0.0.1")
+    );
   } catch (error) {
     return false;
   }
@@ -13917,17 +13924,27 @@ function openSchwabModal(message) {
   const box = $("schwab-modal");
   if (!box) return;
   const keyBox = $("schwab-app-key");
+  const secretBox = $("schwab-app-secret");
   if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
+  if (secretBox && !secretBox.value && state.schwab && state.schwab.app_key_hint) {
+    secretBox.placeholder = "Secret already in .env — paste again only to replace";
+  }
   if ($("schwab-redirect")) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
   box.hidden = false;
   if (keyBox && !keyBox.value) keyBox.focus();
+  else if (secretBox && !secretBox.value && !(state.schwab && state.schwab.credentials)) secretBox.focus();
   else if ($("schwab-redirect")) $("schwab-redirect").focus();
 }
 
 function currentSchwabAppKey() {
   const keyBox = $("schwab-app-key");
   return ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
+}
+
+function currentSchwabAppSecret() {
+  const secretBox = $("schwab-app-secret");
+  return ((secretBox && secretBox.value) || "").trim();
 }
 
 function syncSchwabLoginUrl() {
@@ -24693,8 +24710,15 @@ if ($("schwab-modal-save")) {
   $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
     const redirect = $("schwab-redirect").value.trim();
     const app_key = currentSchwabAppKey();
+    const app_secret = currentSchwabAppSecret();
+    if (!redirect) {
+      const message = "Paste the full https://127.0.0.1/?code=... URL after Schwab sign-in.";
+      if ($("schwab-modal-note")) $("schwab-modal-note").textContent = message;
+      $("status").textContent = message;
+      return;
+    }
     try {
-      const status = await postJSON("/api/schwab/finish", { redirect, app_key });
+      const status = await postJSON("/api/schwab/finish", { redirect, app_key, app_secret });
       paintSchwabButtons(status);
       closeSchwabModal();
       await loadSignals();
