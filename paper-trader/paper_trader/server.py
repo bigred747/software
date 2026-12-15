@@ -1448,12 +1448,42 @@ def load_static() -> None:
         _STATIC_BYTES[name] = file_path.read_bytes()
 
 
+# Edge / antivirus often aborts 127.0.0.1 mid-write (WinError 10053 / 10054).
+# That is not a desk fault — swallow it so the console stays quiet and Serve keeps running.
+_CLIENT_GONE = (BrokenPipeError, ConnectionAbortedError, ConnectionResetError)
+
+
+def _is_client_gone(exc: BaseException) -> bool:
+    if isinstance(exc, _CLIENT_GONE):
+        return True
+    if isinstance(exc, OSError):
+        win = getattr(exc, "winerror", None)
+        if win in {10053, 10054, 10058}:
+            return True
+        if getattr(exc, "errno", None) in {32, 104}:  # EPIPE / ECONNRESET
+            return True
+    return False
+
+
+class LocalDeskServer(ThreadingHTTPServer):
+    """127.0.0.1 desk server that ignores Edge aborting the socket (WinError 10053)."""
+
+    def handle_error(self, request, client_address) -> None:  # noqa: ANN001
+        import sys
+        import traceback
+
+        err = sys.exc_info()[1]
+        if err is not None and _is_client_gone(err):
+            return
+        traceback.print_exc()
+
+
 def create_server(state_path: Path, port: int = 8765) -> ThreadingHTTPServer:
     warm()
     load_static()
     desk = Desk(state_path)
     handler = type("DeskHandler", (DeskHandler,), {"desk": desk})
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server = LocalDeskServer(("127.0.0.1", port), handler)
     if server.server_address[0] != "127.0.0.1":
         server.server_close()
         raise RuntimeError("The desk refused to listen outside this computer")
@@ -1465,21 +1495,49 @@ class DeskHandler(BaseHTTPRequestHandler):
     desk: Desk
     protocol_version = "HTTP/1.1"
 
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            raise
+
+    def handle_one_request(self) -> None:
+        try:
+            super().handle_one_request()
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            raise
+
+    def finish(self) -> None:
+        try:
+            super().finish()
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            raise
+
     def do_GET(self) -> None:  # noqa: N802
         try:
             self._route("GET")
         except ValueError as exc:
-            self._json({"error": str(exc)}, 400)
-        except Exception:
-            self._json({"error": "The desk could not complete that request"}, 500)
+            self._safe_json({"error": str(exc)}, 400)
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            self._safe_json({"error": "The desk could not complete that request"}, 500)
 
     def do_POST(self) -> None:  # noqa: N802
         try:
             self._route("POST")
         except ValueError as exc:
-            self._json({"error": str(exc)}, 400)
-        except Exception:
-            self._json({"error": "The desk could not complete that request"}, 500)
+            self._safe_json({"error": str(exc)}, 400)
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            self._safe_json({"error": "The desk could not complete that request"}, 500)
 
     def log_message(self, fmt: str, *args) -> None:
         return
@@ -1513,12 +1571,7 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/catalog.txt":
             body = (Path(__file__).resolve().parent / "catalog.txt").read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self._security_headers()
-            self.end_headers()
-            self.wfile.write(body)
+            self._send_bytes(body, "text/plain; charset=utf-8")
             return
         if method == "GET" and path in STATIC:
             self._static(STATIC[path])
@@ -1726,14 +1779,29 @@ class DeskHandler(BaseHTTPRequestHandler):
             raise ValueError("Request must be a JSON object")
         return data
 
+    def _send_bytes(self, body: bytes, content_type: str, status: int = 200) -> None:
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self._security_headers()
+            self.end_headers()
+            self.wfile.write(body)
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            raise
+
     def _json(self, payload: dict, status: int = 200) -> None:
         body = json.dumps(payload, allow_nan=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self._security_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_bytes(body, "application/json; charset=utf-8", status)
+
+    def _safe_json(self, payload: dict, status: int = 200) -> None:
+        try:
+            self._json(payload, status)
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
 
     def _security_headers(self) -> None:
         for name, value in _SECURITY_HEADERS:
@@ -1744,12 +1812,7 @@ class DeskHandler(BaseHTTPRequestHandler):
         if body is None:
             self._json({"error": "Not found"}, 404)
             return
-        self.send_response(200)
-        self.send_header("Content-Type", TYPES[name])
-        self.send_header("Content-Length", str(len(body)))
-        self._security_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_bytes(body, TYPES[name])
 
 
 def _edge_commands(url: str, platform: str | None = None) -> list[list[str]]:
