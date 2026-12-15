@@ -10,15 +10,19 @@ goto Normal
 echo Opened from inside the zip Temp folder.
 echo Finding the NEWEST Paper-Trader zip by VERSION seal...
 set "PY="
-if exist "%~dp0runtime\python.exe" set "PY=%~dp0runtime\python.exe"
-if not defined PY if exist "%USERPROFILE%\Documents\Paper Trader\runtime\python.exe" set "PY=%USERPROFILE%\Documents\Paper Trader\runtime\python.exe"
-if not defined PY (
-  where python >nul 2>&1
-  if not errorlevel 1 set "PY=python"
+for %%I in ("%~dp0runtime\python.exe") do (
+  if exist "%%~fI" if %%~zI GTR 10000 set "PY=%%~fI"
+)
+if not defined PY for %%I in ("%USERPROFILE%\Documents\Paper Trader\runtime\python.exe") do (
+  if exist "%%~fI" if %%~zI GTR 10000 set "PY=%%~fI"
 )
 if not defined PY (
   where py >nul 2>&1
   if not errorlevel 1 set "PY=py -3"
+)
+if not defined PY (
+  where python >nul 2>&1
+  if not errorlevel 1 set "PY=python"
 )
 if not defined PY (
   echo Python was not found. Right-click the NEW zip - Extract All - open Start-Paper-Trader.bat there.
@@ -58,7 +62,7 @@ rem Build a tiny picker in TEMP so we do not need tools\ from the incomplete zip
 >> "%TEMP%\paper-trader-pick-zip.py" echo     except Exception:
 >> "%TEMP%\paper-trader-pick-zip.py" echo         return (0,)
 >> "%TEMP%\paper-trader-pick-zip.py" echo if not rows: print("NONE"); raise SystemExit(1)
->> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,0,26)
+>> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,0,27)
 >> "%TEMP%\paper-trader-pick-zip.py" echo best = max(rows, key=lambda p: (1 if ver(p)==keep else 0, ver(p), 0 if "-slim" in p.name.lower() else 1, p.stat().st_mtime))
 >> "%TEMP%\paper-trader-pick-zip.py" echo print(best)
 >> "%TEMP%\paper-trader-pick-zip.py" echo raise SystemExit(0 if ver(best) ^>= (1, 10, 40) else 2)
@@ -162,10 +166,25 @@ if not errorlevel 1 (
   exit /b 1
 )
 
-set "PY=%~dp0runtime\python.exe"
-if not exist "%PY%" set "PY=python"
+set "PY="
+for %%I in ("%~dp0runtime\python.exe") do (
+  if exist "%%~fI" if %%~zI GTR 10000 set "PY=%%~fI"
+)
+if not defined PY (
+  where py >nul 2>&1
+  if not errorlevel 1 set "PY=py -3"
+)
+if not defined PY (
+  where python >nul 2>&1
+  if not errorlevel 1 set "PY=python"
+)
+if not defined PY (
+  echo Python was not found. Extract All the latest zip, then open Start-Paper-Trader.bat.
+  pause
+  exit /b 1
+)
 if exist "%~dp0launch.py" (
-  "%PY%" "%~dp0launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
+  !PY! "%~dp0launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
   type "%TEMP%\paper-trader-desktop.txt"
 )
 call :DeskLink "%~dp0"
@@ -175,20 +194,9 @@ for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8765" ^| findstr "LISTENING
   if not "%%P"=="0" taskkill /F /PID %%P >nul 2>&1
 )
 timeout /t 1 >nul
-if exist "%~dp0runtime\python.exe" (
-  "%~dp0runtime\python.exe" "%~dp0launch.py" serve
-  goto done
-)
-where python >nul 2>&1
-if not errorlevel 1 (
-  python "%~dp0launch.py" serve
-  goto done
-)
-where py >nul 2>&1
-if not errorlevel 1 (
-  py -3 "%~dp0launch.py" serve
-  goto done
-)
+echo Using Python: !PY!
+!PY! "%~dp0launch.py" serve
+goto done
 echo Python was not found. Extract All the latest zip, then open Start-Paper-Trader.bat.
 :done
 pause

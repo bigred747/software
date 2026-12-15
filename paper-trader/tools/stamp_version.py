@@ -202,6 +202,7 @@ def build_zips(version: str) -> None:
         "CLOSE-THEN-EXTRACT.txt",
         "Erase-Other-Paper-Traders.bat",
         "Connect-Schwab.bat",
+        "Schwab-Status.bat",
         "Fix-Desktop-Shortcut.bat",
         "Start-Paper-Trader.bat",
         "Open-Beside.bat",

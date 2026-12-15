@@ -42,8 +42,25 @@ pause
 exit /b 1
 
 :Ready
-set "PY=%~dp0runtime\python.exe"
-if not exist "%PY%" set "PY=python"
+rem Skip broken 0-byte runtime stubs (Windows "Access denied" / can't run on PC).
+set "PY="
+for %%I in ("%~dp0runtime\python.exe") do (
+  if exist "%%~fI" if %%~zI GTR 10000 set "PY=%%~fI"
+)
+if not defined PY (
+  where py >nul 2>&1
+  if not errorlevel 1 set "PY=py -3"
+)
+if not defined PY (
+  where python >nul 2>&1
+  if not errorlevel 1 set "PY=python"
+)
+if not defined PY (
+  echo STOP — no working Python. Install Python 3 or re-extract a full Paper-Trader.zip.
+  pause
+  exit /b 1
+)
+echo Using Python: !PY!
 if not exist "%USERPROFILE%\Documents" mkdir "%USERPROFILE%\Documents"
 
 set "SEAL="
