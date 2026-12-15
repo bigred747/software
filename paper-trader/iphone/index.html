@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.24">
+  <meta name="paper-build" content="2.0.25">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2248,7 +2248,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.24</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.25</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2647,7 +2647,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
             <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
             <button id="schwab-live" type="button" aria-pressed="false" disabled>Live Trading</button>
           </div>
-          <p id="schwab-note" class="breaker-note">Connect opens your main Schwab trading account login. Test checks the API link.</p>
+          <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window (same as 2.0.6). Test checks the link.</p>
         </div>
         <div class="breaker" id="breaker">
           <button id="halt" type="button" class="halt">Sell all · Stop buys</button>
@@ -3484,9 +3484,6 @@ AddOrder(Sell, sellFire);</textarea>
               <thead><tr><th>Level</th><th>Price</th><th>Role</th><th>Desk use</th></tr></thead>
               <tbody id="fibs-levels"></tbody>
             </table>
-          </div>
-        </section>
-      </div>
 
       <div class="dock-page" data-dock-page="cycle">
         <div class="dock-page-head">
@@ -3771,18 +3768,17 @@ AddOrder(Sell, sellFire);</textarea>
   </div>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
-      <h2 id="schwab-modal-title">Schwab account</h2>
-      <p class="breaker-note"><strong>Connect</strong> opens your main Schwab trading account login (money / trade). Optional: App Key + API get code only for desk Signals / TICK feed.</p>
-      <label for="schwab-app-key">Schwab App Key (API only)</label>
+      <h2 id="schwab-modal-title">Finish Schwab connect</h2>
+      <p class="breaker-note">Connect opens Schwab sign-in like 2.0.6. Paste App Key if asked. After sign-in, copy the whole <code>https://127.0.0.1/?code=...</code> address and Save.</p>
+      <label for="schwab-app-key">Schwab App Key</label>
       <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Same SCHWAB_APP_KEY as the computer .env">
-      <label for="schwab-redirect">Redirect URL (API only)</label>
-      <textarea id="schwab-redirect" rows="3" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
+      <label for="schwab-redirect">Redirect URL</label>
+      <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
       <div class="modal-buttons">
         <button id="schwab-modal-cancel" type="button" class="quiet">Cancel</button>
-        <button id="schwab-modal-open" type="button">Account login</button>
-        <button id="schwab-modal-api" type="button" class="quiet">API get code</button>
-        <button id="schwab-modal-save" type="button" class="quiet">Save API</button>
+        <button id="schwab-modal-open" type="button" class="quiet">Open Schwab</button>
+        <button id="schwab-modal-save" type="button">Save connection</button>
       </div>
     </div>
   </div>
@@ -11677,7 +11673,7 @@ AddOrder(Sell, sellFire);</textarea>
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 </script>
-  <script src="fibs.js?v=2024"></script>
+  <script src="fibs.js?v=2025"></script>
   <script>
 /* Paper Trader desk booster — pace, lanes, and learn gap.
    Fail closed: never unlocks Live, never invents quotes, never skips Safe.
@@ -11987,7 +11983,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.24";
+const VERSION = "2.0.25";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -13799,15 +13795,15 @@ function paintSchwabButtons(status) {
   if (!note) return;
   if (!creds) {
     note.textContent =
-      "Connect opens your main Schwab trading account login. App Key is only for desk API / TICK.";
+      "Schwab keys missing — paste App Key in Finish, then Connect (same as 2.0.6).";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
-      : "Connect opens Schwab trading account login. Use API get code for Signals green / TICK.";
+      : "Paper stays the default. Live locked. Press Connect for the Schwab window, then Test.";
   } else if (status.market_data) {
-    note.textContent = "API connected · Market Data on · Live locked · paper only.";
+    note.textContent = "Market Data on · Live locked · paper only.";
   } else {
-    note.textContent = "API connected · Market Data off · Live locked · paper only. Press Test anytime.";
+    note.textContent = "Connected · Market Data off · Live locked · paper only. Press Test anytime.";
   }
 }
 
@@ -13844,43 +13840,6 @@ async function loadSchwab() {
 const SCHWAB_KEY_STORE = "paperTraderSchwabAppKey";
 const SCHWAB_AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize";
 const SCHWAB_CALLBACK_URL = "https://127.0.0.1";
-// Main brokerage account login (money / balances) — what Connect opens.
-const SCHWAB_ACCOUNT_LOGIN_URL =
-  "https://client.schwab.com/Login/SignOn/CustomerCenterLogin.aspx";
-
-function openSchwabAccountLogin(popup) {
-  const url = SCHWAB_ACCOUNT_LOGIN_URL;
-  if (popup && !popup.closed) {
-    try {
-      popup.location.replace(url);
-      try { popup.focus(); } catch (error) { /* ignore */ }
-      return popup;
-    } catch (error) {
-      try {
-        popup.location = url;
-        return popup;
-      } catch (error2) {
-        /* Fall through. */
-      }
-    }
-  }
-  let win = null;
-  try {
-    win = window.open(url, "schwab-account", "popup=yes,width=980,height=820");
-  } catch (error) {
-    win = null;
-  }
-  if (!win) {
-    try {
-      win = window.open(url, "_blank");
-    } catch (error) {
-      win = null;
-    }
-  }
-  if (!win) return null;
-  try { win.focus(); } catch (error) { /* ignore */ }
-  return win;
-}
 
 function readSchwabAppKey() {
   try {
@@ -13923,40 +13882,23 @@ function buildSchwabAuthorizeUrl(appKey) {
 }
 
 function openSchwabAuthorize(url, popup) {
-  // Always open the Schwab LOGIN page — never leave about:blank sitting there.
+  // 2.0.6 path: blank popup from the click, then navigate to Schwab authorize login.
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
   state.schwabAuthorizeUrl = url;
   if (popup && !popup.closed) {
     try {
-      popup.location.replace(url);
-      try { popup.focus(); } catch (error) { /* ignore */ }
+      popup.location = url;
       return popup;
     } catch (error) {
-      try {
-        popup.location = url;
-        return popup;
-      } catch (error2) {
-        /* Fall through. */
-      }
+      /* Fall through to a fresh open. */
     }
   }
-  let win = null;
-  try {
-    win = window.open(url, "schwab-oauth", "popup=yes,width=720,height=820");
-  } catch (error) {
-    win = null;
-  }
+  const win = window.open(url, "schwab-oauth", "popup=yes,width=720,height=820");
   if (!win) {
-    try {
-      win = window.open(url, "_blank");
-    } catch (error) {
-      win = null;
-    }
+    location.assign(url);
   }
-  if (!win) return null;
-  try { win.focus(); } catch (error) { /* ignore */ }
   return win;
 }
 
@@ -22232,6 +22174,8 @@ async function fetchFrameBars(symbol, frameId) {
   }
   return (await getJSON("/api/bars?symbol=" + encodeURIComponent(symbol) + "&frame=" + encodeURIComponent(frameId))).bars || [];
 }
+// Fibs Lab (and other Tools pages) call window.fetchFrameBars — keep it public.
+window.fetchFrameBars = fetchFrameBars;
 
 async function loadEdgeFrames(force) {
   const ef = state.ef;
@@ -24653,49 +24597,39 @@ $("paper").addEventListener("click", () => withBusy(async () => {
   $("status").textContent = "Paper is on. Orders stay simulated on this computer.";
 }));
 
-async function runSchwabDisconnect() {
-  const status = await postJSON("/api/schwab/disconnect", {});
-  paintSchwabButtons(status);
-  await loadSignals();
-  $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
-}
-
-function schwabConnectClick() {
-  // Connect opens the MAIN Schwab account login (where your money is).
+async function runSchwabConnect() {
+  // Same working path as 2.0.6 / 1.10.40.
   if (state.schwab && state.schwab.connected && !state.offline) {
-    return withBusy(runSchwabDisconnect);
-  }
-  const win = openSchwabAccountLogin(null);
-  if (!win) {
-    openSchwabModal(
-      "Popup blocked. Allow popups, then press Connect / Open Schwab for your account login."
-    );
-    $("status").textContent = "Allow popups, then Connect for Schwab account login.";
-    if ($("schwab-note")) $("schwab-note").textContent = "Allow popups, then Connect.";
+    const status = await postJSON("/api/schwab/disconnect", {});
+    paintSchwabButtons(status);
+    await loadSignals();
+    $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
     return;
   }
-  openSchwabModal(
-    "Schwab account login open — sign in to your money account. For desk Signals green (TICK/ADD), use API get code after App Key."
-  );
-  $("status").textContent = "Schwab account login opened.";
-  if ($("schwab-note")) $("schwab-note").textContent = "Schwab account login open (money account).";
-}
-
-async function runSchwabApiConnect() {
-  // Optional: API authorize URL for desk Signals / TICK feed (not the money account page).
+  let popup = null;
+  try {
+    popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+  } catch (error) {
+    popup = null;
+  }
   try {
     const authorizeUrl = await startSchwabConnect();
-    const win = openSchwabAuthorize(authorizeUrl, null);
-    if (!win) {
-      openSchwabModal("Popup blocked. Allow popups, then press API get code.");
-      return;
-    }
+    openSchwabAuthorize(authorizeUrl, popup);
     openSchwabModal(
-      "API login open. After sign-in, paste https://127.0.0.1/?code=... below and Save for Signals green."
+      state.offline
+        ? "Schwab window opened. After sign-in, paste the https://127.0.0.1/?code=... URL here."
+        : "Browser opened to Schwab. After sign-in, paste the https://127.0.0.1 redirect URL below and Save."
     );
-    $("status").textContent = "API login opened. Paste the code URL, then Save.";
-    if ($("schwab-note")) $("schwab-note").textContent = "Paste redirect URL → Save → Signals green.";
+    $("status").textContent = "Schwab window opened. Paste the redirect URL to finish.";
+    if ($("schwab-note")) $("schwab-note").textContent = "Schwab window opened. Finish with the redirect URL, then press Test.";
   } catch (error) {
+    if (popup && !popup.closed) {
+      try {
+        popup.close();
+      } catch (closeError) {
+        /* ignore */
+      }
+    }
     openSchwabModal(error.message);
     $("status").textContent = error.message;
     if ($("schwab-note")) $("schwab-note").textContent = error.message;
@@ -24730,7 +24664,7 @@ async function runSchwabTest() {
 
 ["schwab-connect", "schwab-connect-2"].forEach((id) => {
   const button = $(id);
-  if (button) button.addEventListener("click", () => schwabConnectClick());
+  if (button) button.addEventListener("click", () => withBusy(runSchwabConnect));
 });
 
 ["schwab-test", "schwab-test-2"].forEach((id) => {
@@ -24739,33 +24673,33 @@ async function runSchwabTest() {
 });
 
 if ($("schwab-modal-open")) {
-  $("schwab-modal-open").addEventListener("click", () => schwabConnectClick());
+  $("schwab-modal-open").addEventListener("click", () => withBusy(runSchwabConnect));
 }
 
-if ($("schwab-modal-api")) {
-  $("schwab-modal-api").addEventListener("click", () => withBusy(runSchwabApiConnect));
-}
-
-$("schwab-modal-cancel").addEventListener("click", () => {
-  closeSchwabModal();
-  $("status").textContent = "Schwab connect canceled. Signals stay red until you connect.";
-});
-
-$("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
-  const redirect = $("schwab-redirect").value.trim();
-  const app_key = currentSchwabAppKey();
-  try {
-    const status = await postJSON("/api/schwab/finish", { redirect, app_key });
-    paintSchwabButtons(status);
+if ($("schwab-modal-cancel")) {
+  $("schwab-modal-cancel").addEventListener("click", () => {
     closeSchwabModal();
-    await loadSignals();
-    await loadBreadth();
-    $("status").textContent = "Schwab connected. Signals green. TICK/ADD/TRIN/VOLD refresh when entitled.";
-  } catch (error) {
-    $("schwab-modal-note").textContent = error.message;
-    $("status").textContent = error.message;
-  }
-}));
+    $("status").textContent = "Schwab connect canceled. Signals stay red until you connect.";
+  });
+}
+
+if ($("schwab-modal-save")) {
+  $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
+    const redirect = $("schwab-redirect").value.trim();
+    const app_key = currentSchwabAppKey();
+    try {
+      const status = await postJSON("/api/schwab/finish", { redirect, app_key });
+      paintSchwabButtons(status);
+      closeSchwabModal();
+      await loadSignals();
+      await loadBreadth();
+      $("status").textContent = "Schwab connected. Signals show green. Market Data is still off.";
+    } catch (error) {
+      if ($("schwab-modal-note")) $("schwab-modal-note").textContent = error.message;
+      $("status").textContent = error.message;
+    }
+  }));
+}
 
 $("schwab-modal").addEventListener("click", (event) => {
   if (event.target === $("schwab-modal")) closeSchwabModal();
@@ -26009,11 +25943,19 @@ function showDock(name, opts) {
       });
   }
   if (name === "fibs") {
-    if (window.PaperFibs && typeof PaperFibs.openFibsLab === "function") {
-      PaperFibs.openFibsLab({ useOpen: true });
-    } else if (window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
-      if (typeof PaperFibs.bindFibsUi === "function") PaperFibs.bindFibsUi();
-      PaperFibs.runFibsPage();
+    try {
+      if (window.PaperFibs && typeof PaperFibs.openFibsLab === "function") {
+        PaperFibs.openFibsLab({ useOpen: true });
+      } else if (window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+        if (typeof PaperFibs.bindFibsUi === "function") PaperFibs.bindFibsUi();
+        PaperFibs.runFibsPage();
+      } else {
+        const note = document.getElementById("fibs-note");
+        if (note) note.textContent = "Fibs script did not load. Restart the desk / FORCE-UPGRADE 2.0.25.";
+      }
+    } catch (error) {
+      const note = document.getElementById("fibs-note");
+      if (note) note.textContent = "Fibs open failed: " + (error && error.message ? error.message : "unknown");
     }
   }
   if (name === "signals") {

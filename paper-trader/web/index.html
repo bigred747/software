@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.24">
+  <meta name="paper-build" content="2.0.25">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.24</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.25</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -418,7 +418,7 @@
             <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
             <button id="schwab-live" type="button" aria-pressed="false" disabled>Live Trading</button>
           </div>
-          <p id="schwab-note" class="breaker-note">Connect opens your main Schwab trading account login. Test checks the API link.</p>
+          <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window (same as 2.0.6). Test checks the link.</p>
         </div>
         <div class="breaker" id="breaker">
           <button id="halt" type="button" class="halt">Sell all · Stop buys</button>
@@ -1255,9 +1255,6 @@ AddOrder(Sell, sellFire);</textarea>
               <thead><tr><th>Level</th><th>Price</th><th>Role</th><th>Desk use</th></tr></thead>
               <tbody id="fibs-levels"></tbody>
             </table>
-          </div>
-        </section>
-      </div>
 
       <div class="dock-page" data-dock-page="cycle">
         <div class="dock-page-head">
@@ -1542,27 +1539,26 @@ AddOrder(Sell, sellFire);</textarea>
   </div>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
-      <h2 id="schwab-modal-title">Schwab account</h2>
-      <p class="breaker-note"><strong>Connect</strong> opens your main Schwab trading account login (money / trade). Optional: App Key + API get code only for desk Signals / TICK feed.</p>
-      <label for="schwab-app-key">Schwab App Key (API only)</label>
+      <h2 id="schwab-modal-title">Finish Schwab connect</h2>
+      <p class="breaker-note">Connect opens Schwab sign-in like 2.0.6. Paste App Key if asked. After sign-in, copy the whole <code>https://127.0.0.1/?code=...</code> address and Save.</p>
+      <label for="schwab-app-key">Schwab App Key</label>
       <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Same SCHWAB_APP_KEY as the computer .env">
-      <label for="schwab-redirect">Redirect URL (API only)</label>
-      <textarea id="schwab-redirect" rows="3" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
+      <label for="schwab-redirect">Redirect URL</label>
+      <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
       <div class="modal-buttons">
         <button id="schwab-modal-cancel" type="button" class="quiet">Cancel</button>
-        <button id="schwab-modal-open" type="button">Account login</button>
-        <button id="schwab-modal-api" type="button" class="quiet">API get code</button>
-        <button id="schwab-modal-save" type="button" class="quiet">Save API</button>
+        <button id="schwab-modal-open" type="button" class="quiet">Open Schwab</button>
+        <button id="schwab-modal-save" type="button">Save connection</button>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2024"></script>
-  <script src="engine.js?v=2024"></script>
-  <script src="study.js?v=2024"></script>
-  <script src="frames.js?v=2024"></script>
-  <script src="fibs.js?v=2024"></script>
-  <script src="booster.js?v=2024"></script>
-  <script src="app.js?v=2024"></script>
+  <script src="live.js?v=2025"></script>
+  <script src="engine.js?v=2025"></script>
+  <script src="study.js?v=2025"></script>
+  <script src="frames.js?v=2025"></script>
+  <script src="fibs.js?v=2025"></script>
+  <script src="booster.js?v=2025"></script>
+  <script src="app.js?v=2025"></script>
 </body>
 </html>

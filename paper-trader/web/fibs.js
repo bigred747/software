@@ -1291,9 +1291,17 @@
       return fibState;
     },
   };
+  function safeBindFibsUi() {
+    try {
+      if (!root.document.getElementById("fibs-chart")) return;
+      bindFibsUi();
+    } catch (error) {
+      /* Desk must keep running even if Fibs bind fails. */
+    }
+  }
   if (root.document.readyState === "loading") {
-    root.document.addEventListener("DOMContentLoaded", bindFibsUi);
+    root.document.addEventListener("DOMContentLoaded", safeBindFibsUi);
   } else {
-    bindFibsUi();
+    safeBindFibsUi();
   }
 })(typeof window !== "undefined" ? window : globalThis);
