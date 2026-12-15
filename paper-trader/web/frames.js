@@ -191,9 +191,9 @@
   }
 
   function squeezeTone(level) {
-    if (level >= 3) return "#ff9f1c";
-    if (level === 2) return "#ff4d4d";
-    if (level === 1) return "#101418";
+    // Match public BB-in-KC paint: Off/fired = green, On = red, High (tighter) = orange.
+    if (level >= 2) return "#ff9f1c";
+    if (level === 1) return "#ff4d4d";
     return "#3ddc97";
   }
 
@@ -217,9 +217,8 @@
   }
 
   function squeezeName(level) {
-    if (level >= 3) return "High";
-    if (level === 2) return "Mid";
-    if (level === 1) return "Low";
+    if (level >= 2) return "High";
+    if (level === 1) return "On";
     return "Off";
   }
 
@@ -711,6 +710,10 @@
   }
 
   function compression(bars, length) {
+    // Public BB-in-KC squeeze structure (length 20, BB 2σ, KC 1.5·ATR of true range):
+    // On = Bollinger entirely inside Keltner 1.5 (chart red dots). Off = fired / green dots.
+    // Desk High = tighter coil when BB is also inside 1.0·ATR. Own desk paint — not a third-party product.
+    // Momentum = linreg of close vs (Donchian mid + SMA)/2 — same family as common public squeeze ports.
     const window = length || 20;
     const count = bars.length;
     const momentum = new Array(count).fill(null);
@@ -755,9 +758,10 @@
       const lower = mean - 2 * deviation;
       const band = width[index];
       let squeezeLevel = 0;
-      [[2, 1], [1.5, 2], [1, 3]].forEach(([multiple, code]) => {
-        if (upper < mean + multiple * band && lower > mean - multiple * band) squeezeLevel = code;
-      });
+      // Classic On: BB inside KC 1.5. High: BB inside KC 1.0. Do not paint On for 2.0 ATR —
+      // that false "Low" read as squeeze while public charts still show fired/green.
+      if (band != null && upper < mean + 1.5 * band && lower > mean - 1.5 * band) squeezeLevel = 1;
+      if (band != null && upper < mean + 1.0 * band && lower > mean - 1.0 * band) squeezeLevel = 2;
       level[index] = squeezeLevel;
     }
     const sumX = (window * (window - 1)) / 2;
@@ -2467,7 +2471,7 @@
 
   const STRATEGY_INFO = {
     edge: { name: "Edge · Ready · Aim · Fire", who: "This bot", idea: "Ready at 5 of 7, Aim at 6, Fire when all seven turn on together on a closed bar: TMO above −10, TMO turns green (main above signal / bullish green paint), 5 squeeze dots or in a squeeze, squeeze momentum above zero, CCI 50 · 14 · 5 all into zone +100 on a closed-bar cross, Desk Waves green / up (Volume Wave pane under CCI; fail closed without volume), and VIX falling on its latest closed daily bar vs the prior close (real ^VIX / .VIX only; fail closed if missing). Same gates drive Squeeze scan, Fire 5, and desk scanners. Buy fills at the next open. Auto prefers Fire with bullish big4indicator. Exits on squeeze momentum under zero or a 2.5 ATR trail under the best close. Desk staging only — not a third-party product." },
-    squeeze: { name: "Squeeze release", who: "Volatility compression", idea: "Buy the first bar after Bollinger Bands move back outside Keltner Channels when momentum is above zero and rising. Stop under the low of that bar. Exit after two falling momentum bars." },
+    squeeze: { name: "Squeeze release", who: "Volatility compression", idea: "Buy the first bar after Bollinger Bands (20, 2σ) move back outside Keltner Channels (20, 1.5·ATR) when momentum is above zero and rising — same public BB-in-KC fire structure used on many desks. Red = On, green = fired/Off; High = tighter 1.0·ATR coil. Own closed-bar math. Stop under the low of that bar. Exit after two falling momentum bars." },
     quad: {
       name: "Squeeze · TMO · big4indicator · stack · MTF",
       who: "Four desk studies · multi-TF",
@@ -2629,7 +2633,7 @@
     if (end >= 60) {
       const study = compression(list, 20);
       const mom = study.momentum;
-      const on = study.level.map((value) => value >= 2);
+      const on = study.level.map((value) => value >= 1);
       const fast = ema(closes, 8);
       const slow = ema(closes, 21);
       const rising = (index) => mom[index] != null && mom[index - 1] != null && mom[index] > 0 && mom[index] > mom[index - 1];
@@ -2655,7 +2659,7 @@
     if (end >= 260) {
       const study = compression(list, 20);
       const mom = study.momentum;
-      const on = study.level.map((value) => value >= 2);
+      const on = study.level.map((value) => value >= 1);
       const tmo = trueMomentum(list, 14, 5, 3);
       const ema50 = ema(closes, 50);
       const stack = stackAverages(list);
@@ -3068,7 +3072,7 @@
     if (count < 60) return { ready: false, reason: "Needs at least 60 closed bars." };
     const study = compression(list, 20);
     const mom = study.momentum;
-    const on = study.level.map((value) => value >= 2);
+    const on = study.level.map((value) => value >= 1);
     const last = count - 1;
     let dots = 0;
     for (let index = last; index >= 0 && on[index]; index -= 1) dots += 1;
@@ -3109,7 +3113,7 @@
       const weeks = barsFor(list, frameById("1W"));
       if (weeks.length >= 30) {
         const weekStudy = compression(weeks, 20);
-        weekly = weekStudy.level[weeks.length - 1] >= 2;
+        weekly = weekStudy.level[weeks.length - 1] >= 1;
       }
     } catch (error) {
       weekly = false;
@@ -3126,7 +3130,7 @@
     };
     add(row.state === "ON" ? "Squeeze on" : "Just fired", row.state === "ON" ? 30 : 25);
     add("Energy built (dots)", Math.round((Math.min(row.dots, 8) / 8) * 10));
-    add(row.level >= 3 ? "High compression" : row.level === 2 ? "Mid compression" : row.level === 1 ? "Low compression" : "", row.level >= 3 ? 10 : row.level === 2 ? 5 : row.level === 1 ? 2 : 0);
+    add(row.level >= 2 ? "High compression" : row.level === 1 ? "On (classic coil)" : "", row.level >= 2 ? 10 : row.level === 1 ? 5 : 0);
     const aligned = (row.direction === "bull" && row.stack === "positive") || (row.direction === "bear" && row.stack === "negative");
     add("Averages stacked with momentum", aligned ? 20 : 0);
     add("Clean squeeze, momentum never crossed", row.clean ? 10 : 0);
@@ -3304,7 +3308,7 @@
     const closes = list.map((bar) => bar.close);
     const study = compression(list, 20);
     const mom = study.momentum;
-    const on = study.level.map((value) => value >= 2);
+    const on = study.level.map((value) => value >= 1);
     const last = end - 1;
     const rising = mom[last] != null && mom[last - 1] != null && mom[last] > 0 && mom[last] > mom[last - 1];
     const fired = last > 0 && !on[last] && on[last - 1];
@@ -4145,7 +4149,7 @@
     const closes = slice.map((bar) => bar.close);
     const study = compression(slice, 20);
     const mom = study.momentum;
-    const on = study.level.map((value) => value >= 2);
+    const on = study.level.map((value) => value >= 1);
     const last = slice.length - 1;
     let dots = 0;
     for (let back = last; back >= 0 && on[back]; back -= 1) dots += 1;
@@ -4174,7 +4178,7 @@
         const wLast = weeks.length - 1;
         const wClose = weeks.map((bar) => bar.close);
         const wEma = ema(wClose, 20)[wLast];
-        bookSync = !!(weekStudy.level[wLast] >= 2 || (wEma != null && weeks[wLast].close > wEma));
+        bookSync = !!(weekStudy.level[wLast] >= 1 || (wEma != null && weeks[wLast].close > wEma));
       }
     } catch (error) {
       bookSync = false;
@@ -4406,7 +4410,7 @@
     if (modeId === "pop") {
       const study = compression(list.slice(0, index + 1), 20);
       const last = study.level.length - 1;
-      const on = study.level.map((value) => value >= 2);
+      const on = study.level.map((value) => value >= 1);
       const mom = study.momentum;
       const fired = last >= 1 && !on[last] && on[last - 1];
       const rising =

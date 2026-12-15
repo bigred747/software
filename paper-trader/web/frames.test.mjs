@@ -123,8 +123,9 @@ test("averages and squeeze stay with green or red candles", () => {
   const study = compression(bars);
   assert.equal(study.level.length, 40);
   assert.equal(study.momentum[19] == null, false);
-  study.level.forEach((level) => assert.ok(level >= 0 && level <= 3));
-  assert.equal(squeezeName(3), "High");
+  study.level.forEach((level) => assert.ok(level >= 0 && level <= 2));
+  assert.equal(squeezeName(2), "High");
+  assert.equal(squeezeName(1), "On");
   assert.equal(squeezeName(0), "Off");
 });
 
@@ -515,9 +516,8 @@ test("squeeze score is bounded and ranks a stacked clean squeeze above a mixed o
   assert.ok(strong.score <= 100 && strong.score > weak.score);
   assert.equal(strong.triple, true);
   assert.equal(squeezeScore({ ready: true, state: "OFF" }, {}).score, 0);
-  assert.equal(squeezeName(3), "High");
-  assert.equal(squeezeName(2), "Mid");
-  assert.equal(squeezeName(1), "Low");
+  assert.equal(squeezeName(2), "High");
+  assert.equal(squeezeName(1), "On");
   assert.equal(squeezeName(0), "Off");
   const read = squeezeRead(walk(300, 5, 0.0003), { live: false });
   assert.equal(read.ready, true);
