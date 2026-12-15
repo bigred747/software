@@ -270,6 +270,8 @@ class InstallTests(unittest.TestCase):
             self.assertTrue((dest / "SEAL.txt").is_file())
             olds = list((home / "Documents").glob("Paper Trader-OLD-*"))
             self.assertTrue(olds, "old desk should be renamed aside")
+            # Prefer move: extracted pack should be gone after same-drive promote.
+            self.assertFalse(pack.exists(), "extract should move into Documents, not copy twice")
 
     def test_force_upgrade_keeps_runtime_when_slim_pack_has_none(self) -> None:
         """Slim packs omit runtime — upgrading must not wipe the working python.exe."""

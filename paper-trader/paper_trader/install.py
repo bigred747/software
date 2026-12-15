@@ -263,6 +263,27 @@ def _has_runtime(folder: Path) -> bool:
     return (folder / "runtime" / "python.exe").is_file()
 
 
+def _promote_pack(source: Path, dest: Path) -> str:
+    """Install extracted pack into dest.
+
+    Prefer a same-drive rename/move so Extract All + FORCE-UPGRADE does not
+    unpack/copy the whole tree a second time. Fall back to copytree.
+    Returns 'moved' or 'copied'.
+    """
+    if dest.exists():
+        raise OSError(f"destination already exists: {dest}")
+    try:
+        source.rename(dest)
+        return "moved"
+    except OSError:
+        shutil.copytree(
+            source,
+            dest,
+            ignore=shutil.ignore_patterns(*SKIP_DIRS, "*.pyc", *SKIP_FILES),
+        )
+        return "copied"
+
+
 def _restore_runtime(dest: Path, *fallbacks: Path | None) -> None:
     """Slim packs omit runtime. Keep the working python.exe from the old desk when upgrading."""
     if _has_runtime(dest):
@@ -371,13 +392,9 @@ def force_upgrade(source: Path, home: Path) -> Path:
                         pass
         else:
             try:
-                shutil.copytree(
-                    source,
-                    dest,
-                    ignore=shutil.ignore_patterns(*SKIP_DIRS, "*.pyc", *SKIP_FILES),
-                )
+                how = _promote_pack(source, dest)
             except OSError as exc:
-                # Roll the old desk back if the fresh copy failed.
+                # Roll the old desk back if the fresh copy/move failed.
                 try:
                     if dest.exists():
                         shutil.rmtree(dest)
@@ -385,17 +402,15 @@ def force_upgrade(source: Path, home: Path) -> Path:
                 except OSError:
                     pass
                 raise ValueError(
-                    "Could not copy the new pack into Documents\\Paper Trader. "
+                    "Could not install the new pack into Documents\\Paper Trader. "
                     f"Close Paper Trader windows and retry. ({exc})"
                 ) from exc
-            _restore_runtime(dest, aside, source)
+            print(f"install-mode: {how}")
+            _restore_runtime(dest, aside, source if source.exists() else None)
     else:
-        shutil.copytree(
-            source,
-            dest,
-            ignore=shutil.ignore_patterns(*SKIP_DIRS, "*.pyc", *SKIP_FILES),
-        )
-        _restore_runtime(dest, source)
+        how = _promote_pack(source, dest)
+        print(f"install-mode: {how}")
+        _restore_runtime(dest, source if source.exists() else None)
 
     dest.mkdir(parents=True, exist_ok=True)
     for name, payload in saved.items():
@@ -406,7 +421,8 @@ def force_upgrade(source: Path, home: Path) -> Path:
     # Prefer real Schwab secrets from the aside desk or this pack when Documents only had placeholders.
     if aside is not None:
         preserve_schwab_secrets(aside, dest)
-    preserve_schwab_secrets(source, dest)
+    if source.exists():
+        preserve_schwab_secrets(source, dest)
     (dest / "VERSION").write_text(__version__ + "\n", encoding="utf-8")
     (dest / "SEAL.txt").write_text(
         f"Paper Trader {__version__}\nInstalled to: {dest}\nIf the desk seal still shows an older number, you opened an old window.\n",
@@ -547,7 +563,7 @@ def _copy_label(folder: Path) -> str:
 
 
 def single_copy_status(home: Path) -> dict[str, str | bool]:
-    """Accurate install count. Guides keep Documents\\Paper Trader 2.0.28 only."""
+    """Accurate install count. Guides keep Documents\\Paper Trader 2.0.29 only."""
     copies = sorted(find_installs(home), key=_installed_version, reverse=True)
     if not copies:
         return {"name": "Install", "ok": True, "detail": "No extra copies"}
@@ -558,7 +574,7 @@ def single_copy_status(home: Path) -> dict[str, str | bool]:
     shown = ", ".join(_copy_label(path) for path in extras[:4])
     more = f" +{len(extras) - 4} more" if len(extras) > 4 else ""
     detail = (
-        f"{len(copies)} copies · keep Documents\\Paper Trader (2.0.28) · newest {_copy_label(newest)} · also {shown}{more}. "
+        f"{len(copies)} copies · keep Documents\\Paper Trader (2.0.29) · newest {_copy_label(newest)} · also {shown}{more}. "
         "Double-click Erase-Other-Paper-Traders.bat in Documents\\Paper Trader to erase the extras."
     )
     return {"name": "Install", "ok": False, "detail": detail}
@@ -642,7 +658,7 @@ def remove_desktop_opener(home: Path) -> list[Path]:
     return removed
 
 
-KEEP_VERSION = "2.0.28"
+KEEP_VERSION = "2.0.29"
 
 
 def read_install_version(folder: Path) -> str:
@@ -675,7 +691,7 @@ def erase_other_installs(
     keep_version: str = KEEP_VERSION,
     killer=None,
 ) -> dict[str, object]:
-    """Keep only Paper Trader keep_version (default 2.0.28). Erase other installs, zips, and extra Bots."""
+    """Keep only Paper Trader keep_version (default 2.0.29). Erase other installs, zips, and extra Bots."""
     from paper_trader.learn import end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid

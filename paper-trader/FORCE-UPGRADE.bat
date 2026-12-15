@@ -4,8 +4,9 @@ cd /d "%~dp0"
 title Paper Trader FORCE UPGRADE
 echo.
 echo ============================================================
-echo  FORCE UPGRADE — moves old Documents\Paper Trader aside
-echo  then installs THIS pack cleanly
+echo  FORCE UPGRADE - moves old Documents\Paper Trader aside
+echo  then MOVES this extract into Documents ^(one install^)
+echo  Not a second zip Extract All.
 echo ============================================================
 echo.
 
@@ -91,6 +92,7 @@ for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8765" ^| findstr "LISTENING
 )
 timeout /t 5 >nul
 
+echo Installing into Documents\Paper Trader ^(prefer move, else one copy^)...
 if /I "!PYCMD!"=="exe" (
   "%PYEXE%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
 ) else if /I "!PYCMD!"=="py" (
