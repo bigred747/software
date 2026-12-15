@@ -65,7 +65,7 @@ class SchwabAuthTests(unittest.TestCase):
             schwab_auth.TOKEN_URL,
             401,
             "Unauthorized",
-            hdrs=None,  # type: ignore[arg-type]
+            hdrs={"Content-Type": "application/json"},  # type: ignore[arg-type]
             fp=BytesIO(body),
         )
         with patch("urllib.request.urlopen", side_effect=err):

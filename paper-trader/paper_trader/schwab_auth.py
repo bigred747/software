@@ -173,8 +173,14 @@ def _read_http_body(response) -> bytes:
     """Read Schwab HTTP body; decode gzip when the server ignores Accept-Encoding."""
     import gzip
 
-    raw = response.read()
-    encoding = (response.headers.get("Content-Encoding") or "").lower()
+    raw = response.read() if response is not None else b""
+    headers = getattr(response, "headers", None) if response is not None else None
+    encoding = ""
+    if headers is not None:
+        try:
+            encoding = (headers.get("Content-Encoding") or "").lower()
+        except Exception:
+            encoding = ""
     if "gzip" in encoding:
         try:
             return gzip.decompress(raw)
