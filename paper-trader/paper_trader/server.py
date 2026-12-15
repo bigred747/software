@@ -1650,6 +1650,17 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/schwab/connect":
             self._json(schwab_authorize_url())
             return
+        if method == "POST" and path == "/api/schwab/keys":
+            from paper_trader.schwab_env import merge_modal_credentials
+
+            # Save App Key / Secret from the Finish box into Documents\\.env
+            # so Open Schwab / Save can finish without a separate Notepad step.
+            merge_modal_credentials(
+                app_key=str(body.get("app_key") or body.get("key") or ""),
+                app_secret=str(body.get("app_secret") or body.get("secret") or ""),
+            )
+            self._json(schwab_connection_status())
+            return
         if method == "POST" and path == "/api/schwab/test":
             self._json(schwab_test_connection())
             return
