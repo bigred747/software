@@ -1654,6 +1654,14 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(schwab_test_connection())
             return
         if method == "POST" and path == "/api/schwab/finish":
+            from paper_trader.schwab_env import merge_modal_credentials
+
+            # Accept keys from the Finish window so Save can turn the desk green
+            # when Documents\\.env still had placeholders / missing keys.
+            merge_modal_credentials(
+                app_key=str(body.get("app_key") or body.get("key") or ""),
+                app_secret=str(body.get("app_secret") or body.get("secret") or ""),
+            )
             schwab_finish_oauth(str(body.get("redirect") or body.get("code") or ""))
             self._json(schwab_connection_status())
             return

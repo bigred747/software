@@ -237,7 +237,11 @@ def _apply_token_payload(store: dict[str, Any], payload: dict[str, Any]) -> dict
 def finish_oauth(raw_redirect: str, path: Path | None = None) -> dict[str, Any]:
     """Exchange the pasted redirect URL / code for tokens and save them locally."""
     if not credentials_ready():
-        raise ValueError("Schwab App Key and App Secret are not set yet.")
+        raise ValueError(
+            "Schwab keys are missing. Paste App Key + App Secret in the Finish window "
+            "(same as Documents\\Paper Trader\\.env), then press Save connection again. "
+            "Without both keys the desk cannot turn green."
+        )
     code = extract_code(raw_redirect)
     payload = _token_request(
         {

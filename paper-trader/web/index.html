@@ -1473,9 +1473,11 @@ AddOrder(Sell, sellFire);</textarea>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p class="breaker-note">Connect opens Schwab sign-in like the computer desk. On phone / web, paste your App Key once if asked. When the browser lands on <code>https://127.0.0.1/...</code>, copy the whole address bar and paste it here.</p>
+      <p class="breaker-note">Connect opens a green wait window, then Schwab sign-in. Paste App Key + App Secret if Signals says missing keys. After sign-in, copy the whole <code>https://127.0.0.1/?code=...</code> address bar here and Save — that turns Schwab green.</p>
       <label for="schwab-app-key">Schwab App Key</label>
-      <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Same SCHWAB_APP_KEY as the computer .env">
+      <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Portal Client ID → SCHWAB_APP_KEY">
+      <label for="schwab-app-secret">Schwab App Secret</label>
+      <input id="schwab-app-secret" type="password" autocomplete="off" spellcheck="false" placeholder="Portal Client Secret → SCHWAB_APP_SECRET">
       <label for="schwab-redirect">Redirect URL</label>
       <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>

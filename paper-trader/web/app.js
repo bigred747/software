@@ -1964,7 +1964,8 @@ function paintSchwabButtons(status) {
   }
   if (!note) return;
   if (!creds) {
-    note.textContent = "Paper stays the default. Live locked. Use Connect + Test like 1.10.40.";
+    note.textContent =
+      "Schwab keys missing — paste App Key + App Secret in Finish Schwab (or Documents\\Paper Trader\\.env), then Connect → Save. Desk stays red until Save succeeds.";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
@@ -12884,8 +12885,17 @@ if ($("schwab-modal-cancel")) {
 if ($("schwab-modal-save")) {
   $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
     const redirect = $("schwab-redirect").value.trim();
+    const keyBox = $("schwab-app-key");
+    const secretBox = $("schwab-app-secret");
+    const appKey = ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
+    const appSecret = secretBox ? String(secretBox.value || "").trim() : "";
+    if (appKey) saveSchwabAppKey(appKey);
     try {
-      const status = await postJSON("/api/schwab/finish", { redirect });
+      const status = await postJSON("/api/schwab/finish", {
+        redirect,
+        app_key: appKey,
+        app_secret: appSecret,
+      });
       paintSchwabButtons(status);
       closeSchwabModal();
       await loadSignals();

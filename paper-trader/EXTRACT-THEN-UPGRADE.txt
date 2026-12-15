@@ -1,9 +1,7 @@
-Paper Trader 2.0.6 — known-good (Schwab Connect fixed)
+Paper Trader 2.0.6 — YOU MUST LEAVE 2.0.8
 
-Connect opens Schwab login directly (1.10.50 path). Desk goes green after
-you paste the redirect URL and Save. Latch Desk + squeeze 1.5 stay on.
-
-Do NOT open files inside the zip. FULL pack has runtime\python.exe.
+Your Signals paste showed Version 2.0.8 + Schwab missing keys.
+That is why the small Schwab box never goes green after you paste the code.
 
 1. Close EVERY Paper Trader window and Edge tab on 127.0.0.1
 2. Download:
@@ -12,4 +10,12 @@ Do NOT open files inside the zip. FULL pack has runtime\python.exe.
 4. Open Downloads\Paper-Trader-206\paper-trader
 5. Double-click FORCE-UPGRADE.bat
 6. Start-Paper-Trader.bat
-7. Seal Paper 2.0.6 · press Connect → Schwab login → paste redirect → Save → green ON
+7. Signals must say Version · 2.0.6 (NOT 2.0.8)
+
+Schwab green:
+- Press Connect → green wait → Schwab login
+- Finish window: paste App Key + App Secret (Developer Portal)
+- Paste https://127.0.0.1/?code=... → Save connection
+- Schwab status turns ON / green
+
+Without App Key + App Secret, Save cannot turn Schwab green.

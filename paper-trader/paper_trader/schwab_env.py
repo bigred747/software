@@ -382,6 +382,50 @@ def heal_env_from_documents(folder: Path | None = None) -> Path:
     return target
 
 
+def merge_modal_credentials(
+    *,
+    app_key: str = "",
+    app_secret: str = "",
+    folder: Path | None = None,
+) -> Path:
+    """Write App Key / Secret from the Finish Schwab window into .env.
+
+    Local desk only (127.0.0.1). Never replaces a real secret with a blank/placeholder.
+    Lets Save connection finish when keys were missing and the user pasted them in the modal.
+    """
+    root = folder if folder is not None else INSTALL_ROOT
+    ensure_env_file(root)
+    target = root / ".env"
+    current = _env_file_values(target)
+    key = (app_key or "").strip()
+    secret = (app_secret or "").strip()
+    changed = False
+    if _is_real_secret(key) and not _is_real_secret(current.get("SCHWAB_APP_KEY", "")):
+        current["SCHWAB_APP_KEY"] = key
+        changed = True
+    elif _is_real_secret(key):
+        # Allow updating key from the modal when user re-pastes a real key.
+        if (current.get("SCHWAB_APP_KEY") or "").strip() != key:
+            current["SCHWAB_APP_KEY"] = key
+            changed = True
+    if _is_real_secret(secret):
+        current["SCHWAB_APP_SECRET"] = secret
+        changed = True
+    if not (current.get("SCHWAB_CALLBACK_URL") or "").strip():
+        current["SCHWAB_CALLBACK_URL"] = "https://127.0.0.1"
+        changed = True
+    if not (current.get("SCHWAB_APP_NAME") or "").strip():
+        current["SCHWAB_APP_NAME"] = "personal-market-data"
+        changed = True
+    if changed:
+        try:
+            target.write_text(_format_env(current), encoding="utf-8", newline="\n")
+        except OSError:
+            return target
+    load_dotenv(target)
+    return target
+
+
 def credentials_ready() -> bool:
     """True when App Key and App Secret are real (not empty/placeholder). No API call."""
     ensure_env_file(ENV_PATH.parent)
