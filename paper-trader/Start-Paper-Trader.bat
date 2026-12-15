@@ -9,22 +9,8 @@ goto Normal
 :FromZip
 echo Opened from inside the zip Temp folder.
 echo Finding the NEWEST Paper-Trader zip by VERSION seal...
-set "PY="
-for %%I in ("%~dp0runtime\python.exe") do (
-  if exist "%%~fI" if %%~zI GTR 10000 set "PY=%%~fI"
-)
-if not defined PY for %%I in ("%USERPROFILE%\Documents\Paper Trader\runtime\python.exe") do (
-  if exist "%%~fI" if %%~zI GTR 10000 set "PY=%%~fI"
-)
-if not defined PY (
-  where py >nul 2>&1
-  if not errorlevel 1 set "PY=py -3"
-)
-if not defined PY (
-  where python >nul 2>&1
-  if not errorlevel 1 set "PY=python"
-)
-if not defined PY (
+call :PickPython
+if errorlevel 1 (
   echo Python was not found. Right-click the NEW zip - Extract All - open Start-Paper-Trader.bat there.
   pause
   exit /b 1
@@ -36,7 +22,7 @@ if exist "%~dp0launch.py" if exist "%~dp0VERSION" if exist "%~dp0paper_trader\__
   echo Temp pack seal: !TEMPSEAL!
   echo !TEMPSEAL! | findstr /B /C:"1.9." >nul
   if errorlevel 1 (
-    "%PY%" "%~dp0launch.py" rescue > "%TEMP%\paper-trader-rescue.txt" 2>&1
+    call :RunPy "%~dp0launch.py" rescue > "%TEMP%\paper-trader-rescue.txt" 2>&1
     if not errorlevel 1 (
       type "%TEMP%\paper-trader-rescue.txt"
       goto AfterRescue
@@ -62,15 +48,15 @@ rem Build a tiny picker in TEMP so we do not need tools\ from the incomplete zip
 >> "%TEMP%\paper-trader-pick-zip.py" echo     except Exception:
 >> "%TEMP%\paper-trader-pick-zip.py" echo         return (0,)
 >> "%TEMP%\paper-trader-pick-zip.py" echo if not rows: print("NONE"); raise SystemExit(1)
->> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,0,27)
+>> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,0,28)
 >> "%TEMP%\paper-trader-pick-zip.py" echo best = max(rows, key=lambda p: (1 if ver(p)==keep else 0, ver(p), 0 if "-slim" in p.name.lower() else 1, p.stat().st_mtime))
 >> "%TEMP%\paper-trader-pick-zip.py" echo print(best)
 >> "%TEMP%\paper-trader-pick-zip.py" echo raise SystemExit(0 if ver(best) ^>= (1, 10, 40) else 2)
 
 if exist "%~dp0tools\pick_upgrade_zip.py" (
-  "%PY%" "%~dp0tools\pick_upgrade_zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
+  call :RunPy "%~dp0tools\pick_upgrade_zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
 ) else (
-  "%PY%" "%TEMP%\paper-trader-pick-zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
+  call :RunPy "%TEMP%\paper-trader-pick-zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
 )
 set "PICKERR=!errorlevel!"
 set "ZIP="
@@ -95,7 +81,7 @@ mkdir "%STAGE%" 2>nul
 if not exist "%STAGE%\." goto BadZip
 
 echo Unpacking full pack...
-"%PY%" -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2]);print(sys.argv[2])" "!ZIP!" "!STAGE!" > "%TEMP%\paper-trader-extract.txt" 2>&1
+call :RunPy -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2]);print(sys.argv[2])" "!ZIP!" "!STAGE!" > "%TEMP%\paper-trader-extract.txt" 2>&1
 if errorlevel 1 (
   type "%TEMP%\paper-trader-extract.txt"
   goto BadZip
@@ -114,9 +100,15 @@ if not errorlevel 1 (
 )
 
 set "RUN=!STAGE!\paper-trader"
-set "PY2=!RUN!\runtime\python.exe"
-if not exist "!PY2!" set "PY2=!PY!"
-"!PY2!" "!RUN!\launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
+set "PY2="
+for %%I in ("!RUN!\runtime\python.exe") do (
+  if exist "%%~fI" if %%~zI GTR 10000 set "PY2=%%~fI"
+)
+if defined PY2 (
+  "!PY2!" "!RUN!\launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
+) else (
+  call :RunPy "!RUN!\launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
+)
 type "%TEMP%\paper-trader-desktop.txt"
 echo Desk folder: !RUN!
 echo Starting Paper Trader !NEWSEAL! ...
@@ -135,9 +127,9 @@ start "Paper Trader" /D "!RUN!" cmd /c "Start-Paper-Trader.bat"
 exit /b 0
 
 :NoZip
-echo Could not find Paper-Trader*.zip with seal 1.10.40 or newer ^(2.0.7 preferred^).
-echo Download FULL Paper-Trader.zip into Downloads, Extract All, open paper-trader\Start-Paper-Trader.bat
-echo https://github.com/bigred747/software/raw/paper-trader-2.0.7/Paper-Trader.zip
+echo Could not find Paper-Trader*.zip with seal 1.10.40 or newer.
+echo Download FULL Paper-Trader.zip into Downloads, Extract All, open paper-trader\FORCE-UPGRADE.bat
+echo https://github.com/bigred747/software/raw/cursor/paper-trader-auto-2-0-6-9722/Paper-Trader.zip
 pause
 exit /b 1
 
@@ -166,25 +158,14 @@ if not errorlevel 1 (
   exit /b 1
 )
 
-set "PY="
-for %%I in ("%~dp0runtime\python.exe") do (
-  if exist "%%~fI" if %%~zI GTR 10000 set "PY=%%~fI"
-)
-if not defined PY (
-  where py >nul 2>&1
-  if not errorlevel 1 set "PY=py -3"
-)
-if not defined PY (
-  where python >nul 2>&1
-  if not errorlevel 1 set "PY=python"
-)
-if not defined PY (
+call :PickPython
+if errorlevel 1 (
   echo Python was not found. Extract All the latest zip, then open Start-Paper-Trader.bat.
   pause
   exit /b 1
 )
 if exist "%~dp0launch.py" (
-  !PY! "%~dp0launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
+  call :RunPy "%~dp0launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
   type "%TEMP%\paper-trader-desktop.txt"
 )
 call :DeskLink "%~dp0"
@@ -194,13 +175,62 @@ for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8765" ^| findstr "LISTENING
   if not "%%P"=="0" taskkill /F /PID %%P >nul 2>&1
 )
 timeout /t 1 >nul
-echo Using Python: !PY!
-!PY! "%~dp0launch.py" serve
+echo Using Python: !PYLABEL!
+call :RunPy "%~dp0launch.py" serve
 goto done
 echo Python was not found. Extract All the latest zip, then open Start-Paper-Trader.bat.
 :done
 pause
 exit /b 0
+
+:PickPython
+rem Sets PYEXE (quoted path) or PYCMD=py|python. Paths with spaces must stay quoted.
+set "PYEXE="
+set "PYCMD="
+set "PYLABEL="
+for %%I in ("%~dp0runtime\python.exe") do (
+  if exist "%%~fI" if %%~zI GTR 10000 (
+    set "PYEXE=%%~fI"
+    set "PYCMD=exe"
+    set "PYLABEL=%%~fI"
+  )
+)
+if not defined PYEXE for %%I in ("%USERPROFILE%\Documents\Paper Trader\runtime\python.exe") do (
+  if exist "%%~fI" if %%~zI GTR 10000 (
+    set "PYEXE=%%~fI"
+    set "PYCMD=exe"
+    set "PYLABEL=%%~fI"
+  )
+)
+if not defined PYEXE (
+  where py >nul 2>&1
+  if not errorlevel 1 (
+    set "PYCMD=py"
+    set "PYLABEL=py -3"
+  )
+)
+if not defined PYEXE if not defined PYCMD (
+  where python >nul 2>&1
+  if not errorlevel 1 (
+    set "PYCMD=python"
+    set "PYLABEL=python"
+  )
+)
+if not defined PYCMD exit /b 1
+exit /b 0
+
+:RunPy
+rem Run with a path that may contain spaces, or with py -3 / python.
+if /I "!PYCMD!"=="exe" (
+  "%PYEXE%" %*
+  exit /b !ERRORLEVEL!
+)
+if /I "!PYCMD!"=="py" (
+  py -3 %*
+  exit /b !ERRORLEVEL!
+)
+python %*
+exit /b !ERRORLEVEL!
 
 :DeskLink
 if not exist "%USERPROFILE%\Desktop" mkdir "%USERPROFILE%\Desktop" 2>nul

@@ -43,24 +43,37 @@ exit /b 1
 
 :Ready
 rem Skip broken 0-byte runtime stubs (Windows "Access denied" / can't run on PC).
-set "PY="
+rem Quote paths with spaces (Documents\Paper Trader); never store "py -3" in one var.
+set "PYEXE="
+set "PYCMD="
+set "PYLABEL="
 for %%I in ("%~dp0runtime\python.exe") do (
-  if exist "%%~fI" if %%~zI GTR 10000 set "PY=%%~fI"
+  if exist "%%~fI" if %%~zI GTR 10000 (
+    set "PYEXE=%%~fI"
+    set "PYCMD=exe"
+    set "PYLABEL=%%~fI"
+  )
 )
-if not defined PY (
+if not defined PYEXE (
   where py >nul 2>&1
-  if not errorlevel 1 set "PY=py -3"
+  if not errorlevel 1 (
+    set "PYCMD=py"
+    set "PYLABEL=py -3"
+  )
 )
-if not defined PY (
+if not defined PYEXE if not defined PYCMD (
   where python >nul 2>&1
-  if not errorlevel 1 set "PY=python"
+  if not errorlevel 1 (
+    set "PYCMD=python"
+    set "PYLABEL=python"
+  )
 )
-if not defined PY (
-  echo STOP — no working Python. Install Python 3 or re-extract a full Paper-Trader.zip.
+if not defined PYCMD (
+  echo STOP - no working Python. Install Python 3 or re-extract a full Paper-Trader.zip.
   pause
   exit /b 1
 )
-echo Using Python: !PY!
+echo Using Python: !PYLABEL!
 if not exist "%USERPROFILE%\Documents" mkdir "%USERPROFILE%\Documents"
 
 set "SEAL="
@@ -78,7 +91,13 @@ for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8765" ^| findstr "LISTENING
 )
 timeout /t 5 >nul
 
-"%PY%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+if /I "!PYCMD!"=="exe" (
+  "%PYEXE%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+) else if /I "!PYCMD!"=="py" (
+  py -3 "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+) else (
+  python "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+)
 set "ERR=!errorlevel!"
 type "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt"
 echo.
