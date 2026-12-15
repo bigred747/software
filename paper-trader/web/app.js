@@ -2061,8 +2061,8 @@ function openSchwabAuthorize(url, popup) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
   state.schwabAuthorizeUrl = url;
-  // Proven 1.10.50 / 2.0.9 path: navigate the click-opened blank window straight to Schwab.
-  // Do not document.write into the popup first — that blocks Edge from loading the login page.
+  // Navigate the click-opened wait window (same-origin /schwab-wait.html) straight to Schwab.
+  // Do not document.write into the popup — that blocks Edge from loading the login page.
   if (popup && !popup.closed) {
     try {
       popup.location = url;
@@ -12764,7 +12764,8 @@ $("paper").addEventListener("click", () => withBusy(async () => {
 }));
 
 async function runSchwabConnect(presetPopup) {
-  // Same working path as 1.10.50 / 2.0.9 — blank popup on click, then navigate to Schwab login.
+  // Green wait page (same-origin /schwab-wait.html) → navigate that window to Schwab login.
+  // Desk chrome goes green only after Save finishes OAuth.
   if (state.schwab && state.schwab.connected && !state.offline) {
     closeSchwabPopup(presetPopup);
     const status = await postJSON("/api/schwab/disconnect", {});
@@ -12773,10 +12774,11 @@ async function runSchwabConnect(presetPopup) {
     $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
     return;
   }
+  openSchwabModal("Opening Schwab sign-in…");
   let popup = presetPopup && !presetPopup.closed ? presetPopup : null;
   if (!popup) {
     try {
-      popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+      popup = window.open("/schwab-wait.html", "schwab-oauth", "popup=yes,width=720,height=820");
     } catch (error) {
       popup = null;
     }
@@ -12785,7 +12787,6 @@ async function runSchwabConnect(presetPopup) {
     const authorizeUrl = await startSchwabConnect(popup);
     const win = openSchwabAuthorize(authorizeUrl, popup);
     if (win) {
-      // Schwab login page loads in the popup (their green branding). Desk turns green after Save.
       openSchwabModal(
         "Schwab window opened. After sign-in, copy the full https://127.0.0.1/?code=... address bar URL and paste it below, then Save connection."
       );
@@ -12833,15 +12834,16 @@ async function runSchwabTest() {
 }
 
 function schwabConnectClick() {
-  // Open blank popup in the raw click gesture (Edge/Chrome allow it), then navigate to Schwab login.
-  // No document.write wait page — that stopped the popup from reaching Schwab (desk never went green).
+  // Same-origin green wait page on the raw click (Edge allows it), then navigate to Schwab login.
+  // Never document.write into the popup — that blocked Edge. Always run OAuth even if desk is busy.
   let popup = null;
   try {
-    popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+    popup = window.open("/schwab-wait.html", "schwab-oauth", "popup=yes,width=720,height=820");
   } catch (error) {
     popup = null;
   }
   state.schwabPopup = popup;
+  if (state.busy) return runSchwabConnect(popup);
   return withBusy(() => runSchwabConnect(popup));
 }
 

@@ -104,6 +104,7 @@ STATIC = {
     "/frames.js": "frames.js",
     "/frame.js": "frame.js",
     "/frame.html": "frame.html",
+    "/schwab-wait.html": "schwab-wait.html",
     "/manifest.webmanifest": "manifest.webmanifest",
     "/icon.png": "icon.png",
 }
@@ -117,6 +118,7 @@ TYPES = {
     "frames.js": "text/javascript; charset=utf-8",
     "frame.js": "text/javascript; charset=utf-8",
     "frame.html": "text/html; charset=utf-8",
+    "schwab-wait.html": "text/html; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
     "icon.png": "image/png",
 }

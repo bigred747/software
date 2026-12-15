@@ -161,6 +161,7 @@ def build_zips(version: str) -> None:
         "web/index.html",
         "web/app.css",
         "web/booster.js",
+        "web/schwab-wait.html",
         "web/frames.test.mjs",
         "iphone/index.html",
         "paper_trader/quotes.py",
