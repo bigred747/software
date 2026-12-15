@@ -13511,7 +13511,7 @@ async function bootOffline() {
 }
 
 async function paintSealFromServer() {
-  // Always show the running server seal (kills “cmd said 2.0.11 / window still 2.0.8”).
+  // Always show the running server seal. ?seal= in the URL is NOT proof — /api/health is.
   try {
     const health = await getJSON("/api/health");
     const ver = health && health.version ? String(health.version) : "";
@@ -13519,6 +13519,17 @@ async function paintSealFromServer() {
     const tag = $("build-tag");
     if (tag) tag.textContent = ver;
     document.title = "Paper Trader " + ver;
+    if (ver !== VERSION) {
+      const note =
+        "STALE DESK: this page JS is " +
+        VERSION +
+        " but the server is " +
+        ver +
+        ". Close EVERY Edge tab on 127.0.0.1, run FORCE-UPGRADE, then Start.";
+      if ($("status")) $("status").textContent = note;
+      if ($("schwab-note")) $("schwab-note").textContent = note;
+      console.warn(note);
+    }
   } catch (error) {
     /* offline / phone copy keeps stamped VERSION */
   }

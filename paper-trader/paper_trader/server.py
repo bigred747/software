@@ -1744,6 +1744,7 @@ class DeskHandler(BaseHTTPRequestHandler):
 def _edge_commands(url: str, platform: str | None = None) -> list[list[str]]:
     system = platform or sys.platform
     commands: list[list[str]] = []
+    # Always force a new Edge window so an old 127.0.0.1 tab (2.0.8) is not reused.
     if system == "win32":
         roots = [
             os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
@@ -1752,12 +1753,13 @@ def _edge_commands(url: str, platform: str | None = None) -> list[list[str]]:
         ]
         for root in roots:
             if root:
-                commands.append([os.path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"), url])
-        commands.append(["msedge", url])
+                exe = os.path.join(root, "Microsoft", "Edge", "Application", "msedge.exe")
+                commands.append([exe, "--new-window", url])
+        commands.append(["msedge", "--new-window", url])
         commands.append(["cmd", "/c", "start", "", "microsoft-edge:" + url])
         return commands
     for name in ("microsoft-edge", "microsoft-edge-stable", "msedge"):
-        commands.append([name, url])
+        commands.append([name, "--new-window", url])
     return commands
 
 
@@ -1832,8 +1834,7 @@ def _kill_listeners_on_port(port: int) -> list[str]:
         return killed
     try:
         raw = subprocess.check_output(
-            f'netstat -ano | findstr ":{port}"',
-            shell=True,
+            ["netstat", "-ano"],
             text=True,
             errors="ignore",
             stderr=subprocess.DEVNULL,
@@ -1843,8 +1844,11 @@ def _kill_listeners_on_port(port: int) -> list[str]:
     pids: set[str] = set()
     needle = f":{port}"
     for line in raw.splitlines():
+        if needle not in line:
+            continue
         upper = line.upper()
-        if needle not in line or "LISTENING" not in upper:
+        # Kill LISTENING holders and any leftover bound rows for this port.
+        if "LISTENING" not in upper and f"0.0.0.0:{port}" not in line and f"127.0.0.1:{port}" not in line:
             continue
         pid = line.split()[-1].strip()
         if pid.isdigit() and int(pid) not in {0, os.getpid()}:
@@ -1861,15 +1865,42 @@ def _kill_listeners_on_port(port: int) -> list[str]:
         except OSError:
             continue
     if killed:
-        time.sleep(0.9)
+        time.sleep(1.2)
     return killed
+
+
+def assert_pack_seal(root: Path) -> None:
+    """Refuse to serve when Documents web files do not match this package seal."""
+    app = root / "web" / "app.js"
+    html = root / "web" / "index.html"
+    init = root / "paper_trader" / "__init__.py"
+    needle = f'const VERSION = "{__version__}"'
+    problems: list[str] = []
+    if not app.is_file() or needle not in app.read_text(encoding="utf-8", errors="ignore"):
+        problems.append(f"web/app.js is not seal {__version__}")
+    if not html.is_file() or f'content="{__version__}"' not in html.read_text(encoding="utf-8", errors="ignore"):
+        problems.append(f"web/index.html is not seal {__version__}")
+    if not init.is_file() or f'__version__ = "{__version__}"' not in init.read_text(encoding="utf-8", errors="ignore"):
+        problems.append(f"paper_trader/__init__.py is not seal {__version__}")
+    if problems:
+        raise RuntimeError(
+            "Desk files are mixed (URL seal can lie). "
+            + "; ".join(problems)
+            + ". Close every Paper Trader window, run FORCE-UPGRADE.bat from a fresh 2.0.11 extract, then Start."
+        )
 
 
 def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None:
     root = Path(__file__).resolve().parents[1]
+    assert_pack_seal(root)
     learn_path = state_path.with_name("learn_state.json")
+    # Always try to clear a stale 2.0.8 (or other) listener before bind.
+    held_before = _desk_version_on_port(port)
+    if held_before and held_before != __version__:
+        print(f"Closing old desk {held_before} on port {port} before starting {__version__}…")
+        _kill_listeners_on_port(port)
     server = None
-    for attempt in range(4):
+    for attempt in range(5):
         try:
             server = create_server(state_path, port)
             break
@@ -1881,17 +1912,21 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
             url_busy = f"http://127.0.0.1:{port}/"
             if held == __version__:
                 ensure_learner(root, learn_path)
-                print(f"Paper Trader {__version__} is already open at {url_busy}")
+                fresh = f"{url_busy}index.html?v={__version__}&t={int(time.time())}"
+                print(f"Paper Trader {__version__} is already open.")
+                print(f"Live seal check: {held}")
                 if open_browser:
-                    print("Opening in " + open_edge(url_busy + f"?seal={__version__}") + ".")
+                    print("Opening a NEW Edge window to " + fresh)
+                    print("Opening in " + open_edge(fresh) + ".")
                 return
             print(
                 f"Port {port} still has desk {held or 'unknown'} — closing it so seal {__version__} can open."
             )
             killed = _kill_listeners_on_port(port)
-            if not killed and attempt >= 2:
+            if not killed and attempt >= 3:
                 ensure_learner(root, learn_path)
-                print("Could not free the old desk port. Close every Paper Trader cmd window and Edge tab, then Start again.")
+                print("Could not free the old desk port.")
+                print("Close EVERY black Paper Trader cmd window and every Edge tab on 127.0.0.1, then Start again.")
                 return
     if server is None:
         raise RuntimeError(f"Could not bind Paper Trader on port {port}")
@@ -1906,15 +1941,32 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
         for folder in extra:
             print("  " + str(folder))
     host, bound = server.server_address[:2]
-    url = f"http://{host}:{bound}/?seal={__version__}"
+    stamp = int(time.time())
+    url = f"http://{host}:{bound}/index.html?v={__version__}&t={stamp}"
     print(f"Paper Trader {__version__} is running at {url}")
     print("Market quotes. Paper orders only. Leave this window open.")
     print("The score keeps running after this window closes while you are signed in.")
     print("It does not start at sign-in unless you turn that on under Windows extras in the Safe check.")
     worker = threading.Thread(target=server.serve_forever, name="paper-trader-http", daemon=True)
     worker.start()
+    # Prove the live port is THIS seal before opening Edge (query string alone is not proof).
+    live = ""
+    for _ in range(20):
+        live = _desk_version_on_port(bound)
+        if live == __version__:
+            break
+        time.sleep(0.1)
+    if live != __version__:
+        print(f"REFUSING to open Edge — port {bound} reports seal {live or 'unknown'}, expected {__version__}.")
+        print("Close all Paper Trader windows and Edge tabs on 127.0.0.1, then Start again.")
+        server.shutdown()
+        worker.join(2)
+        server.server_close()
+        return
+    print(f"Live seal confirmed: {live}")
     if open_browser and url.startswith("http://127.0.0.1:"):
         if _wait_for_desk(f"http://{host}:{bound}/", _probe_health, time.sleep):
+            print("Opening a NEW Edge window. Close any old 127.0.0.1 tab that still says 2.0.8.")
             print("Opening in " + open_edge(url) + ".")
         else:
             print("The desk did not answer. Open " + url + " in Microsoft Edge.")

@@ -55,6 +55,10 @@ echo  - every Paper Trader window
 echo  - every Edge tab on 127.0.0.1
 echo  - any black cmd window titled Paper Trader
 echo.
+echo Freeing port 8765...
+for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8765" ^| findstr "LISTENING"') do (
+  if not "%%P"=="0" taskkill /F /PID %%P >nul 2>&1
+)
 timeout /t 5 >nul
 
 "%PY%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1

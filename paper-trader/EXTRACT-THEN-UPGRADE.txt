@@ -1,14 +1,12 @@
-Paper Trader 2.0.11 — new seal (replaces 2.0.8)
+Paper Trader 2.0.11 — URL ?seal= is NOT the desk
 
-Seal number changed to 2.0.11 so it is clearly newer than Documents 2.0.8.
-Start also closes an old desk still holding port 8765 before opening.
+http://127.0.0.1:8765/?seal=2.0.11 can still be an OLD 2.0.8 server.
+The real seal is Signals → Version, and the Paper header after a NEW Edge window.
 
-1. Close EVERY Paper Trader window and Edge tab on 127.0.0.1
-2. Download:
+1. Close EVERY Edge tab on 127.0.0.1 (not just minimize)
+2. Close every black Paper Trader cmd window
+3. Download:
    https://github.com/bigred747/software/raw/paper-trader-2-0-11u/Paper-Trader.zip
-3. Delete/rename old Paper-Trader*.zip in Downloads (2.0.6 / 2.0.7 / 2.0.8 / 2.0.9 / 2.0.10)
-4. Extract All → Downloads\Paper-Trader-211
-5. Open paper-trader → FORCE-UPGRADE.bat
-6. Signals must say Version · 2.0.11 (not 2.0.8)
-
-Schwab: Connect → green wait → login → App Key + Secret + code → Save → ON
+4. Extract All → FORCE-UPGRADE.bat → Start
+5. A NEW Edge window must open. Header + Signals must say 2.0.11
+6. If any old tab still says 2.0.8, close that tab

@@ -170,6 +170,11 @@ if exist "%~dp0launch.py" (
 )
 call :DeskLink "%~dp0"
 call :MakePhone "%~dp0"
+echo Freeing old desk on port 8765 if needed...
+for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8765" ^| findstr "LISTENING"') do (
+  if not "%%P"=="0" taskkill /F /PID %%P >nul 2>&1
+)
+timeout /t 1 >nul
 if exist "%~dp0runtime\python.exe" (
   "%~dp0runtime\python.exe" "%~dp0launch.py" serve
   goto done
