@@ -1,19 +1,15 @@
-Paper Trader 2.0.6 — known-good (Latch + Schwab)
+Paper Trader 2.0.6 — known-good (Schwab Connect fixed)
 
-Working desk Rick confirmed: Documents\PaperTrader-setup-1482922650
-This pack is that seal. FORCE-UPGRADE keeps Schwab .env + tokens.
+Connect opens Schwab login directly (1.10.50 path). Desk goes green after
+you paste the redirect URL and Save. Latch Desk + squeeze 1.5 stay on.
 
 Do NOT open files inside the zip. FULL pack has runtime\python.exe.
 
-Replace Documents desk:
 1. Close EVERY Paper Trader window and Edge tab on 127.0.0.1
 2. Download:
    https://github.com/bigred747/software/raw/paper-trader-2-0-6u/Paper-Trader.zip
 3. Right-click → Extract All → Downloads\Paper-Trader-206
 4. Open Downloads\Paper-Trader-206\paper-trader
 5. Double-click FORCE-UPGRADE.bat
-6. Then Start-Paper-Trader.bat
-7. Seal Paper 2.0.6 · Tools → Latch Desk · Connect green wait → Schwab login
-
-Schwab keys/tokens from PaperTrader-setup-* are copied into Documents\Paper Trader
-before setup folders are cleaned up — Connect is not wiped.
+6. Start-Paper-Trader.bat
+7. Seal Paper 2.0.6 · press Connect → Schwab login → paste redirect → Save → green ON

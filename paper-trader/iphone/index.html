@@ -13679,25 +13679,6 @@ function buildSchwabAuthorizeUrl(appKey) {
   return SCHWAB_AUTH_URL + "?" + query.toString();
 }
 
-function paintSchwabPopupWait(popup, message) {
-  // Green wait page first (same window), then openSchwabAuthorize navigates to Schwab login.
-  // Use document.write only — do not lock the window with open/close tricks that block location=.
-  if (!popup || popup.closed) return;
-  try {
-    popup.document.write(
-      "<!doctype html><title>Schwab</title><body style=\"margin:0;font-family:Segoe UI,sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f3d2e;color:#e8fff4\">" +
-        "<div style=\"max-width:28rem;padding:28px;text-align:center\">" +
-        "<p style=\"margin:0 0 10px;letter-spacing:.12em;text-transform:uppercase;font-size:12px;color:#8fd0c4\">Paper Trader</p>" +
-        "<h2 style=\"margin:0 0 10px;font-size:22px\">Schwab Connect</h2>" +
-        "<p style=\"margin:0;line-height:1.45;color:#c6f0de\">" +
-        String(message || "Opening Schwab sign-in…") +
-        "</p></div></body>"
-    );
-  } catch (error) {
-    /* Cross-window write can fail — ignore; authorize navigation still runs. */
-  }
-}
-
 function closeSchwabPopup(popup) {
   if (!popup || popup.closed) return;
   try {
@@ -13712,9 +13693,10 @@ function openSchwabAuthorize(url, popup) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
   state.schwabAuthorizeUrl = url;
+  // Proven 1.10.50 / 2.0.9 path: navigate the click-opened blank window straight to Schwab.
+  // Do not document.write into the popup first — that blocks Edge from loading the login page.
   if (popup && !popup.closed) {
     try {
-      // Proven path: assign location on the click-opened window (same as 1.10.50).
       popup.location = url;
       try {
         popup.focus();
@@ -24414,7 +24396,7 @@ $("paper").addEventListener("click", () => withBusy(async () => {
 }));
 
 async function runSchwabConnect(presetPopup) {
-  // Same working path as 1.10.40 when the computer desk is on.
+  // Same working path as 1.10.50 / 2.0.9 — blank popup on click, then navigate to Schwab login.
   if (state.schwab && state.schwab.connected && !state.offline) {
     closeSchwabPopup(presetPopup);
     const status = await postJSON("/api/schwab/disconnect", {});
@@ -24423,8 +24405,6 @@ async function runSchwabConnect(presetPopup) {
     $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
     return;
   }
-  // Finish window + green wait popup, then navigate that same window to Schwab login.
-  openSchwabModal("Opening Schwab sign-in…");
   let popup = presetPopup && !presetPopup.closed ? presetPopup : null;
   if (!popup) {
     try {
@@ -24433,11 +24413,11 @@ async function runSchwabConnect(presetPopup) {
       popup = null;
     }
   }
-  paintSchwabPopupWait(popup, "Contacting Schwab… leave this window open.");
   try {
     const authorizeUrl = await startSchwabConnect(popup);
     const win = openSchwabAuthorize(authorizeUrl, popup);
     if (win) {
+      // Schwab login page loads in the popup (their green branding). Desk turns green after Save.
       openSchwabModal(
         "Schwab window opened. After sign-in, copy the full https://127.0.0.1/?code=... address bar URL and paste it below, then Save connection."
       );
@@ -24485,8 +24465,8 @@ async function runSchwabTest() {
 }
 
 function schwabConnectClick() {
-  // Always open the wait popup on the raw click (Edge/Chrome allow it), then navigate to Schwab login.
-  // Do not block when credentials === false — App Key in the finish window still opens authorize.
+  // Open blank popup in the raw click gesture (Edge/Chrome allow it), then navigate to Schwab login.
+  // No document.write wait page — that stopped the popup from reaching Schwab (desk never went green).
   let popup = null;
   try {
     popup = window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
@@ -24494,7 +24474,6 @@ function schwabConnectClick() {
     popup = null;
   }
   state.schwabPopup = popup;
-  paintSchwabPopupWait(popup, "Opening Schwab sign-in…");
   return withBusy(() => runSchwabConnect(popup));
 }
 
