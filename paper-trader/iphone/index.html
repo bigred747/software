@@ -3598,18 +3598,14 @@ AddOrder(Sell, sellFire);</textarea>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p class="breaker-note">1) Paste App Key + App Secret · 2) Open Schwab (green wait box, then Schwab login) · 3) Paste <code>https://127.0.0.1/?code=...</code> · 4) Save — desk turns green.</p>
-      <label for="schwab-app-key">Schwab App Key</label>
-      <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID from developer.schwab.com">
-      <label for="schwab-app-secret">Schwab App Secret</label>
-      <input id="schwab-app-secret" type="password" autocomplete="off" spellcheck="false" placeholder="Client Secret from developer.schwab.com">
+      <p class="breaker-note">Paste the <code>https://127.0.0.1/?code=...</code> address, then Save.</p>
       <label for="schwab-redirect">Redirect URL</label>
       <textarea id="schwab-redirect" rows="3" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
       <div class="modal-buttons">
         <button id="schwab-modal-cancel" type="button" class="quiet">Cancel</button>
         <button id="schwab-modal-open" type="button" class="quiet">Open Schwab</button>
-        <button id="schwab-modal-save" type="button">Save connection</button>
+        <button id="schwab-modal-save" type="button">Save</button>
       </div>
     </div>
   </div>
@@ -13625,7 +13621,7 @@ function paintSchwabButtons(status) {
   if (!note) return;
   if (!creds) {
     note.textContent =
-      "Schwab keys missing — paste App Key + App Secret in Finish Schwab (or Documents\\Paper Trader\\.env), then Connect → Save. Desk stays red until Save succeeds.";
+      "Schwab keys missing in Documents\\Paper Trader\\.env — set SCHWAB_APP_KEY + SCHWAB_APP_SECRET, then Connect. Finish box is only for the code URL.";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
@@ -13770,45 +13766,14 @@ function closeSchwabModal() {
 function openSchwabModal(message) {
   const box = $("schwab-modal");
   if (!box) return;
-  const keyBox = $("schwab-app-key");
-  if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
   if ($("schwab-redirect")) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
   box.hidden = false;
-  if (keyBox && !keyBox.value) keyBox.focus();
-  else if ($("schwab-redirect")) $("schwab-redirect").focus();
-}
-
-function readSchwabModalKey() {
-  const keyBox = $("schwab-app-key");
-  return ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
-}
-
-function readSchwabModalSecret() {
-  const secretBox = $("schwab-app-secret");
-  return secretBox ? String(secretBox.value || "").trim() : "";
-}
-
-async function saveSchwabKeysFromModal() {
-  const key = readSchwabModalKey();
-  const secret = readSchwabModalSecret();
-  if (key) saveSchwabAppKey(key);
-  if (state.offline || (!key && !secret)) return null;
-  try {
-    return await postJSON("/api/schwab/keys", { app_key: key, app_secret: secret });
-  } catch (error) {
-    return null;
-  }
+  if ($("schwab-redirect")) $("schwab-redirect").focus();
 }
 
 async function startSchwabConnect(popup) {
-  // Prefer keys already typed in the Finish box, then desk .env via API.
-  const typedKey = readSchwabModalKey();
-  if (typedKey) {
-    saveSchwabAppKey(typedKey);
-    await saveSchwabKeysFromModal();
-    return buildSchwabAuthorizeUrl(typedKey);
-  }
+  // Desk .env keys → authorize URL. Finish box is code-only.
   if (!state.offline) {
     try {
       const start = await postJSON("/api/schwab/connect", {});
@@ -13818,20 +13783,17 @@ async function startSchwabConnect(popup) {
       if (!/app key|app secret|not set|credentials|missing/i.test(detail)) throw error;
     }
   }
-  throw new Error("Paste App Key in the box, then press Open Schwab.");
+  const key = readSchwabAppKey();
+  if (!key) {
+    throw new Error(
+      "Schwab keys missing in Documents\\Paper Trader\\.env. Put SCHWAB_APP_KEY and SCHWAB_APP_SECRET there (or run Connect-Schwab.bat), then press Connect again."
+    );
+  }
+  return buildSchwabAuthorizeUrl(key);
 }
 
 async function openSchwabFromModal() {
-  // Keys in the Finish box → green wait box → Schwab login.
-  const key = readSchwabModalKey();
-  if (!key) {
-    openSchwabModal("Paste App Key first, then press Open Schwab.");
-    const keyBox = $("schwab-app-key");
-    if (keyBox) keyBox.focus();
-    return;
-  }
-  saveSchwabAppKey(key);
-  // Open the green wait box on this click first (Edge allows it).
+  // Same path as Connect: green wait box → Schwab login. Finish box stays code-only.
   let popup = null;
   try {
     popup = window.open("/schwab-wait.html", "schwab-oauth", "popup=yes,width=720,height=820");
@@ -13843,17 +13805,13 @@ async function openSchwabFromModal() {
     openSchwabModal("Popup blocked. Allow popups for 127.0.0.1, then press Open Schwab again.");
     return;
   }
-  openSchwabModal("Green wait box is open — Schwab login comes next. Leave that window open.");
-  await saveSchwabKeysFromModal();
-  // Brief hold so the green box is visible, then navigate that same window to Schwab.
+  openSchwabModal("Green wait box open — Schwab login next. Then paste the code URL here.");
   await new Promise((resolve) => setTimeout(resolve, 700));
   try {
-    const url = buildSchwabAuthorizeUrl(key);
+    const url = await startSchwabConnect(popup);
     const win = openSchwabAuthorize(url, popup);
     if (win) {
-      openSchwabModal(
-        "Schwab login opened. After sign-in, paste the https://127.0.0.1/?code=... URL below, then Save connection."
-      );
+      openSchwabModal("Paste the https://127.0.0.1/?code=... URL, then Save.");
       $("status").textContent = "Schwab window opened. Paste the redirect URL to finish.";
     } else {
       closeSchwabPopup(popup);
@@ -24511,17 +24469,13 @@ async function runSchwabConnect(presetPopup) {
     const authorizeUrl = await startSchwabConnect(popup);
     const win = openSchwabAuthorize(authorizeUrl, popup);
     if (win) {
-      openSchwabModal(
-        "Schwab window opened. After sign-in, copy the full https://127.0.0.1/?code=... address bar URL and paste it below, then Save connection."
-      );
-      $("status").textContent = "Schwab window opened. Paste the redirect URL to finish.";
-      if ($("schwab-note")) $("schwab-note").textContent = "Schwab window opened. Finish with the redirect URL, then press Test.";
+      openSchwabModal("Paste the https://127.0.0.1/?code=... URL, then Save.");
+      $("status").textContent = "Schwab login opened. Paste the code URL to finish.";
+      if ($("schwab-note")) $("schwab-note").textContent = "Paste the redirect code URL, then Save.";
     } else {
       closeSchwabPopup(popup);
-      openSchwabModal(
-        "Popup was blocked. Press Open Schwab (allow popups for 127.0.0.1). Then paste the https://127.0.0.1/?code=... URL here."
-      );
-      $("status").textContent = "Schwab popup blocked — press Open Schwab in the finish window.";
+      openSchwabModal("Popup blocked. Allow popups for 127.0.0.1, then press Open Schwab.");
+      $("status").textContent = "Schwab popup blocked — press Open Schwab.";
       if ($("schwab-note")) $("schwab-note").textContent = "Allow popups, then press Open Schwab.";
     }
   } catch (error) {
@@ -24558,13 +24512,7 @@ async function runSchwabTest() {
 }
 
 function schwabConnectClick() {
-  // Missing keys: open the simple Finish box first (no dead popup).
-  const typedKey = readSchwabModalKey();
-  if (!typedKey && state.schwab && state.schwab.credentials === false) {
-    openSchwabModal("Paste App Key + App Secret, then press Open Schwab.");
-    return;
-  }
-  // Same-origin green wait page on the raw click, then navigate to Schwab login.
+  // Green wait box on click → Schwab login. Finish box is only for the code URL.
   let popup = null;
   try {
     popup = window.open("/schwab-wait.html", "schwab-oauth", "popup=yes,width=720,height=820");
@@ -24602,17 +24550,8 @@ if ($("schwab-modal-cancel")) {
 if ($("schwab-modal-save")) {
   $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
     const redirect = $("schwab-redirect").value.trim();
-    const keyBox = $("schwab-app-key");
-    const secretBox = $("schwab-app-secret");
-    const appKey = ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
-    const appSecret = secretBox ? String(secretBox.value || "").trim() : "";
-    if (appKey) saveSchwabAppKey(appKey);
     try {
-      const status = await postJSON("/api/schwab/finish", {
-        redirect,
-        app_key: appKey,
-        app_secret: appSecret,
-      });
+      const status = await postJSON("/api/schwab/finish", { redirect });
       paintSchwabButtons(status);
       closeSchwabModal();
       await loadSignals();

@@ -739,20 +739,9 @@ def erase_other_installs(
                     continue
             if not child.is_file():
                 continue
-            if not name.startswith("paper-trader") or not name.endswith(".zip"):
-                continue
-            label = _zip_version_label(child)
-            # Keep the plain Paper-Trader.zip only when this keep folder is the seal,
-            # and keep versioned zips that match keep_version.
-            if name == "paper-trader.zip":
-                if read_install_version(keep_path) == keep_version:
-                    continue
-            elif label == keep_version:
-                continue
-            try:
-                child.unlink()
-                zips_removed.append(str(child.resolve()))
-            except OSError:
+            # Never delete Paper-Trader*.zip from Downloads/Desktop — Rick loses the pack
+            # when erase runs after Start / FORCE-UPGRADE.
+            if name.startswith("paper-trader") and name.endswith(".zip"):
                 continue
 
     # One desktop shortcut → the kept copy.

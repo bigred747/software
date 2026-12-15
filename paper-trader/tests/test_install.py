@@ -225,7 +225,8 @@ class InstallTests(unittest.TestCase):
             self.assertFalse((home / "Documents" / "PaperTrader-setup").exists())
             self.assertTrue(is_install(keep))
             self.assertEqual((notes / "keep.txt").read_text(encoding="utf-8"), "leave\n")
-            self.assertFalse((home / "Downloads" / "Paper-Trader-1.10.50-slim.zip").exists())
+            # Downloads zips are kept — erase must not delete Rick's packs.
+            self.assertTrue((home / "Downloads" / "Paper-Trader-1.10.50-slim.zip").is_file())
             self.assertTrue((home / "Downloads" / f"Paper-Trader-{KEEP_VERSION}-slim.zip").is_file())
             self.assertEqual(find_installs(home), [keep.resolve()])
             opener = home / "Desktop" / "Paper Trader.bat"
