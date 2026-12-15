@@ -40,6 +40,7 @@ body {
   flex-direction: column;
   height: 100dvh;
   margin: 0;
+  padding-bottom: calc(58px + var(--safe-bottom));
   overflow: hidden;
   overscroll-behavior: none;
   background: var(--bg);
@@ -1320,7 +1321,58 @@ th { color: var(--muted); font-size: 12px; font-weight: 600; }
 
 footer { display: none; }
 
-.tabbar { display: none; }
+/* Main desk always keeps Markets · Chart · Trade · Tools at the bottom. */
+.tabbar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  gap: 4px;
+  padding: 6px 8px calc(6px + var(--safe-bottom));
+  background: #0c1014;
+  border-top: 1px solid var(--line);
+  z-index: 40;
+}
+.tabbar button {
+  min-height: 44px;
+  padding: 8px 6px;
+  font-size: 13px;
+  font-weight: 650;
+  background: #151c24;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.tabbar button.on {
+  border-color: var(--accent);
+  color: var(--text);
+  background: #1c242c;
+}
+.home-tabbar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 16px 0 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.home-tabbar button {
+  min-height: 44px;
+  padding: 8px 6px;
+  font-size: 13px;
+  font-weight: 650;
+  background: #151c24;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+.home-tabbar button.on {
+  border-color: var(--accent);
+  color: var(--text);
+  background: #1c242c;
+}
 
 @media (max-width: 980px) {
   .top { align-items: center; gap: 4px 12px; }
@@ -1611,21 +1663,6 @@ footer { display: none; }
   body[data-tab="chart"] .study-pane.big[data-pane="sqz"] #sqz-chart { height: 320px !important; min-height: 320px; }
   body[data-tab="chart"] .study-pane.big[data-pane="vol"] #vol-chart { height: 340px !important; min-height: 340px; }
   #mood-clock { width: 56px; height: 56px; }
-  .tabbar {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    gap: 4px;
-    padding: 6px 8px calc(6px + var(--safe-bottom));
-    background: #0c1014;
-    border-top: 1px solid var(--line);
-    z-index: 5;
-  }
-  .tabbar button { min-height: 44px; }
-  .tabbar button.on { border-color: var(--accent); color: var(--text); background: #1c242c; }
 }
 
 @media (max-width: 428px) {

@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.38";
+const VERSION = "2.0.39";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -14358,6 +14358,21 @@ function showPhoneTab(name) {
 
 document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
   button.addEventListener("click", () => showPhoneTab(button.dataset.tab));
+});
+
+document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const name = button.dataset.homeTab;
+    document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((item) => {
+      item.classList.toggle("on", item.dataset.homeTab === name);
+    });
+    showPhoneTab(name);
+    const status = $("status");
+    if (status) {
+      status.textContent =
+        name === "study" ? "Tools." : name === "markets" ? "Markets." : name === "trade" ? "Trade." : "Chart.";
+    }
+  });
 });
 
 const chartBack = $("chart-back");
