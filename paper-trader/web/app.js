@@ -2047,6 +2047,32 @@ function buildSchwabAuthorizeUrl(appKey) {
   return SCHWAB_AUTH_URL + "?" + query.toString();
 }
 
+function paintSchwabPopupWait(popup, message) {
+  if (!popup || popup.closed) return;
+  try {
+    popup.document.open();
+    popup.document.write(
+      "<!doctype html><title>Schwab</title><body style=\"font-family:Segoe UI,sans-serif;padding:28px;background:#0b1220;color:#e8eef8\">" +
+        "<h2 style=\"margin:0 0 8px\">Paper Trader · Schwab</h2>" +
+        "<p style=\"margin:0;line-height:1.45\">" +
+        String(message || "Opening Schwab sign-in…") +
+        "</p></body>"
+    );
+    popup.document.close();
+  } catch (error) {
+    /* Cross-window write can fail after navigation — ignore. */
+  }
+}
+
+function closeSchwabPopup(popup) {
+  if (!popup || popup.closed) return;
+  try {
+    popup.close();
+  } catch (error) {
+    /* ignore */
+  }
+}
+
 function openSchwabAuthorize(url, popup) {
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
@@ -2054,7 +2080,8 @@ function openSchwabAuthorize(url, popup) {
   state.schwabAuthorizeUrl = url;
   if (popup && !popup.closed) {
     try {
-      popup.location = url;
+      // replace avoids leaving a stuck about:blank history entry
+      popup.location.replace(url);
       try {
         popup.focus();
       } catch (error) {
@@ -12081,7 +12108,11 @@ async function warnDesk() {
           if (alert.side) {
             const detail = alert.kind === "steam"
               ? "Sell. " + name + ". The daily squeeze ran out of steam."
-              : (alert.side === "buy" ? "Buy warning. " : "Sell warning. ") + name + ". Five squeeze dots on the daily.";
+              : (alert.side === "buy" ? "Buy warning. " : "Sell warning. ") +
+                name +
+                ". Still in squeeze on the daily (" +
+                (alert.dots || 5) +
+                " red dots — not fired/green yet).";
             speakWarning({ symbol, date: bars[alert.index] ? bars[alert.index].date : closed, kind: alert.kind || "squeeze", side: alert.side, detail });
           }
         }
@@ -12751,6 +12782,7 @@ $("paper").addEventListener("click", () => withBusy(async () => {
 async function runSchwabConnect(presetPopup) {
   // Same working path as 1.10.40 when the computer desk is on.
   if (state.schwab && state.schwab.connected && !state.offline) {
+    closeSchwabPopup(presetPopup);
     const status = await postJSON("/api/schwab/disconnect", {});
     paintSchwabButtons(status);
     await loadSignals();
@@ -12759,7 +12791,6 @@ async function runSchwabConnect(presetPopup) {
   }
   // Always show the finish window first so Connect never looks dead.
   openSchwabModal("Opening Schwab sign-in…");
-  // Prefer a popup opened in the click handler (user gesture). Else open now.
   let popup = presetPopup && !presetPopup.closed ? presetPopup : null;
   if (!popup) {
     try {
@@ -12768,6 +12799,7 @@ async function runSchwabConnect(presetPopup) {
       popup = null;
     }
   }
+  paintSchwabPopupWait(popup, "Contacting Schwab… leave this window open.");
   try {
     const authorizeUrl = await startSchwabConnect(popup);
     const win = openSchwabAuthorize(authorizeUrl, popup);
@@ -12778,20 +12810,15 @@ async function runSchwabConnect(presetPopup) {
       $("status").textContent = "Schwab window opened. Paste the redirect URL to finish.";
       if ($("schwab-note")) $("schwab-note").textContent = "Schwab window opened. Finish with the redirect URL, then press Test.";
     } else {
+      closeSchwabPopup(popup);
       openSchwabModal(
-        "Popup was blocked. Press Open Schwab (allow popups for 127.0.0.1), or copy the authorize link from the status line. Then paste the https://127.0.0.1/?code=... URL here."
+        "Popup was blocked. Press Open Schwab (allow popups for 127.0.0.1). Then paste the https://127.0.0.1/?code=... URL here."
       );
       $("status").textContent = "Schwab popup blocked — press Open Schwab in the finish window.";
       if ($("schwab-note")) $("schwab-note").textContent = "Allow popups, then press Open Schwab.";
     }
   } catch (error) {
-    if (popup && !popup.closed) {
-      try {
-        popup.close();
-      } catch (closeError) {
-        /* ignore */
-      }
-    }
+    closeSchwabPopup(popup);
     openSchwabModal(error.message);
     $("status").textContent = error.message;
     if ($("schwab-note")) $("schwab-note").textContent = error.message;
@@ -12824,6 +12851,16 @@ async function runSchwabTest() {
 }
 
 function schwabConnectClick() {
+  // Keys missing: do not leave an about:blank window. Finish box first, then Open Schwab.
+  if (state.schwab && state.schwab.credentials === false) {
+    closeSchwabPopup(state.schwabPopup || null);
+    openSchwabModal(
+      "Schwab keys are missing on this desk. Paste your App Key below (same as SCHWAB_APP_KEY in Documents\\Paper Trader\\.env), press Open Schwab, sign in, then paste the https://127.0.0.1/?code=... URL and Save. App Secret must also be in the computer .env for Save to finish."
+    );
+    $("status").textContent = "Schwab keys missing — paste App Key, then Open Schwab.";
+    if ($("schwab-note")) $("schwab-note").textContent = "Paste App Key, then Open Schwab.";
+    return;
+  }
   // Open the blank popup in the raw click gesture so Edge/Chrome allow it.
   let popup = null;
   try {
@@ -12831,6 +12868,8 @@ function schwabConnectClick() {
   } catch (error) {
     popup = null;
   }
+  state.schwabPopup = popup;
+  paintSchwabPopupWait(popup, "Opening Schwab sign-in…");
   return withBusy(() => runSchwabConnect(popup));
 }
 
