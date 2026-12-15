@@ -6,11 +6,12 @@ You do NOT need Python installed — the FULL zip includes runtime\python.exe.
 Compare beside your working 2.0.6 (recommended):
 1. Keep your good 2.0.6 desk open (port 8765).
 2. Download FULL zip:
-   https://github.com/bigred747/software/raw/paper-trader-2.0.9/Paper-Trader.zip
-3. Right-click → Extract All → Downloads\Paper-Trader-207
-4. Open Downloads\Paper-Trader-207\paper-trader
+   https://github.com/bigred747/software/raw/paper-trader-2-0-9/Paper-Trader.zip
+3. Right-click → Extract All → Downloads\Paper-Trader-209
+4. Open Downloads\Paper-Trader-209\paper-trader
 5. Double-click Open-Beside.bat
 6. Edge opens http://127.0.0.1:8766/ — seal must say Paper 2.0.9
+7. Click Connect (top or Desk extras) — Schwab window + finish box both open
 7. Documents\Paper Trader and Desktop shortcut stay on your 2.0.6
 
 Replace Documents desk later (only when you trust 2.0.9):
