@@ -175,6 +175,7 @@ def build_zips(version: str) -> None:
         "web/index.html",
         "web/app.css",
         "web/booster.js",
+        "web/fibs.js",
         "web/schwab-wait.html",
         "web/frames.test.mjs",
         "iphone/index.html",
@@ -265,12 +266,20 @@ def verify(version: str) -> None:
         html = zin.read("paper-trader/web/index.html").decode()
         phone = zin.read("paper-trader/iphone/index.html").decode()
         init = zin.read("paper-trader/paper_trader/__init__.py").decode()
+        names = set(zin.namelist())
+        if "paper-trader/web/fibs.js" not in names:
+            raise RuntimeError("zip missing paper-trader/web/fibs.js")
+        fibs = zin.read("paper-trader/web/fibs.js").decode("utf-8", errors="ignore")
     if ver != version:
         raise RuntimeError(f"zip VERSION {ver} != {version}")
     if f'__version__ = "{version}"' not in init:
         raise RuntimeError("zip __init__ version mismatch")
     if f'content="{version}"' not in html or f'content="{version}"' not in phone:
         raise RuntimeError("zip html/phone seal mismatch")
+    if 'data-dock="fibs"' not in html or "fibs.js" not in html:
+        raise RuntimeError("zip index.html missing Fibs Lab wiring")
+    if "PaperFibs" not in fibs:
+        raise RuntimeError("zip fibs.js missing PaperFibs export")
     print("verify ok", version)
 
 
