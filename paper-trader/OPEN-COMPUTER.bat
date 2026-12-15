@@ -50,7 +50,7 @@ if not errorlevel 1 (
   goto done
 )
 echo Python / runtime missing. Use FULL zip + FORCE-UPGRADE.bat:
-echo https://github.com/bigred747/software/raw/main/Paper-Trader.zip
+echo https://github.com/bigred747/software/raw/paper-trader-2.0.6/Paper-Trader.zip
 :done
 pause
 exit /b 0
