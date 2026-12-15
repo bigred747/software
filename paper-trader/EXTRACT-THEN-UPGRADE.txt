@@ -1,19 +1,18 @@
-Paper Trader 2.0.6 (updated) — Extract All
+Paper Trader 2.0.6 — Latch Desk + squeeze + Schwab fix
 
-This is the updated 2.0.6 seal: squeeze aligned to public BB-in-KC 1.5 fire,
-Schwab Connect windows hardened, Windows "Paper Trader" path fix, Open-Beside.
+Seal stays 2.0.6. Includes Tools → Latch Desk, BB-in-KC 1.5 squeeze alignment,
+and Schwab Connect (no stuck about:blank when keys are missing).
 
-Do NOT double-click files inside the zip. FULL zip includes runtime\python.exe.
+Do NOT open files inside the zip. FULL pack has runtime\python.exe.
 
-Update your Documents desk (replace old 2.0.6):
+Replace Documents desk (from 2.0.8 or older):
 1. Close EVERY Paper Trader window and Edge tab on 127.0.0.1
 2. Download:
    https://github.com/bigred747/software/raw/paper-trader-2-0-6u/Paper-Trader.zip
-3. Right-click → Extract All → Downloads\Paper-Trader-206u
-4. Open Downloads\Paper-Trader-206u\paper-trader
+3. Right-click → Extract All → Downloads\Paper-Trader-206
+4. Open Downloads\Paper-Trader-206\paper-trader
 5. Double-click FORCE-UPGRADE.bat
-6. When it says SUCCESS, open Start-Paper-Trader.bat
-7. Seal must read Paper 2.0.6
+6. Then Start-Paper-Trader.bat
+7. Seal must read Paper 2.0.6 · Tools must show Latch Desk
 
-Side-by-side only (leave Documents alone):
-   Open-Beside.bat → http://127.0.0.1:8766/
+Side-by-side only: Open-Beside.bat → http://127.0.0.1:8766/
