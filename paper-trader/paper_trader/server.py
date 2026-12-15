@@ -1806,17 +1806,32 @@ def _probe_health(url: str) -> bool:
 def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None:
     root = Path(__file__).resolve().parents[1]
     learn_path = state_path.with_name("learn_state.json")
+    side_port = 8775
     try:
         server = create_server(state_path, port)
     except OSError as exc:
         busy = getattr(exc, "winerror", None) == 10048 or exc.errno in {98, 10048}
         if not busy:
             raise
-        ensure_learner(root, learn_path)
-        print("Paper Trader is already open on this computer.")
-        print("Close that window, then start Paper Trader again.")
-        print("The score keeps running after that window closes. Use Windows extras in the Safe check to start it at sign-in.")
-        return
+        # Side-by-side: if the usual desk port is taken, open on 8775 instead of failing.
+        if port != side_port:
+            try:
+                server = create_server(state_path, side_port)
+                print(f"Port {port} is busy (another desk is open). Using {side_port} for this copy.")
+            except OSError as inner:
+                still_busy = getattr(inner, "winerror", None) == 10048 or inner.errno in {98, 10048}
+                if not still_busy:
+                    raise
+                ensure_learner(root, learn_path)
+                print("Paper Trader could not bind 8765 or 8775 — both are busy.")
+                print("Close an old desk window, then start this copy again.")
+                return
+        else:
+            ensure_learner(root, learn_path)
+            print("Paper Trader is already open on this computer.")
+            print("Close that window, then start Paper Trader again.")
+            print("The score keeps running after that window closes. Use Windows extras in the Safe check to start it at sign-in.")
+            return
     ensure_learner(root, learn_path)
     server.desk.expect_learner = True
     try:

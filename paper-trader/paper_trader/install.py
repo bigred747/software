@@ -401,25 +401,119 @@ def desktop_folders(home: Path) -> list[Path]:
 
 
 def write_desktop_opener(install: Path, home: Path) -> list[Path]:
-    """A visible desktop file that opens this copy. No script host and no PowerShell."""
+    """A visible desktop file that opens this copy. No script host and no PowerShell.
+
+    The canonical Documents\\Paper Trader desk keeps Desktop\\Paper Trader.bat.
+    Any other folder (side-by-side extract) writes Paper Trader Side.bat and does
+    not overwrite the main shortcut or the running Documents desk.
+    """
     opener = install / "2 Open Paper Trader.bat"
     if not opener.is_file():
+        opener = install / "Start-Paper-Trader.bat"
+    if not opener.is_file():
         return []
+    try:
+        is_main = install.resolve() == canonical_folder(home).resolve()
+    except OSError:
+        is_main = False
+    name = OPENER_NAME if is_main else SIDE_OPENER_NAME
+    call_name = "2 Open Paper Trader.bat" if (install / "2 Open Paper Trader.bat").is_file() else "Start-Paper-Trader.bat"
     script = (
         "@echo off\r\n"
         f'cd /d "{install}"\r\n'
         "title Paper Trader\r\n"
-        'call "2 Open Paper Trader.bat"\r\n'
+        f'call "{call_name}"\r\n'
     )
     written: list[Path] = []
     for folder in desktop_folders(home):
-        path = folder / OPENER_NAME
+        path = folder / name
         try:
             path.write_text(script, encoding="utf-8")
         except OSError:
             continue
         written.append(path)
     return written
+
+
+def rescue_from_temp_zip(source: Path, home: Path | None = None) -> Path:
+    """Copy a Windows Temp zip extract into Documents without wiping a running desk.
+
+    If Documents\\Paper Trader already looks like a real install, land in a unique
+    Documents\\PaperTrader-setup-* folder so the working desk and its .env stay untouched.
+    """
+    import time
+
+    from paper_trader.guard import is_temp_zip_extract
+
+    home = Path(home or Path.home())
+    source = source.resolve()
+    if not (source / LAUNCHER).is_file() or not (source / PACKAGE).is_file():
+        raise ValueError(
+            "This zip Temp folder is incomplete (Start-Paper-Trader.bat / package missing)."
+        )
+    if path_looks_foreign(source):
+        raise ValueError("Will not rescue from a foreign-bot path.")
+    documents = home / "Documents"
+    documents.mkdir(parents=True, exist_ok=True)
+    dest = canonical_folder(home)
+    # Never replace an existing working Documents desk from Temp rescue.
+    targets: list[Path] = []
+    if is_install(dest):
+        targets.append(documents / f"PaperTrader-setup-{int(time.time())}" / "paper-trader")
+    else:
+        targets.append(dest)
+        targets.append(documents / f"PaperTrader-setup-{int(time.time())}" / "paper-trader")
+
+    last_error: Exception | None = None
+    landed: Path | None = None
+    for target in targets:
+        try:
+            if path_looks_foreign(target):
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists() and target.resolve() != source:
+                saved: dict[str, bytes] = {}
+                for name in SKIP_FILES:
+                    path = target / name
+                    if path.is_file():
+                        try:
+                            saved[name] = path.read_bytes()
+                        except OSError:
+                            pass
+                _replace_install(source, target)
+                for name, payload in saved.items():
+                    try:
+                        (target / name).write_bytes(payload)
+                    except OSError:
+                        pass
+            elif not target.exists():
+                shutil.copytree(
+                    source,
+                    target,
+                    ignore=shutil.ignore_patterns(*SKIP_DIRS, "*.pyc", *SKIP_FILES),
+                )
+            (target / "VERSION").write_text(__version__ + "\n", encoding="utf-8")
+            from paper_trader.schwab_env import ensure_env_file
+
+            ensure_env_file(target)
+            landed = target
+            break
+        except (OSError, ValueError) as exc:
+            last_error = exc
+            continue
+    if landed is None:
+        raise ValueError(
+            "Could not copy out of the zip Temp folder. "
+            f"Close Paper Trader windows and retry. ({last_error})"
+        )
+    written = write_desktop_opener(landed, home)
+    if not written:
+        try:
+            (home / "Desktop").mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        write_desktop_opener(landed, home)
+    return landed
 
 
 def other_copies(home: Path, running: Path) -> list[Path]:
@@ -519,6 +613,7 @@ def _replace_install(source: Path, dest: Path) -> None:
 
 
 OPENER_NAME = "Paper Trader.bat"
+SIDE_OPENER_NAME = "Paper Trader Side.bat"
 
 
 def desktop_opener_present(home: Path) -> bool:
