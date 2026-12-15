@@ -185,6 +185,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Side-by-side mode: serving THIS folder only on port {args.port}")
                 print(f"Folder: {install_root}")
                 print("Your Documents\\Paper Trader desk is left alone.")
+                try:
+                    from paper_trader.schwab_env import credentials_ready, status_report
+
+                    creds = status_report()
+                    print(f"Schwab keys: {creds.get('detail')}")
+                    if not credentials_ready():
+                        print("Schwab Connect needs SCHWAB_APP_KEY + SCHWAB_APP_SECRET.")
+                        print("Copy them from Documents\\Paper Trader\\.env into this folder's .env,")
+                        print("or paste App Key in the Finish Schwab window and keep Secret in Documents.")
+                except Exception:
+                    pass
             serve(STATE_PATH, args.port, open_browser=not args.no_browser)
             return 0
         if args.command == "learn":
