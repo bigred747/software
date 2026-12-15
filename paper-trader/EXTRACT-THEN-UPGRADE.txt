@@ -1,11 +1,11 @@
-Paper Trader 2.0.6 — Latch Desk + squeeze + Schwab fix
+Paper Trader 2.0.6 — known-good (Latch + Schwab)
 
-Seal stays 2.0.6. Includes Tools → Latch Desk, BB-in-KC 1.5 squeeze alignment,
-and Schwab Connect (no stuck about:blank when keys are missing).
+Working desk Rick confirmed: Documents\PaperTrader-setup-1482922650
+This pack is that seal. FORCE-UPGRADE keeps Schwab .env + tokens.
 
 Do NOT open files inside the zip. FULL pack has runtime\python.exe.
 
-Replace Documents desk (from 2.0.8 or older):
+Replace Documents desk:
 1. Close EVERY Paper Trader window and Edge tab on 127.0.0.1
 2. Download:
    https://github.com/bigred747/software/raw/paper-trader-2-0-6u/Paper-Trader.zip
@@ -13,6 +13,7 @@ Replace Documents desk (from 2.0.8 or older):
 4. Open Downloads\Paper-Trader-206\paper-trader
 5. Double-click FORCE-UPGRADE.bat
 6. Then Start-Paper-Trader.bat
-7. Seal must read Paper 2.0.6 · Tools must show Latch Desk
+7. Seal Paper 2.0.6 · Tools → Latch Desk · Connect green wait → Schwab login
 
-Side-by-side only: Open-Beside.bat → http://127.0.0.1:8766/
+Schwab keys/tokens from PaperTrader-setup-* are copied into Documents\Paper Trader
+before setup folders are cleaned up — Connect is not wiped.

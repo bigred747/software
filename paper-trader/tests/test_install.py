@@ -14,9 +14,11 @@ from paper_trader.install import (
     canonical_folder,
     erase_other_installs,
     find_installs,
+    harvest_schwab_from_tree,
     install_newest,
     is_install,
     other_copies,
+    preserve_schwab_secrets,
     read_install_version,
     remove_desktop_opener,
     single_copy_status,
@@ -285,6 +287,73 @@ class InstallTests(unittest.TestCase):
             self.assertTrue((dest / "runtime" / "python.exe").is_file())
             self.assertEqual((dest / "runtime" / "python.exe").read_bytes(), b"fake-python")
             self.assertEqual(read_install_version(dest), KEEP_VERSION)
+
+    def test_preserve_schwab_secrets_from_setup_desk(self) -> None:
+        """Working PaperTrader-setup-* keys/tokens must land in Documents before erase."""
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            keep = canonical_folder(home)
+            make_install(keep, "2.0.6")
+            (keep / ".env").write_text(
+                "SCHWAB_APP_KEY=paste-app-key-here\nSCHWAB_APP_SECRET=paste-app-secret-here\n",
+                encoding="utf-8",
+            )
+            setup = home / "Documents" / "PaperTrader-setup-1482922650" / "paper-trader"
+            make_install(setup, "2.0.6")
+            (setup / ".env").write_text(
+                "SCHWAB_APP_KEY=real-app-key-abcdef\nSCHWAB_APP_SECRET=real-app-secret-xyz\n",
+                encoding="utf-8",
+            )
+            (setup / "schwab_tokens.json").write_text(
+                '{"access_token":"tok","refresh_token":"ref"}', encoding="utf-8"
+            )
+            moved = preserve_schwab_secrets(setup, keep)
+            self.assertIn(".env", moved)
+            self.assertIn("schwab_tokens.json", moved)
+            text = (keep / ".env").read_text(encoding="utf-8")
+            self.assertIn("real-app-key-abcdef", text)
+            self.assertIn("real-app-secret-xyz", text)
+            self.assertIn("access_token", (keep / "schwab_tokens.json").read_text(encoding="utf-8"))
+            # Second call must not clobber real Documents secrets with placeholders.
+            (setup / ".env").write_text(
+                "SCHWAB_APP_KEY=paste-app-key-here\nSCHWAB_APP_SECRET=paste-app-secret-here\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(preserve_schwab_secrets(setup, keep), [])
+            self.assertIn("real-app-key-abcdef", (keep / ".env").read_text(encoding="utf-8"))
+
+    def test_erase_harvests_schwab_from_papertrader_setup(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            keep = canonical_folder(home)
+            make_install(keep, "2.0.6")
+            setup_root = home / "Documents" / "PaperTrader-setup-1482922650"
+            nested = setup_root / "paper-trader"
+            make_install(nested, "2.0.6")
+            (nested / ".env").write_text(
+                "SCHWAB_APP_KEY=setup-key-111\nSCHWAB_APP_SECRET=setup-secret-222\n",
+                encoding="utf-8",
+            )
+            (nested / "schwab_tokens.json").write_text('{"access_token":"abc"}', encoding="utf-8")
+            with patch("paper_trader.install._resume_learner"), patch(
+                "paper_trader.learn.stop_learner", return_value=None
+            ):
+                report = erase_other_installs(home, keep=keep, keep_version="2.0.6")
+            self.assertFalse(setup_root.exists())
+            self.assertIn("setup-key-111", (keep / ".env").read_text(encoding="utf-8"))
+            self.assertTrue((keep / "schwab_tokens.json").is_file())
+            self.assertEqual(report["keep_version"], "2.0.6")
+            # harvest helper also finds nested installs when Documents still lacks keys
+            empty = home / "Documents" / "Paper Trader Empty"
+            make_install(empty, "2.0.6")
+            other = home / "Documents" / "PaperTrader-setup-999" / "paper-trader"
+            make_install(other, "2.0.6")
+            (other / ".env").write_text(
+                "SCHWAB_APP_KEY=harvest-key\nSCHWAB_APP_SECRET=harvest-secret\n",
+                encoding="utf-8",
+            )
+            self.assertIn(".env", harvest_schwab_from_tree(other.parent, empty))
+            self.assertIn("harvest-key", (empty / ".env").read_text(encoding="utf-8"))
 
     def test_desktop_opener_can_be_removed_and_only_ours(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

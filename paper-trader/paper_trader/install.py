@@ -21,6 +21,91 @@ SKIP_FILES = {
     "breaker.json",
     "paper_book.json",
 }
+SCHWAB_SECRET_FILES = (".env", "schwab_tokens.json")
+
+
+def _env_has_real_schwab_keys(path: Path) -> bool:
+    """True when .env has real App Key + Secret (not placeholders)."""
+    if not path.is_file():
+        return False
+    try:
+        from paper_trader.schwab_env import canonicalize_credentials, parse_env_text, read_env_text
+
+        values = canonicalize_credentials(parse_env_text(read_env_text(path)))
+        key = (values.get("SCHWAB_APP_KEY") or "").strip()
+        secret = (values.get("SCHWAB_APP_SECRET") or "").strip()
+        from paper_trader.schwab_env import _is_real_secret
+
+        return _is_real_secret(key) and _is_real_secret(secret)
+    except Exception:
+        return False
+
+
+def _tokens_look_present(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        return path.stat().st_size > 8
+    except OSError:
+        return False
+
+
+def preserve_schwab_secrets(donor: Path, dest: Path) -> list[str]:
+    """Copy Schwab .env + tokens from donor → dest when dest is missing them.
+
+    Never overwrite real dest secrets with placeholders or empty files.
+    Used when promoting PaperTrader-setup-* into Documents\\Paper Trader and
+    before erase_other_installs deletes a working setup desk.
+    """
+    moved: list[str] = []
+    try:
+        donor = donor.resolve()
+        dest = dest.resolve()
+    except OSError:
+        return moved
+    if donor == dest or not donor.is_dir():
+        return moved
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return moved
+
+    donor_env = donor / ".env"
+    dest_env = dest / ".env"
+    if _env_has_real_schwab_keys(donor_env) and not _env_has_real_schwab_keys(dest_env):
+        try:
+            shutil.copy2(donor_env, dest_env)
+            moved.append(".env")
+        except OSError:
+            pass
+
+    donor_tok = donor / "schwab_tokens.json"
+    dest_tok = dest / "schwab_tokens.json"
+    if _tokens_look_present(donor_tok) and not _tokens_look_present(dest_tok):
+        try:
+            shutil.copy2(donor_tok, dest_tok)
+            moved.append("schwab_tokens.json")
+        except OSError:
+            pass
+    return moved
+
+
+def harvest_schwab_from_tree(root: Path, dest: Path) -> list[str]:
+    """Find .env / schwab_tokens.json under a PaperTrader-setup tree and preserve into dest."""
+    moved: list[str] = []
+    if not root.is_dir():
+        return moved
+    moved.extend(preserve_schwab_secrets(root, dest))
+    try:
+        for child in root.rglob("VERSION"):
+            folder = child.parent
+            if (folder / LAUNCHER).is_file() or (folder / ".env").is_file() or (folder / "schwab_tokens.json").is_file():
+                for name in preserve_schwab_secrets(folder, dest):
+                    if name not in moved:
+                        moved.append(name)
+    except OSError:
+        pass
+    return moved
 
 
 def version_key(text: str) -> tuple[int, ...]:
@@ -306,6 +391,10 @@ def force_upgrade(source: Path, home: Path) -> Path:
             (dest / name).write_bytes(payload)
         except OSError:
             continue
+    # Prefer real Schwab secrets from the aside desk or this pack when Documents only had placeholders.
+    if aside is not None:
+        preserve_schwab_secrets(aside, dest)
+    preserve_schwab_secrets(source, dest)
     (dest / "VERSION").write_text(__version__ + "\n", encoding="utf-8")
     (dest / "SEAL.txt").write_text(
         f"Paper Trader {__version__}\nInstalled to: {dest}\nIf the desk seal still shows an older number, you opened an old window.\n",
@@ -516,6 +605,8 @@ def _replace_install(source: Path, dest: Path) -> None:
         shutil.copy2(path, target)
     for name, payload in saved.items():
         (dest / name).write_bytes(payload)
+    # Dest placeholders must not hide real keys that lived only on the source setup desk.
+    preserve_schwab_secrets(source, dest)
 
 
 OPENER_NAME = "Paper Trader.bat"
@@ -602,6 +693,8 @@ def erase_other_installs(
             continue
         if resolved == keep_path:
             continue
+        # Pull Schwab keys/tokens into Documents before the setup desk is erased.
+        preserve_schwab_secrets(resolved, keep_path)
         pid = stop_learner(resolved / "learn_state.json", killer=end_pid)
         if pid:
             closed.append(pid)
@@ -621,6 +714,8 @@ def erase_other_installs(
             name = child.name.lower()
             if child.is_dir() and name.startswith("papertrader-setup"):
                 try:
+                    # Harvest Schwab from PaperTrader-setup-* (e.g. …-1482922650) before delete.
+                    harvest_schwab_from_tree(child, keep_path)
                     # Stop a bot left in staging, then erase the staging tree.
                     for nested in child.rglob("learn_state.json"):
                         pid = stop_learner(nested, killer=end_pid)
