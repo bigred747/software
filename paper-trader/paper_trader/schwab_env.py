@@ -456,6 +456,16 @@ def status_report() -> dict[str, object]:
     """Safe-check / CLI payload. Connection state comes from the local token store."""
     load_dotenv()
     ready = credentials_ready()
+    file_values = _env_file_values(ENV_PATH)
+    key = (file_values.get("SCHWAB_APP_KEY") or "").strip()
+    secret = (file_values.get("SCHWAB_APP_SECRET") or "").strip()
+    callback = (
+        (file_values.get("SCHWAB_CALLBACK_URL") or "").strip()
+        or _configured_value("SCHWAB_CALLBACK_URL")
+        or "https://127.0.0.1"
+    )
+    key_placeholder = (not key) or (not _is_real_secret(key))
+    secret_placeholder = (not secret) or (not _is_real_secret(secret))
     connected = False
     connect_detail = "not connected"
     try:
@@ -467,6 +477,15 @@ def status_report() -> dict[str, object]:
     except Exception:
         connected = False
     detail = status_line() if not connected else connect_detail
+    if not ready:
+        if key_placeholder and secret_placeholder:
+            detail = "missing — .env still has paste-... placeholders (or empty keys)"
+        elif key_placeholder:
+            detail = "missing — SCHWAB_APP_KEY still placeholder/empty"
+        elif secret_placeholder:
+            detail = "missing — SCHWAB_APP_SECRET still placeholder/empty"
+        else:
+            detail = "missing — keys not loaded (check .env encoding / names)"
     return {
         "name": "Schwab credentials",
         "ok": True,
@@ -474,8 +493,13 @@ def status_report() -> dict[str, object]:
         "detail": detail,
         "kind": "health",
         "env_path": str(ENV_PATH),
-        "callback": _configured_value("SCHWAB_CALLBACK_URL") or "https://127.0.0.1",
+        "callback": callback,
         "app_name": _configured_value("SCHWAB_APP_NAME") or "personal-market-data",
         "connected": connected,
         "live": False,
+        "key_len": len(key),
+        "secret_len": len(secret),
+        "key_placeholder": key_placeholder,
+        "secret_placeholder": secret_placeholder,
+        "env_keys_found": sorted(file_values.keys()),
     }

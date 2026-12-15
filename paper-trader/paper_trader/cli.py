@@ -234,6 +234,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Schwab connection: {link['detail']}")
             print(f".env path: {creds['env_path']}")
             print(f"tokens path: {link['token_path']}")
+            print(f"callback: {creds.get('callback')}")
+            print(
+                f"key_len: {creds.get('key_len')}  secret_len: {creds.get('secret_len')}  "
+                f"key_placeholder: {creds.get('key_placeholder')}  "
+                f"secret_placeholder: {creds.get('secret_placeholder')}"
+            )
+            found = creds.get("env_keys_found") or []
+            print(f".env keys found: {', '.join(found) if found else '(none)'}")
+            if not creds.get("ready"):
+                print("Fix: notepad .env — replace paste-app-key-here / paste-app-secret-here")
+                print("with Client ID + Client Secret from developer.schwab.com (Ready for use).")
+                print("No quotes. No spaces around =. Save as UTF-8, then run schwab-status again.")
             print("Paper stays the default. No broker orders are sent.")
             return 0
         if args.command == "schwab-connect":
