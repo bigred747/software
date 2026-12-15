@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.56";
+const VERSION = "2.0.6";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -219,6 +219,7 @@ function busyScannerCount() {
   if (state.cycle && state.cycle.busy) n += 1;
   if (state.forecast && state.forecast.busy) n += 1;
   if (state.lean && state.lean.busy) n += 1;
+  if (state.latch && state.latch.busy) n += 1;
   if (state.dp && state.dp.busy) n += 1;
   if (state.productScan && state.productScan.busy) n += 1;
   if (state.sc && state.sc.busy) n += 1;
@@ -4390,37 +4391,10 @@ async function savePaperBookBlob(blob, filename) {
 }
 
 const SYNC_TOKEN_KEY = "paper.deskSyncToken";
-const SYNC_URL_KEY = "paper.deskSyncUrl";
+const DEFAULT_SYNC_URL = "https://paper-desk-sync.apps.grok.bot";
 
 function syncBridgeUrl() {
-  // Fail closed: never ship a default sync host. Only an explicit URL the user set.
-  const fromGlobal = globalThis.PAPER_SYNC_URL ? String(globalThis.PAPER_SYNC_URL).trim() : "";
-  const input = $("sync-url");
-  const typed = input && input.value ? String(input.value).trim() : "";
-  let stored = "";
-  try {
-    stored = String(localStorage.getItem(SYNC_URL_KEY) || "").trim();
-  } catch (_error) {
-    stored = "";
-  }
-  const raw = (typed || fromGlobal || stored).replace(/\/$/, "");
-  if (!raw) return "";
-  if (!/^https:\/\//i.test(raw)) return "";
-  return raw;
-}
-
-function writeSyncUrl(url) {
-  const cleaned = String(url || "").trim().replace(/\/$/, "");
-  const safe = /^https:\/\//i.test(cleaned) ? cleaned : "";
-  const input = $("sync-url");
-  if (input && input.value !== safe) input.value = safe;
-  try {
-    if (safe) localStorage.setItem(SYNC_URL_KEY, safe);
-    else localStorage.removeItem(SYNC_URL_KEY);
-  } catch (_error) {
-    /* ignore */
-  }
-  return safe;
+  return (globalThis.PAPER_SYNC_URL || DEFAULT_SYNC_URL).replace(/\/$/, "");
 }
 
 function readSyncToken() {
@@ -4451,32 +4425,23 @@ async function refreshSyncCode() {
   if (state.offline) {
     const token = readSyncToken();
     if (token) writeSyncToken(token);
-    const url = writeSyncUrl(syncBridgeUrl() || ($("sync-url") && $("sync-url").value) || "");
     if (note) {
-      if (token && url) {
-        note.textContent = "Bridge URL + computer link token saved on this phone. Push / Pull only when you press them.";
-      } else if (token && !url) {
-        note.textContent = "Token saved. Paste your https:// Paper Desk Sync bridge URL too — no default host.";
-      } else if (!token && url) {
-        note.textContent = "Bridge URL saved. Paste PAPER_SYNC_TOKEN from Paper Desk Sync.";
-      } else {
-        note.textContent =
-          "Sync is off. Paste your bridge https:// URL and PAPER_SYNC_TOKEN, or use Share / Load for a local file. No default sync host.";
-      }
+      note.textContent = token
+        ? "Computer link token saved on this phone. Push / Pull uses it."
+        : "Paste PAPER_SYNC_TOKEN from Paper Desk Sync, then Push / Pull.";
     }
     return;
   }
   try {
     const status = await getJSON("/api/paper/sync");
     if (note) {
-      note.textContent =
-        (status && status.hint) ||
-        "Set PAPER_SYNC_URL and PAPER_SYNC_TOKEN in .env. Share / Load stays local. No default sync host.";
+      note.textContent = status && status.has_token
+        ? "PAPER_SYNC_TOKEN is in .env. Push / Pull is ready."
+        : (status && status.hint) || "Create a computer link in Paper Desk Sync, then put PAPER_SYNC_TOKEN in .env.";
     }
   } catch (_error) {
     if (note) {
-      note.textContent =
-        "Set PAPER_SYNC_URL and PAPER_SYNC_TOKEN in .env. Share / Load stays local. No default sync host.";
+      note.textContent = "Create a computer link in Paper Desk Sync, then put PAPER_SYNC_TOKEN in .env.";
     }
   }
 }
@@ -4496,13 +4461,7 @@ async function deskHmacHex(token, message) {
 
 async function cloudSync(method, token, book) {
   const path = "/api/book";
-  const base = syncBridgeUrl();
-  if (!base) {
-    throw new Error(
-      "Sync bridge URL missing. Paste your https:// Paper Desk Sync URL first — this desk will not guess a host."
-    );
-  }
-  const url = base + path;
+  const url = syncBridgeUrl() + path;
   const body = book ? JSON.stringify({ book }) : "";
   const timestamp = String(Date.now());
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)))
@@ -4539,14 +4498,6 @@ async function pushPaperBook() {
   try {
     if (state.offline) {
       const token = writeSyncToken(readSyncToken());
-      const url = writeSyncUrl(syncBridgeUrl() || ($("sync-url") && $("sync-url").value) || "");
-      if (!url) {
-        if (note) {
-          note.textContent =
-            "Paste your Paper Desk Sync https:// bridge URL first. No default host — Share / Load stays local.";
-        }
-        return;
-      }
       if (!token || token.length < 48) {
         if (note) note.textContent = "Paste the computer link token first (from Paper Desk Sync).";
         return;
@@ -4570,7 +4521,7 @@ async function pushPaperBook() {
         (result.markets || 0) +
         " market" +
         ((result.markets || 0) === 1 ? "" : "s") +
-        ". On the iPhone: Journal → same URL + token → Pull book.";
+        ". On the iPhone: Journal → same token → Pull book.";
     }
   } catch (error) {
     if (note) note.textContent = error.message || "Push failed.";
@@ -4582,14 +4533,6 @@ async function pullPaperBook() {
   try {
     if (state.offline) {
       const token = writeSyncToken(readSyncToken());
-      const url = writeSyncUrl(syncBridgeUrl() || ($("sync-url") && $("sync-url").value) || "");
-      if (!url) {
-        if (note) {
-          note.textContent =
-            "Paste your Paper Desk Sync https:// bridge URL first. No default host — Share / Load stays local.";
-        }
-        return;
-      }
       if (!token || token.length < 48) {
         if (note) note.textContent = "Paste the computer link token first (from Paper Desk Sync).";
         return;
@@ -4886,8 +4829,8 @@ function renderBook(paper) {
   const device = $("book-device");
   if (device) {
     device.textContent = state.offline
-      ? "This device keeps its own paper book. Sync is off until you paste your https:// bridge URL and computer link token. Or Share / Load a paper-book.json file (stays local)."
-      : "This device keeps its own paper book. Sync is off until PAPER_SYNC_URL and PAPER_SYNC_TOKEN are in .env. Share / Load stays a local file backup — no default sync host.";
+      ? "This device keeps its own paper book. Paste the computer link token, then Push / Pull. Or Share / Load a paper-book.json file."
+      : "This device keeps its own paper book. Use PAPER_SYNC_TOKEN from Paper Desk Sync, then Push / Pull. Share / Load still works as a file backup.";
   }
   void refreshSyncCode();
   paintDayStrip(book);
@@ -5197,27 +5140,8 @@ function bestSetupStatus() {
   addGate(
     "Internals supportive",
     intOk,
-    internals && internals.ready
-      ? "Internals " +
-        internals.label +
-        " " +
-        internals.score +
-        (internals.nyse && internals.nyse.ready ? " · " + internals.nyse.why : "")
-      : "Internals not ready"
+    internals && internals.ready ? "Internals " + internals.label + " " + internals.score : "Internals not ready"
   );
-
-  // Soft confirm only — does not block Best setup ready. Edge 7/7 + Internals Defensive still rule.
-  const tape =
-    typeof PaperFrames !== "undefined" && PaperFrames.nyseTapeSummary
-      ? PaperFrames.nyseTapeSummary(state.breadth)
-      : null;
-  gates.push({
-    label: "NYSE tape",
-    ok: !!(tape && tape.ready && tape.lean === "supportive"),
-    detail: tape && tape.ready
-      ? tape.why + " · soft confirm for Best setup / Fire / day bias (not a hard Edge gate)"
-      : "TICK/ADD/TRIN/VOLD No feed — soft only when Schwab Connect paints them",
-  });
 
   const desk =
     bars.length && typeof PaperFrames !== "undefined" && PaperFrames.deskInternals
@@ -6245,6 +6169,7 @@ function deskLearnPages() {
     "productscan",
     "squeeze",
     "scorecard",
+    "scout",
     "cycle",
     "forecast",
     "home",
@@ -6254,6 +6179,7 @@ function deskLearnPages() {
     "readings",
     "deskpool",
     "leanbook",
+    "latchdesk",
     "journal",
     "backtest",
     "signals",
@@ -6980,7 +6906,7 @@ async function phoneSafe() {
   add(
     "No invented breadth",
     true,
-    "TICK/ADD/TRIN/VOLD from Schwab $TICK/$ADD/$TRIN/$VOLD when connected (will not invent). VIX from a real quote. No TradingView scrape"
+    "TICK/ADD/TRIN/VOLD stay No feed (will not invent). VIX only from a real quote. No TradingView scrape"
   );
   add(
     "Desk Pool fail-closed",
@@ -8589,6 +8515,7 @@ async function refreshDeskPoolFeeds() {
 
 
 state.sc = { busy: false, stop: false, result: null, at: 0, error: "", progress: "" };
+state.scout = { busy: false, stop: false, result: null, at: 0, error: "", progress: "" };
 state.tide = { result: null, fades: [], note: "", busy: false, at: 0 };
 state.outlook = { busy: false, result: null, at: 0, error: "", note: "" };
 
@@ -8677,11 +8604,11 @@ function renderScorecardCard() {
   if (!result || !result.day) {
     bias.className = "scorecard-bias";
     bias.textContent = state.sc && state.sc.busy
-      ? (state.sc.progress || "Reading scorecard…")
-      : "Press Run scorecard for rankings, A+ squeezes, Tide Alert, and day bias.";
+      ? (state.sc.progress || "Reading Rank Board…")
+      : "Press Run scorecard for rankings, Coil A+, Tide Alert, and day bias.";
     if (blurb) {
       blurb.textContent =
-        "Ranks the strongest indexes and sectors, lists A+ squeezes that meet this desk’s strict closed-bar rules, flags Tide Alert when sectors drain with no rotation, and says whether the day favors swing trades, day trades, or staying flat. Paper only. Not a forecast.";
+        "Ranks the strongest indexes and sectors, lists Coil A+ names that meet this desk’s strict closed-bar rules, flags Tide Alert when sectors drain with no rotation, and says whether the day favors swing trades, day trades, or staying flat. Paper only. Not a forecast.";
     }
     return;
   }
@@ -8702,8 +8629,8 @@ function renderScorecardCard() {
       topSector +
       ", " +
       aPlus +
-      " A+ squeeze" +
-      (aPlus === 1 ? "" : "s") +
+      " Coil A+" +
+      (aPlus === 1 ? " name" : " names") +
       ". Closed bars only.";
   }
 }
@@ -8787,7 +8714,7 @@ function renderScorecard() {
     const rows = (result && result.aPlus) || [];
     if (!rows.length) {
       const tr = document.createElement("tr");
-      addCells(tr, ["", "No A+ squeezes right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
+      addCells(tr, ["", "No Coil A+ names right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
       aBody.appendChild(tr);
     } else {
       rows.forEach((row, index) => {
@@ -8820,29 +8747,24 @@ function renderScorecard() {
     const fireN = ((result && result.aPlus) || []).filter((row) => row.edgeFire).length;
     aNote.textContent = result
       ? (result.aPlus || []).length +
-        " A+ squeeze" +
-        ((result.aPlus || []).length === 1 ? "" : "s") +
+        " Coil A+" +
+        ((result.aPlus || []).length === 1 ? "" : " names") +
         " after the strict desk filter (score 80+, rising bullish momentum, stacked averages, mid/high compression or five+ dots)" +
         (fireN ? "; " + fireN + " also Edge Fire on the same TMO · Squeeze · CCI gates" : "") +
         "."
-      : "Strict desk filter on the starter squeeze list. Empty is a normal answer.";
+      : "Strict desk filter on the starter coil list. Empty is a normal answer.";
   }
   if (note) {
-    if (state.sc && state.sc.busy) note.textContent = state.sc.progress || "Reading scorecard…";
+    if (state.sc && state.sc.busy) note.textContent = state.sc.progress || "Reading Rank Board…";
     else if (state.sc && state.sc.error) note.textContent = state.sc.error;
     else if (result) {
       const when = state.sc.at
         ? new Date(state.sc.at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })
         : "";
-      const tape =
-        typeof PaperFrames !== "undefined" && PaperFrames.nyseTapeSummary
-          ? PaperFrames.nyseTapeSummary(state.breadth)
-          : null;
       note.textContent =
-        "Scorecard ready" +
+        "Rank Board ready" +
         (result.asOf ? " as of " + result.asOf : "") +
         (when ? " · read " + when + " Denver" : "") +
-        (tape && tape.ready ? " · " + tape.why : "") +
         ". Closed bars only. Not a forecast.";
     }
   }
@@ -8965,6 +8887,287 @@ async function runScorecard() {
     const tideBars = box._tideBars || {};
     box._tideBars = null;
     applyTideFromScorecard(box.result, tideBars).catch(() => {});
+  }
+}
+
+function scoutPublish(box, indexes, sectors, bars, squeezes, progress) {
+  box.progress = progress || "";
+  box.result = PaperFrames.scoutSheetRead({
+    bars,
+    internals: state.int.result,
+    squeezes: squeezes || [],
+    indexSymbols: indexes,
+    sectorSymbols: sectors,
+    pinSymbols: PaperFrames.SCOUT_PIN_SYMBOLS,
+  });
+  box.at = Date.now();
+  // Keep Rank Board in sync when Scout Sheet finishes a full read.
+  if (state.sc && squeezes && squeezes.length) {
+    state.sc.result = PaperFrames.marketScorecard({
+      bars,
+      internals: state.int.result,
+      squeezes,
+      indexSymbols: indexes,
+      sectorSymbols: sectors,
+    });
+    state.sc.at = box.at;
+    renderScorecard();
+  }
+  renderScoutSheet();
+}
+
+function renderScoutSheet() {
+  const result = state.scout && state.scout.result;
+  const note = $("scout-note");
+  const stanceBias = $("scout-stance-bias");
+  const stanceWhy = $("scout-stance-why");
+  const nightBias = $("scout-night-bias");
+  const nightWhy = $("scout-night-why");
+  const tideBias = $("scout-tide-bias");
+  const tideWhy = $("scout-tide-why");
+  if (stanceBias) {
+    if (result && result.stance) {
+      stanceBias.className = "scorecard-bias " + scorecardBiasClass(result.stance.bias);
+      stanceBias.textContent = "Desk Stance · " + result.stance.bias;
+      if (stanceWhy) stanceWhy.textContent = result.stance.why || "";
+    } else {
+      stanceBias.className = "scorecard-bias";
+      stanceBias.textContent = state.scout && state.scout.busy ? "Desk Stance · reading…" : "Desk Stance · waiting";
+      if (stanceWhy) stanceWhy.textContent = "";
+    }
+  }
+  if (nightBias) {
+    const night = result && result.nightRule;
+    if (night) {
+      nightBias.className = "scorecard-bias " + (night.flat ? "flat" : "swing");
+      nightBias.textContent = "Night Rule · " + night.label;
+      if (nightWhy) nightWhy.textContent = night.why || "";
+    } else {
+      nightBias.className = "scorecard-bias";
+      nightBias.textContent = state.scout && state.scout.busy ? "Night Rule · reading…" : "Night Rule · waiting";
+      if (nightWhy) nightWhy.textContent = "";
+    }
+  }
+  if (tideBias) {
+    const tide = result && result.tide;
+    if (tide && tide.ready) {
+      tideBias.className = "scorecard-bias " + (tide.on ? "tide flat" : "");
+      tideBias.textContent =
+        "Tide Alert · " +
+        (tide.on ? "ON" : "off") +
+        " · Drain " +
+        (tide.drain ? "yes" : "no") +
+        " · Weekly " +
+        (tide.week && tide.week.on ? "on" : tide.week && tide.week.ready ? "off" : "—") +
+        " · Index Soft " +
+        (tide.indexSoft ? "yes" : "no");
+      if (tideWhy) tideWhy.textContent = tide.why || "";
+    } else {
+      tideBias.className = "scorecard-bias";
+      tideBias.textContent = state.scout && state.scout.busy ? "Tide Alert · reading…" : "Tide Alert · waiting";
+      if (tideWhy) {
+        tideWhy.textContent =
+          "Sector Drain plus Weekly Tide or Index Soft on closed bars. Fail closed when unread. Own desk process.";
+      }
+    }
+  }
+  fillScorecardRankBody("scout-leaders", (result && result.leaders) || []);
+  fillScorecardRankBody("scout-laggards", (result && result.laggards) || []);
+  const pinBody = $("scout-pins");
+  if (pinBody) {
+    pinBody.replaceChildren();
+    const pins = (result && result.pins) || [];
+    if (!pins.length) {
+      const tr = document.createElement("tr");
+      addCells(tr, ["", "No pin reads yet.", "", "", "", "", ""]);
+      pinBody.appendChild(tr);
+    } else {
+      pins.forEach((row) => {
+        const tr = document.createElement("tr");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "quiet";
+        open.textContent = "Open";
+        open.addEventListener("click", (event) => {
+          event.stopPropagation();
+          chooseSymbol(row.symbol);
+        });
+        const vs21 = row.above21 == null ? "—" : row.above21 ? "Above" : "Below";
+        const vs200 = row.above200 == null ? "—" : row.above200 ? "Above" : "Below";
+        addCells(tr, [
+          row.symbol,
+          PaperFrames.plainPrice(row.close),
+          row.ema21 != null ? PaperFrames.plainPrice(row.ema21) : "—",
+          { text: vs21, cls: row.above21 ? "up" : row.above21 === false ? "down" : "" },
+          row.ema200 != null ? PaperFrames.plainPrice(row.ema200) : "—",
+          { text: vs200, cls: row.above200 ? "up" : row.above200 === false ? "down" : "" },
+          open,
+        ]);
+        pinBody.appendChild(tr);
+      });
+    }
+  }
+  const coilBody = $("scout-coil");
+  if (coilBody) {
+    coilBody.replaceChildren();
+    const rows = (result && result.coilAPlus) || [];
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      addCells(tr, ["", "No Coil A+ names right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
+      coilBody.appendChild(tr);
+    } else {
+      rows.forEach((row, index) => {
+        const tr = document.createElement("tr");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.textContent = "Open";
+        open.addEventListener("click", (event) => {
+          event.stopPropagation();
+          chooseSymbol(row.symbol);
+        });
+        addCells(tr, [
+          String(index + 1),
+          row.symbol,
+          row.state || "—",
+          String(row.dots != null ? row.dots : "—"),
+          PaperFrames.squeezeName(row.level || 0),
+          row.triple ? "Yes" : "—",
+          { text: row.edgeFire ? "FIRE" : "—", cls: row.edgeFire ? "up" : "" },
+          String(row.score != null ? row.score : "—"),
+          open,
+        ]);
+        if (row.edgeFire) tr.classList.add("go");
+        coilBody.appendChild(tr);
+      });
+    }
+  }
+  const coilNote = $("scout-coil-note");
+  if (coilNote) {
+    const fireN = ((result && result.coilAPlus) || []).filter((row) => row.edgeFire).length;
+    coilNote.textContent = result
+      ? ((result.coilAPlus || []).length || 0) +
+        " Coil A+" +
+        ((result.coilAPlus || []).length === 1 ? " name" : " names") +
+        (fireN ? "; " + fireN + " Edge Fire" : "") +
+        "."
+      : "Strict desk filter. Empty is a normal answer.";
+  }
+  if (note) {
+    if (state.scout && state.scout.busy) note.textContent = state.scout.progress || "Reading Scout Sheet…";
+    else if (state.scout && state.scout.error) note.textContent = state.scout.error;
+    else if (result) {
+      const when = state.scout.at
+        ? new Date(state.scout.at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })
+        : "";
+      note.textContent =
+        "Scout Sheet ready" +
+        (result.asOf ? " as of " + result.asOf : "") +
+        (when ? " · read " + when + " Denver" : "") +
+        ". Closed bars only. Own desk names. Not a forecast.";
+    }
+  }
+}
+
+async function runScoutSheet() {
+  const box = state.scout;
+  if (box.busy) return;
+  box.busy = true;
+  box.stop = false;
+  box.error = "";
+  box.progress = "Reading indexes, sectors, and average pins…";
+  renderScoutSheet();
+  loadInternals(false).catch(() => {});
+  if (state.offline && window.PaperLive && PaperLive.pace) PaperLive.pace(5000);
+  try {
+    const indexes = PaperFrames.SCORECARD_INDEXES.slice();
+    const sectors = PaperFrames.SCORECARD_SECTORS.slice();
+    const pins = (PaperFrames.SCOUT_PIN_SYMBOLS || []).slice();
+    const squeezeList = SQ_LISTS.sectors.slice();
+    const primary = [];
+    const rest = [];
+    const seen = new Set();
+    indexes.concat(sectors).concat(pins).forEach((symbol) => {
+      if (!seen.has(symbol)) {
+        seen.add(symbol);
+        primary.push(symbol);
+      }
+    });
+    squeezeList.forEach((symbol) => {
+      if (!seen.has(symbol)) {
+        seen.add(symbol);
+        rest.push(symbol);
+      }
+    });
+    const need = primary.concat(rest);
+    const bars = {};
+    let next = 0;
+    let done = 0;
+    const workers = Math.min(deskScanLanes(3, 6), Math.max(1, need.length));
+    const worker = async () => {
+      while (!box.stop && next < need.length) {
+        const symbol = need[next];
+        next += 1;
+        try {
+          bars[symbol] = await sqDaily(symbol);
+        } catch (error) {
+          /* Missing quote stays out of the ranking. */
+        }
+        done += 1;
+        box.progress = "Reading daily bars: " + done + " of " + need.length + "…";
+        if (done === primary.length || done % 4 === 0 || done === need.length) {
+          scoutPublish(box, indexes, sectors, bars, [], box.progress);
+        } else {
+          if ($("scout-note")) $("scout-note").textContent = box.progress;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: workers }, () => worker()));
+    if (box.stop) {
+      box.progress = "Scout Sheet stopped.";
+      return;
+    }
+    const squeezes = [];
+    squeezeList.forEach((symbol) => {
+      const list = bars[symbol];
+      if (!list || !list.length) return;
+      const crypto = phoneCrypto(symbol, state.catalog.find((item) => item.symbol === symbol));
+      const live = PaperFrames.liveBar(list, crypto);
+      const read = PaperFrames.squeezeRead(list, { live });
+      if (!read || !read.ready || read.state === "OFF") return;
+      const sector = SQ_SECTOR[symbol];
+      const indexSym = sqIndexOf(symbol);
+      const sectorOn = !!(sector && bars[sector] && (() => {
+        const parent = PaperFrames.squeezeRead(bars[sector]);
+        return parent && parent.ready && parent.state === "ON";
+      })());
+      const indexOn = !!(indexSym && bars[indexSym] && (() => {
+        const parent = PaperFrames.squeezeRead(bars[indexSym]);
+        return parent && parent.ready && parent.state === "ON";
+      })());
+      const timing = PaperFrames.edge ? PaperFrames.edge(list, { live, vixBars: state.vixBars || [] }) : null;
+      const edgeFire = !!(timing && timing.ready && timing.call === "BUY" && timing.stage === "fire");
+      const scored = PaperFrames.squeezeScore(read, { sector: sectorOn, index: indexOn, edgeFire });
+      squeezes.push({
+        symbol,
+        read: Object.assign({}, read, { edgeFire }),
+        scored,
+        edgeFire,
+        sector: sector || "",
+        index: indexSym || "",
+      });
+    });
+    scoutPublish(box, indexes, sectors, bars, squeezes, "");
+    box.progress = "";
+    box._tideBars = bars;
+  } catch (error) {
+    box.error = error.message || String(error);
+  } finally {
+    box.busy = false;
+    applyDeskBooster(false);
+    renderScoutSheet();
+    const tideBars = box._tideBars || {};
+    box._tideBars = null;
+    if (box.result) applyTideFromScorecard(box.result, tideBars).catch(() => {});
   }
 }
 
@@ -9945,31 +10148,7 @@ function loadIntGate() {
   }
 }
 
-state.int = { gate: loadIntGate(), result: null, base: null, desk: null, at: 0, busy: false, error: "" };
-
-function syncInternalsWithBreadth() {
-  const box = state.int;
-  if (!box) return null;
-  const raw = box.base || box.result;
-  if (!raw) return null;
-  const clean = Object.assign({}, raw, {
-    parts: (raw.parts || []).filter((part) => !part.nyse),
-  });
-  box.base = clean;
-  if (typeof PaperFrames !== "undefined" && PaperFrames.foldNyseTape) {
-    box.result = PaperFrames.foldNyseTape(clean, state.breadth);
-  } else {
-    box.result = clean;
-  }
-  // Day bias on Scorecard uses Internals — refresh when live NYSE tape arrives.
-  if (state.sc && state.sc.result && typeof PaperFrames !== "undefined" && PaperFrames.dayBias) {
-    const tide = state.sc.result.tide;
-    let day = PaperFrames.dayBias(box.result, state.sc.result.indexes || []);
-    if (tide && tide.on) day = { bias: "Stay flat · Tide Alert", why: tide.why };
-    state.sc.result.day = day;
-  }
-  return box.result;
-}
+state.int = { gate: loadIntGate(), result: null, desk: null, at: 0, busy: false, error: "" };
 
 async function internalBars(symbol) {
   if (state.offline && INT_GAUGES.includes(symbol)) return PaperLive.gauge(symbol);
@@ -10015,9 +10194,7 @@ async function loadInternals(force) {
   };
   try {
     await Promise.all(Array.from({ length: Math.min(4, symbols.length) }, () => worker()));
-    box.base = PaperFrames.internals(data);
-    box.result = box.base;
-    syncInternalsWithBreadth();
+    box.result = PaperFrames.internals(data);
     box.at = Date.now();
     box.error = "";
   } catch (error) {
@@ -10293,16 +10470,7 @@ function renderEdge() {
       ? "Gate Print · " + print.line + (desk.why && desk.call === "WAIT" ? " · Desk Call " + call : desk.call === "FIRE" ? " · Desk Call FIRE" : "")
       : "Gate Print · waiting for closed bars.";
   }
-  const tape =
-    typeof PaperFrames !== "undefined" && PaperFrames.nyseTapeSummary
-      ? PaperFrames.nyseTapeSummary(state.breadth)
-      : null;
-  const plan = edgePlan(result);
-  $("edge-plan").textContent =
-    plan +
-    (tape && tape.ready
-      ? " · " + tape.why + " (soft — Edge stays 7/7; sells never blocked by tape)."
-      : "");
+  $("edge-plan").textContent = edgePlan(result);
   const record = $("edge-record");
   record.replaceChildren();
   const rec = result.record;
@@ -11068,7 +11236,6 @@ function paintChipRow(node, chips) {
   chips.forEach((chip) => {
     const box = document.createElement("div");
     box.className = "desk-clear-chip" + (chip.kind ? " " + chip.kind : "");
-    if (chip.title) box.title = String(chip.title);
     const key = document.createElement("span");
     key.className = "k";
     key.textContent = chip.k;
@@ -11100,18 +11267,8 @@ function breadthTone(key, number, change) {
 function formatBreadthNumber(key, number) {
   if (key === "VIX") return number.toFixed(2);
   if (key === "TRIN") return number.toFixed(3);
-  if (key === "VOLD") {
-    const abs = Math.abs(number);
-    if (abs >= 1e9) return (number / 1e9).toFixed(2).replace(/\.?0+$/, "") + "B";
-    if (abs >= 1e6) return (number / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
-    if (abs >= 1000) return Math.round(number).toLocaleString("en-US");
-    return String(Math.round(number));
-  }
-  // TICK / ADD — signed whole counts
-  const rounded = Math.round(number);
-  const core = Math.abs(rounded) >= 1000 ? rounded.toLocaleString("en-US") : String(rounded);
-  if (rounded > 0) return "+" + core;
-  return core;
+  if (Math.abs(number) >= 1000) return Math.round(number).toLocaleString("en-US");
+  return String(number);
 }
 
 function breadthChip(key) {
@@ -11122,14 +11279,11 @@ function breadthChip(key) {
   const number = Number(raw);
   // Fail closed: only finite real readings paint. Never invent NYSE internals or scrape TradingView.
   if (raw == null || raw === "" || !Number.isFinite(number)) {
-    return { k: key, v: "No feed", kind: "breadth empty", title: key + " waiting on Schwab Connect ($" + key + ")" };
+    return { k: key, v: "No feed", kind: "breadth" };
   }
   const change = Number(changes[key]);
   const tone = tones[key] || breadthTone(key, number, change);
-  const titleBits = [key, formatBreadthNumber(key, number)];
-  if (Number.isFinite(change) && key !== "TRIN") titleBits.push("Δ " + formatBreadthNumber(key, change));
-  titleBits.push(key === "VIX" ? "^VIX" : "Schwab $" + key);
-  return { k: key, v: formatBreadthNumber(key, number), kind: "breadth " + tone, title: titleBits.join(" · ") };
+  return { k: key, v: formatBreadthNumber(key, number), kind: "breadth " + tone };
 }
 
 function emptyBreadth(note) {
@@ -11153,10 +11307,6 @@ function applyBreadthPayload(payload) {
     .filter((bar) => bar.date && bar.close > 0);
   state.edgeKey = "";
   state.edge = null;
-  syncInternalsWithBreadth();
-  if (state.int && (state.int.result || state.int.desk)) renderInternals();
-  renderBestSetup();
-  if (state.sc && state.sc.result) renderScorecard();
 }
 
 function paintChartBoxes() {
@@ -11171,7 +11321,7 @@ function paintChartBoxes() {
 
 async function phoneVixBreadth() {
   const empty = emptyBreadth(
-    "TICK/ADD/TRIN/VOLD stay No feed on phone (no Schwab token; will not invent). VIX paints and gates Edge only from a real .VIX quote."
+    "TICK/ADD/TRIN/VOLD stay No feed on phone (no invent). VIX paints and gates Edge only from a real .VIX quote."
   );
   if (typeof PaperLive === "undefined" || !PaperLive.gauge) return empty;
   try {
@@ -12070,6 +12220,8 @@ async function autoTick() {
     }
     const traded = await autoTrade();
     if (!state.auto || state.switching) return;
+    const latched = await latchAutoTrade();
+    if (!state.auto || state.switching) return;
     const fired = await fireAutoTrade();
     if (!state.auto || state.switching) return;
     const journaled = await journalAutoTrade();
@@ -12077,19 +12229,23 @@ async function autoTick() {
       renderBestSetup();
       renderFireFive();
       renderAutoDesk();
+      renderLatchDesk();
       if (state.offline) renderLocalSignals();
     }
     $("status").textContent =
       traded ||
+      latched ||
       fired ||
       journaled ||
       (state.best && state.best.on && bestSetupStatus().ready
         ? "Best setup ready. Waiting for your Yes if a buy warning is open."
-        : state.fireAuto && (state.fires || []).length
-          ? "Fire 5 Auto is watching " + state.fires.length + " green Fire trade" + (state.fires.length === 1 ? "" : "s") + "."
-          : state.journalAuto
-            ? "Journal Auto buy is on. Watching Journal buy signals."
-            : "Auto is on. Refreshing the market quote.");
+        : state.latch && state.latch.arm && state.latch.latched
+          ? "Latch Desk armed · " + (state.latch.bestName || "latched") + " on open market."
+          : state.fireAuto && (state.fires || []).length
+            ? "Fire 5 Auto is watching " + state.fires.length + " green Fire trade" + (state.fires.length === 1 ? "" : "s") + "."
+            : state.journalAuto
+              ? "Journal Auto buy is on. Watching Journal buy signals."
+              : "Auto is on. Refreshing the market quote.");
     // Speak Buy / Sell warnings on the open + pinned markets while Auto runs.
     if (state.voice) warnDesk().catch(() => {});
     // Learn in the background — never hold Auto / clicks hostage.
@@ -12289,33 +12445,10 @@ const bookPush = $("book-push");
 if (bookPush) bookPush.addEventListener("click", () => withBusy(() => pushPaperBook()));
 const bookPull = $("book-pull");
 if (bookPull) bookPull.addEventListener("click", () => withBusy(() => pullPaperBook()));
-const syncUrlInput = $("sync-url");
-if (syncUrlInput) {
-  try {
-    const savedUrl = String(localStorage.getItem(SYNC_URL_KEY) || "").trim();
-    if (savedUrl && !syncUrlInput.value) syncUrlInput.value = savedUrl;
-  } catch (_error) {
-    /* ignore */
-  }
-  syncUrlInput.addEventListener("change", () => {
-    writeSyncUrl(syncUrlInput.value);
-    void refreshSyncCode();
-  });
-  syncUrlInput.addEventListener("blur", () => {
-    writeSyncUrl(syncUrlInput.value);
-    void refreshSyncCode();
-  });
-}
 const syncTokenInput = $("sync-token");
 if (syncTokenInput) {
-  syncTokenInput.addEventListener("change", () => {
-    writeSyncToken(syncTokenInput.value);
-    void refreshSyncCode();
-  });
-  syncTokenInput.addEventListener("blur", () => {
-    writeSyncToken(syncTokenInput.value);
-    void refreshSyncCode();
-  });
+  syncTokenInput.addEventListener("change", () => writeSyncToken(syncTokenInput.value));
+  syncTokenInput.addEventListener("blur", () => writeSyncToken(syncTokenInput.value));
 }
 const bookShare = $("book-share");
 if (bookShare) bookShare.addEventListener("click", () => sharePaperBook(true));
@@ -12405,6 +12538,12 @@ if ($("sc-run")) $("sc-run").addEventListener("click", runScorecard);
 if ($("sc-stop")) {
   $("sc-stop").addEventListener("click", () => {
     if (state.sc) state.sc.stop = true;
+  });
+}
+if ($("scout-run")) $("scout-run").addEventListener("click", runScoutSheet);
+if ($("scout-stop")) {
+  $("scout-stop").addEventListener("click", () => {
+    if (state.scout) state.scout.stop = true;
   });
 }
 if ($("cycle-scan")) $("cycle-scan").addEventListener("click", () => runCycleDesk());
@@ -13407,6 +13546,462 @@ async function runLeanBook() {
   }
 }
 
+const LATCH_KEY = "paperTraderLatchDesk";
+const LATCH_MODE_IDS = ["edge", "coil", "twin", "long", "pop", "box", "flip"];
+
+function loadLatchSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LATCH_KEY) || "{}");
+    const modes = {};
+    LATCH_MODE_IDS.forEach((id) => {
+      modes[id] = raw.modes && Object.prototype.hasOwnProperty.call(raw.modes, id) ? !!raw.modes[id] : id !== "long";
+    });
+    return {
+      arm: !!raw.arm,
+      runMode: raw.runMode === "full" || raw.runMode === "manual" ? raw.runMode : "semi",
+      manageId: raw.manageId && ["trailone", "splittwin", "edgeexit", "leanguard"].includes(raw.manageId) ? raw.manageId : "trailone",
+      modes,
+      acted: raw.acted && typeof raw.acted === "object" ? raw.acted : {},
+    };
+  } catch (error) {
+    return {
+      arm: false,
+      runMode: "semi",
+      manageId: "trailone",
+      modes: { edge: true, coil: true, twin: true, long: false, pop: true, box: true, flip: true },
+      acted: {},
+    };
+  }
+}
+
+function saveLatchSettings() {
+  const box = ensureLatchState();
+  try {
+    localStorage.setItem(
+      LATCH_KEY,
+      JSON.stringify({
+        arm: !!box.arm,
+        runMode: box.runMode || "semi",
+        manageId: box.manageId || "trailone",
+        modes: box.modes || {},
+        acted: box.acted || {},
+      })
+    );
+  } catch (error) {
+    /* Latch settings still hold for this visit. */
+  }
+}
+
+function ensureLatchState() {
+  if (!state.latch) {
+    const saved = loadLatchSettings();
+    state.latch = {
+      busy: false,
+      stop: false,
+      rows: [],
+      open: null,
+      at: 0,
+      note: "",
+      arm: saved.arm,
+      runMode: saved.runMode,
+      manageId: saved.manageId,
+      modes: saved.modes,
+      acted: saved.acted,
+      latched: false,
+      bestName: "",
+      precision: 0,
+    };
+  }
+  return state.latch;
+}
+
+function selectedLatchModes() {
+  const box = ensureLatchState();
+  return LATCH_MODE_IDS.filter((id) => box.modes && box.modes[id]);
+}
+
+function syncLatchControlsFromState() {
+  const box = ensureLatchState();
+  const arm = $("latch-arm");
+  if (arm) {
+    arm.setAttribute("aria-pressed", box.arm ? "true" : "false");
+    arm.className = "fire-auto-btn" + (box.arm ? (box.latched ? " ready" : " on") : "");
+    arm.textContent = box.arm ? (box.latched ? "Latch Arm · latched" : "Latch Arm · on") : "Latch Arm";
+  }
+  const run = $("latch-run-mode");
+  if (run) run.value = box.runMode || "semi";
+  const manage = $("latch-manage");
+  if (manage) manage.value = box.manageId || "trailone";
+  LATCH_MODE_IDS.forEach((id) => {
+    const boxEl = $("latch-mode-" + id);
+    if (boxEl) boxEl.checked = !!(box.modes && box.modes[id]);
+  });
+  const note = $("latch-arm-note");
+  if (note) {
+    const modeNames = selectedLatchModes()
+      .map((id) => (PaperFrames.LATCH_MODE_INFO && PaperFrames.LATCH_MODE_INFO[id] ? PaperFrames.LATCH_MODE_INFO[id].name : id))
+      .join(" · ");
+    note.textContent = box.arm
+      ? "Latch Arm on · " +
+        (box.runMode === "full" ? "Full Latch" : box.runMode === "manual" ? "Manual Arm" : "Semi Latch") +
+        " · manage " +
+        (box.manageId || "trailone") +
+        (modeNames ? " · " + modeNames : "") +
+        ". Paper Yes still required. Live locked."
+      : "Latch Arm off. Choose entry latches, a Desk Manage template, then arm.";
+  }
+}
+
+function paintLatchControls() {
+  const box = ensureLatchState();
+  const scan = $("latch-scan");
+  const stop = $("latch-stop");
+  const busy = !!box.busy;
+  if (scan) {
+    scan.disabled = busy;
+    scan.textContent = busy ? "Scanning…" : "Scan Latch Desk";
+  }
+  if (stop) stop.disabled = !busy;
+  syncLatchControlsFromState();
+}
+
+function paintLatchReadyNote() {
+  const note = $("latch-board-note");
+  const box = ensureLatchState();
+  if (!note || box.busy || box.at) return;
+  note.textContent =
+    "Pick a list, then Scan Latch Desk. Precision ranks which of our closed-bar latches fired. Large catalogs fill as bars return — Stop anytime.";
+}
+
+function latchReadOptions() {
+  const box = ensureLatchState();
+  return {
+    live: chartCrypto(),
+    vixBars: state.vixBars || [],
+    modeIds: selectedLatchModes(),
+    manageId: box.manageId || "trailone",
+  };
+}
+
+function renderLatchDesk() {
+  const box = ensureLatchState();
+  paintLatchControls();
+  const note = $("latch-board-note");
+  if (note) {
+    if (box.busy) note.textContent = box.note || "Reading Latch Desk…";
+    else if (box.at) note.textContent = box.note || ("Latch Desk · " + (box.rows || []).length + " names · closed bars.");
+    else paintLatchReadyNote();
+  }
+  const open = box.open;
+  box.latched = !!(open && open.latched);
+  box.bestName = open && open.bestName ? open.bestName : "";
+  box.precision = open && open.precision != null ? open.precision : 0;
+  const bias = $("latch-open-bias");
+  const why = $("latch-open-why");
+  if (bias) {
+    bias.textContent = open && open.ready
+      ? ((state.paper && state.paper.symbol) || "Open") +
+        " · " +
+        (open.latched ? "Latched" : "Wait") +
+        (open.bestName ? " · " + open.bestName : "") +
+        (open.precision ? " · " + open.precision : "")
+      : "Open market · waiting";
+  }
+  if (why) why.textContent = open && open.why ? open.why : "";
+  const manageBias = $("latch-manage-bias");
+  const manageWhy = $("latch-manage-why");
+  const manage = open && open.manage ? open.manage : null;
+  if (manageBias) {
+    manageBias.textContent = manage
+      ? "Desk Manage · " + manage.name + (manage.stop != null ? " · stop " + plainMoney(manage.stop) : "")
+      : "Desk Manage · " + (box.manageId || "trailone");
+  }
+  if (manageWhy) {
+    manageWhy.textContent = manage
+      ? manage.detail +
+        (manage.target != null ? " · first target " + plainMoney(manage.target) : "") +
+        ". Paper only. Not a forecast."
+      : "Pick a Desk Manage template for stop · trail · target guidance.";
+  }
+  const body = $("latch-mode-body");
+  if (body) {
+    body.replaceChildren();
+    const modes = (open && open.modes) || [];
+    if (!modes.length) {
+      const tr = document.createElement("tr");
+      ["—", "—", "—", "Run Latch Desk on the open market"].forEach((cell) => {
+        const td = document.createElement("td");
+        td.textContent = cell;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    } else {
+      modes.forEach((row) => {
+        const tr = document.createElement("tr");
+        [row.name, row.ok ? "On" : "Off", row.precision != null ? String(row.precision) : "—", row.detail || ""].forEach((cell) => {
+          const td = document.createElement("td");
+          td.textContent = cell;
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+    }
+  }
+  const pins = $("latch-pins");
+  if (pins) {
+    pins.replaceChildren();
+    (box.rows || []).slice(0, 8).forEach((row) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pin" + (row.latched ? " go" : "");
+      btn.textContent =
+        row.symbol + " · " + (row.latched ? (row.bestName || "Latched") + " · " + (row.precision || "") : "Wait");
+      btn.addEventListener("click", () => chooseSymbol(row.symbol));
+      pins.appendChild(btn);
+    });
+  }
+  const scanBody = $("latch-scan-body");
+  if (scanBody) {
+    scanBody.replaceChildren();
+    const rows = box.rows || [];
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      ["—", "No Latch Desk names yet", "—", "—", "—", "—", ""].forEach((cell) => {
+        const td = document.createElement("td");
+        td.textContent = cell;
+        tr.appendChild(td);
+      });
+      scanBody.appendChild(tr);
+    } else {
+      rows.forEach((row, index) => {
+        const tr = document.createElement("tr");
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "quiet";
+        openBtn.textContent = "Open";
+        openBtn.addEventListener("click", () => chooseSymbol(row.symbol));
+        [
+          String(index + 1),
+          row.symbol,
+          row.latched ? "BUY" : "WAIT",
+          row.bestName || "—",
+          row.precision != null ? String(row.precision) : "—",
+          (row.latchBits || []).join(" · ") || "—",
+        ].forEach((cell) => {
+          const td = document.createElement("td");
+          td.textContent = cell;
+          tr.appendChild(td);
+        });
+        const td = document.createElement("td");
+        td.appendChild(openBtn);
+        tr.appendChild(td);
+        scanBody.appendChild(tr);
+      });
+    }
+  }
+  syncLatchControlsFromState();
+}
+
+function latchSymbols() {
+  return deskScanSymbols("latch-list", "latch-custom");
+}
+
+function publishLatchRows(rows, orderedLength, done, final) {
+  const box = ensureLatchState();
+  rows.sort((a, b) => (b.latched - a.latched) || (b.precision - a.precision) || a.symbol.localeCompare(b.symbol));
+  box.rows = rows.slice();
+  box.note = final
+    ? "Latch Desk · " +
+      rows.filter((row) => row.latched).length +
+      " latched of " +
+      orderedLength +
+      " · closed bars."
+    : "Reading Latch Desk: " + done + " of " + orderedLength + ". Names show up as each market comes back.";
+  if (final) box.at = Date.now();
+  renderLatchDesk();
+}
+
+async function runLatchDesk() {
+  const box = ensureLatchState();
+  if (box.busy) return;
+  if (typeof PaperFrames === "undefined" || !PaperFrames.latchDeskRead) {
+    box.note = "Latch Desk is not on this build.";
+    renderLatchDesk();
+    return;
+  }
+  box.busy = true;
+  box.stop = false;
+  paintLatchControls();
+  box.note = "Reading Latch Desk…";
+  renderLatchDesk();
+  try {
+    await ensureCatalog().catch(() => {});
+    const openBars = seenBars();
+    box.open = openBars.length ? PaperFrames.latchDeskRead(openBars, latchReadOptions()) : null;
+    const symbols = latchSymbols();
+    if (!symbols.length) {
+      paintLatchReadyNote();
+      return;
+    }
+    const priority = [];
+    const current = (state.paper && state.paper.symbol) || "";
+    if (current && symbols.includes(current)) priority.push(current);
+    (typeof readPins === "function" ? readPins() : []).forEach((symbol) => {
+      if (symbols.includes(symbol) && !priority.includes(symbol)) priority.push(symbol);
+    });
+    (SQ_LISTS.starter || []).forEach((symbol) => {
+      if (symbols.includes(symbol) && !priority.includes(symbol)) priority.push(symbol);
+    });
+    const ordered = priority.concat(symbols.filter((symbol) => !priority.includes(symbol)));
+    const rows = [];
+    let done = 0;
+    if (state.offline && window.PaperLive && PaperLive.pace) PaperLive.pace(6000);
+    const opts = latchReadOptions();
+    opts.live = false;
+    for (let index = 0; index < ordered.length; index += 1) {
+      if (box.stop) break;
+      const symbol = ordered[index];
+      done = index + 1;
+      try {
+        let bars = [];
+        if (typeof sqDaily === "function") {
+          bars = PaperFrames.closedBars(await sqDaily(symbol), phoneCrypto(symbol, (state.catalog || []).find((item) => item.symbol === symbol)));
+        } else {
+          const row = (state.catalog || []).find((item) => item.symbol === symbol);
+          bars = PaperFrames.closedBars(await PaperLive.daily(symbol, row ? row.category : ""), phoneCrypto(symbol, row));
+        }
+        const read = PaperFrames.latchDeskRead(bars, opts);
+        if (read && read.ready) {
+          rows.push({
+            symbol,
+            latched: !!read.latched,
+            bestName: read.bestName || "",
+            bestId: read.bestId || "",
+            precision: read.precision || 0,
+            hits: read.hits,
+            call: read.call,
+            why: read.why,
+            latchBits: (read.modes || []).filter((item) => item.ok).map((item) => item.name),
+          });
+        }
+      } catch (error) {
+        /* skip unread name */
+      }
+      if (done % 3 === 0 || done === ordered.length) publishLatchRows(rows, ordered.length, done, false);
+    }
+    publishLatchRows(rows, ordered.length, done, true);
+    nudgeLearn(
+      "latchdesk",
+      rows
+        .slice()
+        .sort((a, b) => (b.latched - a.latched) || (b.precision - a.precision))
+        .slice(0, 4)
+        .map((row) => row.symbol)
+    );
+  } catch (error) {
+    box.note = error && error.message ? error.message : "Latch Desk did not finish.";
+  } finally {
+    box.busy = false;
+    paintLatchControls();
+    renderLatchDesk();
+  }
+}
+
+function plainMoney(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "—";
+  return num >= 100 ? num.toFixed(2) : num.toFixed(4);
+}
+
+async function latchAutoTrade() {
+  const box = ensureLatchState();
+  if (!box.arm || box.runMode === "manual") return "";
+  if (!state.auto || !state.paper || state.paper.paper !== true) return "";
+  if (breakerState().tripped) return "";
+  if (typeof PaperFrames === "undefined" || !PaperFrames.latchDeskRead) return "";
+  if (confirmWait) return "Waiting for your answer on the open warning.";
+  const bars = seenBars();
+  if (!bars.length) return "";
+  const read = PaperFrames.latchDeskRead(bars, latchReadOptions());
+  box.open = read;
+  box.latched = !!(read && read.latched);
+  box.bestName = read && read.bestName ? read.bestName : "";
+  box.precision = read && read.precision != null ? read.precision : 0;
+  const held = state.paper.shares > 0;
+  if (!(read && read.ready && read.latched && !held)) {
+    renderLatchDesk();
+    return "";
+  }
+  const key =
+    state.paper.symbol +
+    "|latch|" +
+    (read.bestId || "any") +
+    "|" +
+    closedDate(bars) +
+    "|" +
+    (box.manageId || "trailone");
+  if (box.acted[key]) return "";
+  if (box.runMode === "semi") {
+    box.acted[key] = Date.now();
+    saveLatchSettings();
+    box.note =
+      "Semi Latch ready on " +
+      state.paper.symbol +
+      " · " +
+      (read.bestName || "latch") +
+      " · manage " +
+      (read.manage && read.manage.name ? read.manage.name : box.manageId) +
+      ". Confirm Yes on the paper ticket.";
+    renderLatchDesk();
+    return box.note;
+  }
+  const blocked = phoneBuyReason(state.paper.symbol) || internalsGate(state.paper.symbol) || "";
+  if (blocked) {
+    box.note = "Latch Desk skipped: " + blocked;
+    renderLatchDesk();
+    return box.note;
+  }
+  box.acted[key] = Date.now();
+  saveLatchSettings();
+  box.note = "Latch Desk · " + (read.bestName || "latch") + " signal: paper buy. Waiting for your Yes.";
+  renderLatchDesk();
+  const ok = await confirmOrder(
+    orderPlan("buy", state.paper.symbol, "latchdesk", {
+      closed: closedDate(bars),
+      latch: read,
+    })
+  );
+  if (!ok) {
+    box.note = "Latch Desk buy declined. Nothing was traded.";
+    renderLatchDesk();
+    return box.note;
+  }
+  await whenIdle();
+  const again = PaperFrames.latchDeskRead(seenBars(), latchReadOptions());
+  if (!(again && again.ready && again.latched && !(state.paper && state.paper.shares > 0))) {
+    box.note = "That Latch Desk buy was no longer on when you said Yes. Nothing was traded.";
+    renderLatchDesk();
+    return box.note;
+  }
+  try {
+    const paper = await paperCall("/api/paper/trade", { source: "latchdesk", confirmed: true });
+    render(paper);
+    box.note =
+      "Latch Desk bought " +
+      (paper.symbol || state.paper.symbol) +
+      " on " +
+      (again.bestName || read.bestName || "latch") +
+      " · manage " +
+      (again.manage && again.manage.name ? again.manage.name : box.manageId) +
+      ". " +
+      (fillText(paper) || "");
+  } catch (error) {
+    box.note = "Latch Desk wanted a buy. Skipped: " + (error && error.message ? error.message : "error");
+  }
+  renderLatchDesk();
+  return box.note;
+}
+
 
 function showDock(name, opts) {
   if (!name) name = "home";
@@ -13446,6 +14041,19 @@ function showDock(name, opts) {
       .catch(() => {
         renderLeanBook();
         paintLeanReadyNote();
+      });
+  }
+  if (name === "latchdesk") {
+    ensureCatalog()
+      .then(() => {
+        syncLatchControlsFromState();
+        renderLatchDesk();
+        paintLatchReadyNote();
+      })
+      .catch(() => {
+        syncLatchControlsFromState();
+        renderLatchDesk();
+        paintLatchReadyNote();
       });
   }
   if (name === "signals") {
@@ -13713,6 +14321,72 @@ if ($("lean-refresh")) $("lean-refresh").addEventListener("click", () => {
 if ($("lean-stop")) $("lean-stop").addEventListener("click", () => {
   if (state.lean) state.lean.stop = true;
 });
+
+if ($("latch-scan")) $("latch-scan").addEventListener("click", () => runLatchDesk());
+if ($("latch-refresh")) {
+  $("latch-refresh").addEventListener("click", () => {
+    const box = ensureLatchState();
+    const bars = seenBars();
+    box.open =
+      bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead
+        ? PaperFrames.latchDeskRead(bars, latchReadOptions())
+        : null;
+    renderLatchDesk();
+  });
+}
+if ($("latch-stop")) {
+  $("latch-stop").addEventListener("click", () => {
+    if (state.latch) state.latch.stop = true;
+  });
+}
+if ($("latch-arm")) {
+  $("latch-arm").addEventListener("click", () => {
+    const box = ensureLatchState();
+    box.arm = !box.arm;
+    saveLatchSettings();
+    syncLatchControlsFromState();
+    $("status").textContent = box.arm
+      ? "Latch Arm on. Turn Auto on for Full / Semi Latch. Paper Yes still required."
+      : "Latch Arm off.";
+  });
+}
+if ($("latch-run-mode")) {
+  $("latch-run-mode").addEventListener("change", () => {
+    const box = ensureLatchState();
+    box.runMode = $("latch-run-mode").value || "semi";
+    saveLatchSettings();
+    syncLatchControlsFromState();
+  });
+}
+if ($("latch-manage")) {
+  $("latch-manage").addEventListener("change", () => {
+    const box = ensureLatchState();
+    box.manageId = $("latch-manage").value || "trailone";
+    saveLatchSettings();
+    const bars = seenBars();
+    if (bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead) {
+      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions());
+    }
+    renderLatchDesk();
+  });
+}
+LATCH_MODE_IDS.forEach((id) => {
+  const el = $("latch-mode-" + id);
+  if (!el) return;
+  el.addEventListener("change", () => {
+    const box = ensureLatchState();
+    box.modes = box.modes || {};
+    box.modes[id] = !!el.checked;
+    saveLatchSettings();
+    const bars = seenBars();
+    if (bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead) {
+      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions());
+    }
+    renderLatchDesk();
+  });
+});
+ensureLatchState();
+syncLatchControlsFromState();
 
 const buildTag = $("build-tag");
 if (buildTag) buildTag.textContent = VERSION;

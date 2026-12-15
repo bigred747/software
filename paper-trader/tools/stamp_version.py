@@ -77,41 +77,41 @@ def stamp(version: str) -> None:
     # Keep Windows path backslashes doubled in source (Documents\\Paper Trader).
     replace_file(
         ROOT / "paper_trader" / "install.py",
-        r"(Documents(?:\\\\)+Paper Trader \()1\.\d+\.\d+(\))",
+        r"(Documents(?:\\\\)+Paper Trader \()\d+\.\d+\.\d+(\))",
         rf"\g<1>{version}\g<2>",
         required=False,
     )
     replace_file(
         ROOT / "paper_trader" / "install.py",
-        r"(Guides keep Documents(?:\\\\)+Paper Trader )1\.\d+\.\d+( only\.)",
+        r"(Guides keep Documents(?:\\\\)+Paper Trader )\d+\.\d+\.\d+( only\.)",
         rf"\g<1>{version}\g<2>",
         required=False,
     )
     replace_file(
         ROOT / "paper_trader" / "install.py",
-        r"(default )1\.\d+\.\d+",
+        r"(default )\d+\.\d+\.\d+",
         rf"\g<1>{version}",
         required=False,
     )
     replace_file(
         ROOT / "paper_trader" / "cli.py",
-        r"Keep Paper Trader 1\.\d+\.\d+ only",
+        r"Keep Paper Trader \d+\.\d+\.\d+ only",
         f"Keep Paper Trader {version} only",
         required=False,
     )
     replace_file(
         ROOT / "paper_trader" / "sync.py",
-        r'PaperTrader-Desk/1\.\d+\.\d+',
+        r'PaperTrader-Desk/\d+\.\d+\.\d+',
         f"PaperTrader-Desk/{version}",
     )
     replace_file(
         ROOT / "paper_trader" / "desk_pool.py",
-        r'PaperTrader-DeskPool/1\.\d+\.\d+',
+        r'PaperTrader-DeskPool/\d+\.\d+\.\d+',
         f"PaperTrader-DeskPool/{version}",
     )
     replace_file(
         ROOT / "paper_trader" / "desk_pool.py",
-        r'"version": "1\.\d+\.\d+"',
+        r'"version": "\d+\.\d+\.\d+"',
         f'"version": "{version}"',
     )
 
@@ -119,14 +119,14 @@ def stamp(version: str) -> None:
         (
             "Erase-Other-Paper-Traders.bat",
             [
-                (r"keep 1\.\d+\.\d+ only", f"keep {version} only"),
-                (r"Keep Paper Trader 1\.\d+\.\d+", f"Keep Paper Trader {version}"),
+                (r"keep \d+\.\d+\.\d+ only", f"keep {version} only"),
+                (r"Keep Paper Trader \d+\.\d+\.\d+", f"Keep Paper Trader {version}"),
             ],
         ),
         (
             "1 Allow Paper Trader.bat",
             [
-                (r"Paper Trader 1\.\d+\.\d+", f"Paper Trader {version}"),
+                (r"Paper Trader \d+\.\d+\.\d+", f"Paper Trader {version}"),
             ],
         ),
     ):
@@ -175,16 +175,15 @@ def build_zips(version: str) -> None:
         "tools/stamp_version.py",
         "tools/pick_upgrade_zip.py",
         "1 Allow Paper Trader.bat",
-        "2 Open Paper Trader.bat",
+        "1 INSTALL Paper Trader.bat",
         "FORCE-UPGRADE.bat",
         "CHECK-SEAL.bat",
-        "OPEN-COMPUTER.bat",
-        "Fix-Desktop-Shortcut.bat",
-        "Connect-Schwab.bat",
         "EXTRACT-THEN-UPGRADE.txt",
         "CLOSE-THEN-EXTRACT.txt",
         "Erase-Other-Paper-Traders.bat",
         "Start-Paper-Trader.bat",
+        "tools/extract_zip.py",
+        "tools/pick_upgrade_zip.py",
     ]
 
     def refresh(zip_path: Path, slim: bool, base: Path | None = None) -> None:
