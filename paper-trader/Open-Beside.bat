@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
-title Paper Trader 2.0.7 — beside (does not touch Documents)
+title Paper Trader 2.0.8 — beside (does not touch Documents)
 echo.
 echo ============================================================
-echo  Open THIS 2.0.7 pack beside your working desk
+echo  Open THIS 2.0.8 pack beside your working desk
 echo  - Does NOT replace Documents\Paper Trader
 echo  - Does NOT change Desktop\Paper Trader.bat
 echo  - Uses port 8766 ^(your usual desk stays on 8765^)
@@ -50,7 +50,7 @@ echo Leave this black window open. Edge opens http://127.0.0.1:8766/
 if errorlevel 1 (
   echo.
   echo Could not start beside mode. Is port 8766 already in use?
-  echo Close any other 2.0.7 window, then try again.
+  echo Close any other 2.0.8 window, then try again.
 )
 pause
 exit /b 0

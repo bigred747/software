@@ -143,11 +143,15 @@ def main(argv: list[str] | None = None) -> int:
                 launch = desk / "launch.py"
                 if launch.is_file() and desk.resolve() != install_root.resolve():
                     write_desktop_opener(desk, home)
+                    # Windows: bare exec relaunch splits paths with spaces (Documents\Paper Trader).
+                    # Use subprocess list argv so "Paper Trader" stays one argument.
+                    import subprocess
+
                     cmd = [sys.executable, str(launch), "serve", "--port", str(args.port)]
                     if args.no_browser:
                         cmd.append("--no-browser")
                     os.chdir(desk)
-                    os.execv(sys.executable, cmd)
+                    raise SystemExit(subprocess.call(cmd))
             if not stay_here:
                 install_root = desk if (desk / "launch.py").is_file() else install_root
             os.chdir(install_root)

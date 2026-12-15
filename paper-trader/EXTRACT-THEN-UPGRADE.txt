@@ -1,4 +1,4 @@
-Paper Trader 2.0.7 — Extract All (required)
+Paper Trader 2.0.8 — Extract All (required)
 
 Do NOT double-click files inside the zip.
 You do NOT need Python installed — the FULL zip includes runtime\python.exe.
@@ -6,18 +6,18 @@ You do NOT need Python installed — the FULL zip includes runtime\python.exe.
 Compare beside your working 2.0.6 (recommended):
 1. Keep your good 2.0.6 desk open (port 8765).
 2. Download FULL zip:
-   https://github.com/bigred747/software/raw/paper-trader-2.0.7/Paper-Trader.zip
+   https://github.com/bigred747/software/raw/paper-trader-2.0.8/Paper-Trader.zip
 3. Right-click → Extract All → Downloads\Paper-Trader-207
 4. Open Downloads\Paper-Trader-207\paper-trader
 5. Double-click Open-Beside.bat
-6. Edge opens http://127.0.0.1:8766/ — seal must say Paper 2.0.7
+6. Edge opens http://127.0.0.1:8766/ — seal must say Paper 2.0.8
 7. Documents\Paper Trader and Desktop shortcut stay on your 2.0.6
 
-Replace Documents desk later (only when you trust 2.0.7):
+Replace Documents desk later (only when you trust 2.0.8):
 1. Close every Paper Trader window
 2. From the same extract folder run FORCE-UPGRADE.bat
-3. Then Start-Paper-Trader.bat — seal 2.0.7 in Documents
+3. Then Start-Paper-Trader.bat — seal 2.0.8 in Documents
 
 If Windows says it cannot find Python:
 - You opened the slim pack, or opened files inside the zip.
-- Delete old Paper-Trader.zip copies, download the FULL 2.0.7 link above, Extract All, retry.
+- Delete old Paper-Trader.zip copies, download the FULL 2.0.8 link above, Extract All, retry.
