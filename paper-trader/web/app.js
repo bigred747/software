@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.17";
+const VERSION = "2.0.18";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -2037,6 +2037,39 @@ async function loadSchwab() {
 const SCHWAB_KEY_STORE = "paperTraderSchwabAppKey";
 const SCHWAB_AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize";
 const SCHWAB_CALLBACK_URL = "https://127.0.0.1";
+// Real brokerage login — balances / money. Not the API get-code page.
+const SCHWAB_ACCOUNT_LOGIN_URL =
+  "https://client.schwab.com/Login/SignOn/CustomerCenterLogin.aspx";
+
+function openSchwabAccountLogin() {
+  let win = null;
+  try {
+    win = window.open(SCHWAB_ACCOUNT_LOGIN_URL, "schwab-account", "noopener,noreferrer");
+  } catch (error) {
+    win = null;
+  }
+  if (!win) {
+    try {
+      win = window.open(SCHWAB_ACCOUNT_LOGIN_URL, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      win = null;
+    }
+  }
+  if (!win) {
+    location.assign(SCHWAB_ACCOUNT_LOGIN_URL);
+    return null;
+  }
+  try {
+    win.focus();
+  } catch (error) {
+    /* ignore */
+  }
+  $("status").textContent = "Schwab account login opened (where your money is).";
+  if ($("schwab-note")) {
+    $("schwab-note").textContent = "Schwab account login opened. Connect is only for API get-code.";
+  }
+  return win;
+}
 
 function readSchwabAppKey() {
   try {
@@ -13088,6 +13121,18 @@ function schwabConnectClick() {
   );
   $("status").textContent = "Paste Schwab App Key + Secret, then press Schwab login.";
   if ($("schwab-note")) $("schwab-note").textContent = "Paste keys, then Schwab login for the code.";
+}
+
+["schwab-account-login", "schwab-account-login-2", "schwab-modal-account"].forEach((id) => {
+  const button = $(id);
+  if (button) button.addEventListener("click", () => openSchwabAccountLogin());
+});
+
+if ($("schwab-account-link")) {
+  $("schwab-account-link").addEventListener("click", (event) => {
+    event.preventDefault();
+    openSchwabAccountLogin();
+  });
 }
 
 ["schwab-connect", "schwab-connect-2"].forEach((id) => {

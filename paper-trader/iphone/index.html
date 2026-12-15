@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.17">
+  <meta name="paper-build" content="2.0.18">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2167,7 +2167,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.17</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.18</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2216,6 +2216,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
     <div id="schwab-top" class="schwab-top" aria-label="Schwab connection">
       <div class="schwab-top-row">
         <span id="schwab-top-dot" class="schwab-top-dot bad" title="Not connected" aria-hidden="true"></span>
+        <button id="schwab-account-login" type="button">Account login</button>
         <button id="schwab-connect" type="button" aria-pressed="false">Connect</button>
         <button id="schwab-test" type="button" class="quiet">Test</button>
         <strong id="schwab-top-status" class="schwab-top-status bad">OFF</strong>
@@ -2555,8 +2556,9 @@ body.ready #mood-clock { width: 88px; height: 88px; }
       <details class="desk-extras" open>
         <summary>Desk extras · breaker · Safe</summary>
         <div class="schwab-box" id="schwab-box" aria-label="Schwab connection">
-          <p class="breaker-note"><strong>Schwab</strong> · Connect + Test (same as 1.10.40)</p>
-          <div class="schwab-actions" role="group" aria-label="Schwab connect and test">
+          <p class="breaker-note"><strong>Schwab</strong> · Account login (money) · Connect + Test</p>
+          <div class="schwab-actions" role="group" aria-label="Schwab account login connect and test">
+            <button id="schwab-account-login-2" type="button">Account login</button>
             <button id="schwab-connect-2" type="button" aria-pressed="false">Connect</button>
             <button id="schwab-test-2" type="button" class="quiet">Test</button>
             <strong id="schwab-box-status" class="schwab-top-status bad">OFF</strong>
@@ -2565,7 +2567,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
             <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
             <button id="schwab-live" type="button" aria-pressed="false" disabled>Live Trading</button>
           </div>
-          <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
+          <p id="schwab-note" class="breaker-note">Account login opens your Schwab money account. Connect is API only. Test checks the API link.</p>
         </div>
         <div class="breaker" id="breaker">
           <button id="halt" type="button" class="halt">Sell all · Stop buys</button>
@@ -3645,7 +3647,8 @@ AddOrder(Sell, sellFire);</textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
       <div class="modal-buttons">
         <button id="schwab-modal-cancel" type="button" class="quiet">Cancel</button>
-        <button id="schwab-modal-open" type="button" class="quiet">Schwab login</button>
+        <button id="schwab-modal-account" type="button">Account login</button>
+        <button id="schwab-modal-open" type="button" class="quiet">API get code</button>
         <button id="schwab-modal-save" type="button">Save</button>
       </div>
     </div>
@@ -11850,7 +11853,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.17";
+const VERSION = "2.0.18";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -13708,6 +13711,39 @@ async function loadSchwab() {
 const SCHWAB_KEY_STORE = "paperTraderSchwabAppKey";
 const SCHWAB_AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize";
 const SCHWAB_CALLBACK_URL = "https://127.0.0.1";
+// Real brokerage login — balances / money. Not the API get-code page.
+const SCHWAB_ACCOUNT_LOGIN_URL =
+  "https://client.schwab.com/Login/SignOn/CustomerCenterLogin.aspx";
+
+function openSchwabAccountLogin() {
+  let win = null;
+  try {
+    win = window.open(SCHWAB_ACCOUNT_LOGIN_URL, "schwab-account", "noopener,noreferrer");
+  } catch (error) {
+    win = null;
+  }
+  if (!win) {
+    try {
+      win = window.open(SCHWAB_ACCOUNT_LOGIN_URL, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      win = null;
+    }
+  }
+  if (!win) {
+    location.assign(SCHWAB_ACCOUNT_LOGIN_URL);
+    return null;
+  }
+  try {
+    win.focus();
+  } catch (error) {
+    /* ignore */
+  }
+  $("status").textContent = "Schwab account login opened (where your money is).";
+  if ($("schwab-note")) {
+    $("schwab-note").textContent = "Schwab account login opened. Connect is only for API get-code.";
+  }
+  return win;
+}
 
 function readSchwabAppKey() {
   try {
@@ -24759,6 +24795,18 @@ function schwabConnectClick() {
   );
   $("status").textContent = "Paste Schwab App Key + Secret, then press Schwab login.";
   if ($("schwab-note")) $("schwab-note").textContent = "Paste keys, then Schwab login for the code.";
+}
+
+["schwab-account-login", "schwab-account-login-2", "schwab-modal-account"].forEach((id) => {
+  const button = $(id);
+  if (button) button.addEventListener("click", () => openSchwabAccountLogin());
+});
+
+if ($("schwab-account-link")) {
+  $("schwab-account-link").addEventListener("click", (event) => {
+    event.preventDefault();
+    openSchwabAccountLogin();
+  });
 }
 
 ["schwab-connect", "schwab-connect-2"].forEach((id) => {
