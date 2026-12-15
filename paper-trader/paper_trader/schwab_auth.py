@@ -146,7 +146,14 @@ def extract_code(raw: str) -> str:
         query = parsed.query or parsed.fragment
         params = urllib.parse.parse_qs(query)
         if params.get("error"):
+            err = (params.get("error") or [""])[0]
             desc = (params.get("error_description") or params.get("error") or ["error"])[0]
+            if str(err).lower() == "invalid_client" or "unauthorized" in str(desc).lower():
+                raise ValueError(
+                    "Schwab rejected the App Key (invalid_client). "
+                    "Paste the real Client ID from developer.schwab.com into Finish, "
+                    "press Schwab login again, then paste the ?code=... URL."
+                )
             raise ValueError(f"Schwab returned an error: {desc}")
         code = (params.get("code") or [""])[0].strip()
         if not code:

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.14">
+  <meta name="paper-build" content="2.0.15">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2164,7 +2164,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.14</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.15</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -11841,7 +11841,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.14";
+const VERSION = "2.0.15";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -13680,6 +13680,9 @@ async function loadSchwab() {
   try {
     const status = await getJSON("/api/schwab");
     paintSchwabButtons(status);
+    if (status && status.credentials) {
+      prefetchSchwabLoginUrl().catch(() => {});
+    }
     return status;
   } catch (error) {
     paintSchwabButtons({
@@ -13725,9 +13728,22 @@ function isSafeSchwabAuthorizeUrl(url) {
   }
 }
 
+function isPlaceholderSchwabKey(value) {
+  const key = String(value || "").trim().toLowerCase();
+  if (!key) return true;
+  return /^(paste-|your-|xxx|test|client.?id|app.?key|YOUR_APP_KEY)/i.test(key)
+    || key === "paste-app-key-here"
+    || key === "your-client-id"
+    || key.length < 10;
+}
+
 function buildSchwabAuthorizeUrl(appKey) {
   const key = String(appKey || "").trim();
-  if (!key) throw new Error("Paste your Schwab App Key first (same as SCHWAB_APP_KEY on the computer).");
+  if (!key || isPlaceholderSchwabKey(key)) {
+    throw new Error(
+      "Paste your real Schwab App Key (Client ID from developer.schwab.com), then press Schwab login."
+    );
+  }
   const query = new URLSearchParams({
     client_id: key,
     redirect_uri: SCHWAB_CALLBACK_URL,
@@ -13735,6 +13751,23 @@ function buildSchwabAuthorizeUrl(appKey) {
     state: Math.random().toString(36).slice(2) + Date.now().toString(36),
   });
   return SCHWAB_AUTH_URL + "?" + query.toString();
+}
+
+function syncSchwabLoginUrl() {
+  // Build the login URL on this click when possible — no about:blank flash.
+  if (state.schwabAuthorizeUrl && isSafeSchwabAuthorizeUrl(state.schwabAuthorizeUrl)) {
+    return state.schwabAuthorizeUrl;
+  }
+  const key = currentSchwabAppKey();
+  if (!key || isPlaceholderSchwabKey(key)) return "";
+  try {
+    const url = buildSchwabAuthorizeUrl(key);
+    state.schwabAuthorizeUrl = url;
+    paintSchwabLoginUrl(url);
+    return url;
+  } catch (error) {
+    return "";
+  }
 }
 
 function closeSchwabPopup(popup) {
@@ -13747,8 +13780,7 @@ function closeSchwabPopup(popup) {
 }
 
 function openSchwabAuthorize(url, popup) {
-  // 2.0.6 path: blank popup opened on the click, then navigate straight to Schwab login.
-  // Do not park on /schwab-wait.html — that page was getting stuck and never reached login.
+  // Open the Schwab login page itself — never leave the user on about:blank.
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
@@ -13768,7 +13800,7 @@ function openSchwabAuthorize(url, popup) {
         popup.location = url;
         return popup;
       } catch (error2) {
-        /* Fall through to a fresh open. */
+        /* Fall through. */
       }
     }
   }
@@ -13785,10 +13817,7 @@ function openSchwabAuthorize(url, popup) {
       win = null;
     }
   }
-  if (!win) {
-    // Modal keeps the login URL — do not navigate the desk away.
-    return null;
-  }
+  if (!win) return null;
   try {
     win.focus();
   } catch (error) {
@@ -13797,13 +13826,19 @@ function openSchwabAuthorize(url, popup) {
   return win;
 }
 
-function openSchwabBlankPopup() {
-  // Same-tap blank window like 2.0.6 / 1.10.40 so Edge allows Schwab login next.
+async function prefetchSchwabLoginUrl() {
+  if (state.offline || !(state.schwab && state.schwab.credentials)) return "";
   try {
-    return window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+    const start = await postJSON("/api/schwab/connect", {});
+    if (start && start.authorize_url && isSafeSchwabAuthorizeUrl(start.authorize_url)) {
+      state.schwabAuthorizeUrl = start.authorize_url;
+      paintSchwabLoginUrl(start.authorize_url);
+      return start.authorize_url;
+    }
   } catch (error) {
-    return null;
+    /* Keys may still be missing — Finish handles that. */
   }
+  return "";
 }
 
 function schwabCredentialsReady() {
@@ -13909,20 +13944,14 @@ async function saveSchwabKeysFromModal() {
 
 async function startSchwabConnect(popup) {
   // Prefer desk .env. If missing, use App Key from the Finish box / local store.
-  if (!state.offline) {
-    try {
-      const start = await postJSON("/api/schwab/connect", {});
-      if (start && start.authorize_url) return start.authorize_url;
-    } catch (error) {
-      const detail = String((error && error.message) || "");
-      if (!/app key|app secret|not set|credentials|missing/i.test(detail)) throw error;
-    }
-  }
   await saveSchwabKeysFromModal();
   if (!state.offline) {
     try {
       const start = await postJSON("/api/schwab/connect", {});
-      if (start && start.authorize_url) return start.authorize_url;
+      if (start && start.authorize_url) {
+        state.schwabAuthorizeUrl = start.authorize_url;
+        return start.authorize_url;
+      }
     } catch (error) {
       const detail = String((error && error.message) || "");
       if (!/app key|app secret|not set|credentials|missing/i.test(detail)) throw error;
@@ -13930,9 +13959,9 @@ async function startSchwabConnect(popup) {
   }
   const keyBox = $("schwab-app-key");
   const key = ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
-  if (!key) {
+  if (!key || isPlaceholderSchwabKey(key)) {
     throw new Error(
-      "Paste Schwab App Key + Secret below, then press Open Schwab for the login page."
+      "Paste your real Schwab App Key + Secret below, then press Schwab login for the login page."
     );
   }
   saveSchwabAppKey(key);
@@ -13940,8 +13969,8 @@ async function startSchwabConnect(popup) {
 }
 
 async function openSchwabFromModal() {
-  // Same as Connect (2.0.6): about:blank → Schwab authorize login for the code.
-  return runSchwabConnect(openSchwabBlankPopup());
+  // Same as Connect: open Schwab login page directly for the code.
+  return schwabConnectClick();
 }
 
 async function refreshSchwabSignals() {
@@ -24566,8 +24595,8 @@ $("paper").addEventListener("click", () => withBusy(async () => {
   $("status").textContent = "Paper is on. Orders stay simulated on this computer.";
 }));
 
-async function runSchwabConnect(presetPopup) {
-  // 2.0.6 path that worked: about:blank on the click → navigate to Schwab authorize login.
+async function runSchwabConnect(presetPopup, presetUrl) {
+  // Login page only: open Schwab authorize URL, sign in, paste ?code=..., Save. Done.
   if (state.schwab && state.schwab.connected && !state.offline) {
     closeSchwabPopup(presetPopup);
     const status = await postJSON("/api/schwab/disconnect", {});
@@ -24576,33 +24605,42 @@ async function runSchwabConnect(presetPopup) {
     $("status").textContent = "Disconnected from Schwab. Signals stay red until you connect again.";
     return;
   }
-  let popup = presetPopup && !presetPopup.closed ? presetPopup : openSchwabBlankPopup();
-  state.schwabPopup = popup;
+  let popup = presetPopup && !presetPopup.closed ? presetPopup : null;
   try {
-    const authorizeUrl = await startSchwabConnect(popup);
+    let authorizeUrl = presetUrl || syncSchwabLoginUrl();
+    if (!authorizeUrl) authorizeUrl = await startSchwabConnect(popup);
+    if (!isSafeSchwabAuthorizeUrl(authorizeUrl)) {
+      throw new Error("Schwab login URL was not ready. Paste App Key + Secret, then press Schwab login.");
+    }
     const win = openSchwabAuthorize(authorizeUrl, popup);
+    state.schwabPopup = win;
     paintSchwabLoginUrl(authorizeUrl);
     if (win) {
       openSchwabModal(
-        "Schwab login open — sign in, then paste the https://127.0.0.1/?code=... URL and Save.",
+        "Schwab login open — sign in until Done, copy https://127.0.0.1/?code=... then Save.",
         { keysReady: true, clearRedirect: false }
       );
       $("status").textContent = "Schwab login opened. Paste the code URL to finish.";
-      if ($("schwab-note")) $("schwab-note").textContent = "Paste the redirect code URL, then Save.";
+      if ($("schwab-note")) $("schwab-note").textContent = "Sign in → copy ?code=... URL → Save.";
     } else {
       openSchwabModal(
-        "Popup blocked — click Open Schwab login (get the code) below, or copy the login URL.",
+        "Popup blocked — click Open Schwab login (get the code) below.",
         { clearRedirect: false }
       );
-      $("status").textContent = "Schwab popup blocked — use the login link in Finish.";
-      if ($("schwab-note")) $("schwab-note").textContent = "Use the Schwab login link in Finish.";
+      $("status").textContent = "Allow popups, then press Schwab login.";
+      if ($("schwab-note")) $("schwab-note").textContent = "Allow popups, then Schwab login.";
     }
   } catch (error) {
     closeSchwabPopup(popup);
+    state.schwabAuthorizeUrl = "";
     paintSchwabLoginUrl();
-    openSchwabModal(error.message, { clearRedirect: false });
-    $("status").textContent = error.message;
-    if ($("schwab-note")) $("schwab-note").textContent = error.message;
+    const detail = String((error && error.message) || error || "");
+    const hint = /invalid_client|unauthorized/i.test(detail)
+      ? "Schwab rejected the App Key (invalid_client). Paste the real Client ID from developer.schwab.com, then Schwab login again."
+      : detail;
+    openSchwabModal(hint, { clearRedirect: false });
+    $("status").textContent = hint;
+    if ($("schwab-note")) $("schwab-note").textContent = hint;
   }
 }
 
@@ -24632,11 +24670,36 @@ async function runSchwabTest() {
 }
 
 function schwabConnectClick() {
-  // Same-tap about:blank like 2.0.6, then navigate to Schwab login for the code.
-  const popup = openSchwabBlankPopup();
-  state.schwabPopup = popup;
-  if (state.busy) return runSchwabConnect(popup);
-  return withBusy(() => runSchwabConnect(popup));
+  // Open the Schwab LOGIN page on this click (no about:blank).
+  if (state.schwab && state.schwab.connected && !state.offline) {
+    if (state.busy) return runSchwabConnect(null, "");
+    return withBusy(() => runSchwabConnect(null, ""));
+  }
+  const readyUrl = syncSchwabLoginUrl();
+  if (readyUrl) {
+    const popup = openSchwabAuthorize(readyUrl, null);
+    state.schwabPopup = popup;
+    if (state.busy) return runSchwabConnect(popup, readyUrl);
+    return withBusy(() => runSchwabConnect(popup, readyUrl));
+  }
+  // Desk already has keys — fetch login URL then open (same click may need allow-popups).
+  if (state.schwab && state.schwab.credentials && !state.offline) {
+    const go = async () => {
+      const url = await prefetchSchwabLoginUrl() || await startSchwabConnect(null);
+      const popup = openSchwabAuthorize(url, null);
+      state.schwabPopup = popup;
+      return runSchwabConnect(popup, url);
+    };
+    if (state.busy) return go();
+    return withBusy(go);
+  }
+  // No key yet — Finish box only. Do not open about:blank.
+  openSchwabModal(
+    "Paste App Key + Secret (Client ID + Secret from developer.schwab.com), then press Schwab login. That opens the login page for the code.",
+    { clearRedirect: false }
+  );
+  $("status").textContent = "Paste Schwab App Key + Secret, then press Schwab login.";
+  if ($("schwab-note")) $("schwab-note").textContent = "Paste keys, then Schwab login for the code.";
 }
 
 ["schwab-connect", "schwab-connect-2"].forEach((id) => {
