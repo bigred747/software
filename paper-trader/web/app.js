@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.23";
+const VERSION = "2.0.24";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -6293,6 +6293,7 @@ function deskLearnPages() {
     "squeeze",
     "scorecard",
     "scout",
+    "fibs",
     "cycle",
     "forecast",
     "home",
@@ -14198,6 +14199,14 @@ function showDock(name, opts) {
         renderLatchDesk();
         paintLatchReadyNote();
       });
+  }
+  if (name === "fibs") {
+    if (window.PaperFibs && typeof PaperFibs.openFibsLab === "function") {
+      PaperFibs.openFibsLab({ useOpen: true });
+    } else if (window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+      if (typeof PaperFibs.bindFibsUi === "function") PaperFibs.bindFibsUi();
+      PaperFibs.runFibsPage();
+    }
   }
   if (name === "signals") {
     paintBoosterPanel();

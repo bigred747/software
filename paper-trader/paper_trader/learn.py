@@ -63,6 +63,7 @@ _DESK_PAGES: list[tuple[str, str]] = [
     ("squeeze", "Squeeze scan · catalog walk"),
     ("scorecard", "Rank Board · indexes, Coil A+, day bias"),
     ("scout", "Scout Sheet · Stance, Flow Split, Coil A+, Average Pins, Night Rule"),
+    ("fibs", "Fibs Lab · TOS retracements · extensions · TF scan"),
     ("cycle", "Cycle Desk · stages, Defensive Shield, Risk Rebound"),
     ("forecast", "Forecaster · price levels confidence Swing Guard"),
     ("home", "Tools home · full-screen desk index"),
