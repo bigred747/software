@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.22">
+  <meta name="paper-build" content="2.0.23">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2181,7 +2181,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.22</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.23</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2579,7 +2579,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
             <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
             <button id="schwab-live" type="button" aria-pressed="false" disabled>Live Trading</button>
           </div>
-          <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
+          <p id="schwab-note" class="breaker-note">Connect opens your main Schwab trading account login. Test checks the API link.</p>
         </div>
         <div class="breaker" id="breaker">
           <button id="halt" type="button" class="halt">Sell all · Stop buys</button>
@@ -3634,17 +3634,18 @@ AddOrder(Sell, sellFire);</textarea>
   </div>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
-      <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p class="breaker-note">Connect opens Schwab sign-in like the computer desk. On phone / web, paste your App Key once if asked. When the browser lands on <code>https://127.0.0.1/...</code>, copy the whole address bar and paste it here.</p>
-      <label for="schwab-app-key">Schwab App Key</label>
+      <h2 id="schwab-modal-title">Schwab account</h2>
+      <p class="breaker-note"><strong>Connect</strong> opens your main Schwab trading account login (money / trade). Optional: App Key + API get code only for desk Signals / TICK feed.</p>
+      <label for="schwab-app-key">Schwab App Key (API only)</label>
       <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Same SCHWAB_APP_KEY as the computer .env">
-      <label for="schwab-redirect">Redirect URL</label>
-      <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
+      <label for="schwab-redirect">Redirect URL (API only)</label>
+      <textarea id="schwab-redirect" rows="3" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
       <div class="modal-buttons">
         <button id="schwab-modal-cancel" type="button" class="quiet">Cancel</button>
-        <button id="schwab-modal-open" type="button" class="quiet">Open Schwab</button>
-        <button id="schwab-modal-save" type="button">Save connection</button>
+        <button id="schwab-modal-open" type="button">Account login</button>
+        <button id="schwab-modal-api" type="button" class="quiet">API get code</button>
+        <button id="schwab-modal-save" type="button" class="quiet">Save API</button>
       </div>
     </div>
   </div>
@@ -11848,7 +11849,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.22";
+const VERSION = "2.0.23";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -13660,15 +13661,15 @@ function paintSchwabButtons(status) {
   if (!note) return;
   if (!creds) {
     note.textContent =
-      "Schwab keys missing — paste App Key in Finish (same as 2.0.6), then Connect.";
+      "Connect opens your main Schwab trading account login. App Key is only for desk API / TICK.";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
-      : "Paper stays the default. Live locked. Press Connect for the Schwab window, then Test.";
+      : "Connect opens Schwab trading account login. Use API get code for Signals green / TICK.";
   } else if (status.market_data) {
-    note.textContent = "Market Data on · Live locked · paper only.";
+    note.textContent = "API connected · Market Data on · Live locked · paper only.";
   } else {
-    note.textContent = "Connected · Market Data off · Live locked · paper only. Press Test anytime.";
+    note.textContent = "API connected · Market Data off · Live locked · paper only. Press Test anytime.";
   }
 }
 
@@ -13705,6 +13706,43 @@ async function loadSchwab() {
 const SCHWAB_KEY_STORE = "paperTraderSchwabAppKey";
 const SCHWAB_AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize";
 const SCHWAB_CALLBACK_URL = "https://127.0.0.1";
+// Main brokerage account login (money / balances) — what Connect opens.
+const SCHWAB_ACCOUNT_LOGIN_URL =
+  "https://client.schwab.com/Login/SignOn/CustomerCenterLogin.aspx";
+
+function openSchwabAccountLogin(popup) {
+  const url = SCHWAB_ACCOUNT_LOGIN_URL;
+  if (popup && !popup.closed) {
+    try {
+      popup.location.replace(url);
+      try { popup.focus(); } catch (error) { /* ignore */ }
+      return popup;
+    } catch (error) {
+      try {
+        popup.location = url;
+        return popup;
+      } catch (error2) {
+        /* Fall through. */
+      }
+    }
+  }
+  let win = null;
+  try {
+    win = window.open(url, "schwab-account", "popup=yes,width=980,height=820");
+  } catch (error) {
+    win = null;
+  }
+  if (!win) {
+    try {
+      win = window.open(url, "_blank");
+    } catch (error) {
+      win = null;
+    }
+  }
+  if (!win) return null;
+  try { win.focus(); } catch (error) { /* ignore */ }
+  return win;
+}
 
 function readSchwabAppKey() {
   try {
@@ -24476,71 +24514,53 @@ $("paper").addEventListener("click", () => withBusy(async () => {
   $("status").textContent = "Paper is on. Orders stay simulated on this computer.";
 }));
 
-async function runSchwabConnect(presetUrl) {
-  // Open Schwab LOGIN page directly (no about:blank). Sign in → paste code → Save → green.
+async function runSchwabDisconnect() {
+  const status = await postJSON("/api/schwab/disconnect", {});
+  paintSchwabButtons(status);
+  await loadSignals();
+  $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
+}
+
+function schwabConnectClick() {
+  // Connect opens the MAIN Schwab account login (where your money is).
   if (state.schwab && state.schwab.connected && !state.offline) {
-    const status = await postJSON("/api/schwab/disconnect", {});
-    paintSchwabButtons(status);
-    await loadSignals();
-    $("status").textContent = "Disconnected from Schwab. Signals show red until you connect again.";
+    return withBusy(runSchwabDisconnect);
+  }
+  const win = openSchwabAccountLogin(null);
+  if (!win) {
+    openSchwabModal(
+      "Popup blocked. Allow popups, then press Connect / Open Schwab for your account login."
+    );
+    $("status").textContent = "Allow popups, then Connect for Schwab account login.";
+    if ($("schwab-note")) $("schwab-note").textContent = "Allow popups, then Connect.";
     return;
   }
+  openSchwabModal(
+    "Schwab account login open — sign in to your money account. For desk Signals green (TICK/ADD), use API get code after App Key."
+  );
+  $("status").textContent = "Schwab account login opened.";
+  if ($("schwab-note")) $("schwab-note").textContent = "Schwab account login open (money account).";
+}
+
+async function runSchwabApiConnect() {
+  // Optional: API authorize URL for desk Signals / TICK feed (not the money account page).
   try {
-    const authorizeUrl = presetUrl && isSafeSchwabAuthorizeUrl(presetUrl)
-      ? presetUrl
-      : await startSchwabConnect();
+    const authorizeUrl = await startSchwabConnect();
     const win = openSchwabAuthorize(authorizeUrl, null);
     if (!win) {
-      openSchwabModal("Popup blocked. Allow popups for 127.0.0.1, then press Open Schwab.");
-      $("status").textContent = "Allow popups, then Open Schwab for the login page.";
-      if ($("schwab-note")) $("schwab-note").textContent = "Allow popups, then Open Schwab.";
+      openSchwabModal("Popup blocked. Allow popups, then press API get code.");
       return;
     }
     openSchwabModal(
-      "Schwab login open. Sign in, then paste the https://127.0.0.1/?code=... URL below and Save — Signals go green."
+      "API login open. After sign-in, paste https://127.0.0.1/?code=... below and Save for Signals green."
     );
-    $("status").textContent = "Schwab login opened. Paste the code URL, then Save.";
-    if ($("schwab-note")) $("schwab-note").textContent = "Paste redirect URL → Save → green.";
+    $("status").textContent = "API login opened. Paste the code URL, then Save.";
+    if ($("schwab-note")) $("schwab-note").textContent = "Paste redirect URL → Save → Signals green.";
   } catch (error) {
     openSchwabModal(error.message);
     $("status").textContent = error.message;
     if ($("schwab-note")) $("schwab-note").textContent = error.message;
   }
-}
-
-function schwabConnectClick() {
-  if (state.schwab && state.schwab.connected && !state.offline) {
-    return withBusy(() => runSchwabConnect(""));
-  }
-  // Open LOGIN on this click when URL/key is ready — never about:blank.
-  const ready = syncSchwabLoginUrl();
-  if (ready) {
-    const win = openSchwabAuthorize(ready, null);
-    if (win) {
-      openSchwabModal(
-        "Schwab login open. Sign in, then paste the https://127.0.0.1/?code=... URL below and Save — Signals go green."
-      );
-      $("status").textContent = "Schwab login opened. Paste the code URL, then Save.";
-      if ($("schwab-note")) $("schwab-note").textContent = "Paste redirect URL → Save → green.";
-      withBusy(async () => {
-        try {
-          const serverUrl = await startSchwabConnect();
-          if (serverUrl && isSafeSchwabAuthorizeUrl(serverUrl) && win && !win.closed) {
-            if (serverUrl !== ready) openSchwabAuthorize(serverUrl, win);
-          }
-        } catch (error) {
-          /* Login window already open from App Key. */
-        }
-      });
-      return;
-    }
-  }
-  if (state.schwab && state.schwab.credentials && !state.offline) {
-    return withBusy(() => runSchwabConnect(""));
-  }
-  openSchwabModal("Paste your Schwab App Key, then press Open Schwab for the login page.");
-  $("status").textContent = "Paste App Key, then Open Schwab.";
-  if ($("schwab-note")) $("schwab-note").textContent = "Paste App Key, then Open Schwab.";
 }
 
 async function runSchwabTest() {
@@ -24580,14 +24600,11 @@ async function runSchwabTest() {
 });
 
 if ($("schwab-modal-open")) {
-  $("schwab-modal-open").addEventListener("click", () => {
-    const ready = syncSchwabLoginUrl();
-    if (ready) {
-      schwabConnectClick();
-      return;
-    }
-    withBusy(() => runSchwabConnect(""));
-  });
+  $("schwab-modal-open").addEventListener("click", () => schwabConnectClick());
+}
+
+if ($("schwab-modal-api")) {
+  $("schwab-modal-api").addEventListener("click", () => withBusy(runSchwabApiConnect));
 }
 
 $("schwab-modal-cancel").addEventListener("click", () => {
