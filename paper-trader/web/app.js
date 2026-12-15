@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.12";
+const VERSION = "2.0.13";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -2089,6 +2089,7 @@ function openSchwabAuthorize(url, popup) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
   state.schwabAuthorizeUrl = url;
+  paintSchwabLoginUrl(url);
   // Navigate the click-opened wait window (same-origin /schwab-wait.html) straight to Schwab.
   // Do not document.write into the popup — that blocks Edge from loading the login page.
   if (popup && !popup.closed) {
@@ -2140,9 +2141,58 @@ function paintSchwabKeyFields(credsReady) {
   if (block) block.hidden = !!ready;
   if (lead) {
     lead.innerHTML = ready
-      ? 'Paste the <code>https://127.0.0.1/?code=...</code> address, then Save.'
-      : "Keys missing — paste App Key + Secret, press <strong>Open Schwab</strong> for the login page, then paste the code URL.";
+      ? 'Open <strong>Schwab login</strong> below, sign in, then paste the <code>https://127.0.0.1/?code=...</code> address and Save.'
+      : "Paste App Key + Secret, then open <strong>Schwab login</strong> below to get the code.";
   }
+  paintSchwabLoginUrl();
+}
+
+function currentSchwabAppKey() {
+  const keyBox = $("schwab-app-key");
+  return ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
+}
+
+function paintSchwabLoginUrl(url) {
+  const link = $("schwab-login-link");
+  const box = $("schwab-login-url");
+  let login = String(url || state.schwabAuthorizeUrl || "").trim();
+  if (!login) {
+    const key = currentSchwabAppKey();
+    if (key) {
+      try {
+        login = buildSchwabAuthorizeUrl(key);
+      } catch (error) {
+        login = "";
+      }
+    }
+  }
+  if (login && isSafeSchwabAuthorizeUrl(login)) {
+    state.schwabAuthorizeUrl = login;
+    if (link) {
+      link.href = login;
+      link.textContent = "Open Schwab login (get the code)";
+      link.hidden = false;
+    }
+    if (box) box.value = login;
+    return login;
+  }
+  if (link) {
+    link.href = SCHWAB_AUTH_URL;
+    link.textContent = "Schwab login needs App Key first";
+  }
+  if (box) {
+    box.value = keyHintLoginUrl();
+  }
+  return "";
+}
+
+function keyHintLoginUrl() {
+  return (
+    SCHWAB_AUTH_URL +
+    "?client_id=YOUR_APP_KEY&redirect_uri=" +
+    encodeURIComponent(SCHWAB_CALLBACK_URL) +
+    "&response_type=code"
+  );
 }
 
 function closeSchwabModal() {
@@ -2214,7 +2264,7 @@ async function startSchwabConnect(popup) {
 }
 
 async function openSchwabFromModal() {
-  // Keep / reopen green wait → Schwab login. Do not close the login window on missing keys.
+  // Open the Schwab authorize login that returns ?code=... Keep wait window on missing keys.
   let popup = state.schwabPopup && !state.schwabPopup.closed ? state.schwabPopup : null;
   if (!popup) {
     try {
@@ -2224,26 +2274,29 @@ async function openSchwabFromModal() {
     }
   }
   state.schwabPopup = popup;
-  if (!popup) {
-    openSchwabModal("Popup blocked. Allow popups for 127.0.0.1, then press Open Schwab again.");
-    return;
-  }
-  openSchwabModal("Green wait box open — Schwab login next.", { clearRedirect: false });
+  openSchwabModal(
+    popup ? "Opening Schwab login for the code…" : "Popup blocked — use the Schwab login link below, or allow popups.",
+    { clearRedirect: false }
+  );
   await new Promise((resolve) => setTimeout(resolve, 400));
   try {
     const url = await startSchwabConnect(popup);
+    paintSchwabLoginUrl(url);
     const win = openSchwabAuthorize(url, popup);
     if (win) {
-      openSchwabModal("Schwab login open. Paste the https://127.0.0.1/?code=... URL, then Save.", {
+      openSchwabModal("Schwab login open — sign in, then paste the https://127.0.0.1/?code=... URL and Save.", {
         keysReady: true,
         clearRedirect: false,
       });
       $("status").textContent = "Schwab login opened. Paste the code URL to finish.";
     } else {
-      openSchwabModal("Popup blocked. Allow popups for 127.0.0.1, then press Open Schwab again.");
+      openSchwabModal(
+        "Popup blocked. Click Open Schwab login (get the code) below, or copy the login URL.",
+        { clearRedirect: false }
+      );
     }
   } catch (error) {
-    // Keep the green wait window — user can paste keys and press Open Schwab again.
+    paintSchwabLoginUrl();
     openSchwabModal(error.message, { clearRedirect: false });
   }
 }
@@ -12895,19 +12948,22 @@ async function runSchwabConnect(presetPopup) {
     const authorizeUrl = await startSchwabConnect(popup);
     const win = openSchwabAuthorize(authorizeUrl, popup);
     if (win) {
-      openSchwabModal("Schwab login open. Paste the https://127.0.0.1/?code=... URL, then Save.", {
+      paintSchwabLoginUrl(authorizeUrl);
+      openSchwabModal("Schwab login open — sign in, then paste the https://127.0.0.1/?code=... URL and Save.", {
         keysReady: true,
         clearRedirect: false,
       });
       $("status").textContent = "Schwab login opened. Paste the code URL to finish.";
       if ($("schwab-note")) $("schwab-note").textContent = "Paste the redirect code URL, then Save.";
     } else {
-      openSchwabModal("Popup blocked. Allow popups for 127.0.0.1, then press Open Schwab.");
-      $("status").textContent = "Schwab popup blocked — press Open Schwab.";
-      if ($("schwab-note")) $("schwab-note").textContent = "Allow popups, then press Open Schwab.";
+      paintSchwabLoginUrl(authorizeUrl);
+      openSchwabModal("Popup blocked — click Open Schwab login (get the code) in the box, or copy the login URL.");
+      $("status").textContent = "Schwab popup blocked — use the login link in Finish.";
+      if ($("schwab-note")) $("schwab-note").textContent = "Use the Schwab login link in Finish.";
     }
   } catch (error) {
-    // Keep green wait open — paste keys and press Open Schwab for the login page.
+    // Keep green wait open — paste keys and open Schwab login for the code.
+    paintSchwabLoginUrl();
     openSchwabModal(error.message, { clearRedirect: false });
     $("status").textContent = error.message;
     if ($("schwab-note")) $("schwab-note").textContent = error.message;
@@ -12964,6 +13020,28 @@ function schwabConnectClick() {
 
 if ($("schwab-modal-open")) {
   $("schwab-modal-open").addEventListener("click", () => {
+    openSchwabFromModal();
+  });
+}
+
+if ($("schwab-app-key")) {
+  $("schwab-app-key").addEventListener("input", () => {
+    const key = $("schwab-app-key").value.trim();
+    if (key) saveSchwabAppKey(key);
+    paintSchwabLoginUrl();
+  });
+}
+
+if ($("schwab-login-link")) {
+  $("schwab-login-link").addEventListener("click", (event) => {
+    const href = $("schwab-login-link").getAttribute("href") || "";
+    if (!isSafeSchwabAuthorizeUrl(href) || /YOUR_APP_KEY/i.test(href)) {
+      event.preventDefault();
+      openSchwabModal("Paste your App Key first, then use Schwab login.", { clearRedirect: false });
+      return;
+    }
+    // Prefer the green wait / popup path when possible.
+    event.preventDefault();
     openSchwabFromModal();
   });
 }

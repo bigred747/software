@@ -802,6 +802,26 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
   font: inherit;
   resize: vertical;
 }
+#schwab-login-block {
+  margin: 10px 0 4px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-ink);
+}
+#schwab-login-block label { display: block; margin-bottom: 4px; font-weight: 650; }
+#schwab-login-link {
+  display: inline-block;
+  margin: 6px 0 8px;
+  color: var(--up);
+  font-weight: 650;
+  word-break: break-all;
+}
+#schwab-login-url {
+  min-height: 52px;
+  font-size: 12px;
+  word-break: break-all;
+}
 .breaker {
   display: grid;
   grid-template-columns: auto 1fr;
