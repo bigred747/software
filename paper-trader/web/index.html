@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.18">
+  <meta name="paper-build" content="2.0.19">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.18</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.19</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -68,7 +68,6 @@
     <div id="schwab-top" class="schwab-top" aria-label="Schwab connection">
       <div class="schwab-top-row">
         <span id="schwab-top-dot" class="schwab-top-dot bad" title="Not connected" aria-hidden="true"></span>
-        <button id="schwab-account-login" type="button">Account login</button>
         <button id="schwab-connect" type="button" aria-pressed="false">Connect</button>
         <button id="schwab-test" type="button" class="quiet">Test</button>
         <strong id="schwab-top-status" class="schwab-top-status bad">OFF</strong>
@@ -408,9 +407,8 @@
       <details class="desk-extras" open>
         <summary>Desk extras · breaker · Safe</summary>
         <div class="schwab-box" id="schwab-box" aria-label="Schwab connection">
-          <p class="breaker-note"><strong>Schwab</strong> · Account login (money) · Connect + Test</p>
-          <div class="schwab-actions" role="group" aria-label="Schwab account login connect and test">
-            <button id="schwab-account-login-2" type="button">Account login</button>
+          <p class="breaker-note"><strong>Schwab</strong> · Connect + Test (same as 1.10.40)</p>
+          <div class="schwab-actions" role="group" aria-label="Schwab connect and test">
             <button id="schwab-connect-2" type="button" aria-pressed="false">Connect</button>
             <button id="schwab-test-2" type="button" class="quiet">Test</button>
             <strong id="schwab-box-status" class="schwab-top-status bad">OFF</strong>
@@ -419,7 +417,7 @@
             <button id="schwab-market" type="button" aria-pressed="false" disabled>Market Data</button>
             <button id="schwab-live" type="button" aria-pressed="false" disabled>Live Trading</button>
           </div>
-          <p id="schwab-note" class="breaker-note">Account login opens your Schwab money account. Connect is API only. Test checks the API link.</p>
+          <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window. Test checks the link.</p>
         </div>
         <div class="breaker" id="breaker">
           <button id="halt" type="button" class="halt">Sell all · Stop buys</button>
@@ -1475,41 +1473,24 @@ AddOrder(Sell, sellFire);</textarea>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p id="schwab-modal-lead" class="breaker-note">Open the Schwab login below, sign in, then paste the <code>https://127.0.0.1/?code=...</code> address and Save.</p>
-      <div id="schwab-keys-block" hidden>
-        <label for="schwab-app-key">Schwab App Key</label>
-        <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="SCHWAB_APP_KEY from the portal">
-        <label for="schwab-app-secret">Schwab App Secret</label>
-        <input id="schwab-app-secret" type="password" autocomplete="off" spellcheck="false" placeholder="SCHWAB_APP_SECRET from the portal">
-      </div>
-      <div id="schwab-account-block">
-        <label>Schwab account (where your money is)</label>
-        <p class="breaker-note">Your real brokerage login — balances, positions, transfers. Not the API code step.</p>
-        <a id="schwab-account-link" href="https://client.schwab.com/Login/SignOn/CustomerCenterLogin.aspx" target="_blank" rel="noopener">Open Schwab account login</a>
-      </div>
-      <div id="schwab-login-block">
-        <label>API connect (get the code for Paper Trader)</label>
-        <p class="breaker-note">Only for desk Connect. Needs App Key. Callback <code>https://127.0.0.1</code>.</p>
-        <p id="schwab-key-hint" class="breaker-note">App Key in use: (none)</p>
-        <a id="schwab-login-link" href="#" target="schwab-oauth" rel="noopener">Open API login (get code)</a>
-        <textarea id="schwab-login-url" rows="2" readonly spellcheck="false" placeholder="API login URL appears after App Key is set"></textarea>
-      </div>
-      <label for="schwab-redirect">Redirect URL (after login)</label>
-      <textarea id="schwab-redirect" rows="3" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
+      <p class="breaker-note">Connect opens Schwab sign-in like the computer desk. On phone / web, paste your App Key once if asked. When the browser lands on <code>https://127.0.0.1/...</code>, copy the whole address bar and paste it here.</p>
+      <label for="schwab-app-key">Schwab App Key</label>
+      <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Same SCHWAB_APP_KEY as the computer .env">
+      <label for="schwab-redirect">Redirect URL</label>
+      <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
       <div class="modal-buttons">
         <button id="schwab-modal-cancel" type="button" class="quiet">Cancel</button>
-        <button id="schwab-modal-account" type="button">Account login</button>
-        <button id="schwab-modal-open" type="button" class="quiet">API get code</button>
-        <button id="schwab-modal-save" type="button">Save</button>
+        <button id="schwab-modal-open" type="button" class="quiet">Open Schwab</button>
+        <button id="schwab-modal-save" type="button">Save connection</button>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2018"></script>
-  <script src="engine.js?v=2018"></script>
-  <script src="study.js?v=2018"></script>
-  <script src="frames.js?v=2018"></script>
-  <script src="booster.js?v=2018"></script>
-  <script src="app.js?v=2018"></script>
+  <script src="live.js?v=2019"></script>
+  <script src="engine.js?v=2019"></script>
+  <script src="study.js?v=2019"></script>
+  <script src="frames.js?v=2019"></script>
+  <script src="booster.js?v=2019"></script>
+  <script src="app.js?v=2019"></script>
 </body>
 </html>
