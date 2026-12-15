@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.13">
+  <meta name="paper-build" content="2.0.14">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2164,7 +2164,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.13</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.14</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -11841,7 +11841,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.13";
+const VERSION = "2.0.14";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -13654,7 +13654,7 @@ function paintSchwabButtons(status) {
   if (!note) return;
   if (!creds) {
     note.textContent =
-      "Schwab keys missing — Connect opens the green wait box, then paste App Key + Secret and Open Schwab for the login page.";
+      "Schwab keys missing — paste App Key + Secret in Finish, then press Schwab login (same Connect path as 2.0.6).";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
@@ -13747,16 +13747,16 @@ function closeSchwabPopup(popup) {
 }
 
 function openSchwabAuthorize(url, popup) {
+  // 2.0.6 path: blank popup opened on the click, then navigate straight to Schwab login.
+  // Do not park on /schwab-wait.html — that page was getting stuck and never reached login.
   if (!isSafeSchwabAuthorizeUrl(url)) {
     throw new Error("Schwab authorize URL was not a safe Schwab https link.");
   }
   state.schwabAuthorizeUrl = url;
   paintSchwabLoginUrl(url);
-  // Navigate the click-opened wait window (same-origin /schwab-wait.html) straight to Schwab.
-  // Do not document.write into the popup — that blocks Edge from loading the login page.
   if (popup && !popup.closed) {
     try {
-      popup.location = url;
+      popup.location.replace(url);
       try {
         popup.focus();
       } catch (error) {
@@ -13764,7 +13764,12 @@ function openSchwabAuthorize(url, popup) {
       }
       return popup;
     } catch (error) {
-      /* Fall through to a fresh open. */
+      try {
+        popup.location = url;
+        return popup;
+      } catch (error2) {
+        /* Fall through to a fresh open. */
+      }
     }
   }
   let win = null;
@@ -13781,7 +13786,7 @@ function openSchwabAuthorize(url, popup) {
     }
   }
   if (!win) {
-    // Do not navigate the desk away. Modal keeps the URL for Open Schwab.
+    // Modal keeps the login URL — do not navigate the desk away.
     return null;
   }
   try {
@@ -13790,6 +13795,15 @@ function openSchwabAuthorize(url, popup) {
     /* ignore */
   }
   return win;
+}
+
+function openSchwabBlankPopup() {
+  // Same-tap blank window like 2.0.6 / 1.10.40 so Edge allows Schwab login next.
+  try {
+    return window.open("about:blank", "schwab-oauth", "popup=yes,width=720,height=820");
+  } catch (error) {
+    return null;
+  }
 }
 
 function schwabCredentialsReady() {
@@ -13926,41 +13940,8 @@ async function startSchwabConnect(popup) {
 }
 
 async function openSchwabFromModal() {
-  // Open the Schwab authorize login that returns ?code=... Keep wait window on missing keys.
-  let popup = state.schwabPopup && !state.schwabPopup.closed ? state.schwabPopup : null;
-  if (!popup) {
-    try {
-      popup = window.open("/schwab-wait.html", "schwab-oauth", "popup=yes,width=720,height=820");
-    } catch (error) {
-      popup = null;
-    }
-  }
-  state.schwabPopup = popup;
-  openSchwabModal(
-    popup ? "Opening Schwab login for the code…" : "Popup blocked — use the Schwab login link below, or allow popups.",
-    { clearRedirect: false }
-  );
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  try {
-    const url = await startSchwabConnect(popup);
-    paintSchwabLoginUrl(url);
-    const win = openSchwabAuthorize(url, popup);
-    if (win) {
-      openSchwabModal("Schwab login open — sign in, then paste the https://127.0.0.1/?code=... URL and Save.", {
-        keysReady: true,
-        clearRedirect: false,
-      });
-      $("status").textContent = "Schwab login opened. Paste the code URL to finish.";
-    } else {
-      openSchwabModal(
-        "Popup blocked. Click Open Schwab login (get the code) below, or copy the login URL.",
-        { clearRedirect: false }
-      );
-    }
-  } catch (error) {
-    paintSchwabLoginUrl();
-    openSchwabModal(error.message, { clearRedirect: false });
-  }
+  // Same as Connect (2.0.6): about:blank → Schwab authorize login for the code.
+  return runSchwabConnect(openSchwabBlankPopup());
 }
 
 async function refreshSchwabSignals() {
@@ -24586,8 +24567,7 @@ $("paper").addEventListener("click", () => withBusy(async () => {
 }));
 
 async function runSchwabConnect(presetPopup) {
-  // Green wait page (same-origin /schwab-wait.html) → Schwab login.
-  // If keys are missing, keep the wait window and show App Key + Secret so Open Schwab can continue.
+  // 2.0.6 path that worked: about:blank on the click → navigate to Schwab authorize login.
   if (state.schwab && state.schwab.connected && !state.offline) {
     closeSchwabPopup(presetPopup);
     const status = await postJSON("/api/schwab/disconnect", {});
@@ -24596,35 +24576,29 @@ async function runSchwabConnect(presetPopup) {
     $("status").textContent = "Disconnected from Schwab. Signals stay red until you connect again.";
     return;
   }
-  let popup = presetPopup && !presetPopup.closed ? presetPopup : null;
-  if (!popup) {
-    try {
-      popup = window.open("/schwab-wait.html", "schwab-oauth", "popup=yes,width=720,height=820");
-    } catch (error) {
-      popup = null;
-    }
-  }
+  let popup = presetPopup && !presetPopup.closed ? presetPopup : openSchwabBlankPopup();
   state.schwabPopup = popup;
-  openSchwabModal(popup ? "Opening Schwab sign-in…" : "Popup blocked — allow popups, then Open Schwab.");
   try {
     const authorizeUrl = await startSchwabConnect(popup);
     const win = openSchwabAuthorize(authorizeUrl, popup);
+    paintSchwabLoginUrl(authorizeUrl);
     if (win) {
-      paintSchwabLoginUrl(authorizeUrl);
-      openSchwabModal("Schwab login open — sign in, then paste the https://127.0.0.1/?code=... URL and Save.", {
-        keysReady: true,
-        clearRedirect: false,
-      });
+      openSchwabModal(
+        "Schwab login open — sign in, then paste the https://127.0.0.1/?code=... URL and Save.",
+        { keysReady: true, clearRedirect: false }
+      );
       $("status").textContent = "Schwab login opened. Paste the code URL to finish.";
       if ($("schwab-note")) $("schwab-note").textContent = "Paste the redirect code URL, then Save.";
     } else {
-      paintSchwabLoginUrl(authorizeUrl);
-      openSchwabModal("Popup blocked — click Open Schwab login (get the code) in the box, or copy the login URL.");
+      openSchwabModal(
+        "Popup blocked — click Open Schwab login (get the code) below, or copy the login URL.",
+        { clearRedirect: false }
+      );
       $("status").textContent = "Schwab popup blocked — use the login link in Finish.";
       if ($("schwab-note")) $("schwab-note").textContent = "Use the Schwab login link in Finish.";
     }
   } catch (error) {
-    // Keep green wait open — paste keys and open Schwab login for the code.
+    closeSchwabPopup(popup);
     paintSchwabLoginUrl();
     openSchwabModal(error.message, { clearRedirect: false });
     $("status").textContent = error.message;
@@ -24658,13 +24632,8 @@ async function runSchwabTest() {
 }
 
 function schwabConnectClick() {
-  // Green wait box on click → Schwab login. Finish box is only for the code URL.
-  let popup = null;
-  try {
-    popup = window.open("/schwab-wait.html", "schwab-oauth", "popup=yes,width=720,height=820");
-  } catch (error) {
-    popup = null;
-  }
+  // Same-tap about:blank like 2.0.6, then navigate to Schwab login for the code.
+  const popup = openSchwabBlankPopup();
   state.schwabPopup = popup;
   if (state.busy) return runSchwabConnect(popup);
   return withBusy(() => runSchwabConnect(popup));
@@ -24681,9 +24650,7 @@ function schwabConnectClick() {
 });
 
 if ($("schwab-modal-open")) {
-  $("schwab-modal-open").addEventListener("click", () => {
-    openSchwabFromModal();
-  });
+  $("schwab-modal-open").addEventListener("click", () => schwabConnectClick());
 }
 
 if ($("schwab-app-key")) {
