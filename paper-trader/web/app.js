@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.20";
+const VERSION = "2.0.21";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -6992,7 +6992,7 @@ async function phoneSafe() {
   add(
     "No invented breadth",
     true,
-    "TICK/ADD/TRIN/VOLD stay No feed (will not invent). VIX only from a real quote. No TradingView scrape"
+    "TICK/ADD/TRIN/VOLD from Schwab $TICK/$ADD/$TRIN/$VOLD when connected (will not invent). VIX from a real quote"
   );
   add(
     "Desk Pool fail-closed",
@@ -12888,6 +12888,7 @@ async function runSchwabTest() {
     const report = await postJSON("/api/schwab/test", {});
     await loadSchwab();
     await loadSignals();
+    await loadBreadth();
     const detail = report.detail || (report.ok ? "Schwab test passed." : "Schwab test failed.");
     $("status").textContent = detail;
     if ($("schwab-note")) $("schwab-note").textContent = detail;
@@ -12933,7 +12934,8 @@ $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
     paintSchwabButtons(status);
     closeSchwabModal();
     await loadSignals();
-    $("status").textContent = "Schwab connected. Signals show green. Market Data is still off.";
+    await loadBreadth();
+    $("status").textContent = "Schwab connected. Signals green. TICK/ADD/TRIN/VOLD refresh when entitled.";
   } catch (error) {
     $("schwab-modal-note").textContent = error.message;
     $("status").textContent = error.message;

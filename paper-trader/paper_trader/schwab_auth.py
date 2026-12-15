@@ -481,6 +481,18 @@ def _quote_last_and_change(entry: Any) -> tuple[float | None, float | None]:
     return last, change
 
 
+def _breadth_quote_map(payload: Any) -> dict[str, Any]:
+    """Normalize Schwab quote JSON into symbol → entry (handles nested quotes maps)."""
+    if not isinstance(payload, dict):
+        return {}
+    # Newer payloads nest under "quotes"; older APIs are flat by symbol.
+    nested = payload.get("quotes")
+    if isinstance(nested, dict) and nested:
+        return {str(k).upper(): v for k, v in nested.items()}
+    skip = {"errors", "invalidSymbols", "private", "public", "quotes"}
+    return {str(k).upper(): v for k, v in payload.items() if str(k).upper() not in {s.upper() for s in skip}}
+
+
 def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float | None]]:
     """Real $TICK / $ADD / $TRIN / $VOLD quotes when Schwab is connected. Empty if not entitled."""
     out: dict[str, dict[str, float | None]] = {}
@@ -492,23 +504,30 @@ def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float 
     if not token:
         return out
     symbols = ",".join(BREADTH_SYMBOLS.values())
-    url = "https://api.schwabapi.com/marketdata/v1/quotes?" + urllib.parse.urlencode(
-        {"symbols": symbols, "fields": "quote,reference"}
-    )
-    try:
-        code, body = _bearer_get(url, token)
-    except ValueError:
-        return out
-    if not (200 <= code < 300) or not body.strip():
-        return out
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
-        return out
+    urls = [
+        "https://api.schwabapi.com/marketdata/v1/quotes?"
+        + urllib.parse.urlencode({"symbols": symbols, "fields": "quote,reference"}),
+        "https://api.schwabapi.com/marketdata/v1/quotes?"
+        + urllib.parse.urlencode({"symbols": symbols}),
+    ]
+    payload: Any = None
+    for url in urls:
+        try:
+            code, body = _bearer_get(url, token)
+        except ValueError:
+            continue
+        if not (200 <= code < 300) or not body.strip():
+            continue
+        try:
+            parsed = json.loads(body)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            payload = parsed
+            break
     if not isinstance(payload, dict):
         return out
-    # Schwab keys by the requested symbol; also accept bare names without $.
-    lower_map = {str(k).upper(): v for k, v in payload.items()}
+    lower_map = _breadth_quote_map(payload)
     for key, symbol in BREADTH_SYMBOLS.items():
         entry = lower_map.get(symbol.upper())
         if entry is None:
@@ -564,19 +583,30 @@ def test_connection(path: Path | None = None) -> dict[str, Any]:
     except ValueError as exc:
         result["detail"] = str(exc)
         return result
-    if 200 <= code < 300:
-        result["ok"] = True
-        result["connected"] = True
-        result["quote_ok"] = True
+    if not (200 <= code < 300):
+        snippet = body.strip().replace("\n", " ")[:160]
         result["detail"] = (
-            f"Connected · token works · SPY quote ping HTTP {code} · "
-            f"callback {status['callback']} · Live locked · paper only."
+            f"Connected locally but Schwab quote ping failed HTTP {code}"
+            + (f" · {snippet}" if snippet else "")
+            + ". Try Connect again if the session expired."
         )
         return result
-    snippet = body.strip().replace("\n", " ")[:160]
-    result["detail"] = (
-        f"Connected locally but Schwab quote ping failed HTTP {code}"
-        + (f" · {snippet}" if snippet else "")
-        + ". Try Connect again if the session expired."
-    )
+    result["ok"] = True
+    result["connected"] = True
+    result["quote_ok"] = True
+    breadth = fetch_breadth_quotes(path)
+    painted = [key for key in ("TICK", "ADD", "TRIN", "VOLD") if key in breadth]
+    result["breadth_ok"] = bool(painted)
+    result["breadth_keys"] = painted
+    if painted:
+        result["detail"] = (
+            f"Connected · SPY ok · NYSE boxes {('+'.join(painted))} feeding · "
+            f"callback {status['callback']} · Live locked · paper only."
+        )
+    else:
+        result["detail"] = (
+            f"Connected · SPY ok · TICK/ADD/TRIN/VOLD still No feed — "
+            "Developer app needs market-indicator / index quote access for $TICK $ADD $TRIN $VOLD. "
+            "Live locked · paper only."
+        )
     return result

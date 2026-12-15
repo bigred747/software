@@ -15,9 +15,15 @@ KEYS = NYSE_KEYS + ("VIX",)
 # TradingView Market Internals Pine is not wired (no scrape). Edge VIX gate stays closed-bar only.
 
 NOTE_EMPTY = (
-    "NYSE TICK, ADD, TRIN, and VOLD stay No feed until Schwab Connect returns real "
-    "$TICK / $ADD / $TRIN / $VOLD quotes — Yahoo/CNBC do not carry them, and this desk "
-    "will not paint fake numbers. VIX paints and gates Edge only from a real ^VIX / .VIX quote."
+    "NYSE TICK, ADD, TRIN, and VOLD stay No feed until Schwab is Connected and the "
+    "Developer app returns real $TICK / $ADD / $TRIN / $VOLD — Yahoo/CNBC do not carry them, "
+    "and this desk will not invent numbers. Press Connect, then Test. VIX paints from ^VIX."
+)
+
+NOTE_CONNECTED_EMPTY = (
+    "Schwab is connected, but $TICK / $ADD / $TRIN / $VOLD did not return quotes. "
+    "In developer.schwab.com the app needs market-indicator / index access. "
+    "VIX still paints from ^VIX. This desk will not invent NYSE internals."
 )
 
 NOTE_SCHWAB = (
@@ -172,6 +178,17 @@ def snapshot(refresh: bool = False) -> dict:
             sources.append("yahoo:^VIX")
 
     nyse_any = any(values.get(key) is not None for key in NYSE_KEYS)
+    note = NOTE_EMPTY
+    if nyse_any:
+        note = NOTE_SCHWAB
+    else:
+        try:
+            from paper_trader.schwab_auth import connection_status
+
+            if connection_status().get("connected"):
+                note = NOTE_CONNECTED_EMPTY
+        except Exception:
+            note = NOTE_EMPTY
     return {
         "ready": values["VIX"] is not None or nyse_any,
         "source": ",".join(sources) if sources else None,
@@ -179,7 +196,7 @@ def snapshot(refresh: bool = False) -> dict:
         "changes": changes,
         "tones": tones,
         "vixBars": vix_bars,
-        "note": NOTE_SCHWAB if nyse_any else NOTE_EMPTY,
+        "note": note,
         "next": NEXT,
         "will_not_invent": True,
         "edge_vix_rule": (

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.20">
+  <meta name="paper-build" content="2.0.21">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2181,7 +2181,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.20</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.21</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2995,7 +2995,7 @@ AddOrder(Sell, sellFire);</textarea>
           </table>
         </div>
         <p id="int-miss" class="muted"></p>
-        <p class="muted">Chart boxes: <strong>TICK / ADD / TRIN / VOLD stay No feed</strong> — this desk will not paint fake numbers. Yahoo and CNBC do not carry those NYSE internals (Yahoo “TRIN” is an equity ticker, not Arms Index). TradingView’s Market Internals Pine script is not wired (no scrape; Pine cannot run here). <strong>VIX</strong> paints only from a real ^VIX / .VIX quote, green when it falls vs yesterday and red when it rises. Next path for NYSE boxes: Interactive Brokers market indicators or a paid/broker breadth entitlement. Sells are never blocked by internals. Crypto is not gated. Live stays locked. Paper only.</p>
+          <p class="muted">Chart boxes: <strong>TICK / ADD / TRIN / VOLD</strong> paint from Schwab Connect quotes (<code>$TICK</code> · <code>$ADD</code> · <code>$TRIN</code> · <code>$VOLD</code>) when Connected and the Developer app is entitled for market indicators. Until then they stay <strong>No feed</strong> — this desk will not invent numbers. Yahoo/CNBC do not carry those NYSE internals. <strong>VIX</strong> paints from a real ^VIX / .VIX quote. Press Connect, then Test. Sells are never blocked by internals. Live stays locked. Paper only.</p>
       </div>
 
       <div class="dock-page" data-dock-page="frames">
@@ -11848,7 +11848,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.20";
+const VERSION = "2.0.21";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -18661,7 +18661,7 @@ async function phoneSafe() {
   add(
     "No invented breadth",
     true,
-    "TICK/ADD/TRIN/VOLD stay No feed (will not invent). VIX only from a real quote. No TradingView scrape"
+    "TICK/ADD/TRIN/VOLD from Schwab $TICK/$ADD/$TRIN/$VOLD when connected (will not invent). VIX from a real quote"
   );
   add(
     "Desk Pool fail-closed",
@@ -24557,6 +24557,7 @@ async function runSchwabTest() {
     const report = await postJSON("/api/schwab/test", {});
     await loadSchwab();
     await loadSignals();
+    await loadBreadth();
     const detail = report.detail || (report.ok ? "Schwab test passed." : "Schwab test failed.");
     $("status").textContent = detail;
     if ($("schwab-note")) $("schwab-note").textContent = detail;
@@ -24602,7 +24603,8 @@ $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
     paintSchwabButtons(status);
     closeSchwabModal();
     await loadSignals();
-    $("status").textContent = "Schwab connected. Signals show green. Market Data is still off.";
+    await loadBreadth();
+    $("status").textContent = "Schwab connected. Signals green. TICK/ADD/TRIN/VOLD refresh when entitled.";
   } catch (error) {
     $("schwab-modal-note").textContent = error.message;
     $("status").textContent = error.message;
