@@ -13,6 +13,8 @@ from pathlib import Path
 
 # Refuse to auto-pick desks older than this (1.10.40 was Rick's last known-good open).
 MIN_SEAL = (1, 10, 40)
+# Prefer the known-good keep seal over mid seals (2.0.8 etc.) that otherwise win by number.
+KEEP_SEAL = (2, 0, 6)
 
 
 def version_key(text: str) -> tuple[int, ...]:
@@ -34,9 +36,11 @@ def internal_version(path: Path) -> tuple[int, ...]:
 def score(path: Path) -> tuple:
     ver = internal_version(path)
     name = path.name.lower()
+    # Keep seal first so a Downloads 2.0.8 zip does not beat Paper-Trader 2.0.6.
+    keep_hit = 1 if ver == KEEP_SEAL else 0
     # Full packs beat slim. Newer mtime breaks ties. Filename is last resort only.
     slim = 0 if "-slim" in name else 1
-    return (ver, slim, path.stat().st_mtime, name)
+    return (keep_hit, ver, slim, path.stat().st_mtime, name)
 
 
 def candidates(homes: list[Path]) -> list[Path]:

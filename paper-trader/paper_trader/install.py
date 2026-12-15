@@ -215,6 +215,18 @@ def install_newest(source: Path, home: Path, *, force: bool = False) -> tuple[Pa
     ask_learners_to_close(home, source)
     dest_version = _installed_version(dest)
     source_version = version_key(__version__)
+    source_seal = read_install_version(source) or __version__
+    dest_seal = read_install_version(dest) if is_install(dest) else ""
+    # Keep seal (2.0.6) must replace mid seals like 2.0.7 / 2.0.8 / 2.0.9 / 2.0.10.
+    # Otherwise Start from a 2.0.6 extract always bounced back to Documents 2.0.8.
+    if (
+        not force
+        and source != dest
+        and source_seal == KEEP_VERSION
+        and dest_seal
+        and dest_seal != KEEP_VERSION
+    ):
+        force = True
     try:
         # Force upgrade always replaces Documents\Paper Trader from this pack.
         if not force and source != dest and dest_version > source_version and is_install(dest):

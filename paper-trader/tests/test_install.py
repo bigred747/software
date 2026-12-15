@@ -71,6 +71,26 @@ class InstallTests(unittest.TestCase):
             self.assertTrue((dest / "KEEP").is_file())
             self.assertEqual((dest / "VERSION").read_text(encoding="utf-8").strip(), "9.0.0")
 
+    def test_keep_seal_206_replaces_documents_208(self) -> None:
+        """Starting a 2.0.6 extract must replace Documents 2.0.8 (not bounce back)."""
+        from paper_trader.install import KEEP_VERSION
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            source = home / "Downloads" / "Paper-Trader-206" / "paper-trader"
+            dest = canonical_folder(home)
+            make_install(source, KEEP_VERSION)
+            make_install(dest, "2.0.8", marker="OLD208")
+            with patch("paper_trader.install._resume_learner"), patch(
+                "paper_trader.learn.ask_learners_to_close"
+            ), patch("paper_trader.schwab_env.ensure_env_file"), patch(
+                "paper_trader.install.__version__", KEEP_VERSION
+            ), patch("paper_trader.install.KEEP_VERSION", KEEP_VERSION):
+                installed, _action = install_newest(source, home)
+            self.assertEqual(installed, dest.resolve())
+            self.assertEqual(read_install_version(dest), KEEP_VERSION)
+            self.assertFalse((dest / "OLD208").exists())
+
     def test_documents_folder_itself_is_not_removed(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
