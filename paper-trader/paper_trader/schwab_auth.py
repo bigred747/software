@@ -355,6 +355,16 @@ def _detail_for(store: dict[str, Any], connected: bool, credentials: bool) -> st
     return "not connected"
 
 
+def _app_key_hint() -> str:
+    """Masked Client ID for the Finish box — never the full secret."""
+    key = (_app_key() or "").strip()
+    if not key:
+        return ""
+    if len(key) <= 8:
+        return key[:2] + "…"
+    return f"{key[:4]}…{key[-4:]} ({len(key)} chars)"
+
+
 def connection_status(path: Path | None = None) -> dict[str, Any]:
     """Desk status for Signals / buttons. May refresh tokens; never places orders."""
     credentials = credentials_ready()
@@ -383,6 +393,7 @@ def connection_status(path: Path | None = None) -> dict[str, Any]:
         "env_path": str(ENV_PATH),
         "token_path": str(path or TOKEN_PATH),
         "callback": _callback_url(),
+        "app_key_hint": _app_key_hint() if credentials else "",
         "live_orders": False,
         "paper_default": True,
         "live_locked": True,

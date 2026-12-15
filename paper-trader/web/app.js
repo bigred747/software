@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.15";
+const VERSION = "2.0.16";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -2060,9 +2060,35 @@ function isSafeSchwabAuthorizeUrl(url) {
     const parsed = new URL(String(url || ""));
     if (parsed.protocol !== "https:") return false;
     const host = parsed.hostname.toLowerCase();
-    return host === "api.schwabapi.com" || host.endsWith(".schwabapi.com") || host === "schwab.com" || host.endsWith(".schwab.com");
+    const hostOk =
+      host === "api.schwabapi.com"
+      || host.endsWith(".schwabapi.com")
+      || host === "schwab.com"
+      || host.endsWith(".schwab.com");
+    if (!hostOk) return false;
+    // Bare /authorize with no client_id returns invalid_client — never treat it as ready.
+    const clientId = (parsed.searchParams.get("client_id") || "").trim();
+    if (!clientId || isPlaceholderSchwabKey(clientId) || /YOUR_APP_KEY/i.test(clientId)) return false;
+    if ((parsed.searchParams.get("response_type") || "") !== "code") return false;
+    return true;
   } catch (error) {
     return false;
+  }
+}
+
+function maskSchwabAppKey(key) {
+  const text = String(key || "").trim();
+  if (!text) return "(none)";
+  if (text.length <= 8) return text.slice(0, 2) + "…";
+  return text.slice(0, 4) + "…" + text.slice(-4) + " (" + text.length + " chars)";
+}
+
+function clearSchwabLoginCache() {
+  state.schwabAuthorizeUrl = "";
+  try {
+    localStorage.removeItem(SCHWAB_KEY_STORE);
+  } catch (error) {
+    /* ignore */
   }
 }
 
@@ -2215,22 +2241,37 @@ function paintSchwabLoginUrl(url) {
       }
     }
   }
+  const hint = $("schwab-key-hint");
+  if (hint) {
+    const fromUrl = (() => {
+      try {
+        return login ? new URL(login).searchParams.get("client_id") || "" : "";
+      } catch (error) {
+        return "";
+      }
+    })();
+    const key = fromUrl || currentSchwabAppKey() || (state.schwab && state.schwab.app_key_hint) || "";
+    hint.textContent = "App Key in use: " + (fromUrl || currentSchwabAppKey()
+      ? maskSchwabAppKey(fromUrl || currentSchwabAppKey())
+      : (state.schwab && state.schwab.app_key_hint) || "(none — paste Client ID first)");
+  }
   if (login && isSafeSchwabAuthorizeUrl(login)) {
     state.schwabAuthorizeUrl = login;
     if (link) {
       link.href = login;
       link.textContent = "Open Schwab login (get the code)";
-      link.hidden = false;
+      link.removeAttribute("aria-disabled");
     }
     if (box) box.value = login;
     return login;
   }
   if (link) {
-    link.href = SCHWAB_AUTH_URL;
+    link.href = "#";
     link.textContent = "Schwab login needs App Key first";
+    link.setAttribute("aria-disabled", "true");
   }
   if (box) {
-    box.value = keyHintLoginUrl();
+    box.value = "Paste App Key first — login URL is not ready (bare authorize causes invalid_client).";
   }
   return "";
 }
@@ -12973,12 +13014,21 @@ async function runSchwabConnect(presetPopup, presetUrl) {
     state.schwabAuthorizeUrl = "";
     paintSchwabLoginUrl();
     const detail = String((error && error.message) || error || "");
-    const hint = /invalid_client|unauthorized/i.test(detail)
-      ? "Schwab rejected the App Key (invalid_client). Paste the real Client ID from developer.schwab.com, then Schwab login again."
-      : detail;
-    openSchwabModal(hint, { clearRedirect: false });
-    $("status").textContent = hint;
-    if ($("schwab-note")) $("schwab-note").textContent = hint;
+    if (/invalid_client|unauthorized/i.test(detail)) {
+      clearSchwabLoginCache();
+      if ($("schwab-keys-block")) $("schwab-keys-block").hidden = false;
+      const hint =
+        "Schwab rejected the App Key (invalid_client / Unauthorized). "
+        + "In developer.schwab.com copy Client ID → App Key and Client Secret → App Secret. "
+        + "Callback URL must be exactly https://127.0.0.1 — then press Schwab login again.";
+      openSchwabModal(hint, { keysReady: false, clearRedirect: false });
+      $("status").textContent = hint;
+      if ($("schwab-note")) $("schwab-note").textContent = hint;
+      return;
+    }
+    openSchwabModal(detail, { clearRedirect: false });
+    $("status").textContent = detail;
+    if ($("schwab-note")) $("schwab-note").textContent = detail;
   }
 }
 
@@ -13064,14 +13114,16 @@ if ($("schwab-app-key")) {
 
 if ($("schwab-login-link")) {
   $("schwab-login-link").addEventListener("click", (event) => {
+    event.preventDefault();
     const href = $("schwab-login-link").getAttribute("href") || "";
-    if (!isSafeSchwabAuthorizeUrl(href) || /YOUR_APP_KEY/i.test(href)) {
-      event.preventDefault();
-      openSchwabModal("Paste your App Key first, then use Schwab login.", { clearRedirect: false });
+    if (!isSafeSchwabAuthorizeUrl(href)) {
+      if ($("schwab-keys-block")) $("schwab-keys-block").hidden = false;
+      openSchwabModal(
+        "Paste your real Client ID (App Key) + Secret first. Opening authorize without client_id causes invalid_client.",
+        { keysReady: false, clearRedirect: false }
+      );
       return;
     }
-    // Prefer the green wait / popup path when possible.
-    event.preventDefault();
     openSchwabFromModal();
   });
 }

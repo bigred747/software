@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.15">
+  <meta name="paper-build" content="2.0.16">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.15</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.16</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1482,8 +1482,9 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
       <div id="schwab-login-block">
         <label>Schwab login (get the code)</label>
-        <p class="breaker-note">This is the authorize page that returns <code>?code=...</code> after you sign in.</p>
-        <a id="schwab-login-link" href="https://api.schwabapi.com/v1/oauth/authorize" target="schwab-oauth" rel="noopener">Open Schwab login</a>
+        <p class="breaker-note">Uses your App Key (Client ID). Callback must be <code>https://127.0.0.1</code> in the Schwab portal.</p>
+        <p id="schwab-key-hint" class="breaker-note">App Key in use: (none)</p>
+        <a id="schwab-login-link" href="#" target="schwab-oauth" rel="noopener">Open Schwab login</a>
         <textarea id="schwab-login-url" rows="2" readonly spellcheck="false" placeholder="Login URL appears after App Key is set"></textarea>
       </div>
       <label for="schwab-redirect">Redirect URL (after login)</label>
@@ -1496,11 +1497,11 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2015"></script>
-  <script src="engine.js?v=2015"></script>
-  <script src="study.js?v=2015"></script>
-  <script src="frames.js?v=2015"></script>
-  <script src="booster.js?v=2015"></script>
-  <script src="app.js?v=2015"></script>
+  <script src="live.js?v=2016"></script>
+  <script src="engine.js?v=2016"></script>
+  <script src="study.js?v=2016"></script>
+  <script src="frames.js?v=2016"></script>
+  <script src="booster.js?v=2016"></script>
+  <script src="app.js?v=2016"></script>
 </body>
 </html>
