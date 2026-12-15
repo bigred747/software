@@ -56,6 +56,32 @@ class SchwabAuthTests(unittest.TestCase):
         self.assertIn("redirect_uri=https%3A%2F%2F127.0.0.1", start["authorize_url"])
         self.assertEqual(start["state"], "nonce1")
 
+    def test_invalid_client_message_points_at_portal_keys(self) -> None:
+        from io import BytesIO
+        from urllib.error import HTTPError
+
+        body = b'{"error":"invalid_client","error_description":"Unauthorized"}'
+        err = HTTPError(
+            schwab_auth.TOKEN_URL,
+            401,
+            "Unauthorized",
+            hdrs=None,  # type: ignore[arg-type]
+            fp=BytesIO(body),
+        )
+        with patch("urllib.request.urlopen", side_effect=err):
+            with self.assertRaises(ValueError) as raised:
+                schwab_auth._token_request(
+                    {
+                        "grant_type": "authorization_code",
+                        "code": "x",
+                        "redirect_uri": "https://127.0.0.1",
+                    }
+                )
+        text = str(raised.exception)
+        self.assertIn("invalid_client", text)
+        self.assertIn("Ready for use", text)
+        self.assertIn("SCHWAB_APP_SECRET", text)
+
     def test_finish_oauth_stores_tokens_and_keeps_prefs_off(self) -> None:
         payload = {
             "access_token": "access-1",

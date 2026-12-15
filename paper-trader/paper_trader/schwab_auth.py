@@ -212,7 +212,26 @@ def _token_request(form: dict[str, str]) -> dict[str, Any]:
         except ValueError:
             message = detail or str(exc.reason)
         lower = message.lower()
-        if "invalid_grant" in lower or "code" in lower:
+        if "invalid_client" in lower or (exc.code in {401, 403} and "unauthorized" in lower):
+            key_len = len(_app_key())
+            secret_len = len(_app_secret())
+            raise ValueError(
+                "Schwab rejected the App Key/Secret (invalid_client / Unauthorized). "
+                "This is NOT the zip install and NOT the paste URL. "
+                "Fix credentials on the Schwab Developer Portal side:\n"
+                "  1. developer.schwab.com → your app status must be Ready for use "
+                "(Approved - Pending always returns this error).\n"
+                "  2. Copy the CURRENT Client ID → SCHWAB_APP_KEY and "
+                "Client Secret → SCHWAB_APP_SECRET into Documents\\Paper Trader\\.env "
+                "(no quotes, no spaces around =). If Schwab regenerated the secret, "
+                "the old one is dead.\n"
+                "  3. Callback URL in the portal must be exactly https://127.0.0.1 "
+                f"(desk has {_callback_url()!r}).\n"
+                f"  Desk key length={key_len}, secret length={secret_len}. "
+                "Typical production key ~32–50 chars, secret ~50–70. "
+                "Then Connect again with a fresh code."
+            ) from exc
+        if "invalid_grant" in lower or "authorization code" in lower:
             message = (
                 f"{message} — the code was already used or expired. "
                 "Run Connect again, sign in, and paste the new address bar URL right away."
