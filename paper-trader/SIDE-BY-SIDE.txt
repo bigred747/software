@@ -1,0 +1,21 @@
+Paper Trader 2.0.6 — open side-by-side (leave your running desk alone)
+
+Do NOT run FORCE-UPGRADE.bat or "1 INSTALL Paper Trader.bat".
+Those replace Documents\Paper Trader. Your working desk and .env stay safe if you skip them.
+
+1. Download this FULL Paper-Trader.zip.
+2. Right-click → Extract All → pick a NEW folder, for example:
+     Desktop\Paper-Trader-206-side
+   (Avoid OneDrive "online only". If the folder is on OneDrive: right-click
+    runtime → Always keep on this device.)
+3. Open the extracted paper-trader folder.
+4. Double-click OPEN-COMPUTER.bat (or Start-Paper-Trader.bat).
+5. Leave the black window open. Edge opens this copy.
+6. Your other desk stays on port 8765. This copy uses 8775 when 8765 is busy.
+7. Desktop shortcut for this copy: "Paper Trader Side.bat"
+   (the main "Paper Trader.bat" shortcut is not overwritten).
+
+If you see "Can't open Python":
+- Confirm paper-trader\runtime\python.exe exists (FULL zip, not slim).
+- Confirm runtime\python313._pth contains the line: import site
+- Or install Python 3 from python.org and retry.

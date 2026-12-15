@@ -1,18 +1,18 @@
-Paper Trader 1.10.53 — computer open + Connect
+Paper Trader 2.0.6 — Extract / open
 
-Phone: https://paper-trader.apps.grok.bot
-Computer FULL zip (has runtime):
-  https://github.com/bigred747/software/raw/main/Paper-Trader.zip
+SIDE-BY-SIDE (keep Documents\Paper Trader running — recommended first):
+1. Right-click Paper-Trader.zip → Extract All → new folder (e.g. Desktop\Paper-Trader-206-side).
+2. Open that paper-trader folder → double-click OPEN-COMPUTER.bat.
+3. Do NOT run FORCE-UPGRADE.bat.
+See SIDE-BY-SIDE.txt.
 
-OPEN
-1. Close every Paper Trader window, black cmd, Edge 127.0.0.1
-2. Save FULL Paper-Trader.zip in Downloads
-3. Right-click → Extract All → Downloads\Paper-Trader
-4. Open Downloads\Paper-Trader\paper-trader
-5. FORCE-UPGRADE.bat once
-6. OPEN-COMPUTER.bat — leave black window open; Edge shows desk seal 1.10.53
+REPLACE Documents desk (only when you are ready to switch):
+1. Close every Paper Trader window and Edge desk tab.
+2. Download FULL Paper-Trader.zip to Downloads.
+3. Right-click → Extract All → Downloads\Paper-Trader.
+4. Open Downloads\Paper-Trader\paper-trader → FORCE-UPGRADE.bat
+5. Open Desktop\Paper Trader.bat — seal must say Paper 2.0.6
 
-CONNECT
-1. Desk open (black window running)
-2. Connect-Schwab.bat in Documents\Paper Trader (or notepad .env)
-3. Desk Connect, then Test
+You MUST Extract All. Do not double-click files inside the zip.
+Windows Temp paths like AppData\Local\Temp\...Paper-Trader....zip... are fragile.
+If unsure, run CHECK-SEAL.bat from the extracted folder.

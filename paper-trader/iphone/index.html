@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="1.10.56">
+  <meta name="paper-build" content="2.0.6">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -448,23 +448,8 @@ h2 { font-size: 15px; }
   background: var(--button);
   border-color: var(--line-strong);
   min-width: 78px;
-  transition: background 0.18s ease, border-color 0.18s ease;
 }
-.desk-clear-chip.breadth .k {
-  letter-spacing: 0.1em;
-}
-.desk-clear-chip.breadth .v {
-  color: #c9d4de;
-  font-size: 12px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-.desk-clear-chip.breadth.empty .v {
-  color: #7a8898;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
+.desk-clear-chip.breadth .v { color: #c9d4de; font-size: 12px; font-weight: 650; }
 .desk-clear-chip.breadth.bull {
   background: var(--up-deep);
   border-color: var(--up);
@@ -483,7 +468,6 @@ h2 { font-size: 15px; }
   color: #f4f7f8;
   font-size: 14px;
   font-weight: 750;
-  font-variant-numeric: tabular-nums;
 }
 @media (min-width: 981px) {
   .chart-tools-label { font-size: 12px; color: #c5d0db; }
@@ -642,6 +626,16 @@ textarea {
   vertical-align: middle;
 }
 .scorecard-bias.tide { color: #ffb3bc; }
+.latch-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 8px 0 12px;
+}
+.latch-modes .confirm {
+  margin: 0;
+  min-height: 32px;
+}
 .fire-auto-btn {
   font-weight: 700;
   border: 1px solid #3a4656;
@@ -2149,7 +2143,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">1.10.56</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.6</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2234,12 +2228,12 @@ body.ready #mood-clock { width: 88px; height: 88px; }
       <h2>Markets</h2>
       <div id="pins" class="pins" aria-label="Pinned markets"></div>
       <button id="pin-toggle" type="button" class="quiet">Pin this market</button>
-      <div id="scorecard-card" class="scorecard-card scorecard-card-compact" aria-label="Big 3 Market Scorecard">
+      <div id="scorecard-card" class="scorecard-card scorecard-card-compact" aria-label="Rank Board">
         <div class="scorecard-card-head">
-          <h3>Big 3 Scorecard</h3>
+          <h3>Rank Board</h3>
           <button id="scorecard-open" type="button" class="quiet">Open</button>
         </div>
-        <p id="scorecard-bias" class="scorecard-bias">Open Tools for rankings, A+ squeezes, Tide Alert, and day bias.</p>
+        <p id="scorecard-bias" class="scorecard-bias">Open Tools for rankings, Coil A+, Tide Alert, and day bias.</p>
         <p id="scorecard-blurb" class="muted" hidden>Ranks the strongest indexes and sectors on the Tools page. Paper only. Not a forecast.</p>
       </div>
       <div class="scan-block">
@@ -2362,7 +2356,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>
-          <button type="button" data-open-dock="scorecard">Big 3 Scorecard</button>
+          <button type="button" data-open-dock="scorecard">Rank Board</button>
+          <button type="button" data-open-dock="scout">Scout Sheet</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
@@ -2370,6 +2365,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="readings">big4indicator</button>
           <button type="button" data-open-dock="deskpool">Desk Pool</button>
           <button type="button" data-open-dock="leanbook">Lean Book</button>
+          <button type="button" data-open-dock="latchdesk">Latch Desk</button>
           <button type="button" data-open-dock="journal">Journal</button>
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
@@ -2592,7 +2588,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <button type="button" class="dock-tab" data-dock="strategies">Strategies</button>
         <button type="button" class="dock-tab" data-dock="productscan">Product Scan</button>
         <button type="button" class="dock-tab" data-dock="squeeze">Squeeze scan</button>
-        <button type="button" class="dock-tab" data-dock="scorecard">Big 3 Scorecard</button>
+        <button type="button" class="dock-tab" data-dock="scorecard">Rank Board</button>
+        <button type="button" class="dock-tab" data-dock="scout">Scout Sheet</button>
         <button type="button" class="dock-tab" data-dock="cycle">Cycle Desk</button>
         <button type="button" class="dock-tab" data-dock="forecast">Forecaster</button>
         <button type="button" class="dock-tab" data-dock="internals">Internals</button>
@@ -2600,6 +2597,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <button type="button" class="dock-tab" data-dock="readings">big4indicator</button>
         <button type="button" class="dock-tab" data-dock="deskpool">Desk Pool</button>
         <button type="button" class="dock-tab" data-dock="leanbook">Lean Book</button>
+        <button type="button" class="dock-tab" data-dock="latchdesk">Latch Desk</button>
         <button type="button" class="dock-tab" data-dock="journal">Journal</button>
         <button type="button" class="dock-tab" data-dock="backtest">Backtest</button>
         <button type="button" class="dock-tab" data-dock="signals">Signals and Booster</button>
@@ -2615,7 +2613,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>
-          <button type="button" data-open-dock="scorecard">Big 3 Scorecard</button>
+          <button type="button" data-open-dock="scorecard">Rank Board</button>
+          <button type="button" data-open-dock="scout">Scout Sheet</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
@@ -2623,6 +2622,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="readings">big4indicator</button>
           <button type="button" data-open-dock="deskpool">Desk Pool</button>
           <button type="button" data-open-dock="leanbook">Lean Book</button>
+          <button type="button" data-open-dock="latchdesk">Latch Desk</button>
           <button type="button" data-open-dock="journal">Journal</button>
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
@@ -2669,7 +2669,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Strategies</h2>
         </div>
-        <p id="strat-lead" class="muted">Every strategy, including Squeeze · TMO · big4indicator · stack · MTF (desk squeeze, true momentum, big4indicator, SMA stack, plus completed weekly and monthly agreement) and the CCI zoom / snap-back rows, sits in the same ranking table: Strategy, Now, Trades, Wins, Factor, Result, Hold, Worst, Health. Strat Health watches recent closed-bar Factor vs the full book — Incubate until enough trades, Soft · Hold Auto when recent edge drifts, Desk when healthy. Learning re-scores on top Daily scan names and paper fills. Market Internals (and live NYSE TICK/ADD/TRIN/VOLD when Schwab paints them) gate Best setup / Fire Auto buys when Defensive — strategies themselves stay closed-bar. Edge Fire stays 7/7 (VIX falling); tape is soft context only. Closed bars only. Not a forecast. Live locked.</p>
+        <p id="strat-lead" class="muted">Every strategy, including Squeeze · TMO · big4indicator · stack · MTF (desk squeeze, true momentum, big4indicator, SMA stack, plus completed weekly and monthly agreement) and the CCI zoom / snap-back rows, sits in the same ranking table: Strategy, Now, Trades, Wins, Factor, Result, Hold, Worst, Health. Strat Health watches recent closed-bar Factor vs the full book — Incubate until enough trades, Soft · Hold Auto when recent edge drifts, Desk when healthy. Learning re-scores on top Daily scan names and paper fills. Closed bars only. Not a forecast. Live locked.</p>
         <div class="table-wrap strat-board-wrap">
           <table class="strat-board-table">
             <thead>
@@ -2824,9 +2824,9 @@ AddOrder(Sell, sellFire);</textarea>
       <div class="dock-page" data-dock-page="scorecard">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
-          <h2>Big 3 Market Scorecard</h2>
+          <h2>Rank Board</h2>
         </div>
-        <p class="muted">Four closed-bar reads on this computer desk: (1) strongest indexes and sector funds, (2) a short A+ squeeze list that meets this desk’s strict rules (high score, rising bullish momentum, stacked averages, mid/high compression or five+ dots — own math only, not a third-party product), (3) Tide Alert when Sector Drain meets Weekly Tide or Index Soft, and (4) whether today favors swing trades, day trades, or staying flat — day bias uses Market Internals (and live NYSE TICK/ADD/TRIN/VOLD when Schwab paints them). Shrinks the watchlist, cuts forcing trades, and shows when to size down. Paper only. Not a forecast.</p>
+        <p class="muted">Four closed-bar reads on this computer desk: (1) strongest indexes and sector funds, (2) a short Coil A+ list that meets this desk’s strict rules (high score, rising bullish momentum, stacked averages, mid/high compression or five+ dots — own math only), (3) Tide Alert when Sector Drain meets Weekly Tide or Index Soft, and (4) whether today favors swing trades, day trades, or staying flat. Shrinks the watchlist, cuts forcing trades, and shows when to size down. Paper only. Not a forecast. Own desk name — not a third-party product.</p>
         <div class="strat-orb-inputs">
           <button id="sc-run" type="button">Run scorecard</button>
           <button id="sc-stop" type="button" class="quiet">Stop</button>
@@ -2860,13 +2860,78 @@ AddOrder(Sell, sellFire);</textarea>
             </div>
           </section>
         </div>
-        <section class="scorecard-panel" aria-label="A plus squeezes">
-          <h3>A+ squeezes</h3>
-          <p id="sc-aplus-note" class="muted">Strict desk filter on the starter squeeze list. Empty is a normal answer.</p>
+        <section class="scorecard-panel" aria-label="Coil A plus">
+          <h3>Coil A+</h3>
+          <p id="sc-aplus-note" class="muted">Strict desk filter on the starter coil list. Empty is a normal answer.</p>
           <div class="table-wrap">
             <table>
               <thead><tr><th>#</th><th>Market</th><th>State</th><th>Dots</th><th>Level</th><th>Triple</th><th>Edge</th><th>Score</th><th></th></tr></thead>
               <tbody id="sc-aplus"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="dock-page" data-dock-page="scout">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Scout Sheet</h2>
+        </div>
+        <p class="muted">One desk board for the strongest setups: Desk Stance, Flow Split (leaders vs laggards), Coil A+, Average Pins (21 · 200 EMA), and Night Rule. Built from this desk’s closed-bar Rank Board math — own names only. Paper guidance. Not a forecast.</p>
+        <div class="strat-orb-inputs">
+          <button id="scout-run" type="button">Run Scout Sheet</button>
+          <button id="scout-stop" type="button" class="quiet">Stop</button>
+        </div>
+        <p id="scout-note" class="muted">Press Run Scout Sheet. Reads real daily bars for indexes, sectors, pin names, and the starter coil list.</p>
+        <div id="scout-stance" class="scorecard-day" aria-live="polite">
+          <p id="scout-stance-bias" class="scorecard-bias">Desk Stance · waiting</p>
+          <p id="scout-stance-why" class="muted"></p>
+        </div>
+        <div id="scout-night" class="scorecard-day" aria-live="polite">
+          <p id="scout-night-bias" class="scorecard-bias">Night Rule · waiting</p>
+          <p id="scout-night-why" class="muted"></p>
+        </div>
+        <div id="scout-tide" class="scorecard-day" aria-live="polite">
+          <p id="scout-tide-bias" class="scorecard-bias">Tide Alert · waiting</p>
+          <p id="scout-tide-why" class="muted"></p>
+        </div>
+        <div class="scorecard-grid">
+          <section class="scorecard-panel" aria-label="Flow leaders">
+            <h3>Flow Split · Leaders</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Sector</th><th>Score</th><th>5d</th><th>Stack</th><th></th></tr></thead>
+                <tbody id="scout-leaders"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="scorecard-panel" aria-label="Flow laggards">
+            <h3>Flow Split · Laggards</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Sector</th><th>Score</th><th>5d</th><th>Stack</th><th></th></tr></thead>
+                <tbody id="scout-laggards"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <section class="scorecard-panel" aria-label="Average pins">
+          <h3>Average Pins</h3>
+          <p id="scout-pins-note" class="muted">Close vs desk 21 EMA and 200 EMA on SPY · QQQ · SMH · NVDA · IWM · DIA.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Market</th><th>Close</th><th>21 EMA</th><th>vs 21</th><th>200 EMA</th><th>vs 200</th><th></th></tr></thead>
+              <tbody id="scout-pins"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="scorecard-panel" aria-label="Coil A plus scout">
+          <h3>Coil A+</h3>
+          <p id="scout-coil-note" class="muted">Strict desk filter. Empty is a normal answer.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Market</th><th>State</th><th>Dots</th><th>Level</th><th>Triple</th><th>Edge</th><th>Score</th><th></th></tr></thead>
+              <tbody id="scout-coil"></tbody>
             </table>
           </div>
         </section>
@@ -2877,7 +2942,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Market internals</h2>
         </div>
-        <p id="int-lead" class="muted">Reads the fear gauges, index trend, how many sectors take part, small against large, offense against defense, credit, rates, and the dollar from real daily bars, then rolls them into one market label: Supportive, Mixed, or Defensive. When Schwab Connect paints live <strong>TICK · ADD · TRIN · VOLD</strong>, those NYSE prints fold into the same score (omit when No feed — never invent). For the open market it also folds in desk studies — Squeeze, TMO, big4indicator, SMA stack, and weekly/monthly MTF — using the same closed-bar math as Strategies / Best setup / Edge. Looks backward only. Not a forecast.</p>
+        <p id="int-lead" class="muted">Reads the fear gauges, index trend, how many sectors take part, small against large, offense against defense, credit, rates, and the dollar from real daily bars, then rolls them into one market label: Supportive, Mixed, or Defensive. For the open market it also folds in desk studies — Squeeze, TMO, big4indicator, SMA stack, and weekly/monthly MTF — using the same closed-bar math as Strategies / Best setup / Edge. Looks backward only. Not a forecast.</p>
         <div class="strat-orb-inputs">
           <button id="int-refresh" type="button">Refresh internals</button>
           <label class="strat-switch"><input id="int-gate" type="checkbox" checked> Respect internals: Auto skips buys in stocks, ETFs, and futures while internals are Defensive</label>
@@ -2892,7 +2957,7 @@ AddOrder(Sell, sellFire);</textarea>
           </table>
         </div>
         <p id="int-miss" class="muted"></p>
-        <p class="muted">Chart boxes: <strong>TICK / ADD / TRIN / VOLD</strong> paint from Schwab Connect quotes (<code>$TICK</code> · <code>$ADD</code> · <code>$TRIN</code> · <code>$VOLD</code>) when the session is entitled — otherwise No feed (never invented; Yahoo/CNBC do not carry them; Yahoo “TRIN” is an equity). <strong>VIX</strong> still paints from a real ^VIX / .VIX quote, green when it falls vs yesterday and red when it rises. Phone Private has no Schwab token, so those four stay No feed there. Sells are never blocked by internals. Crypto is not gated. Live stays locked. Paper only.</p>
+        <p class="muted">Chart boxes: <strong>TICK / ADD / TRIN / VOLD stay No feed</strong> — this desk will not paint fake numbers. Yahoo and CNBC do not carry those NYSE internals (Yahoo “TRIN” is an equity ticker, not Arms Index). TradingView’s Market Internals Pine script is not wired (no scrape; Pine cannot run here). <strong>VIX</strong> paints only from a real ^VIX / .VIX quote, green when it falls vs yesterday and red when it rises. Next path for NYSE boxes: Interactive Brokers market indicators or a paid/broker breadth entitlement. Sells are never blocked by internals. Crypto is not gated. Live stays locked. Paper only.</p>
       </div>
 
       <div class="dock-page" data-dock-page="frames">
@@ -3070,12 +3135,92 @@ AddOrder(Sell, sellFire);</textarea>
         </div>
       </div>
 
+      <div class="dock-page" data-dock-page="latchdesk">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Latch Desk</h2>
+        </div>
+        <p class="muted">Original Paper Trader Latch Desk — precise closed-bar automation using our own algos only. Entry latches: Edge Latch · Coil Latch · Twin Rail · Long Rail · Coil Pop · Box Break · Flip Snap. Desk Manage templates: Trail One · Split Twin · Edge Exit · Lean Guard. Full Latch needs Auto + Yes; Semi Latch loads the paper ticket for confirm; Manual Arm paints only. Own desk names — not a third-party order-entry product. Paper only. Live locked. Not a forecast.</p>
+        <div class="auto-desk-row" role="group" aria-label="Latch arm">
+          <button id="latch-arm" type="button" class="fire-auto-btn" aria-pressed="false">Latch Arm</button>
+          <label for="latch-run-mode">Run mode
+            <select id="latch-run-mode" aria-label="Latch run mode">
+              <option value="semi" selected>Semi Latch · confirm Yes</option>
+              <option value="full">Full Latch · Auto + Yes</option>
+              <option value="manual">Manual Arm · paint only</option>
+            </select>
+          </label>
+          <label for="latch-manage">Desk Manage
+            <select id="latch-manage" aria-label="Desk Manage template">
+              <option value="trailone" selected>Trail One</option>
+              <option value="splittwin">Split Twin</option>
+              <option value="edgeexit">Edge Exit</option>
+              <option value="leanguard">Lean Guard</option>
+            </select>
+          </label>
+        </div>
+        <p id="latch-arm-note" class="muted tiny">Latch Arm off. Choose entry latches, a Desk Manage template, then arm.</p>
+        <h3 class="journal-check-head">Entry latches · our algos</h3>
+        <div id="latch-modes" class="latch-modes" role="group" aria-label="Entry latch modes">
+          <label class="confirm"><input id="latch-mode-edge" type="checkbox" checked> Edge Latch</label>
+          <label class="confirm"><input id="latch-mode-coil" type="checkbox" checked> Coil Latch</label>
+          <label class="confirm"><input id="latch-mode-twin" type="checkbox" checked> Twin Rail</label>
+          <label class="confirm"><input id="latch-mode-long" type="checkbox"> Long Rail</label>
+          <label class="confirm"><input id="latch-mode-pop" type="checkbox" checked> Coil Pop</label>
+          <label class="confirm"><input id="latch-mode-box" type="checkbox" checked> Box Break</label>
+          <label class="confirm"><input id="latch-mode-flip" type="checkbox" checked> Flip Snap</label>
+        </div>
+        <div class="strat-orb-inputs">
+          <label for="latch-list">List</label>
+          <select id="latch-list">
+            <option value="focus" selected>Open · pins · Fire · best</option>
+            <option value="starter">Starter list</option>
+            <option value="stocks">All stocks</option>
+            <option value="main_etfs">13 main ETFs</option>
+            <option value="etfs">All ETFs</option>
+            <option value="futures">All futures</option>
+            <option value="crypto">All crypto</option>
+            <option value="market">Market · indexes · big 4</option>
+            <option value="sectors">Sector funds and big holdings</option>
+            <option value="custom">My own list</option>
+          </select>
+          <input id="latch-custom" type="text" maxlength="400" placeholder="NVDA, SPY, BTC-USD" aria-label="Your own Latch Desk list of symbols, separated by commas">
+          <button id="latch-scan" type="button">Scan Latch Desk</button>
+          <button id="latch-refresh" type="button" class="quiet">Refresh open</button>
+          <button id="latch-stop" type="button" class="quiet">Stop</button>
+        </div>
+        <p id="latch-board-note" class="muted">Pick a list, then Scan Latch Desk. Precision ranks which of our closed-bar latches fired. Large catalogs fill as bars return — Stop anytime.</p>
+        <div id="latch-open" class="scorecard-day" aria-live="polite">
+          <p id="latch-open-bias" class="scorecard-bias">Open market · waiting</p>
+          <p id="latch-open-why" class="muted"></p>
+        </div>
+        <div id="latch-manage-box" class="scorecard-day" aria-live="polite">
+          <p id="latch-manage-bias" class="scorecard-bias">Desk Manage · Trail One</p>
+          <p id="latch-manage-why" class="muted"></p>
+        </div>
+        <h3 class="journal-check-head">Latch modes · open market</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Latch</th><th>On</th><th>Precision</th><th>Detail</th></tr></thead>
+            <tbody id="latch-mode-body"></tbody>
+          </table>
+        </div>
+        <h3 class="journal-check-head">Latch scan</h3>
+        <div id="latch-pins" class="pins" aria-label="Latch Desk ranked names"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Market</th><th>Call</th><th>Best</th><th>Precision</th><th>Latches</th><th></th></tr></thead>
+            <tbody id="latch-scan-body"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="dock-page" data-dock-page="journal">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Today's check</h2>
         </div>
-        <p id="journal-check-note" class="muted">Open Journal each day. Buy names come from Fire 5 / today's best (held back while Tide Alert is on, and while Market Internals are Defensive when the Respect internals switch is on — live NYSE TICK/ADD/TRIN/VOLD fold into that score when Schwab paints them). Fire pins carry Gate Print + Fire Precision. Lane Align and Range Seat tag each name for desk review. Strat Health (Strategies) holds Auto buys when a strategy is Incubating or Soft. Sell names are open paper longs with an Edge exit. Go Long 5 on Markets is review-only pressure under Tide (not Fire 5) — this desk does not short. Tap a product to review the chart. Auto still asks Yes before any paper fill. Paper only. Not a forecast.</p>
+        <p id="journal-check-note" class="muted">Open Journal each day. Buy names come from Fire 5 / today's best (held back while Tide Alert is on). Fire pins carry Gate Print + Fire Precision. Lane Align and Range Seat tag each name for desk review. Strat Health (Strategies) holds Auto buys when a strategy is Incubating or Soft. Sell names are open paper longs with an Edge exit. Go Long 5 on Markets is review-only pressure under Tide (not Fire 5) — this desk does not short. Tap a product to review the chart. Auto still asks Yes before any paper fill. Paper only. Not a forecast.</p>
         <h3 class="journal-check-head">Week Board</h3>
         <p id="week-board-note" class="muted">This Denver week’s Fire names plus Lane Align · Range Seat · Tide. Review only — not a second Fire 5 list. Paper only. Not a forecast.</p>
         <div id="week-board" class="pins" aria-label="Week Board"></div>
@@ -3098,18 +3243,15 @@ AddOrder(Sell, sellFire);</textarea>
         <div id="journal-filled" class="pins" aria-label="Filled today"></div>
         <div id="day-strip" class="day-strip" aria-label="Today on this desk"></div>
         <h2>Open positions</h2>
-        <p id="book-device" class="muted">This device keeps its own paper book. Sync is off by default — no hardcoded sync host. Set your bridge URL + token to Push / Pull, or Share / Load a local file.</p>
+        <p id="book-device" class="muted">This device keeps its own paper book. Use Push / Pull with a computer link token, or Share / Load a file.</p>
         <div class="strat-orb-inputs">
-          <label class="quiet">Sync bridge URL
-            <input id="sync-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-paper-desk-sync…" maxlength="200">
-          </label>
           <label class="quiet">Computer link token
             <input id="sync-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste PAPER_SYNC_TOKEN" maxlength="128">
           </label>
           <button id="book-push" type="button">Push book</button>
           <button id="book-pull" type="button">Pull book</button>
         </div>
-        <p id="sync-code-note" class="muted tiny">Opt-in only: set PAPER_SYNC_URL + PAPER_SYNC_TOKEN in .env (computer) or paste both here (phone). Create the token in Paper Desk Sync signed into Cursor. Share / Load never leaves this device.</p>
+        <p id="sync-code-note" class="muted tiny">Create the token in Paper Desk Sync (signed into Cursor), put it in .env as PAPER_SYNC_TOKEN, then Push / Pull.</p>
         <div class="strat-orb-inputs">
           <button id="book-share" type="button">Share paper book</button>
           <button id="book-copy" type="button" class="quiet">Copy paper book</button>
@@ -7682,6 +7824,11 @@ AddOrder(Sell, sellFire);</textarea>
       who: "Small-paper category desk",
       idea: "Original closed-bar Lean Book for a paper small book: Coil Spark (desk squeeze on or just fired with bullish momentum), Stack Climb (EMA 8 over 21 over 34 with close above 34), Seat High (Range Seat Mid or High), and Book Sync (weekly squeeze or weekly close above the 20 EMA). Armed when Coil Spark · Stack Climb · Seat High agree. Stop under close by 2×ATR(14); exit on that trail under the best high, when Coil Spark fades, or after 25 held bars. Cash Guard on the Tools board keeps paper risk lean. Own desk names only — not a third-party course or product. Paper only. Live locked. Not a forecast.",
     },
+    latchdesk: {
+      name: "Latch Desk",
+      who: "Precision automation desk",
+      idea: "Original Paper Trader Latch Desk: precise closed-bar entry latches from our own algos (Edge Latch · Coil Latch · Twin Rail · Long Rail · Coil Pop · Box Break · Flip Snap), then Desk Manage templates (Trail One · Split Twin · Edge Exit · Lean Guard) for stop · trail · target. Full Latch runs under Auto + Yes; Semi Latch loads a paper ticket for confirm; Manual Arm only paints the latch. Own desk names and math only — not a third-party order-entry product. Paper only. Live locked. Not a forecast.",
+    },
     pulseband: {
       name: "Pulse Band Lock",
       who: "Desk impulse bands",
@@ -8105,6 +8252,33 @@ AddOrder(Sell, sellFire);</textarea>
       });
     } else notReady("leanbook", "Needs at least 80 bars.");
 
+    if (end >= 80) {
+      const ranges = edgeAtr(list, LATCH_ATR);
+      const run = runRule(list, end, 55, {
+        enter: (index) => {
+          const snap = latchDeskAt(list, index, { modeIds: ["coil", "twin", "box", "flip", "pop"] });
+          if (!snap || !snap.latched || ranges[index] == null) return null;
+          return { stop: closes[index] - LATCH_STOP_ATR * ranges[index], latch: true, latchId: snap.bestId };
+        },
+        exit: (index, open) => {
+          if (!open || ranges[index] == null) return false;
+          const held = index - open.entryIndex + 1;
+          if (held >= LATCH_MAX_HOLD) return true;
+          let peak = open.entry;
+          for (let back = open.entryIndex; back <= index; back += 1) peak = Math.max(peak, list[back].high);
+          return closes[index] < peak - LATCH_STOP_ATR * ranges[index];
+        },
+      });
+      const latch = latchDeskRead(list, { live });
+      finish("latchdesk", run, {
+        latched: !!(latch && latch.latched),
+        bestId: latch && latch.bestId,
+        bestName: latch && latch.bestName,
+        modes: latch && latch.modes,
+        manage: latch && latch.manage,
+      });
+    } else notReady("latchdesk", "Needs at least 80 bars.");
+
     if (end >= 40) {
       const dir = pulseBandDir(list);
       const run = runRule(list, end, 25, {
@@ -8295,120 +8469,6 @@ AddOrder(Sell, sellFire);</textarea>
 
   const SECTOR_FUNDS = ["XLK", "XLI", "XLF", "XLE", "XLV", "XLY", "XLP", "XLU", "XLB", "XLRE"];
   const INTERNAL_SYMBOLS = ["^VIX", "^VXN", "^VIX9D", "^TNX", "DX-Y.NYB", "RSP", "SPY", "QQQ", "IWM", "HYG", "IEF"].concat(SECTOR_FUNDS);
-
-  // Live NYSE tape from Schwab $TICK/$ADD/$TRIN/$VOLD (Chart boxes). Optional — omit when No feed.
-  function nyseTapeParts(breadth) {
-    const values = (breadth && breadth.values) || {};
-    const parts = [];
-    const push = (id, name, weight, raw, says, text) => {
-      if (raw == null || raw === "") return;
-      const number = Number(raw);
-      if (!Number.isFinite(number)) return;
-      parts.push({
-        id,
-        name,
-        weight,
-        says,
-        points: says === "good" ? weight : says === "neutral" ? weight / 2 : 0,
-        text,
-        nyse: true,
-      });
-    };
-    const tick = values.TICK;
-    if (tick != null && Number.isFinite(Number(tick))) {
-      const n = Number(tick);
-      push(
-        "tick",
-        "NYSE TICK ($TICK)",
-        8,
-        n,
-        n >= 400 ? "good" : n <= -400 ? "bad" : "neutral",
-        "TICK " + (n > 0 ? "+" : "") + Math.round(n).toLocaleString("en-US") + " (upticks − downticks)."
-      );
-    }
-    const addN = values.ADD;
-    if (addN != null && Number.isFinite(Number(addN))) {
-      const n = Number(addN);
-      push(
-        "add",
-        "NYSE ADD ($ADD)",
-        8,
-        n,
-        n >= 200 ? "good" : n <= -200 ? "bad" : "neutral",
-        "ADD " + (n > 0 ? "+" : "") + Math.round(n).toLocaleString("en-US") + " (advancers − decliners)."
-      );
-    }
-    const trin = values.TRIN;
-    if (trin != null && Number.isFinite(Number(trin))) {
-      const n = Number(trin);
-      push(
-        "trin",
-        "NYSE TRIN ($TRIN)",
-        8,
-        n,
-        n < 0.9 ? "good" : n > 1.2 ? "bad" : "neutral",
-        "TRIN " + n.toFixed(3) + " (Arms Index — below 1 is risk-on)."
-      );
-    }
-    const vold = values.VOLD;
-    if (vold != null && Number.isFinite(Number(vold))) {
-      const n = Number(vold);
-      const abs = Math.abs(n);
-      const shown =
-        abs >= 1e9 ? (n / 1e9).toFixed(2).replace(/\.?0+$/, "") + "B" : abs >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : Math.round(n).toLocaleString("en-US");
-      push(
-        "vold",
-        "NYSE VOLD ($VOLD)",
-        6,
-        n,
-        n > 0 ? "good" : n < 0 ? "bad" : "neutral",
-        "VOLD " + (n > 0 ? "+" : "") + shown + " (up volume − down volume)."
-      );
-    }
-    return parts;
-  }
-
-  function nyseTapeSummary(breadth) {
-    const parts = nyseTapeParts(breadth);
-    if (!parts.length) {
-      return { ready: false, lean: "unread", good: 0, bad: 0, parts: [], why: "NYSE TICK/ADD/TRIN/VOLD No feed — soft only." };
-    }
-    const good = parts.filter((part) => part.says === "good").length;
-    const bad = parts.filter((part) => part.says === "bad").length;
-    const lean = good > bad ? "supportive" : bad > good ? "hostile" : "mixed";
-    const why =
-      "NYSE tape " +
-      lean +
-      " (" +
-      good +
-      " good · " +
-      bad +
-      " bad of " +
-      parts.length +
-      " live prints)";
-    return { ready: true, lean, good, bad, parts, why };
-  }
-
-  function foldNyseTape(internalsResult, breadth) {
-    if (!internalsResult || typeof internalsResult !== "object") return internalsResult;
-    const kept = (internalsResult.parts || []).filter((part) => !part.nyse);
-    const extra = nyseTapeParts(breadth);
-    const parts = kept.concat(extra);
-    const total = parts.reduce((sum, item) => sum + item.weight, 0);
-    const earned = parts.reduce((sum, item) => sum + item.points, 0);
-    const score = total > 0 ? Math.round((earned / total) * 100) : 0;
-    const label = total < 60 ? "Unknown" : score >= 65 ? "Supportive" : score >= 40 ? "Mixed" : "Defensive";
-    const tape = nyseTapeSummary(breadth);
-    return Object.assign({}, internalsResult, {
-      parts,
-      score,
-      label,
-      ready: total >= 60,
-      coverage: total,
-      missing: (internalsResult.missing || []).slice(),
-      nyse: tape,
-    });
-  }
 
   function internals(data) {
     const source = data || {};
@@ -8963,10 +9023,12 @@ AddOrder(Sell, sellFire);</textarea>
     return "Edge " + known.call + " · " + (known.score == null ? "—" : known.score + " of " + EDGE_SCORE) + stop + " · " + known.record.trades + " past trades, " + (known.record.trades ? Math.round(known.record.winRate * 100) + "% won" : "none yet");
   }
 
-  // Big 3 Market Scorecard: index/sector strength, strict A+ squeezes, day bias.
-  // Desk closed-bar math only — not a third-party or trademarked scorecard product.
+  // Rank Board (desk market scorecard): index/sector strength, strict A+ coils, day bias.
+  // Desk closed-bar math only — own name, not a third-party or trademarked product.
   const SCORECARD_INDEXES = ["SPY", "QQQ", "IWM", "DIA", "ES", "NQ"];
   const SCORECARD_SECTORS = ["XLK", "SMH", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB"];
+  // Scout Sheet average pins — desk rails 21 / 200 EMA on the names that steer the board.
+  const SCOUT_PIN_SYMBOLS = ["SPY", "QQQ", "SMH", "NVDA", "IWM", "DIA"];
 
   function strengthRead(bars) {
     const list = closedBars(bars || [], false);
@@ -9218,6 +9280,85 @@ AddOrder(Sell, sellFire);</textarea>
   const LEAN_BOOK_MAX_OPEN = 5;
   const LEAN_BOOK_RISK_PCT = 0.02;
   const LEAN_BOOK_CASH_FLOOR = 0.7;
+  // Latch Desk — original precision automation (own names · our algos · paper only).
+  const LATCH_ATR = 14;
+  const LATCH_STOP_ATR = 2.0;
+  const LATCH_MAX_HOLD = 30;
+  const LATCH_TARGET_ATR = 1.5;
+  const LATCH_MODE_INFO = {
+    edge: {
+      id: "edge",
+      name: "Edge Latch",
+      detail: "Edge Fire · all seven closed-bar gates",
+    },
+    coil: {
+      id: "coil",
+      name: "Coil Latch",
+      detail: "Lean Book armed · Coil Spark · Stack Climb · Seat High",
+    },
+    twin: {
+      id: "twin",
+      name: "Twin Rail",
+      detail: "20/50 EMA cross up on a closed bar",
+    },
+    long: {
+      id: "long",
+      name: "Long Rail",
+      detail: "50/200 average cross up on a closed bar",
+    },
+    pop: {
+      id: "pop",
+      name: "Coil Pop",
+      detail: "Squeeze release with rising momentum",
+    },
+    box: {
+      id: "box",
+      name: "Box Break",
+      detail: "Inside-bar break above prior high",
+    },
+    flip: {
+      id: "flip",
+      name: "Flip Snap",
+      detail: "TMO flips green with squeeze mom up",
+    },
+  };
+  const LATCH_MANAGE_INFO = {
+    trailone: {
+      id: "trailone",
+      name: "Trail One",
+      detail: "Single 2×ATR trail under best high",
+      targets: 1,
+      trailAtr: 2.0,
+      scale: null,
+    },
+    splittwin: {
+      id: "splittwin",
+      name: "Split Twin",
+      detail: "Half at 1.5×ATR · rest on 2×ATR trail",
+      targets: 2,
+      trailAtr: 2.0,
+      scale: 0.5,
+      targetAtr: 1.5,
+    },
+    edgeexit: {
+      id: "edgeexit",
+      name: "Edge Exit",
+      detail: "Squeeze mom under zero or 2.5×ATR trail",
+      targets: 1,
+      trailAtr: 2.5,
+      scale: null,
+      momExit: true,
+    },
+    leanguard: {
+      id: "leanguard",
+      name: "Lean Guard",
+      detail: "2×ATR trail · 25-bar max hold (Lean Book stop math)",
+      targets: 1,
+      trailAtr: 2.0,
+      scale: null,
+      maxHold: LEAN_BOOK_MAX_HOLD,
+    },
+  };
 
   function seatTrailMult(seat) {
     if (seat === "high") return SEAT_TRAIL_HIGH;
@@ -9481,6 +9622,294 @@ AddOrder(Sell, sellFire);</textarea>
     };
   }
 
+  function insideBarAt(list, index) {
+    if (!list || index < 2 || index >= list.length) return null;
+    const prior = list[index - 1];
+    const bar = list[index];
+    const nested =
+      prior &&
+      bar &&
+      bar.high <= prior.high &&
+      bar.low >= prior.low &&
+      prior.high > prior.low;
+    return {
+      nested: !!nested,
+      priorHigh: prior ? prior.high : null,
+      priorLow: prior ? prior.low : null,
+      range: prior ? prior.high - prior.low : null,
+    };
+  }
+
+  function latchModeFire(list, index, modeId, options) {
+    const info = LATCH_MODE_INFO[modeId];
+    if (!info || !list || index < 2 || index >= list.length) {
+      return { id: modeId, name: modeId, ok: false, detail: "Unread", precision: 0 };
+    }
+    const closes = list.map((bar) => bar.close);
+    const ranges = edgeAtr(list, LATCH_ATR);
+    const atr = ranges[index];
+    if (modeId === "edge") {
+      const slice = list.slice(0, index + 1);
+      const timing = edge(slice, {
+        live: false,
+        vixBars: options && options.vixBars,
+      });
+      const ok = !!(timing && timing.ready && timing.call === "BUY" && timing.stage === "fire");
+      const score = timing && timing.score != null ? Number(timing.score) : 0;
+      return {
+        id: "edge",
+        name: info.name,
+        ok,
+        detail: ok
+          ? "Edge Fire " + score + "/" + EDGE_SCORE
+          : timing && timing.ready
+            ? "Edge " + (timing.stage || "wait") + " · " + score + "/" + EDGE_SCORE
+            : "Edge unread",
+        precision: ok ? 100 : Math.round((score / EDGE_SCORE) * 100),
+        stop: atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "coil") {
+      const snap = leanBookAt(list, index);
+      const ok = !!(snap && snap.armed);
+      return {
+        id: "coil",
+        name: info.name,
+        ok,
+        detail: ok
+          ? snap.prime
+            ? "Lean Book Prime · " + snap.hits + "/4"
+            : "Lean Book Armed · " + snap.hits + "/4"
+          : snap
+            ? "Lean Book Wait · " + snap.hits + "/4"
+            : "Lean Book unread",
+        precision: snap ? Math.round((snap.hits / 4) * 100) : 0,
+        stop: snap && snap.stop != null ? snap.stop : atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "twin") {
+      const fast = ema(closes, 20);
+      const slow = ema(closes, 50);
+      const ok = !!(
+        fast[index] != null &&
+        slow[index] != null &&
+        fast[index - 1] != null &&
+        slow[index - 1] != null &&
+        fast[index] > slow[index] &&
+        fast[index - 1] <= slow[index - 1]
+      );
+      return {
+        id: "twin",
+        name: info.name,
+        ok,
+        detail: ok ? "20 EMA crossed above 50" : "No Twin Rail cross",
+        precision: ok ? 92 : 0,
+        stop: atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "long") {
+      const fast = simpleAverage(closes, 50);
+      const slow = simpleAverage(closes, 200);
+      const ok = !!(
+        fast[index] != null &&
+        slow[index] != null &&
+        fast[index - 1] != null &&
+        slow[index - 1] != null &&
+        fast[index] > slow[index] &&
+        fast[index - 1] <= slow[index - 1]
+      );
+      return {
+        id: "long",
+        name: info.name,
+        ok,
+        detail: ok ? "50 SMA crossed above 200" : "No Long Rail cross",
+        precision: ok ? 88 : 0,
+        stop: atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "pop") {
+      const study = compression(list.slice(0, index + 1), 20);
+      const last = study.level.length - 1;
+      const on = study.level.map((value) => value >= 2);
+      const mom = study.momentum;
+      const fired = last >= 1 && !on[last] && on[last - 1];
+      const rising =
+        mom[last] != null &&
+        mom[last - 1] != null &&
+        mom[last] > 0 &&
+        mom[last] > mom[last - 1];
+      const ok = !!(fired && rising);
+      return {
+        id: "pop",
+        name: info.name,
+        ok,
+        detail: ok ? "Squeeze just released · mom rising" : "No Coil Pop",
+        precision: ok ? 90 : 0,
+        stop: atr != null ? list[index].low : null,
+      };
+    }
+    if (modeId === "box") {
+      const nest = insideBarAt(list, index - 1);
+      const bar = list[index];
+      const ok = !!(nest && nest.nested && nest.priorHigh != null && bar.close > nest.priorHigh);
+      return {
+        id: "box",
+        name: info.name,
+        ok,
+        detail: ok
+          ? "Broke above inside-bar high " + plainPrice(nest.priorHigh)
+          : nest && nest.nested
+            ? "Inside bar waiting for break"
+            : "No inside-bar box",
+        precision: ok ? 94 : nest && nest.nested ? 40 : 0,
+        stop: nest && nest.priorLow != null ? nest.priorLow : atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "flip") {
+      const tmo = trueMomentum(list.slice(0, index + 1), 14, 5, 3);
+      const main = tmo.main;
+      const signal = tmo.signal;
+      const last = main.length - 1;
+      const flip =
+        last >= 1 &&
+        main[last] != null &&
+        signal[last] != null &&
+        main[last - 1] != null &&
+        signal[last - 1] != null &&
+        main[last] > signal[last] &&
+        main[last - 1] <= signal[last - 1];
+      const study = compression(list.slice(0, index + 1), 20);
+      const mom = study.momentum;
+      const mLast = mom.length - 1;
+      const momUp = mom[mLast] != null && mom[mLast] > 0;
+      const ok = !!(flip && momUp);
+      return {
+        id: "flip",
+        name: info.name,
+        ok,
+        detail: ok ? "TMO flipped green · squeeze mom up" : "No Flip Snap",
+        precision: ok ? 91 : 0,
+        stop: atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    return { id: modeId, name: info.name, ok: false, detail: "Unknown latch", precision: 0 };
+  }
+
+  function latchManagePlan(planId, price, atr) {
+    const info = LATCH_MANAGE_INFO[planId] || LATCH_MANAGE_INFO.trailone;
+    const px = Number(price);
+    const width = Number(atr);
+    const trailAtr = Number(info.trailAtr) || 2;
+    const stop = Number.isFinite(px) && Number.isFinite(width) ? px - trailAtr * width : null;
+    const targetAtr = Number(info.targetAtr) || LATCH_TARGET_ATR;
+    const target = Number.isFinite(px) && Number.isFinite(width) ? px + targetAtr * width : null;
+    return {
+      id: info.id,
+      name: info.name,
+      detail: info.detail,
+      targets: info.targets || 1,
+      trailAtr,
+      scale: info.scale == null ? null : Number(info.scale),
+      momExit: !!info.momExit,
+      maxHold: info.maxHold || LATCH_MAX_HOLD,
+      stop,
+      target,
+      breakevenAfter: target,
+    };
+  }
+
+  function latchDeskAt(list, index, options) {
+    if (!list || index < 79 || index >= list.length) return null;
+    const opts = options || {};
+    const modeIds = (opts.modeIds && opts.modeIds.length ? opts.modeIds : Object.keys(LATCH_MODE_INFO)).filter(
+      (id) => LATCH_MODE_INFO[id]
+    );
+    const modes = modeIds.map((id) => latchModeFire(list, index, id, opts));
+    const hits = modes.filter((row) => row.ok);
+    const best = hits.slice().sort((a, b) => b.precision - a.precision || a.name.localeCompare(b.name))[0] || null;
+    const ranges = edgeAtr(list, LATCH_ATR);
+    const atr = ranges[index];
+    const price = list[index].close;
+    const manageId = opts.manageId && LATCH_MANAGE_INFO[opts.manageId] ? opts.manageId : "trailone";
+    const manage = latchManagePlan(manageId, price, atr);
+    const stop = best && best.stop != null ? best.stop : manage.stop;
+    return {
+      ready: true,
+      latched: hits.length > 0,
+      call: hits.length > 0 ? "BUY" : "WAIT",
+      bestId: best ? best.id : "",
+      bestName: best ? best.name : "",
+      precision: best ? best.precision : 0,
+      hits: hits.length,
+      modes,
+      manage,
+      stop,
+      atr,
+      price,
+      asOf: list[index].date,
+    };
+  }
+
+  function latchDeskRead(bars, options) {
+    const all = bars || [];
+    const live = !!(options && options.live) && all.length > 0;
+    const list = live ? all.slice(0, -1) : all;
+    const opts = options || {};
+    if (list.length < 80) {
+      return {
+        ready: false,
+        latched: false,
+        call: "WAIT",
+        why: "Needs at least 80 closed bars for Latch Desk.",
+        modes: [],
+        hits: 0,
+        precision: 0,
+        manage: latchManagePlan(opts.manageId || "trailone", null, null),
+      };
+    }
+    const snap = latchDeskAt(list, list.length - 1, opts);
+    if (!snap) {
+      return {
+        ready: false,
+        latched: false,
+        call: "WAIT",
+        why: "Latch Desk unread.",
+        modes: [],
+        hits: 0,
+        precision: 0,
+        manage: latchManagePlan(opts.manageId || "trailone", null, null),
+      };
+    }
+    const lit = snap.modes.filter((row) => row.ok).map((row) => row.name);
+    const waiting = snap.modes.filter((row) => !row.ok).map((row) => row.name);
+    return {
+      ...snap,
+      why: snap.latched
+        ? "Latch Desk BUY · " +
+          snap.bestName +
+          " · precision " +
+          snap.precision +
+          " · " +
+          lit.join(" · ") +
+          " · manage " +
+          snap.manage.name +
+          ". Closed bars only. Own desk. Not a forecast."
+        : "Latch Desk WAIT · " +
+          (waiting.length ? waiting.slice(0, 3).join(" · ") + " quiet" : "no latch") +
+          " · manage " +
+          snap.manage.name +
+          ". Closed bars only. Not a forecast.",
+    };
+  }
+
+  function latchDeskModes() {
+    return Object.keys(LATCH_MODE_INFO).map((id) => ({ ...LATCH_MODE_INFO[id] }));
+  }
+
+  function latchDeskPlans() {
+    return Object.keys(LATCH_MANAGE_INFO).map((id) => ({ ...LATCH_MANAGE_INFO[id] }));
+  }
+
   function laneAlign(input) {
     const source = input || {};
     const symbol = source.symbol || "";
@@ -9639,6 +10068,81 @@ AddOrder(Sell, sellFire);</textarea>
       tide,
       day,
       asOf: (indexes[0] && indexes[0].asOf) || (sectors[0] && sectors[0].asOf) || "",
+    };
+  }
+
+  // Average Pins — close vs desk 21 EMA and 200 EMA on closed bars. Own math only.
+  function averagePinRead(bars) {
+    const list = closedBars(bars || [], false);
+    if (list.length < 30) return null;
+    const closes = list.map((bar) => bar.close);
+    const close = closes[closes.length - 1];
+    const e21 = ema(closes, 21);
+    const e200 = ema(closes, 200);
+    const last21 = e21[e21.length - 1];
+    const last200 = list.length >= 200 ? e200[e200.length - 1] : null;
+    if (!(last21 > 0)) return null;
+    return {
+      ready: true,
+      close,
+      ema21: last21,
+      ema200: last200 != null && last200 > 0 ? last200 : null,
+      above21: close > last21,
+      above200: last200 != null && last200 > 0 ? close > last200 : null,
+      asOf: list[list.length - 1].date,
+    };
+  }
+
+  // Scout Sheet — one desk board: Stance · Flow Split · Coil A+ · Average Pins · Night Rule.
+  // Composes Rank Board math with pin levels. Own names only. Paper guidance. Not a forecast.
+  function scoutSheetRead(input) {
+    const source = input || {};
+    const card = marketScorecard(source);
+    const barsMap = source.bars || {};
+    const pinSymbols = source.pinSymbols || SCOUT_PIN_SYMBOLS;
+    const pins = (pinSymbols || [])
+      .map((symbol) => {
+        const pin = averagePinRead(barsMap[symbol]);
+        if (!pin) return null;
+        return Object.assign({ symbol }, pin);
+      })
+      .filter(Boolean);
+    const sectors = card.sectors || [];
+    const leaders = sectors
+      .filter((row) => row && (row.ret5 > 0 || row.stacked))
+      .slice()
+      .sort((left, right) => right.score - left.score || left.symbol.localeCompare(right.symbol))
+      .slice(0, 5);
+    const laggards = sectors
+      .filter((row) => row && row.ret5 < 0)
+      .slice()
+      .sort((left, right) => left.ret5 - right.ret5 || left.symbol.localeCompare(right.symbol))
+      .slice(0, 5);
+    const biasText = (card.day && card.day.bias) || "";
+    const tideOn = !!(card.tide && card.tide.on);
+    const flatNight =
+      tideOn || /flat|tide/i.test(biasText) || /defensive/i.test(biasText);
+    const nightRule = {
+      flat: flatNight,
+      label: flatNight ? "Stay flat overnight" : "Overnight holds OK if Edge / Auto agree",
+      why: tideOn
+        ? "Tide Alert is on — day trade only and flatten before the close when you can."
+        : flatNight
+          ? "Desk stance is flat or defensive — skip overnight risk until Stance opens up."
+          : "Stance allows multi-bar holds when Edge, Lane, and Auto still agree. Paper only.",
+    };
+    return {
+      ready: !!(card.ready || pins.length),
+      stance: card.day || { bias: "Waiting", why: "Run Scout Sheet for Stance." },
+      tide: card.tide || { ready: false, on: false, why: "" },
+      leaders,
+      laggards,
+      coilAPlus: card.aPlus || [],
+      indexes: card.indexes || [],
+      sectors,
+      pins,
+      nightRule,
+      asOf: card.asOf || (pins[0] && pins[0].asOf) || "",
     };
   }
 
@@ -10868,9 +11372,6 @@ AddOrder(Sell, sellFire);</textarea>
     plainPrice,
     internals,
     deskInternals,
-    nyseTapeParts,
-    nyseTapeSummary,
-    foldNyseTape,
     INTERNAL_SYMBOLS,
     squeezeRead,
     squeezeScore,
@@ -10895,6 +11396,18 @@ AddOrder(Sell, sellFire);</textarea>
     LEAN_BOOK_MAX_OPEN,
     LEAN_BOOK_RISK_PCT,
     LEAN_BOOK_CASH_FLOOR,
+    latchDeskAt,
+    latchDeskRead,
+    latchDeskModes,
+    latchDeskPlans,
+    latchManagePlan,
+    insideBarAt,
+    LATCH_ATR,
+    LATCH_STOP_ATR,
+    LATCH_MAX_HOLD,
+    LATCH_TARGET_ATR,
+    LATCH_MODE_INFO,
+    LATCH_MANAGE_INFO,
     laneAlign,
     laneAllowsAuto,
     LANE_SECTOR_MIN,
@@ -10906,6 +11419,9 @@ AddOrder(Sell, sellFire);</textarea>
     SEAT_TRAIL_MID,
     SEAT_TRAIL_LOW,
     marketScorecard,
+    averagePinRead,
+    scoutSheetRead,
+    SCOUT_PIN_SYMBOLS,
     horizonOutlook,
     marketOutlook,
     cycleMapRead,
@@ -11290,7 +11806,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "1.10.56";
+const VERSION = "2.0.6";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -11330,6 +11846,7 @@ function busyScannerCount() {
   if (state.cycle && state.cycle.busy) n += 1;
   if (state.forecast && state.forecast.busy) n += 1;
   if (state.lean && state.lean.busy) n += 1;
+  if (state.latch && state.latch.busy) n += 1;
   if (state.dp && state.dp.busy) n += 1;
   if (state.productScan && state.productScan.busy) n += 1;
   if (state.sc && state.sc.busy) n += 1;
@@ -15501,37 +16018,10 @@ async function savePaperBookBlob(blob, filename) {
 }
 
 const SYNC_TOKEN_KEY = "paper.deskSyncToken";
-const SYNC_URL_KEY = "paper.deskSyncUrl";
+const DEFAULT_SYNC_URL = "https://paper-desk-sync.apps.grok.bot";
 
 function syncBridgeUrl() {
-  // Fail closed: never ship a default sync host. Only an explicit URL the user set.
-  const fromGlobal = globalThis.PAPER_SYNC_URL ? String(globalThis.PAPER_SYNC_URL).trim() : "";
-  const input = $("sync-url");
-  const typed = input && input.value ? String(input.value).trim() : "";
-  let stored = "";
-  try {
-    stored = String(localStorage.getItem(SYNC_URL_KEY) || "").trim();
-  } catch (_error) {
-    stored = "";
-  }
-  const raw = (typed || fromGlobal || stored).replace(/\/$/, "");
-  if (!raw) return "";
-  if (!/^https:\/\//i.test(raw)) return "";
-  return raw;
-}
-
-function writeSyncUrl(url) {
-  const cleaned = String(url || "").trim().replace(/\/$/, "");
-  const safe = /^https:\/\//i.test(cleaned) ? cleaned : "";
-  const input = $("sync-url");
-  if (input && input.value !== safe) input.value = safe;
-  try {
-    if (safe) localStorage.setItem(SYNC_URL_KEY, safe);
-    else localStorage.removeItem(SYNC_URL_KEY);
-  } catch (_error) {
-    /* ignore */
-  }
-  return safe;
+  return (globalThis.PAPER_SYNC_URL || DEFAULT_SYNC_URL).replace(/\/$/, "");
 }
 
 function readSyncToken() {
@@ -15562,32 +16052,23 @@ async function refreshSyncCode() {
   if (state.offline) {
     const token = readSyncToken();
     if (token) writeSyncToken(token);
-    const url = writeSyncUrl(syncBridgeUrl() || ($("sync-url") && $("sync-url").value) || "");
     if (note) {
-      if (token && url) {
-        note.textContent = "Bridge URL + computer link token saved on this phone. Push / Pull only when you press them.";
-      } else if (token && !url) {
-        note.textContent = "Token saved. Paste your https:// Paper Desk Sync bridge URL too — no default host.";
-      } else if (!token && url) {
-        note.textContent = "Bridge URL saved. Paste PAPER_SYNC_TOKEN from Paper Desk Sync.";
-      } else {
-        note.textContent =
-          "Sync is off. Paste your bridge https:// URL and PAPER_SYNC_TOKEN, or use Share / Load for a local file. No default sync host.";
-      }
+      note.textContent = token
+        ? "Computer link token saved on this phone. Push / Pull uses it."
+        : "Paste PAPER_SYNC_TOKEN from Paper Desk Sync, then Push / Pull.";
     }
     return;
   }
   try {
     const status = await getJSON("/api/paper/sync");
     if (note) {
-      note.textContent =
-        (status && status.hint) ||
-        "Set PAPER_SYNC_URL and PAPER_SYNC_TOKEN in .env. Share / Load stays local. No default sync host.";
+      note.textContent = status && status.has_token
+        ? "PAPER_SYNC_TOKEN is in .env. Push / Pull is ready."
+        : (status && status.hint) || "Create a computer link in Paper Desk Sync, then put PAPER_SYNC_TOKEN in .env.";
     }
   } catch (_error) {
     if (note) {
-      note.textContent =
-        "Set PAPER_SYNC_URL and PAPER_SYNC_TOKEN in .env. Share / Load stays local. No default sync host.";
+      note.textContent = "Create a computer link in Paper Desk Sync, then put PAPER_SYNC_TOKEN in .env.";
     }
   }
 }
@@ -15607,13 +16088,7 @@ async function deskHmacHex(token, message) {
 
 async function cloudSync(method, token, book) {
   const path = "/api/book";
-  const base = syncBridgeUrl();
-  if (!base) {
-    throw new Error(
-      "Sync bridge URL missing. Paste your https:// Paper Desk Sync URL first — this desk will not guess a host."
-    );
-  }
-  const url = base + path;
+  const url = syncBridgeUrl() + path;
   const body = book ? JSON.stringify({ book }) : "";
   const timestamp = String(Date.now());
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)))
@@ -15650,14 +16125,6 @@ async function pushPaperBook() {
   try {
     if (state.offline) {
       const token = writeSyncToken(readSyncToken());
-      const url = writeSyncUrl(syncBridgeUrl() || ($("sync-url") && $("sync-url").value) || "");
-      if (!url) {
-        if (note) {
-          note.textContent =
-            "Paste your Paper Desk Sync https:// bridge URL first. No default host — Share / Load stays local.";
-        }
-        return;
-      }
       if (!token || token.length < 48) {
         if (note) note.textContent = "Paste the computer link token first (from Paper Desk Sync).";
         return;
@@ -15681,7 +16148,7 @@ async function pushPaperBook() {
         (result.markets || 0) +
         " market" +
         ((result.markets || 0) === 1 ? "" : "s") +
-        ". On the iPhone: Journal → same URL + token → Pull book.";
+        ". On the iPhone: Journal → same token → Pull book.";
     }
   } catch (error) {
     if (note) note.textContent = error.message || "Push failed.";
@@ -15693,14 +16160,6 @@ async function pullPaperBook() {
   try {
     if (state.offline) {
       const token = writeSyncToken(readSyncToken());
-      const url = writeSyncUrl(syncBridgeUrl() || ($("sync-url") && $("sync-url").value) || "");
-      if (!url) {
-        if (note) {
-          note.textContent =
-            "Paste your Paper Desk Sync https:// bridge URL first. No default host — Share / Load stays local.";
-        }
-        return;
-      }
       if (!token || token.length < 48) {
         if (note) note.textContent = "Paste the computer link token first (from Paper Desk Sync).";
         return;
@@ -15997,8 +16456,8 @@ function renderBook(paper) {
   const device = $("book-device");
   if (device) {
     device.textContent = state.offline
-      ? "This device keeps its own paper book. Sync is off until you paste your https:// bridge URL and computer link token. Or Share / Load a paper-book.json file (stays local)."
-      : "This device keeps its own paper book. Sync is off until PAPER_SYNC_URL and PAPER_SYNC_TOKEN are in .env. Share / Load stays a local file backup — no default sync host.";
+      ? "This device keeps its own paper book. Paste the computer link token, then Push / Pull. Or Share / Load a paper-book.json file."
+      : "This device keeps its own paper book. Use PAPER_SYNC_TOKEN from Paper Desk Sync, then Push / Pull. Share / Load still works as a file backup.";
   }
   void refreshSyncCode();
   paintDayStrip(book);
@@ -16308,27 +16767,8 @@ function bestSetupStatus() {
   addGate(
     "Internals supportive",
     intOk,
-    internals && internals.ready
-      ? "Internals " +
-        internals.label +
-        " " +
-        internals.score +
-        (internals.nyse && internals.nyse.ready ? " · " + internals.nyse.why : "")
-      : "Internals not ready"
+    internals && internals.ready ? "Internals " + internals.label + " " + internals.score : "Internals not ready"
   );
-
-  // Soft confirm only — does not block Best setup ready. Edge 7/7 + Internals Defensive still rule.
-  const tape =
-    typeof PaperFrames !== "undefined" && PaperFrames.nyseTapeSummary
-      ? PaperFrames.nyseTapeSummary(state.breadth)
-      : null;
-  gates.push({
-    label: "NYSE tape",
-    ok: !!(tape && tape.ready && tape.lean === "supportive"),
-    detail: tape && tape.ready
-      ? tape.why + " · soft confirm for Best setup / Fire / day bias (not a hard Edge gate)"
-      : "TICK/ADD/TRIN/VOLD No feed — soft only when Schwab Connect paints them",
-  });
 
   const desk =
     bars.length && typeof PaperFrames !== "undefined" && PaperFrames.deskInternals
@@ -17356,6 +17796,7 @@ function deskLearnPages() {
     "productscan",
     "squeeze",
     "scorecard",
+    "scout",
     "cycle",
     "forecast",
     "home",
@@ -17365,6 +17806,7 @@ function deskLearnPages() {
     "readings",
     "deskpool",
     "leanbook",
+    "latchdesk",
     "journal",
     "backtest",
     "signals",
@@ -18091,7 +18533,7 @@ async function phoneSafe() {
   add(
     "No invented breadth",
     true,
-    "TICK/ADD/TRIN/VOLD from Schwab $TICK/$ADD/$TRIN/$VOLD when connected (will not invent). VIX from a real quote. No TradingView scrape"
+    "TICK/ADD/TRIN/VOLD stay No feed (will not invent). VIX only from a real quote. No TradingView scrape"
   );
   add(
     "Desk Pool fail-closed",
@@ -19700,6 +20142,7 @@ async function refreshDeskPoolFeeds() {
 
 
 state.sc = { busy: false, stop: false, result: null, at: 0, error: "", progress: "" };
+state.scout = { busy: false, stop: false, result: null, at: 0, error: "", progress: "" };
 state.tide = { result: null, fades: [], note: "", busy: false, at: 0 };
 state.outlook = { busy: false, result: null, at: 0, error: "", note: "" };
 
@@ -19788,11 +20231,11 @@ function renderScorecardCard() {
   if (!result || !result.day) {
     bias.className = "scorecard-bias";
     bias.textContent = state.sc && state.sc.busy
-      ? (state.sc.progress || "Reading scorecard…")
-      : "Press Run scorecard for rankings, A+ squeezes, Tide Alert, and day bias.";
+      ? (state.sc.progress || "Reading Rank Board…")
+      : "Press Run scorecard for rankings, Coil A+, Tide Alert, and day bias.";
     if (blurb) {
       blurb.textContent =
-        "Ranks the strongest indexes and sectors, lists A+ squeezes that meet this desk’s strict closed-bar rules, flags Tide Alert when sectors drain with no rotation, and says whether the day favors swing trades, day trades, or staying flat. Paper only. Not a forecast.";
+        "Ranks the strongest indexes and sectors, lists Coil A+ names that meet this desk’s strict closed-bar rules, flags Tide Alert when sectors drain with no rotation, and says whether the day favors swing trades, day trades, or staying flat. Paper only. Not a forecast.";
     }
     return;
   }
@@ -19813,8 +20256,8 @@ function renderScorecardCard() {
       topSector +
       ", " +
       aPlus +
-      " A+ squeeze" +
-      (aPlus === 1 ? "" : "s") +
+      " Coil A+" +
+      (aPlus === 1 ? " name" : " names") +
       ". Closed bars only.";
   }
 }
@@ -19898,7 +20341,7 @@ function renderScorecard() {
     const rows = (result && result.aPlus) || [];
     if (!rows.length) {
       const tr = document.createElement("tr");
-      addCells(tr, ["", "No A+ squeezes right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
+      addCells(tr, ["", "No Coil A+ names right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
       aBody.appendChild(tr);
     } else {
       rows.forEach((row, index) => {
@@ -19931,29 +20374,24 @@ function renderScorecard() {
     const fireN = ((result && result.aPlus) || []).filter((row) => row.edgeFire).length;
     aNote.textContent = result
       ? (result.aPlus || []).length +
-        " A+ squeeze" +
-        ((result.aPlus || []).length === 1 ? "" : "s") +
+        " Coil A+" +
+        ((result.aPlus || []).length === 1 ? "" : " names") +
         " after the strict desk filter (score 80+, rising bullish momentum, stacked averages, mid/high compression or five+ dots)" +
         (fireN ? "; " + fireN + " also Edge Fire on the same TMO · Squeeze · CCI gates" : "") +
         "."
-      : "Strict desk filter on the starter squeeze list. Empty is a normal answer.";
+      : "Strict desk filter on the starter coil list. Empty is a normal answer.";
   }
   if (note) {
-    if (state.sc && state.sc.busy) note.textContent = state.sc.progress || "Reading scorecard…";
+    if (state.sc && state.sc.busy) note.textContent = state.sc.progress || "Reading Rank Board…";
     else if (state.sc && state.sc.error) note.textContent = state.sc.error;
     else if (result) {
       const when = state.sc.at
         ? new Date(state.sc.at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })
         : "";
-      const tape =
-        typeof PaperFrames !== "undefined" && PaperFrames.nyseTapeSummary
-          ? PaperFrames.nyseTapeSummary(state.breadth)
-          : null;
       note.textContent =
-        "Scorecard ready" +
+        "Rank Board ready" +
         (result.asOf ? " as of " + result.asOf : "") +
         (when ? " · read " + when + " Denver" : "") +
-        (tape && tape.ready ? " · " + tape.why : "") +
         ". Closed bars only. Not a forecast.";
     }
   }
@@ -20076,6 +20514,287 @@ async function runScorecard() {
     const tideBars = box._tideBars || {};
     box._tideBars = null;
     applyTideFromScorecard(box.result, tideBars).catch(() => {});
+  }
+}
+
+function scoutPublish(box, indexes, sectors, bars, squeezes, progress) {
+  box.progress = progress || "";
+  box.result = PaperFrames.scoutSheetRead({
+    bars,
+    internals: state.int.result,
+    squeezes: squeezes || [],
+    indexSymbols: indexes,
+    sectorSymbols: sectors,
+    pinSymbols: PaperFrames.SCOUT_PIN_SYMBOLS,
+  });
+  box.at = Date.now();
+  // Keep Rank Board in sync when Scout Sheet finishes a full read.
+  if (state.sc && squeezes && squeezes.length) {
+    state.sc.result = PaperFrames.marketScorecard({
+      bars,
+      internals: state.int.result,
+      squeezes,
+      indexSymbols: indexes,
+      sectorSymbols: sectors,
+    });
+    state.sc.at = box.at;
+    renderScorecard();
+  }
+  renderScoutSheet();
+}
+
+function renderScoutSheet() {
+  const result = state.scout && state.scout.result;
+  const note = $("scout-note");
+  const stanceBias = $("scout-stance-bias");
+  const stanceWhy = $("scout-stance-why");
+  const nightBias = $("scout-night-bias");
+  const nightWhy = $("scout-night-why");
+  const tideBias = $("scout-tide-bias");
+  const tideWhy = $("scout-tide-why");
+  if (stanceBias) {
+    if (result && result.stance) {
+      stanceBias.className = "scorecard-bias " + scorecardBiasClass(result.stance.bias);
+      stanceBias.textContent = "Desk Stance · " + result.stance.bias;
+      if (stanceWhy) stanceWhy.textContent = result.stance.why || "";
+    } else {
+      stanceBias.className = "scorecard-bias";
+      stanceBias.textContent = state.scout && state.scout.busy ? "Desk Stance · reading…" : "Desk Stance · waiting";
+      if (stanceWhy) stanceWhy.textContent = "";
+    }
+  }
+  if (nightBias) {
+    const night = result && result.nightRule;
+    if (night) {
+      nightBias.className = "scorecard-bias " + (night.flat ? "flat" : "swing");
+      nightBias.textContent = "Night Rule · " + night.label;
+      if (nightWhy) nightWhy.textContent = night.why || "";
+    } else {
+      nightBias.className = "scorecard-bias";
+      nightBias.textContent = state.scout && state.scout.busy ? "Night Rule · reading…" : "Night Rule · waiting";
+      if (nightWhy) nightWhy.textContent = "";
+    }
+  }
+  if (tideBias) {
+    const tide = result && result.tide;
+    if (tide && tide.ready) {
+      tideBias.className = "scorecard-bias " + (tide.on ? "tide flat" : "");
+      tideBias.textContent =
+        "Tide Alert · " +
+        (tide.on ? "ON" : "off") +
+        " · Drain " +
+        (tide.drain ? "yes" : "no") +
+        " · Weekly " +
+        (tide.week && tide.week.on ? "on" : tide.week && tide.week.ready ? "off" : "—") +
+        " · Index Soft " +
+        (tide.indexSoft ? "yes" : "no");
+      if (tideWhy) tideWhy.textContent = tide.why || "";
+    } else {
+      tideBias.className = "scorecard-bias";
+      tideBias.textContent = state.scout && state.scout.busy ? "Tide Alert · reading…" : "Tide Alert · waiting";
+      if (tideWhy) {
+        tideWhy.textContent =
+          "Sector Drain plus Weekly Tide or Index Soft on closed bars. Fail closed when unread. Own desk process.";
+      }
+    }
+  }
+  fillScorecardRankBody("scout-leaders", (result && result.leaders) || []);
+  fillScorecardRankBody("scout-laggards", (result && result.laggards) || []);
+  const pinBody = $("scout-pins");
+  if (pinBody) {
+    pinBody.replaceChildren();
+    const pins = (result && result.pins) || [];
+    if (!pins.length) {
+      const tr = document.createElement("tr");
+      addCells(tr, ["", "No pin reads yet.", "", "", "", "", ""]);
+      pinBody.appendChild(tr);
+    } else {
+      pins.forEach((row) => {
+        const tr = document.createElement("tr");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "quiet";
+        open.textContent = "Open";
+        open.addEventListener("click", (event) => {
+          event.stopPropagation();
+          chooseSymbol(row.symbol);
+        });
+        const vs21 = row.above21 == null ? "—" : row.above21 ? "Above" : "Below";
+        const vs200 = row.above200 == null ? "—" : row.above200 ? "Above" : "Below";
+        addCells(tr, [
+          row.symbol,
+          PaperFrames.plainPrice(row.close),
+          row.ema21 != null ? PaperFrames.plainPrice(row.ema21) : "—",
+          { text: vs21, cls: row.above21 ? "up" : row.above21 === false ? "down" : "" },
+          row.ema200 != null ? PaperFrames.plainPrice(row.ema200) : "—",
+          { text: vs200, cls: row.above200 ? "up" : row.above200 === false ? "down" : "" },
+          open,
+        ]);
+        pinBody.appendChild(tr);
+      });
+    }
+  }
+  const coilBody = $("scout-coil");
+  if (coilBody) {
+    coilBody.replaceChildren();
+    const rows = (result && result.coilAPlus) || [];
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      addCells(tr, ["", "No Coil A+ names right now. A quiet list is a normal answer.", "", "", "", "", "", "", ""]);
+      coilBody.appendChild(tr);
+    } else {
+      rows.forEach((row, index) => {
+        const tr = document.createElement("tr");
+        const open = document.createElement("button");
+        open.type = "button";
+        open.textContent = "Open";
+        open.addEventListener("click", (event) => {
+          event.stopPropagation();
+          chooseSymbol(row.symbol);
+        });
+        addCells(tr, [
+          String(index + 1),
+          row.symbol,
+          row.state || "—",
+          String(row.dots != null ? row.dots : "—"),
+          PaperFrames.squeezeName(row.level || 0),
+          row.triple ? "Yes" : "—",
+          { text: row.edgeFire ? "FIRE" : "—", cls: row.edgeFire ? "up" : "" },
+          String(row.score != null ? row.score : "—"),
+          open,
+        ]);
+        if (row.edgeFire) tr.classList.add("go");
+        coilBody.appendChild(tr);
+      });
+    }
+  }
+  const coilNote = $("scout-coil-note");
+  if (coilNote) {
+    const fireN = ((result && result.coilAPlus) || []).filter((row) => row.edgeFire).length;
+    coilNote.textContent = result
+      ? ((result.coilAPlus || []).length || 0) +
+        " Coil A+" +
+        ((result.coilAPlus || []).length === 1 ? " name" : " names") +
+        (fireN ? "; " + fireN + " Edge Fire" : "") +
+        "."
+      : "Strict desk filter. Empty is a normal answer.";
+  }
+  if (note) {
+    if (state.scout && state.scout.busy) note.textContent = state.scout.progress || "Reading Scout Sheet…";
+    else if (state.scout && state.scout.error) note.textContent = state.scout.error;
+    else if (result) {
+      const when = state.scout.at
+        ? new Date(state.scout.at).toLocaleTimeString("en-US", { timeZone: "America/Denver" })
+        : "";
+      note.textContent =
+        "Scout Sheet ready" +
+        (result.asOf ? " as of " + result.asOf : "") +
+        (when ? " · read " + when + " Denver" : "") +
+        ". Closed bars only. Own desk names. Not a forecast.";
+    }
+  }
+}
+
+async function runScoutSheet() {
+  const box = state.scout;
+  if (box.busy) return;
+  box.busy = true;
+  box.stop = false;
+  box.error = "";
+  box.progress = "Reading indexes, sectors, and average pins…";
+  renderScoutSheet();
+  loadInternals(false).catch(() => {});
+  if (state.offline && window.PaperLive && PaperLive.pace) PaperLive.pace(5000);
+  try {
+    const indexes = PaperFrames.SCORECARD_INDEXES.slice();
+    const sectors = PaperFrames.SCORECARD_SECTORS.slice();
+    const pins = (PaperFrames.SCOUT_PIN_SYMBOLS || []).slice();
+    const squeezeList = SQ_LISTS.sectors.slice();
+    const primary = [];
+    const rest = [];
+    const seen = new Set();
+    indexes.concat(sectors).concat(pins).forEach((symbol) => {
+      if (!seen.has(symbol)) {
+        seen.add(symbol);
+        primary.push(symbol);
+      }
+    });
+    squeezeList.forEach((symbol) => {
+      if (!seen.has(symbol)) {
+        seen.add(symbol);
+        rest.push(symbol);
+      }
+    });
+    const need = primary.concat(rest);
+    const bars = {};
+    let next = 0;
+    let done = 0;
+    const workers = Math.min(deskScanLanes(3, 6), Math.max(1, need.length));
+    const worker = async () => {
+      while (!box.stop && next < need.length) {
+        const symbol = need[next];
+        next += 1;
+        try {
+          bars[symbol] = await sqDaily(symbol);
+        } catch (error) {
+          /* Missing quote stays out of the ranking. */
+        }
+        done += 1;
+        box.progress = "Reading daily bars: " + done + " of " + need.length + "…";
+        if (done === primary.length || done % 4 === 0 || done === need.length) {
+          scoutPublish(box, indexes, sectors, bars, [], box.progress);
+        } else {
+          if ($("scout-note")) $("scout-note").textContent = box.progress;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: workers }, () => worker()));
+    if (box.stop) {
+      box.progress = "Scout Sheet stopped.";
+      return;
+    }
+    const squeezes = [];
+    squeezeList.forEach((symbol) => {
+      const list = bars[symbol];
+      if (!list || !list.length) return;
+      const crypto = phoneCrypto(symbol, state.catalog.find((item) => item.symbol === symbol));
+      const live = PaperFrames.liveBar(list, crypto);
+      const read = PaperFrames.squeezeRead(list, { live });
+      if (!read || !read.ready || read.state === "OFF") return;
+      const sector = SQ_SECTOR[symbol];
+      const indexSym = sqIndexOf(symbol);
+      const sectorOn = !!(sector && bars[sector] && (() => {
+        const parent = PaperFrames.squeezeRead(bars[sector]);
+        return parent && parent.ready && parent.state === "ON";
+      })());
+      const indexOn = !!(indexSym && bars[indexSym] && (() => {
+        const parent = PaperFrames.squeezeRead(bars[indexSym]);
+        return parent && parent.ready && parent.state === "ON";
+      })());
+      const timing = PaperFrames.edge ? PaperFrames.edge(list, { live, vixBars: state.vixBars || [] }) : null;
+      const edgeFire = !!(timing && timing.ready && timing.call === "BUY" && timing.stage === "fire");
+      const scored = PaperFrames.squeezeScore(read, { sector: sectorOn, index: indexOn, edgeFire });
+      squeezes.push({
+        symbol,
+        read: Object.assign({}, read, { edgeFire }),
+        scored,
+        edgeFire,
+        sector: sector || "",
+        index: indexSym || "",
+      });
+    });
+    scoutPublish(box, indexes, sectors, bars, squeezes, "");
+    box.progress = "";
+    box._tideBars = bars;
+  } catch (error) {
+    box.error = error.message || String(error);
+  } finally {
+    box.busy = false;
+    applyDeskBooster(false);
+    renderScoutSheet();
+    const tideBars = box._tideBars || {};
+    box._tideBars = null;
+    if (box.result) applyTideFromScorecard(box.result, tideBars).catch(() => {});
   }
 }
 
@@ -21056,31 +21775,7 @@ function loadIntGate() {
   }
 }
 
-state.int = { gate: loadIntGate(), result: null, base: null, desk: null, at: 0, busy: false, error: "" };
-
-function syncInternalsWithBreadth() {
-  const box = state.int;
-  if (!box) return null;
-  const raw = box.base || box.result;
-  if (!raw) return null;
-  const clean = Object.assign({}, raw, {
-    parts: (raw.parts || []).filter((part) => !part.nyse),
-  });
-  box.base = clean;
-  if (typeof PaperFrames !== "undefined" && PaperFrames.foldNyseTape) {
-    box.result = PaperFrames.foldNyseTape(clean, state.breadth);
-  } else {
-    box.result = clean;
-  }
-  // Day bias on Scorecard uses Internals — refresh when live NYSE tape arrives.
-  if (state.sc && state.sc.result && typeof PaperFrames !== "undefined" && PaperFrames.dayBias) {
-    const tide = state.sc.result.tide;
-    let day = PaperFrames.dayBias(box.result, state.sc.result.indexes || []);
-    if (tide && tide.on) day = { bias: "Stay flat · Tide Alert", why: tide.why };
-    state.sc.result.day = day;
-  }
-  return box.result;
-}
+state.int = { gate: loadIntGate(), result: null, desk: null, at: 0, busy: false, error: "" };
 
 async function internalBars(symbol) {
   if (state.offline && INT_GAUGES.includes(symbol)) return PaperLive.gauge(symbol);
@@ -21126,9 +21821,7 @@ async function loadInternals(force) {
   };
   try {
     await Promise.all(Array.from({ length: Math.min(4, symbols.length) }, () => worker()));
-    box.base = PaperFrames.internals(data);
-    box.result = box.base;
-    syncInternalsWithBreadth();
+    box.result = PaperFrames.internals(data);
     box.at = Date.now();
     box.error = "";
   } catch (error) {
@@ -21404,16 +22097,7 @@ function renderEdge() {
       ? "Gate Print · " + print.line + (desk.why && desk.call === "WAIT" ? " · Desk Call " + call : desk.call === "FIRE" ? " · Desk Call FIRE" : "")
       : "Gate Print · waiting for closed bars.";
   }
-  const tape =
-    typeof PaperFrames !== "undefined" && PaperFrames.nyseTapeSummary
-      ? PaperFrames.nyseTapeSummary(state.breadth)
-      : null;
-  const plan = edgePlan(result);
-  $("edge-plan").textContent =
-    plan +
-    (tape && tape.ready
-      ? " · " + tape.why + " (soft — Edge stays 7/7; sells never blocked by tape)."
-      : "");
+  $("edge-plan").textContent = edgePlan(result);
   const record = $("edge-record");
   record.replaceChildren();
   const rec = result.record;
@@ -22179,7 +22863,6 @@ function paintChipRow(node, chips) {
   chips.forEach((chip) => {
     const box = document.createElement("div");
     box.className = "desk-clear-chip" + (chip.kind ? " " + chip.kind : "");
-    if (chip.title) box.title = String(chip.title);
     const key = document.createElement("span");
     key.className = "k";
     key.textContent = chip.k;
@@ -22211,18 +22894,8 @@ function breadthTone(key, number, change) {
 function formatBreadthNumber(key, number) {
   if (key === "VIX") return number.toFixed(2);
   if (key === "TRIN") return number.toFixed(3);
-  if (key === "VOLD") {
-    const abs = Math.abs(number);
-    if (abs >= 1e9) return (number / 1e9).toFixed(2).replace(/\.?0+$/, "") + "B";
-    if (abs >= 1e6) return (number / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
-    if (abs >= 1000) return Math.round(number).toLocaleString("en-US");
-    return String(Math.round(number));
-  }
-  // TICK / ADD — signed whole counts
-  const rounded = Math.round(number);
-  const core = Math.abs(rounded) >= 1000 ? rounded.toLocaleString("en-US") : String(rounded);
-  if (rounded > 0) return "+" + core;
-  return core;
+  if (Math.abs(number) >= 1000) return Math.round(number).toLocaleString("en-US");
+  return String(number);
 }
 
 function breadthChip(key) {
@@ -22233,14 +22906,11 @@ function breadthChip(key) {
   const number = Number(raw);
   // Fail closed: only finite real readings paint. Never invent NYSE internals or scrape TradingView.
   if (raw == null || raw === "" || !Number.isFinite(number)) {
-    return { k: key, v: "No feed", kind: "breadth empty", title: key + " waiting on Schwab Connect ($" + key + ")" };
+    return { k: key, v: "No feed", kind: "breadth" };
   }
   const change = Number(changes[key]);
   const tone = tones[key] || breadthTone(key, number, change);
-  const titleBits = [key, formatBreadthNumber(key, number)];
-  if (Number.isFinite(change) && key !== "TRIN") titleBits.push("Δ " + formatBreadthNumber(key, change));
-  titleBits.push(key === "VIX" ? "^VIX" : "Schwab $" + key);
-  return { k: key, v: formatBreadthNumber(key, number), kind: "breadth " + tone, title: titleBits.join(" · ") };
+  return { k: key, v: formatBreadthNumber(key, number), kind: "breadth " + tone };
 }
 
 function emptyBreadth(note) {
@@ -22264,10 +22934,6 @@ function applyBreadthPayload(payload) {
     .filter((bar) => bar.date && bar.close > 0);
   state.edgeKey = "";
   state.edge = null;
-  syncInternalsWithBreadth();
-  if (state.int && (state.int.result || state.int.desk)) renderInternals();
-  renderBestSetup();
-  if (state.sc && state.sc.result) renderScorecard();
 }
 
 function paintChartBoxes() {
@@ -22282,7 +22948,7 @@ function paintChartBoxes() {
 
 async function phoneVixBreadth() {
   const empty = emptyBreadth(
-    "TICK/ADD/TRIN/VOLD stay No feed on phone (no Schwab token; will not invent). VIX paints and gates Edge only from a real .VIX quote."
+    "TICK/ADD/TRIN/VOLD stay No feed on phone (no invent). VIX paints and gates Edge only from a real .VIX quote."
   );
   if (typeof PaperLive === "undefined" || !PaperLive.gauge) return empty;
   try {
@@ -23181,6 +23847,8 @@ async function autoTick() {
     }
     const traded = await autoTrade();
     if (!state.auto || state.switching) return;
+    const latched = await latchAutoTrade();
+    if (!state.auto || state.switching) return;
     const fired = await fireAutoTrade();
     if (!state.auto || state.switching) return;
     const journaled = await journalAutoTrade();
@@ -23188,19 +23856,23 @@ async function autoTick() {
       renderBestSetup();
       renderFireFive();
       renderAutoDesk();
+      renderLatchDesk();
       if (state.offline) renderLocalSignals();
     }
     $("status").textContent =
       traded ||
+      latched ||
       fired ||
       journaled ||
       (state.best && state.best.on && bestSetupStatus().ready
         ? "Best setup ready. Waiting for your Yes if a buy warning is open."
-        : state.fireAuto && (state.fires || []).length
-          ? "Fire 5 Auto is watching " + state.fires.length + " green Fire trade" + (state.fires.length === 1 ? "" : "s") + "."
-          : state.journalAuto
-            ? "Journal Auto buy is on. Watching Journal buy signals."
-            : "Auto is on. Refreshing the market quote.");
+        : state.latch && state.latch.arm && state.latch.latched
+          ? "Latch Desk armed · " + (state.latch.bestName || "latched") + " on open market."
+          : state.fireAuto && (state.fires || []).length
+            ? "Fire 5 Auto is watching " + state.fires.length + " green Fire trade" + (state.fires.length === 1 ? "" : "s") + "."
+            : state.journalAuto
+              ? "Journal Auto buy is on. Watching Journal buy signals."
+              : "Auto is on. Refreshing the market quote.");
     // Speak Buy / Sell warnings on the open + pinned markets while Auto runs.
     if (state.voice) warnDesk().catch(() => {});
     // Learn in the background — never hold Auto / clicks hostage.
@@ -23400,33 +24072,10 @@ const bookPush = $("book-push");
 if (bookPush) bookPush.addEventListener("click", () => withBusy(() => pushPaperBook()));
 const bookPull = $("book-pull");
 if (bookPull) bookPull.addEventListener("click", () => withBusy(() => pullPaperBook()));
-const syncUrlInput = $("sync-url");
-if (syncUrlInput) {
-  try {
-    const savedUrl = String(localStorage.getItem(SYNC_URL_KEY) || "").trim();
-    if (savedUrl && !syncUrlInput.value) syncUrlInput.value = savedUrl;
-  } catch (_error) {
-    /* ignore */
-  }
-  syncUrlInput.addEventListener("change", () => {
-    writeSyncUrl(syncUrlInput.value);
-    void refreshSyncCode();
-  });
-  syncUrlInput.addEventListener("blur", () => {
-    writeSyncUrl(syncUrlInput.value);
-    void refreshSyncCode();
-  });
-}
 const syncTokenInput = $("sync-token");
 if (syncTokenInput) {
-  syncTokenInput.addEventListener("change", () => {
-    writeSyncToken(syncTokenInput.value);
-    void refreshSyncCode();
-  });
-  syncTokenInput.addEventListener("blur", () => {
-    writeSyncToken(syncTokenInput.value);
-    void refreshSyncCode();
-  });
+  syncTokenInput.addEventListener("change", () => writeSyncToken(syncTokenInput.value));
+  syncTokenInput.addEventListener("blur", () => writeSyncToken(syncTokenInput.value));
 }
 const bookShare = $("book-share");
 if (bookShare) bookShare.addEventListener("click", () => sharePaperBook(true));
@@ -23516,6 +24165,12 @@ if ($("sc-run")) $("sc-run").addEventListener("click", runScorecard);
 if ($("sc-stop")) {
   $("sc-stop").addEventListener("click", () => {
     if (state.sc) state.sc.stop = true;
+  });
+}
+if ($("scout-run")) $("scout-run").addEventListener("click", runScoutSheet);
+if ($("scout-stop")) {
+  $("scout-stop").addEventListener("click", () => {
+    if (state.scout) state.scout.stop = true;
   });
 }
 if ($("cycle-scan")) $("cycle-scan").addEventListener("click", () => runCycleDesk());
@@ -24518,6 +25173,462 @@ async function runLeanBook() {
   }
 }
 
+const LATCH_KEY = "paperTraderLatchDesk";
+const LATCH_MODE_IDS = ["edge", "coil", "twin", "long", "pop", "box", "flip"];
+
+function loadLatchSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LATCH_KEY) || "{}");
+    const modes = {};
+    LATCH_MODE_IDS.forEach((id) => {
+      modes[id] = raw.modes && Object.prototype.hasOwnProperty.call(raw.modes, id) ? !!raw.modes[id] : id !== "long";
+    });
+    return {
+      arm: !!raw.arm,
+      runMode: raw.runMode === "full" || raw.runMode === "manual" ? raw.runMode : "semi",
+      manageId: raw.manageId && ["trailone", "splittwin", "edgeexit", "leanguard"].includes(raw.manageId) ? raw.manageId : "trailone",
+      modes,
+      acted: raw.acted && typeof raw.acted === "object" ? raw.acted : {},
+    };
+  } catch (error) {
+    return {
+      arm: false,
+      runMode: "semi",
+      manageId: "trailone",
+      modes: { edge: true, coil: true, twin: true, long: false, pop: true, box: true, flip: true },
+      acted: {},
+    };
+  }
+}
+
+function saveLatchSettings() {
+  const box = ensureLatchState();
+  try {
+    localStorage.setItem(
+      LATCH_KEY,
+      JSON.stringify({
+        arm: !!box.arm,
+        runMode: box.runMode || "semi",
+        manageId: box.manageId || "trailone",
+        modes: box.modes || {},
+        acted: box.acted || {},
+      })
+    );
+  } catch (error) {
+    /* Latch settings still hold for this visit. */
+  }
+}
+
+function ensureLatchState() {
+  if (!state.latch) {
+    const saved = loadLatchSettings();
+    state.latch = {
+      busy: false,
+      stop: false,
+      rows: [],
+      open: null,
+      at: 0,
+      note: "",
+      arm: saved.arm,
+      runMode: saved.runMode,
+      manageId: saved.manageId,
+      modes: saved.modes,
+      acted: saved.acted,
+      latched: false,
+      bestName: "",
+      precision: 0,
+    };
+  }
+  return state.latch;
+}
+
+function selectedLatchModes() {
+  const box = ensureLatchState();
+  return LATCH_MODE_IDS.filter((id) => box.modes && box.modes[id]);
+}
+
+function syncLatchControlsFromState() {
+  const box = ensureLatchState();
+  const arm = $("latch-arm");
+  if (arm) {
+    arm.setAttribute("aria-pressed", box.arm ? "true" : "false");
+    arm.className = "fire-auto-btn" + (box.arm ? (box.latched ? " ready" : " on") : "");
+    arm.textContent = box.arm ? (box.latched ? "Latch Arm · latched" : "Latch Arm · on") : "Latch Arm";
+  }
+  const run = $("latch-run-mode");
+  if (run) run.value = box.runMode || "semi";
+  const manage = $("latch-manage");
+  if (manage) manage.value = box.manageId || "trailone";
+  LATCH_MODE_IDS.forEach((id) => {
+    const boxEl = $("latch-mode-" + id);
+    if (boxEl) boxEl.checked = !!(box.modes && box.modes[id]);
+  });
+  const note = $("latch-arm-note");
+  if (note) {
+    const modeNames = selectedLatchModes()
+      .map((id) => (PaperFrames.LATCH_MODE_INFO && PaperFrames.LATCH_MODE_INFO[id] ? PaperFrames.LATCH_MODE_INFO[id].name : id))
+      .join(" · ");
+    note.textContent = box.arm
+      ? "Latch Arm on · " +
+        (box.runMode === "full" ? "Full Latch" : box.runMode === "manual" ? "Manual Arm" : "Semi Latch") +
+        " · manage " +
+        (box.manageId || "trailone") +
+        (modeNames ? " · " + modeNames : "") +
+        ". Paper Yes still required. Live locked."
+      : "Latch Arm off. Choose entry latches, a Desk Manage template, then arm.";
+  }
+}
+
+function paintLatchControls() {
+  const box = ensureLatchState();
+  const scan = $("latch-scan");
+  const stop = $("latch-stop");
+  const busy = !!box.busy;
+  if (scan) {
+    scan.disabled = busy;
+    scan.textContent = busy ? "Scanning…" : "Scan Latch Desk";
+  }
+  if (stop) stop.disabled = !busy;
+  syncLatchControlsFromState();
+}
+
+function paintLatchReadyNote() {
+  const note = $("latch-board-note");
+  const box = ensureLatchState();
+  if (!note || box.busy || box.at) return;
+  note.textContent =
+    "Pick a list, then Scan Latch Desk. Precision ranks which of our closed-bar latches fired. Large catalogs fill as bars return — Stop anytime.";
+}
+
+function latchReadOptions() {
+  const box = ensureLatchState();
+  return {
+    live: chartCrypto(),
+    vixBars: state.vixBars || [],
+    modeIds: selectedLatchModes(),
+    manageId: box.manageId || "trailone",
+  };
+}
+
+function renderLatchDesk() {
+  const box = ensureLatchState();
+  paintLatchControls();
+  const note = $("latch-board-note");
+  if (note) {
+    if (box.busy) note.textContent = box.note || "Reading Latch Desk…";
+    else if (box.at) note.textContent = box.note || ("Latch Desk · " + (box.rows || []).length + " names · closed bars.");
+    else paintLatchReadyNote();
+  }
+  const open = box.open;
+  box.latched = !!(open && open.latched);
+  box.bestName = open && open.bestName ? open.bestName : "";
+  box.precision = open && open.precision != null ? open.precision : 0;
+  const bias = $("latch-open-bias");
+  const why = $("latch-open-why");
+  if (bias) {
+    bias.textContent = open && open.ready
+      ? ((state.paper && state.paper.symbol) || "Open") +
+        " · " +
+        (open.latched ? "Latched" : "Wait") +
+        (open.bestName ? " · " + open.bestName : "") +
+        (open.precision ? " · " + open.precision : "")
+      : "Open market · waiting";
+  }
+  if (why) why.textContent = open && open.why ? open.why : "";
+  const manageBias = $("latch-manage-bias");
+  const manageWhy = $("latch-manage-why");
+  const manage = open && open.manage ? open.manage : null;
+  if (manageBias) {
+    manageBias.textContent = manage
+      ? "Desk Manage · " + manage.name + (manage.stop != null ? " · stop " + plainMoney(manage.stop) : "")
+      : "Desk Manage · " + (box.manageId || "trailone");
+  }
+  if (manageWhy) {
+    manageWhy.textContent = manage
+      ? manage.detail +
+        (manage.target != null ? " · first target " + plainMoney(manage.target) : "") +
+        ". Paper only. Not a forecast."
+      : "Pick a Desk Manage template for stop · trail · target guidance.";
+  }
+  const body = $("latch-mode-body");
+  if (body) {
+    body.replaceChildren();
+    const modes = (open && open.modes) || [];
+    if (!modes.length) {
+      const tr = document.createElement("tr");
+      ["—", "—", "—", "Run Latch Desk on the open market"].forEach((cell) => {
+        const td = document.createElement("td");
+        td.textContent = cell;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    } else {
+      modes.forEach((row) => {
+        const tr = document.createElement("tr");
+        [row.name, row.ok ? "On" : "Off", row.precision != null ? String(row.precision) : "—", row.detail || ""].forEach((cell) => {
+          const td = document.createElement("td");
+          td.textContent = cell;
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+    }
+  }
+  const pins = $("latch-pins");
+  if (pins) {
+    pins.replaceChildren();
+    (box.rows || []).slice(0, 8).forEach((row) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pin" + (row.latched ? " go" : "");
+      btn.textContent =
+        row.symbol + " · " + (row.latched ? (row.bestName || "Latched") + " · " + (row.precision || "") : "Wait");
+      btn.addEventListener("click", () => chooseSymbol(row.symbol));
+      pins.appendChild(btn);
+    });
+  }
+  const scanBody = $("latch-scan-body");
+  if (scanBody) {
+    scanBody.replaceChildren();
+    const rows = box.rows || [];
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      ["—", "No Latch Desk names yet", "—", "—", "—", "—", ""].forEach((cell) => {
+        const td = document.createElement("td");
+        td.textContent = cell;
+        tr.appendChild(td);
+      });
+      scanBody.appendChild(tr);
+    } else {
+      rows.forEach((row, index) => {
+        const tr = document.createElement("tr");
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "quiet";
+        openBtn.textContent = "Open";
+        openBtn.addEventListener("click", () => chooseSymbol(row.symbol));
+        [
+          String(index + 1),
+          row.symbol,
+          row.latched ? "BUY" : "WAIT",
+          row.bestName || "—",
+          row.precision != null ? String(row.precision) : "—",
+          (row.latchBits || []).join(" · ") || "—",
+        ].forEach((cell) => {
+          const td = document.createElement("td");
+          td.textContent = cell;
+          tr.appendChild(td);
+        });
+        const td = document.createElement("td");
+        td.appendChild(openBtn);
+        tr.appendChild(td);
+        scanBody.appendChild(tr);
+      });
+    }
+  }
+  syncLatchControlsFromState();
+}
+
+function latchSymbols() {
+  return deskScanSymbols("latch-list", "latch-custom");
+}
+
+function publishLatchRows(rows, orderedLength, done, final) {
+  const box = ensureLatchState();
+  rows.sort((a, b) => (b.latched - a.latched) || (b.precision - a.precision) || a.symbol.localeCompare(b.symbol));
+  box.rows = rows.slice();
+  box.note = final
+    ? "Latch Desk · " +
+      rows.filter((row) => row.latched).length +
+      " latched of " +
+      orderedLength +
+      " · closed bars."
+    : "Reading Latch Desk: " + done + " of " + orderedLength + ". Names show up as each market comes back.";
+  if (final) box.at = Date.now();
+  renderLatchDesk();
+}
+
+async function runLatchDesk() {
+  const box = ensureLatchState();
+  if (box.busy) return;
+  if (typeof PaperFrames === "undefined" || !PaperFrames.latchDeskRead) {
+    box.note = "Latch Desk is not on this build.";
+    renderLatchDesk();
+    return;
+  }
+  box.busy = true;
+  box.stop = false;
+  paintLatchControls();
+  box.note = "Reading Latch Desk…";
+  renderLatchDesk();
+  try {
+    await ensureCatalog().catch(() => {});
+    const openBars = seenBars();
+    box.open = openBars.length ? PaperFrames.latchDeskRead(openBars, latchReadOptions()) : null;
+    const symbols = latchSymbols();
+    if (!symbols.length) {
+      paintLatchReadyNote();
+      return;
+    }
+    const priority = [];
+    const current = (state.paper && state.paper.symbol) || "";
+    if (current && symbols.includes(current)) priority.push(current);
+    (typeof readPins === "function" ? readPins() : []).forEach((symbol) => {
+      if (symbols.includes(symbol) && !priority.includes(symbol)) priority.push(symbol);
+    });
+    (SQ_LISTS.starter || []).forEach((symbol) => {
+      if (symbols.includes(symbol) && !priority.includes(symbol)) priority.push(symbol);
+    });
+    const ordered = priority.concat(symbols.filter((symbol) => !priority.includes(symbol)));
+    const rows = [];
+    let done = 0;
+    if (state.offline && window.PaperLive && PaperLive.pace) PaperLive.pace(6000);
+    const opts = latchReadOptions();
+    opts.live = false;
+    for (let index = 0; index < ordered.length; index += 1) {
+      if (box.stop) break;
+      const symbol = ordered[index];
+      done = index + 1;
+      try {
+        let bars = [];
+        if (typeof sqDaily === "function") {
+          bars = PaperFrames.closedBars(await sqDaily(symbol), phoneCrypto(symbol, (state.catalog || []).find((item) => item.symbol === symbol)));
+        } else {
+          const row = (state.catalog || []).find((item) => item.symbol === symbol);
+          bars = PaperFrames.closedBars(await PaperLive.daily(symbol, row ? row.category : ""), phoneCrypto(symbol, row));
+        }
+        const read = PaperFrames.latchDeskRead(bars, opts);
+        if (read && read.ready) {
+          rows.push({
+            symbol,
+            latched: !!read.latched,
+            bestName: read.bestName || "",
+            bestId: read.bestId || "",
+            precision: read.precision || 0,
+            hits: read.hits,
+            call: read.call,
+            why: read.why,
+            latchBits: (read.modes || []).filter((item) => item.ok).map((item) => item.name),
+          });
+        }
+      } catch (error) {
+        /* skip unread name */
+      }
+      if (done % 3 === 0 || done === ordered.length) publishLatchRows(rows, ordered.length, done, false);
+    }
+    publishLatchRows(rows, ordered.length, done, true);
+    nudgeLearn(
+      "latchdesk",
+      rows
+        .slice()
+        .sort((a, b) => (b.latched - a.latched) || (b.precision - a.precision))
+        .slice(0, 4)
+        .map((row) => row.symbol)
+    );
+  } catch (error) {
+    box.note = error && error.message ? error.message : "Latch Desk did not finish.";
+  } finally {
+    box.busy = false;
+    paintLatchControls();
+    renderLatchDesk();
+  }
+}
+
+function plainMoney(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "—";
+  return num >= 100 ? num.toFixed(2) : num.toFixed(4);
+}
+
+async function latchAutoTrade() {
+  const box = ensureLatchState();
+  if (!box.arm || box.runMode === "manual") return "";
+  if (!state.auto || !state.paper || state.paper.paper !== true) return "";
+  if (breakerState().tripped) return "";
+  if (typeof PaperFrames === "undefined" || !PaperFrames.latchDeskRead) return "";
+  if (confirmWait) return "Waiting for your answer on the open warning.";
+  const bars = seenBars();
+  if (!bars.length) return "";
+  const read = PaperFrames.latchDeskRead(bars, latchReadOptions());
+  box.open = read;
+  box.latched = !!(read && read.latched);
+  box.bestName = read && read.bestName ? read.bestName : "";
+  box.precision = read && read.precision != null ? read.precision : 0;
+  const held = state.paper.shares > 0;
+  if (!(read && read.ready && read.latched && !held)) {
+    renderLatchDesk();
+    return "";
+  }
+  const key =
+    state.paper.symbol +
+    "|latch|" +
+    (read.bestId || "any") +
+    "|" +
+    closedDate(bars) +
+    "|" +
+    (box.manageId || "trailone");
+  if (box.acted[key]) return "";
+  if (box.runMode === "semi") {
+    box.acted[key] = Date.now();
+    saveLatchSettings();
+    box.note =
+      "Semi Latch ready on " +
+      state.paper.symbol +
+      " · " +
+      (read.bestName || "latch") +
+      " · manage " +
+      (read.manage && read.manage.name ? read.manage.name : box.manageId) +
+      ". Confirm Yes on the paper ticket.";
+    renderLatchDesk();
+    return box.note;
+  }
+  const blocked = phoneBuyReason(state.paper.symbol) || internalsGate(state.paper.symbol) || "";
+  if (blocked) {
+    box.note = "Latch Desk skipped: " + blocked;
+    renderLatchDesk();
+    return box.note;
+  }
+  box.acted[key] = Date.now();
+  saveLatchSettings();
+  box.note = "Latch Desk · " + (read.bestName || "latch") + " signal: paper buy. Waiting for your Yes.";
+  renderLatchDesk();
+  const ok = await confirmOrder(
+    orderPlan("buy", state.paper.symbol, "latchdesk", {
+      closed: closedDate(bars),
+      latch: read,
+    })
+  );
+  if (!ok) {
+    box.note = "Latch Desk buy declined. Nothing was traded.";
+    renderLatchDesk();
+    return box.note;
+  }
+  await whenIdle();
+  const again = PaperFrames.latchDeskRead(seenBars(), latchReadOptions());
+  if (!(again && again.ready && again.latched && !(state.paper && state.paper.shares > 0))) {
+    box.note = "That Latch Desk buy was no longer on when you said Yes. Nothing was traded.";
+    renderLatchDesk();
+    return box.note;
+  }
+  try {
+    const paper = await paperCall("/api/paper/trade", { source: "latchdesk", confirmed: true });
+    render(paper);
+    box.note =
+      "Latch Desk bought " +
+      (paper.symbol || state.paper.symbol) +
+      " on " +
+      (again.bestName || read.bestName || "latch") +
+      " · manage " +
+      (again.manage && again.manage.name ? again.manage.name : box.manageId) +
+      ". " +
+      (fillText(paper) || "");
+  } catch (error) {
+    box.note = "Latch Desk wanted a buy. Skipped: " + (error && error.message ? error.message : "error");
+  }
+  renderLatchDesk();
+  return box.note;
+}
+
 
 function showDock(name, opts) {
   if (!name) name = "home";
@@ -24557,6 +25668,19 @@ function showDock(name, opts) {
       .catch(() => {
         renderLeanBook();
         paintLeanReadyNote();
+      });
+  }
+  if (name === "latchdesk") {
+    ensureCatalog()
+      .then(() => {
+        syncLatchControlsFromState();
+        renderLatchDesk();
+        paintLatchReadyNote();
+      })
+      .catch(() => {
+        syncLatchControlsFromState();
+        renderLatchDesk();
+        paintLatchReadyNote();
       });
   }
   if (name === "signals") {
@@ -24824,6 +25948,72 @@ if ($("lean-refresh")) $("lean-refresh").addEventListener("click", () => {
 if ($("lean-stop")) $("lean-stop").addEventListener("click", () => {
   if (state.lean) state.lean.stop = true;
 });
+
+if ($("latch-scan")) $("latch-scan").addEventListener("click", () => runLatchDesk());
+if ($("latch-refresh")) {
+  $("latch-refresh").addEventListener("click", () => {
+    const box = ensureLatchState();
+    const bars = seenBars();
+    box.open =
+      bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead
+        ? PaperFrames.latchDeskRead(bars, latchReadOptions())
+        : null;
+    renderLatchDesk();
+  });
+}
+if ($("latch-stop")) {
+  $("latch-stop").addEventListener("click", () => {
+    if (state.latch) state.latch.stop = true;
+  });
+}
+if ($("latch-arm")) {
+  $("latch-arm").addEventListener("click", () => {
+    const box = ensureLatchState();
+    box.arm = !box.arm;
+    saveLatchSettings();
+    syncLatchControlsFromState();
+    $("status").textContent = box.arm
+      ? "Latch Arm on. Turn Auto on for Full / Semi Latch. Paper Yes still required."
+      : "Latch Arm off.";
+  });
+}
+if ($("latch-run-mode")) {
+  $("latch-run-mode").addEventListener("change", () => {
+    const box = ensureLatchState();
+    box.runMode = $("latch-run-mode").value || "semi";
+    saveLatchSettings();
+    syncLatchControlsFromState();
+  });
+}
+if ($("latch-manage")) {
+  $("latch-manage").addEventListener("change", () => {
+    const box = ensureLatchState();
+    box.manageId = $("latch-manage").value || "trailone";
+    saveLatchSettings();
+    const bars = seenBars();
+    if (bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead) {
+      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions());
+    }
+    renderLatchDesk();
+  });
+}
+LATCH_MODE_IDS.forEach((id) => {
+  const el = $("latch-mode-" + id);
+  if (!el) return;
+  el.addEventListener("change", () => {
+    const box = ensureLatchState();
+    box.modes = box.modes || {};
+    box.modes[id] = !!el.checked;
+    saveLatchSettings();
+    const bars = seenBars();
+    if (bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead) {
+      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions());
+    }
+    renderLatchDesk();
+  });
+});
+ensureLatchState();
+syncLatchControlsFromState();
 
 const buildTag = $("build-tag");
 if (buildTag) buildTag.textContent = VERSION;
