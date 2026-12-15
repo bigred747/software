@@ -188,6 +188,7 @@ def build_zips(version: str) -> None:
         "Connect-Schwab.bat",
         "Fix-Desktop-Shortcut.bat",
         "Start-Paper-Trader.bat",
+        "Open-Beside.bat",
     ]
 
     def refresh(zip_path: Path, slim: bool, base: Path | None = None) -> None:

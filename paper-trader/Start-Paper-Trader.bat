@@ -21,14 +21,9 @@ if not defined PY (
   if not errorlevel 1 set "PY=py -3"
 )
 if not defined PY (
-  echo No bundled runtime here. Extracting FULL zip with PowerShell...
-  call :PsUnpackFull
-  if errorlevel 1 (
-    echo Python was not found. Right-click the NEW zip - Extract All - open Start-Paper-Trader.bat there.
-    pause
-    exit /b 1
-  )
-  exit /b 0
+  echo Python was not found. Right-click the NEW zip - Extract All - open Start-Paper-Trader.bat there.
+  pause
+  exit /b 1
 )
 
 rem Full modern Temp pack can rescue itself.
@@ -167,9 +162,8 @@ if not errorlevel 1 (
 )
 
 set "PY=%~dp0runtime\python.exe"
-if not exist "%PY%" if exist "%USERPROFILE%\Documents\Paper Trader\runtime\python.exe" set "PY=%USERPROFILE%\Documents\Paper Trader\runtime\python.exe"
 if not exist "%PY%" set "PY=python"
-if exist "%~dp0launch.py" if exist "%PY%" (
+if exist "%~dp0launch.py" (
   "%PY%" "%~dp0launch.py" desktop-link > "%TEMP%\paper-trader-desktop.txt" 2>&1
   type "%TEMP%\paper-trader-desktop.txt"
 )
@@ -177,10 +171,6 @@ call :DeskLink "%~dp0"
 call :MakePhone "%~dp0"
 if exist "%~dp0runtime\python.exe" (
   "%~dp0runtime\python.exe" "%~dp0launch.py" serve
-  goto done
-)
-if exist "%USERPROFILE%\Documents\Paper Trader\runtime\python.exe" (
-  "%USERPROFILE%\Documents\Paper Trader\runtime\python.exe" "%~dp0launch.py" serve
   goto done
 )
 where python >nul 2>&1
@@ -193,58 +183,9 @@ if not errorlevel 1 (
   py -3 "%~dp0launch.py" serve
   goto done
 )
-echo No runtime\python.exe in this folder. Trying FULL zip unpack...
-call :PsUnpackFull
-if errorlevel 1 echo Python was not found. Extract All the latest zip, then open Start-Paper-Trader.bat.
+echo Python was not found. Extract All the latest zip, then open Start-Paper-Trader.bat.
 :done
 pause
-exit /b 0
-
-:PsUnpackFull
-set "PICK=%TEMP%\paper-trader-pick-%RANDOM%.txt"
-set "PAPER_TRADER_PICK=%PICK%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ErrorActionPreference='Stop'; $pick=$env:PAPER_TRADER_PICK; $best=$null; $bestKey='';" ^
-  "$roots=@("$env:USERPROFILE\Downloads","$env:USERPROFILE\Desktop","$env:USERPROFILE\Documents");" ^
-  "if ($env:OneDrive) { $roots += @("$env:OneDrive\Downloads","$env:OneDrive\Desktop","$env:OneDrive\Documents") }" ^
-  "Add-Type -AssemblyName System.IO.Compression.FileSystem;" ^
-  "foreach ($root in $roots) { if (-not (Test-Path -LiteralPath $root)) { continue }" ^
-  "  Get-ChildItem -LiteralPath $root -Filter 'Paper-Trader*.zip' -File -ErrorAction SilentlyContinue | ForEach-Object {" ^
-  "    try {" ^
-  "      $z=[IO.Compression.ZipFile]::OpenRead($_.FullName);" ^
-  "      $e=$z.GetEntry('paper-trader/VERSION'); if (-not $e) { $z.Dispose(); return }" ^
-  "      $sr=New-Object IO.StreamReader($e.Open()); $raw=($sr.ReadToEnd()).Trim(); $sr.Close();" ^
-  "      $hasRt=[bool]$z.GetEntry('paper-trader/runtime/python.exe'); $z.Dispose();" ^
-  "      if (-not $hasRt) { return }" ^
-  "      if ($raw -notmatch '(\d+(?:\.\d+)+)') { return }" ^
-  "      $ver=@($matches[1].Split('.') | ForEach-Object {[int]$_}); while ($ver.Count -lt 3) { $ver += 0 }" ^
-  "      $full = if ($_.Name -match '-slim') { 0 } else { 1 }" ^
-  "      $key=('{0}.{1}.{2}|{3}|{4}' -f $ver[0],$ver[1],$ver[2],$full,$_.LastWriteTime.ToFileTimeUtc())" ^
-  "      if (-not $best -or ($key -gt $bestKey)) { $best=$_.FullName; $bestKey=$key }" ^
-  "    } catch { }" ^
-  "  }" ^
-  "}" ^
-  "if (-not $best) { 'NONE' | Set-Content -LiteralPath $pick; exit 1 }" ^
-  "$best | Set-Content -LiteralPath $pick; exit 0"
-if errorlevel 1 exit /b 1
-if not exist "%PICK%" exit /b 1
-set "ZIP="
-set /p ZIP=<"%PICK%"
-del "%PICK%" >nul 2>&1
-if not defined ZIP exit /b 1
-if /I "%ZIP%"=="NONE" exit /b 1
-set "STAGE=%USERPROFILE%\Documents\PaperTrader-setup-%RANDOM%%RANDOM%"
-set "PAPER_TRADER_ZIP=%ZIP%"
-set "PAPER_TRADER_STAGE=%STAGE%"
-echo Using zip: %ZIP%
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem;" ^
-  "New-Item -ItemType Directory -Path $env:PAPER_TRADER_STAGE -Force | Out-Null;" ^
-  "[IO.Compression.ZipFile]::ExtractToDirectory($env:PAPER_TRADER_ZIP, $env:PAPER_TRADER_STAGE)"
-if errorlevel 1 exit /b 1
-if not exist "%STAGE%\paper-trader\Start-Paper-Trader.bat" exit /b 1
-if not exist "%STAGE%\paper-trader\runtime\python.exe" exit /b 1
-start "Paper Trader" /D "%STAGE%\paper-trader" cmd /c "Start-Paper-Trader.bat"
 exit /b 0
 
 :DeskLink

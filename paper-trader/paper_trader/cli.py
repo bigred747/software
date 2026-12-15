@@ -27,6 +27,11 @@ def main(argv: list[str] | None = None) -> int:
     server = commands.add_parser("serve", help="Open the desk in a browser on this computer")
     server.add_argument("--port", type=int, default=8765)
     server.add_argument("--no-browser", action="store_true")
+    server.add_argument(
+        "--here",
+        action="store_true",
+        help="Serve from this folder only — do not install into Documents or replace another desk",
+    )
     install = commands.add_parser("install", help="Keep only the newest copy in Documents")
     install.add_argument("--home", type=Path, default=None)
     force = commands.add_parser(
@@ -126,10 +131,11 @@ def main(argv: list[str] | None = None) -> int:
 
             home = Path.home()
             desk = canonical_folder(home)
+            stay_here = bool(getattr(args, "here", False))
             staging = "papertrader-setup" in str(install_root).lower().replace(" ", "")
-            # Always install into Documents\Paper Trader, then re-launch from there so
-            # package files (catalog.txt) resolve under the desk — not a deleted setup fold.
-            if staging or install_root.resolve() != desk.resolve():
+            # Default: install into Documents\Paper Trader, then re-launch from there.
+            # --here keeps this extract running beside another desk (side-by-side compare).
+            if not stay_here and (staging or install_root.resolve() != desk.resolve()):
                 try:
                     desk, _action = install_newest(install_root, home)
                 except ValueError:
@@ -142,7 +148,8 @@ def main(argv: list[str] | None = None) -> int:
                         cmd.append("--no-browser")
                     os.chdir(desk)
                     os.execv(sys.executable, cmd)
-            install_root = desk if (desk / "launch.py").is_file() else install_root
+            if not stay_here:
+                install_root = desk if (desk / "launch.py").is_file() else install_root
             os.chdir(install_root)
             assert_safe_launch([install_root])
             global STATE_PATH
@@ -151,18 +158,29 @@ def main(argv: list[str] | None = None) -> int:
                 (install_root / "VERSION").write_text(__version__ + "\n", encoding="utf-8")
             except OSError:
                 pass
-            try:
-                write_desktop_opener(install_root, home)
-            except OSError:
-                pass
-            # Erase setup leftovers only when we are already running from Documents\Paper Trader.
-            if "papertrader-setup" not in str(install_root).lower().replace(" ", ""):
+            if not stay_here:
                 try:
-                    erase_other_installs(home, keep=install_root)
+                    write_desktop_opener(install_root, home)
                 except OSError:
                     pass
+                # Erase setup leftovers only when we are already running from Documents\Paper Trader.
+                if "papertrader-setup" not in str(install_root).lower().replace(" ", ""):
+                    try:
+                        erase_other_installs(home, keep=install_root)
+                    except OSError:
+                        pass
             ensure_env_file(install_root)
-            heal_env_from_documents(install_root)
+            if not stay_here:
+                heal_env_from_documents(install_root)
+            else:
+                try:
+                    heal_env_from_documents(install_root)
+                except OSError:
+                    pass
+            if stay_here:
+                print(f"Side-by-side mode: serving THIS folder only on port {args.port}")
+                print(f"Folder: {install_root}")
+                print("Your Documents\\Paper Trader desk is left alone.")
             serve(STATE_PATH, args.port, open_browser=not args.no_browser)
             return 0
         if args.command == "learn":
