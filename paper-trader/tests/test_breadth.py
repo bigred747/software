@@ -38,7 +38,7 @@ class BreadthFailClosedTests(unittest.TestCase):
         for key in NYSE_KEYS:
             self.assertIsNone(payload["values"][key])
             self.assertIsNone(payload["tones"][key])
-        self.assertIn("will not paint fake numbers", payload["note"])
+        self.assertIn("will not invent numbers", payload["note"])
 
     def test_snapshot_paints_schwab_nyse_with_vix(self) -> None:
         fake = {
