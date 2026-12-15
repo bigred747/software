@@ -1,15 +1,21 @@
-Paper Trader — read this if seal stays 1.10.40
+Paper Trader 2.0.6 — Extract All (required)
 
-You MUST Extract All. Do not double-click files inside the zip.
+Do NOT double-click files inside the zip.
 Windows Temp paths like AppData\Local\Temp\...Paper-Trader....zip... do not work.
+You do NOT need Python installed — the FULL zip includes runtime\python.exe.
 
 1. Close every Paper Trader window and Edge desk tab.
-2. Download Paper-Trader.zip to Downloads.
-3. Right-click Paper-Trader.zip → Extract All → extract to Downloads\Paper-Trader.
+2. Download Paper-Trader.zip (FULL, about 12 MB — not the slim pack):
+   https://github.com/bigred747/software/raw/paper-trader-2.0.6/Paper-Trader.zip
+3. Right-click Paper-Trader.zip → Extract All → extract to Downloads\Paper-Trader
 4. Open Downloads\Paper-Trader\paper-trader
-5. Double-click FORCE-UPGRADE.bat
-6. Wait for: SUCCESS — Documents\Paper Trader is 1.10.45 (or newer)
-7. Open Desktop\Paper Trader.bat
-8. Top seal must say Paper 1.10.45 (or newer)
+5. Double-click Start-Paper-Trader.bat
+   (or FORCE-UPGRADE.bat to replace Documents\Paper Trader)
+6. Leave the black window open. Edge opens the desk.
+7. Top seal must say Paper 2.0.6
+
+If Windows says it cannot find Python:
+- You opened the slim pack, or opened files inside the zip, or Documents has no runtime.
+- Delete old Paper-Trader.zip copies, download the FULL link above, Extract All, retry Start-Paper-Trader.bat
 
 If unsure, run CHECK-SEAL.bat from the same extracted folder.

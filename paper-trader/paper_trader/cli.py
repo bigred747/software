@@ -45,6 +45,14 @@ def main(argv: list[str] | None = None) -> int:
     erase.add_argument("--home", type=Path, default=None)
     commands.add_parser("learn", help="Score closed bars all day on this computer")
     commands.add_parser(
+        "desktop-link",
+        help="Write Desktop\\Paper Trader opener for this install folder",
+    )
+    commands.add_parser(
+        "rescue",
+        help="Install this pack into Documents\\Paper Trader and print the desk path",
+    )
+    commands.add_parser(
         "schwab-status",
         help="Show whether Schwab App Key/Secret are in .env (no API call; Live stays locked)",
     )
@@ -162,6 +170,27 @@ def main(argv: list[str] | None = None) -> int:
             os.chdir(install_root)
             assert_safe_launch([install_root])
             return run_learner(STATE_PATH.with_name("learn_state.json"))
+        if args.command == "desktop-link":
+            from paper_trader.install import write_desktop_opener
+
+            install_root = Path(__file__).resolve().parents[1]
+            written = write_desktop_opener(install_root, Path.home())
+            for path in written:
+                print(path)
+            if not written:
+                print("desktop opener already present or Desktop not writable")
+            return 0
+        if args.command == "rescue":
+            from paper_trader.install import canonical_folder, install_newest, write_desktop_opener
+
+            home = Path.home()
+            folder = Path(__file__).resolve().parents[1]
+            dest, action = install_newest(folder, home)
+            write_desktop_opener(dest, home)
+            print(dest)
+            print(action)
+            print(canonical_folder(home))
+            return 0
         if args.command == "schwab-status":
             from paper_trader.schwab_auth import connection_status
             from paper_trader.schwab_env import status_report

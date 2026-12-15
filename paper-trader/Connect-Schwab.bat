@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 title Paper Trader — Connect Schwab
 echo ============================================================
@@ -9,32 +9,24 @@ echo  Keys file:   %CD%\.env
 echo  Keys stay in that file on disk. CMD does not store them.
 echo ============================================================
 echo.
+
+set "PY="
+if exist "%~dp0runtime\python.exe" set "PY=%~dp0runtime\python.exe"
+if not defined PY if exist "%USERPROFILE%\Documents\Paper Trader\runtime\python.exe" set "PY=%USERPROFILE%\Documents\Paper Trader\runtime\python.exe"
+if not defined PY (
+  echo Bundled runtime\python.exe not found.
+  echo Open Start-Paper-Trader.bat from the FULL Extract All folder first.
+  echo Or download:
+  echo   https://github.com/bigred747/software/raw/paper-trader-2.0.6/Paper-Trader.zip
+  pause
+  exit /b 1
+)
+
 echo --- Key status ---
-if exist "%~dp0runtime\python.exe" (
-  "%~dp0runtime\python.exe" "%~dp0launch.py" schwab-status
-  echo.
-  echo --- Connect ---
-  "%~dp0runtime\python.exe" "%~dp0launch.py" schwab-connect %*
-  goto done
-)
-where python >nul 2>&1
-if not errorlevel 1 (
-  python "%~dp0launch.py" schwab-status
-  echo.
-  echo --- Connect ---
-  python "%~dp0launch.py" schwab-connect %*
-  goto done
-)
-where py >nul 2>&1
-if not errorlevel 1 (
-  py -3 "%~dp0launch.py" schwab-status
-  echo.
-  echo --- Connect ---
-  py -3 "%~dp0launch.py" schwab-connect %*
-  goto done
-)
-echo Python was not found. Run Start-Paper-Trader.bat once first.
-:done
+"%PY%" "%~dp0launch.py" schwab-status
+echo.
+echo --- Connect ---
+"%PY%" "%~dp0launch.py" schwab-connect %*
 echo.
 echo If status said missing keys, run:  notepad .env
 echo   SCHWAB_APP_KEY=your-client-id
