@@ -131,7 +131,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo SUCCESS — Documents\Paper Trader is !CHECK!
+echo SUCCESS - Documents\Paper Trader is !CHECK!
+echo Only use that folder. Ignore Downloads\Paper-Trader extracts if any remain.
 > "%USERPROFILE%\Desktop\Paper Trader.bat" (
   echo @echo off
   echo cd /d "!DEST!"

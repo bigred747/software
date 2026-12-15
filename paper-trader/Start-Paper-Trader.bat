@@ -48,7 +48,7 @@ rem Build a tiny picker in TEMP so we do not need tools\ from the incomplete zip
 >> "%TEMP%\paper-trader-pick-zip.py" echo     except Exception:
 >> "%TEMP%\paper-trader-pick-zip.py" echo         return (0,)
 >> "%TEMP%\paper-trader-pick-zip.py" echo if not rows: print("NONE"); raise SystemExit(1)
->> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,0,31)
+>> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,0,32)
 >> "%TEMP%\paper-trader-pick-zip.py" echo best = max(rows, key=lambda p: (1 if ver(p)==keep else 0, ver(p), 0 if "-slim" in p.name.lower() else 1, p.stat().st_mtime))
 >> "%TEMP%\paper-trader-pick-zip.py" echo print(best)
 >> "%TEMP%\paper-trader-pick-zip.py" echo raise SystemExit(0 if ver(best) ^>= (1, 10, 40) else 2)
@@ -75,12 +75,12 @@ if "!PICKERR!"=="2" (
 
 echo Using zip:
 echo   !ZIP!
-if not exist "%USERPROFILE%\Documents" mkdir "%USERPROFILE%\Documents"
-set "STAGE=%USERPROFILE%\Documents\PaperTrader-setup-%RANDOM%%RANDOM%"
+rem Unpack in TEMP only — never create Documents\PaperTrader-setup-* doubles.
+set "STAGE=%TEMP%\PaperTrader-install-%RANDOM%%RANDOM%"
 mkdir "%STAGE%" 2>nul
 if not exist "%STAGE%\." goto BadZip
 
-echo Unpacking full pack...
+echo Unpacking once into TEMP...
 call :RunPy -c "import zipfile,sys;zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2]);print(sys.argv[2])" "!ZIP!" "!STAGE!" > "%TEMP%\paper-trader-extract.txt" 2>&1
 if errorlevel 1 (
   type "%TEMP%\paper-trader-extract.txt"
@@ -102,7 +102,7 @@ if not errorlevel 1 (
 set "RUN=!STAGE!\paper-trader"
 set "DEST=%USERPROFILE%\Documents\Paper Trader"
 echo.
-echo Installing into Documents\Paper Trader once ^(move/copy — not a second Extract All^)...
+echo Installing into Documents\Paper Trader only ^(one desk folder^)...
 set "PY2="
 for %%I in ("!RUN!\runtime\python.exe") do (
   if exist "%%~fI" if %%~zI GTR 10000 set "PY2=%%~fI"
@@ -116,10 +116,12 @@ set "UPERR=!errorlevel!"
 type "%TEMP%\paper-trader-force-upgrade.txt"
 if not "!UPERR!"=="0" (
   echo FORCE UPGRADE from zip failed.
-  echo Fallback: Extract All the zip, then run FORCE-UPGRADE.bat from paper-trader.
+  echo Fallback: put Paper-Trader.zip in Downloads and run 1 INSTALL Paper Trader.bat
   pause
   exit /b 1
 )
+rem Drop TEMP unpack so Documents is the only desk.
+if exist "!STAGE!" rmdir /s /q "!STAGE!" 2>nul
 if not exist "!DEST!\Start-Paper-Trader.bat" goto BadZip
 echo Desk folder: !DEST!
 echo Starting Paper Trader !NEWSEAL! from Documents only...
