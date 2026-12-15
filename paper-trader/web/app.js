@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.33";
+const VERSION = "2.0.34";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -724,7 +724,13 @@ async function probeDesk() {
   if (location.protocol === "file:") return false;
   try {
     const response = await fetch("/api/health", { cache: "no-store" });
-    return response.ok;
+    if (!response.ok) return false;
+    // Published static hosts (and bad rewrites) often return HTML 200 for /api/*.
+    // Only treat a real desk health JSON as online.
+    const type = String(response.headers.get("content-type") || "").toLowerCase();
+    if (type && type.indexOf("json") < 0) return false;
+    const payload = await response.json();
+    return !!(payload && payload.ok === true);
   } catch (error) {
     return false;
   }
