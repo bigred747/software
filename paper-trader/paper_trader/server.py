@@ -1813,20 +1813,88 @@ def _probe_health(url: str) -> bool:
         return response.status == 200
 
 
+def _desk_version_on_port(port: int) -> str:
+    """Read /api/health version from whatever is already listening (empty if none)."""
+    from urllib.request import urlopen
+
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/api/health", timeout=0.5) as response:
+            payload = json.loads(response.read().decode("utf-8", errors="ignore") or "{}")
+        return str(payload.get("version") or "").strip()
+    except Exception:
+        return ""
+
+
+def _kill_listeners_on_port(port: int) -> list[str]:
+    """Force-close whatever still holds the desk port so a new seal can bind."""
+    killed: list[str] = []
+    if os.name != "nt":
+        return killed
+    try:
+        raw = subprocess.check_output(
+            f'netstat -ano | findstr ":{port}"',
+            shell=True,
+            text=True,
+            errors="ignore",
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return killed
+    pids: set[str] = set()
+    needle = f":{port}"
+    for line in raw.splitlines():
+        upper = line.upper()
+        if needle not in line or "LISTENING" not in upper:
+            continue
+        pid = line.split()[-1].strip()
+        if pid.isdigit() and int(pid) not in {0, os.getpid()}:
+            pids.add(pid)
+    for pid in sorted(pids):
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/PID", pid],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            killed.append(pid)
+        except OSError:
+            continue
+    if killed:
+        time.sleep(0.9)
+    return killed
+
+
 def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None:
     root = Path(__file__).resolve().parents[1]
     learn_path = state_path.with_name("learn_state.json")
-    try:
-        server = create_server(state_path, port)
-    except OSError as exc:
-        busy = getattr(exc, "winerror", None) == 10048 or exc.errno in {98, 10048}
-        if not busy:
-            raise
-        ensure_learner(root, learn_path)
-        print("Paper Trader is already open on this computer.")
-        print("Close that window, then start Paper Trader again.")
-        print("The score keeps running after that window closes. Use Windows extras in the Safe check to start it at sign-in.")
-        return
+    server = None
+    for attempt in range(4):
+        try:
+            server = create_server(state_path, port)
+            break
+        except OSError as exc:
+            busy = getattr(exc, "winerror", None) == 10048 or exc.errno in {98, 10048}
+            if not busy:
+                raise
+            held = _desk_version_on_port(port)
+            url_busy = f"http://127.0.0.1:{port}/"
+            if held == __version__:
+                ensure_learner(root, learn_path)
+                print(f"Paper Trader {__version__} is already open at {url_busy}")
+                if open_browser:
+                    print("Opening in " + open_edge(url_busy + f"?seal={__version__}") + ".")
+                return
+            print(
+                f"Port {port} still has desk {held or 'unknown'} — closing it so seal {__version__} can open."
+            )
+            killed = _kill_listeners_on_port(port)
+            if not killed and attempt >= 2:
+                ensure_learner(root, learn_path)
+                print("Could not free the old desk port. Close every Paper Trader cmd window and Edge tab, then Start again.")
+                return
+    if server is None:
+        raise RuntimeError(f"Could not bind Paper Trader on port {port}")
     ensure_learner(root, learn_path)
     server.desk.expect_learner = True
     try:
@@ -1838,15 +1906,15 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
         for folder in extra:
             print("  " + str(folder))
     host, bound = server.server_address[:2]
-    url = f"http://{host}:{bound}/"
-    print(f"Paper Trader is running at {url}")
+    url = f"http://{host}:{bound}/?seal={__version__}"
+    print(f"Paper Trader {__version__} is running at {url}")
     print("Market quotes. Paper orders only. Leave this window open.")
     print("The score keeps running after this window closes while you are signed in.")
     print("It does not start at sign-in unless you turn that on under Windows extras in the Safe check.")
     worker = threading.Thread(target=server.serve_forever, name="paper-trader-http", daemon=True)
     worker.start()
     if open_browser and url.startswith("http://127.0.0.1:"):
-        if _wait_for_desk(url, _probe_health, time.sleep):
+        if _wait_for_desk(f"http://{host}:{bound}/", _probe_health, time.sleep):
             print("Opening in " + open_edge(url) + ".")
         else:
             print("The desk did not answer. Open " + url + " in Microsoft Edge.")

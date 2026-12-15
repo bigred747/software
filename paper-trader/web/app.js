@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.6";
+const VERSION = "2.0.11";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1876,6 +1876,20 @@ async function bootOffline() {
     : "Mobile copy ready. Market quotes are live.";
 }
 
+async function paintSealFromServer() {
+  // Always show the running server seal (kills “cmd said 2.0.11 / window still 2.0.8”).
+  try {
+    const health = await getJSON("/api/health");
+    const ver = health && health.version ? String(health.version) : "";
+    if (!ver) return;
+    const tag = $("build-tag");
+    if (tag) tag.textContent = ver;
+    document.title = "Paper Trader " + ver;
+  } catch (error) {
+    /* offline / phone copy keeps stamped VERSION */
+  }
+}
+
 async function boot() {
   const help = document.querySelector("#open-help");
   if (help) help.hidden = true;
@@ -1886,6 +1900,7 @@ async function boot() {
     await bootOffline();
     return;
   }
+  await paintSealFromServer();
   restoreType();
   // Online desk used to skip the catalog — Squeeze / Desk Pool "All stocks" then scanned an empty list.
   await ensureCatalog();

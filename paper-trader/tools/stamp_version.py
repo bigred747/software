@@ -74,6 +74,20 @@ def stamp(version: str) -> None:
         rf'\1?v={tag}"',
     )
     replace_file(ROOT / "paper_trader" / "install.py", r'KEEP_VERSION = "[^"]*"', f'KEEP_VERSION = "{version}"')
+    parts = version.split(".")
+    keep_tuple = "(" + ",".join(str(int(p)) for p in parts[:3]) + ")"
+    replace_file(
+        ROOT / "tools" / "pick_upgrade_zip.py",
+        r"KEEP_SEAL = \([^)]*\)",
+        f"KEEP_SEAL = {keep_tuple}",
+        required=False,
+    )
+    replace_file(
+        ROOT / "Start-Paper-Trader.bat",
+        r"echo keep=\([^)]*\)",
+        f"echo keep={keep_tuple}",
+        required=False,
+    )
     # Keep Windows path backslashes doubled in source (Documents\\Paper Trader).
     replace_file(
         ROOT / "paper_trader" / "install.py",

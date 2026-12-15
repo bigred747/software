@@ -1,15 +1,14 @@
-Paper Trader 2.0.6 — replaces Documents 2.0.8
+Paper Trader 2.0.11 — new seal (replaces 2.0.8)
 
-Why it kept going back to 2.0.8: Start treated 2.0.8 as "newer" and
-bounced you to Documents 2.0.8. Fixed — keep seal 2.0.6 now replaces 2.0.8.
+Seal number changed to 2.0.11 so it is clearly newer than Documents 2.0.8.
+Start also closes an old desk still holding port 8765 before opening.
 
 1. Close EVERY Paper Trader window and Edge tab on 127.0.0.1
-2. Download (overwrite old zips in Downloads if you can):
-   https://github.com/bigred747/software/raw/paper-trader-2-0-6u/Paper-Trader.zip
-3. Delete or rename old Paper-Trader*.zip that are 2.0.7 / 2.0.8 / 2.0.9 / 2.0.10
-4. Right-click THIS zip → Extract All → Downloads\Paper-Trader-206
-5. Open Downloads\Paper-Trader-206\paper-trader
-6. Double-click FORCE-UPGRADE.bat  (or Start-Paper-Trader.bat — both install 2.0.6 now)
-7. Signals must say Version · 2.0.6  and  Install · Documents\Paper Trader (2.0.6)
+2. Download:
+   https://github.com/bigred747/software/raw/paper-trader-2-0-11u/Paper-Trader.zip
+3. Delete/rename old Paper-Trader*.zip in Downloads (2.0.6 / 2.0.7 / 2.0.8 / 2.0.9 / 2.0.10)
+4. Extract All → Downloads\Paper-Trader-211
+5. Open paper-trader → FORCE-UPGRADE.bat
+6. Signals must say Version · 2.0.11 (not 2.0.8)
 
-Schwab: Connect → green wait → login → paste App Key + Secret + code → Save → ON
+Schwab: Connect → green wait → login → App Key + Secret + code → Save → ON
