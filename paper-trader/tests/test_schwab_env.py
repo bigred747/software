@@ -127,13 +127,13 @@ class SchwabEnvTests(unittest.TestCase):
                 self.assertFalse(schwab_env.credentials_ready())
                 self.assertEqual(schwab_env.status_line(), "missing")
                 report = schwab_env.status_report()
-        self.assertTrue(str(report["detail"]).startswith("missing"))
+            self.assertTrue(str(report["detail"]).startswith("missing"))
             self.assertTrue(report.get("key_placeholder"))
             self.assertTrue(report.get("secret_placeholder"))
-        self.assertFalse(report["ready"])
-        self.assertFalse(report["connected"])
-        self.assertFalse(report["live"])
-        self.assertEqual(report["kind"], "health")
+            self.assertFalse(report["ready"])
+            self.assertFalse(report["connected"])
+            self.assertFalse(report["live"])
+            self.assertEqual(report["kind"], "health")
 
     def test_env_file_marks_ready_without_connecting(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
