@@ -802,6 +802,7 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
   font: inherit;
   resize: vertical;
 }
+#schwab-account-block,
 #schwab-login-block {
   margin: 10px 0 4px;
   padding: 10px;
@@ -809,7 +810,9 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
   border-radius: var(--radius-sm);
   background: var(--panel-ink);
 }
+#schwab-account-block label,
 #schwab-login-block label { display: block; margin-bottom: 4px; font-weight: 650; }
+#schwab-account-link,
 #schwab-login-link {
   display: inline-block;
   margin: 6px 0 8px;

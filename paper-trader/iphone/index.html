@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.16">
+  <meta name="paper-build" content="2.0.17">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -819,6 +819,7 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
   font: inherit;
   resize: vertical;
 }
+#schwab-account-block,
 #schwab-login-block {
   margin: 10px 0 4px;
   padding: 10px;
@@ -826,7 +827,9 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
   border-radius: var(--radius-sm);
   background: var(--panel-ink);
 }
+#schwab-account-block label,
 #schwab-login-block label { display: block; margin-bottom: 4px; font-weight: 650; }
+#schwab-account-link,
 #schwab-login-link {
   display: inline-block;
   margin: 6px 0 8px;
@@ -2164,7 +2167,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.16</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.17</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3625,12 +3628,17 @@ AddOrder(Sell, sellFire);</textarea>
         <label for="schwab-app-secret">Schwab App Secret</label>
         <input id="schwab-app-secret" type="password" autocomplete="off" spellcheck="false" placeholder="SCHWAB_APP_SECRET from the portal">
       </div>
+      <div id="schwab-account-block">
+        <label>Schwab account (where your money is)</label>
+        <p class="breaker-note">Your real brokerage login — balances, positions, transfers. Not the API code step.</p>
+        <a id="schwab-account-link" href="https://client.schwab.com/Login/SignOn/CustomerCenterLogin.aspx" target="_blank" rel="noopener">Open Schwab account login</a>
+      </div>
       <div id="schwab-login-block">
-        <label>Schwab login (get the code)</label>
-        <p class="breaker-note">Uses your App Key (Client ID). Callback must be <code>https://127.0.0.1</code> in the Schwab portal.</p>
+        <label>API connect (get the code for Paper Trader)</label>
+        <p class="breaker-note">Only for desk Connect. Needs App Key. Callback <code>https://127.0.0.1</code>.</p>
         <p id="schwab-key-hint" class="breaker-note">App Key in use: (none)</p>
-        <a id="schwab-login-link" href="#" target="schwab-oauth" rel="noopener">Open Schwab login</a>
-        <textarea id="schwab-login-url" rows="2" readonly spellcheck="false" placeholder="Login URL appears after App Key is set"></textarea>
+        <a id="schwab-login-link" href="#" target="schwab-oauth" rel="noopener">Open API login (get code)</a>
+        <textarea id="schwab-login-url" rows="2" readonly spellcheck="false" placeholder="API login URL appears after App Key is set"></textarea>
       </div>
       <label for="schwab-redirect">Redirect URL (after login)</label>
       <textarea id="schwab-redirect" rows="3" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
@@ -11842,7 +11850,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.16";
+const VERSION = "2.0.17";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
