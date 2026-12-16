@@ -21,7 +21,8 @@ NOTE_EMPTY = (
 )
 
 NOTE_CONNECTED_EMPTY = (
-    "Schwab is connected, but $TICK / $ADD / $TRIN / $VOLD did not return quotes. "
+    "Schwab is connected, but NYSE internals did not return quotes "
+    "($TICK/$ADD/$TRIN/$VOLD, or $ADVN−$DECN / $UVOL−$DVOL parts). "
     "In developer.schwab.com the app needs market-indicator / index access. "
     "VIX still paints from ^VIX. This desk will not invent NYSE internals."
 )

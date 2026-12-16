@@ -444,6 +444,12 @@ BREADTH_SYMBOLS = {
     "TRIN": "$TRIN",
     "VOLD": "$VOLD",
 }
+# Schwab Trader API often leaves $ADD / $VOLD as stub zeros; TOS builds them from parts.
+BREADTH_PARTS = {
+    "ADD": ("$ADVN", "$DECN"),  # advances − declines
+    "VOLD": ("$UVOL", "$DVOL"),  # up volume − down volume
+}
+BREADTH_EXTRA = ("$ADVN", "$DECN", "$UVOL", "$DVOL")
 
 
 def _bearer_get(url: str, access_token: str) -> tuple[int, str]:
@@ -506,6 +512,27 @@ def _quote_last_and_change(entry: Any) -> tuple[float | None, float | None]:
     return last, change
 
 
+def _breadth_entry_looks_live(entry: Any, last: float | None) -> bool:
+    """Reject stub zeros Schwab returns for $ADD/$VOLD when the session is not entitled."""
+    if last is None:
+        return False
+    if last != 0:
+        return True
+    if not isinstance(entry, dict):
+        return False
+    quote = entry.get("quote") if isinstance(entry.get("quote"), dict) else entry
+    if not isinstance(quote, dict):
+        return False
+    # A real flat ADD/VOLD still carries a trade/quote time or a non-zero net change history.
+    for key in ("tradeTime", "quoteTime", "tradeTimeInLong", "quoteTimeInLong", "securityStatus"):
+        if quote.get(key) not in (None, "", 0, "0"):
+            return True
+    change = _finite_number(quote.get("netChange"))
+    if change is not None and change != 0:
+        return True
+    return False
+
+
 def _breadth_quote_map(payload: Any) -> dict[str, Any]:
     """Normalize Schwab quote JSON into symbol → entry (handles nested quotes maps)."""
     if not isinstance(payload, dict):
@@ -518,8 +545,27 @@ def _breadth_quote_map(payload: Any) -> dict[str, Any]:
     return {str(k).upper(): v for k, v in payload.items() if str(k).upper() not in {s.upper() for s in skip}}
 
 
+def _lookup_breadth_entry(lower_map: dict[str, Any], symbol: str) -> Any:
+    entry = lower_map.get(symbol.upper())
+    if entry is None:
+        entry = lower_map.get(symbol.lstrip("$").upper())
+    return entry
+
+
+def _read_breadth_symbol(lower_map: dict[str, Any], symbol: str) -> tuple[float | None, float | None, Any]:
+    entry = _lookup_breadth_entry(lower_map, symbol)
+    if entry is None:
+        return None, None, None
+    last, change = _quote_last_and_change(entry)
+    return last, change, entry
+
+
 def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float | None]]:
-    """Real $TICK / $ADD / $TRIN / $VOLD quotes when Schwab is connected. Empty if not entitled."""
+    """Real $TICK / $ADD / $TRIN / $VOLD quotes when Schwab is connected. Empty if not entitled.
+
+    When $ADD / $VOLD come back as stub zeros (common on Trader API), derive them from
+    $ADVN−$DECN and $UVOL−$DVOL — the same parts thinkorswim uses.
+    """
     out: dict[str, dict[str, float | None]] = {}
     status = connection_status(path)
     if not status.get("connected"):
@@ -528,7 +574,7 @@ def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float 
     token = str(store.get("access_token") or "")
     if not token:
         return out
-    symbols = ",".join(BREADTH_SYMBOLS.values())
+    symbols = ",".join(list(BREADTH_SYMBOLS.values()) + list(BREADTH_EXTRA))
     urls = [
         "https://api.schwabapi.com/marketdata/v1/quotes?"
         + urllib.parse.urlencode({"symbols": symbols, "fields": "quote,reference"}),
@@ -554,15 +600,25 @@ def fetch_breadth_quotes(path: Path | None = None) -> dict[str, dict[str, float 
         return out
     lower_map = _breadth_quote_map(payload)
     for key, symbol in BREADTH_SYMBOLS.items():
-        entry = lower_map.get(symbol.upper())
-        if entry is None:
-            entry = lower_map.get(symbol.lstrip("$").upper())
-        if entry is None:
-            continue
-        last, change = _quote_last_and_change(entry)
+        last, change, entry = _read_breadth_symbol(lower_map, symbol)
         if last is None:
             continue
+        # Keep TICK/TRIN zeros if they ever print; refuse stub ADD/VOLD zeros.
+        if key in BREADTH_PARTS and not _breadth_entry_looks_live(entry, last):
+            continue
         out[key] = {"value": last, "change": change}
+    for key, (plus_sym, minus_sym) in BREADTH_PARTS.items():
+        if key in out:
+            continue
+        plus, _, plus_entry = _read_breadth_symbol(lower_map, plus_sym)
+        minus, _, minus_entry = _read_breadth_symbol(lower_map, minus_sym)
+        if plus is None or minus is None:
+            continue
+        if not _breadth_entry_looks_live(plus_entry, plus) and not _breadth_entry_looks_live(minus_entry, minus):
+            # Both legs stubbed — still no feed.
+            if plus == 0 and minus == 0:
+                continue
+        out[key] = {"value": plus - minus, "change": None}
     return out
 
 
