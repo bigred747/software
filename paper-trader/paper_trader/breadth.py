@@ -28,9 +28,14 @@ NOTE_CONNECTED_EMPTY = (
 )
 
 NOTE_SCHWAB = (
-    "NYSE boxes paint from Schwab Connect quotes ($TICK · $ADD · $TRIN · $VOLD) when the "
-    "session is entitled. Missing symbols stay No feed — never invented. VIX still comes "
-    "from a real ^VIX / .VIX quote for Edge."
+    "NYSE boxes paint from Schwab Connect. TICK/TRIN use $TICK/$TRIN. "
+    "ADD/VOLD prefer $ADVN−$DECN / $UVOL−$DVOL (Trader API $ADD/$VOLD are often stub zeros). "
+    "Missing chips stay No feed — never invented. VIX from a real ^VIX / .VIX quote."
+)
+
+NOTE_PARTIAL = (
+    "Some NYSE chips painted from Schwab. ADD/VOLD need $ADVN/$DECN and $UVOL/$DVOL "
+    "(direct $ADD/$VOLD zeros are ignored). VIX from ^VIX. This desk will not invent numbers."
 )
 
 NEXT = (
@@ -179,9 +184,12 @@ def snapshot(refresh: bool = False) -> dict:
             sources.append("yahoo:^VIX")
 
     nyse_any = any(values.get(key) is not None for key in NYSE_KEYS)
+    nyse_all = all(values.get(key) is not None for key in NYSE_KEYS)
     note = NOTE_EMPTY
-    if nyse_any:
+    if nyse_all:
         note = NOTE_SCHWAB
+    elif nyse_any:
+        note = NOTE_PARTIAL
     else:
         try:
             from paper_trader.schwab_auth import connection_status
