@@ -243,8 +243,8 @@
           <button type="button" data-open-dock="deskpool">Desk Pool</button>
           <button type="button" data-open-dock="leanbook">Lean Book</button>
           <button type="button" data-open-dock="latchdesk">Latch Desk</button>
-          <button type="button" data-open-dock="f401k">401(k)</button>
-          <button type="button" data-open-dock="optionsdesk">Options Desk</button>
+          <button type="button" data-open-dock="f401k">Master 401k</button>
+          <button type="button" data-open-dock="optionsdesk">Options</button>
           <button type="button" data-open-dock="journal">Journal</button>
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
@@ -502,8 +502,8 @@
         <button type="button" class="dock-tab" data-dock="deskpool">Desk Pool</button>
         <button type="button" class="dock-tab" data-dock="leanbook">Lean Book</button>
         <button type="button" class="dock-tab" data-dock="latchdesk">Latch Desk</button>
-        <button type="button" class="dock-tab" data-dock="f401k">401(k)</button>
-        <button type="button" class="dock-tab" data-dock="optionsdesk">Options Desk</button>
+        <button type="button" class="dock-tab" data-dock="f401k">Master 401k</button>
+        <button type="button" class="dock-tab" data-dock="optionsdesk">Options</button>
         <button type="button" class="dock-tab" data-dock="journal">Journal</button>
         <button type="button" class="dock-tab" data-dock="backtest">Backtest</button>
         <button type="button" class="dock-tab" data-dock="signals">Signals and Booster</button>
@@ -530,8 +530,8 @@
           <button type="button" data-open-dock="deskpool">Desk Pool</button>
           <button type="button" data-open-dock="leanbook">Lean Book</button>
           <button type="button" data-open-dock="latchdesk">Latch Desk</button>
-          <button type="button" data-open-dock="f401k">401(k)</button>
-          <button type="button" data-open-dock="optionsdesk">Options Desk</button>
+          <button type="button" data-open-dock="f401k">Master 401k</button>
+          <button type="button" data-open-dock="optionsdesk">Options</button>
           <button type="button" data-open-dock="journal">Journal</button>
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
@@ -1133,93 +1133,82 @@ AddOrder(Sell, sellFire);</textarea>
       <div class="dock-page" data-dock-page="f401k">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
-          <h2>Master 401(k) Command</h2>
+          <h2>Master 401k</h2>
         </div>
-        <p class="muted">Paper Tools module · growth signal board · exact whole-share tickets · 80/20 dividend ratchet · Federal &amp; Colorado tax / raise-to-401(k) optimizer · checklist. Uses closed daily bars when available. Guidance only · Live locked · not a forecast.</p>
-        <details class="f401k-config" open>
-          <summary>Configure 401(k) balance, raise, tax profile &amp; webhook</summary>
-          <div class="strat-orb-inputs">
-            <label>Balance $<input id="f401k_balance" type="number" step="1000" value="185000"></label>
-            <label>Age<input id="f401k_age" type="number" min="50" max="80" value="65"></label>
-            <label>Growth yrs<input id="f401k_years_growth" type="number" min="1" max="8" value="3"></label>
-            <label>Retire yrs<input id="f401k_years_retire" type="number" min="10" max="30" value="20"></label>
-            <label>Monthly draw $<input id="f401k_monthly_draw" type="number" step="50" value="1450"></label>
-            <label>Reinvest %<input id="f401k_reinvest_pct" type="number" min="10" max="50" step="5" value="20"></label>
-            <label>Tax year
-              <select id="f401k_tax_year"><option value="2027" selected>2027</option><option value="2026">2026</option></select>
-            </label>
-            <label>Filing
-              <select id="f401k_filing_status"><option value="Single" selected>Single</option><option value="MFJ">Married Filing Jointly</option></select>
-            </label>
-            <label>Pay periods
-              <select id="f401k_pay_periods"><option value="26" selected>26</option><option value="24">24</option><option value="52">52</option><option value="12">12</option></select>
-            </label>
-            <label>Salary $<input id="f401k_current_salary" type="number" step="1000" value="85000"></label>
-            <label>Raise %<input id="f401k_raise_pct" type="number" min="0" max="25" step="0.5" value="5"></label>
-            <label>Current 401(k) $<input id="f401k_current_401k" type="number" step="500" value="24000"></label>
-            <label>Fed withheld $<input id="f401k_current_fed_withheld" type="number" step="100" value="6200"></label>
-            <label>CO withheld $<input id="f401k_current_co_withheld" type="number" step="100" value="2200"></label>
-            <label>Refund cushion $<input id="f401k_desired_refund" type="number" step="100" value="600"></label>
-            <label>Webhook<input id="f401k_webhook_url" type="password" autocomplete="off" placeholder="Discord webhook (optional)"></label>
-          </div>
-          <div class="study-actions">
-            <button id="f401k_save" type="button">Save settings</button>
-            <button id="f401k_run" type="button" class="quiet">Run engine</button>
-            <button id="f401k_webhook_test" type="button" class="quiet">Test webhook</button>
-            <button id="f401k_ledger_csv" type="button" class="quiet">Download ledger CSV</button>
-            <a class="quiet" id="f401k_workbook_dl" href="/Master_401k_Workbook.xlsx" download="Master_401k_Workbook.xlsx">Download Master 401k workbook (.xlsx)</a>
-          </div>
-        </details>
-        <p id="f401k-note" class="muted">Press Run engine after saving your profile. Paper guidance only.</p>
-        <div id="f401k-board" class="f401k-board" aria-label="Master process lights"></div>
-        <div id="f401k-metrics" class="f401k-metrics" aria-label="401k metrics"></div>
-        <h3 class="journal-check-head">Stage 1 · Growth &amp; share tickets</h3>
-        <div id="f401k-growth" class="table-wrap"></div>
-        <h3 class="journal-check-head">Stage 2 · Ever-growing rolling vaults</h3>
-        <div id="f401k-retire" class="table-wrap"></div>
-        <h3 class="journal-check-head">Raise-to-401(k) &amp; tax optimizer</h3>
-        <div id="f401k-tax" class="table-wrap"></div>
-        <h3 class="journal-check-head">Stochastic forecast</h3>
-        <div id="f401k-forecast"></div>
-        <h3 class="journal-check-head">Year-end checklist</h3>
-        <div id="f401k-check">
-          <label class="strat-switch"><input id="f401k_chk_1" type="checkbox"> Saved tool profile &amp; packages</label>
-          <label class="strat-switch"><input id="f401k_chk_2" type="checkbox"> Mounted inside Tools with live telemetry</label>
-          <label class="strat-switch"><input id="f401k_chk_3" type="checkbox"> Opened BrokerageLink / migrated legacy funds</label>
-          <label class="strat-switch"><input id="f401k_chk_4" type="checkbox"> Updated NetBenefits deferral for tax year</label>
+        <p class="muted">Native Tools engine · IRS 2026/2027 limits · SECURE 2.0 Roth catch-up · paycheck pacing · growth to age 90 · 6 GREEN/RED signals. Live locked · paper guidance only.</p>
+        <div class="strat-orb-inputs">
+          <label>Age<input id="m401k_age" type="number" min="18" max="90" value="45"></label>
+          <label>Birth year<input id="m401k_birth" type="number" value="1981"></label>
+          <label>Tax year
+            <select id="m401k_tax_year"><option value="2026" selected>2026</option><option value="2027">2027</option></select>
+          </label>
+          <label>Salary $<input id="m401k_salary" type="number" step="1000" value="120000"></label>
+          <label>Pay periods<input id="m401k_pay_periods" type="number" value="26"></label>
+          <label>Remaining pays<input id="m401k_remaining" type="number" value="12"></label>
+          <label>Pre-tax %<input id="m401k_pretax" type="number" step="0.5" value="6"></label>
+          <label>Roth %<input id="m401k_roth" type="number" step="0.5" value="4"></label>
+          <label>Match rate %<input id="m401k_match_rate" type="number" value="50"></label>
+          <label>Match cap %<input id="m401k_match_cap" type="number" value="6"></label>
+          <label>Prior FICA $<input id="m401k_fica" type="number" step="1000" value="140000"></label>
+          <label>Catch-up Roth %<input id="m401k_catchup_roth" type="number" value="100"></label>
+          <label>Pre-tax bal $<input id="m401k_pretax_bal" type="number" step="1000" value="250000"></label>
+          <label>Roth bal $<input id="m401k_roth_bal" type="number" step="1000" value="75000"></label>
+          <label>Match bal $<input id="m401k_match_bal" type="number" step="1000" value="40000"></label>
+          <label>Return %<input id="m401k_return" type="number" step="0.5" value="7"></label>
+          <label>Retire age<input id="m401k_retire" type="number" value="65"></label>
+          <label>SWR %<input id="m401k_swr" type="number" step="0.1" value="4"></label>
         </div>
+        <div class="study-actions">
+          <button id="m401k_run" type="button">Run Master 401k</button>
+        </div>
+        <p id="m401k-note" class="muted">Change inputs · signals recalculate via /api/tools/master-401k</p>
+        <div id="m401k-signals" class="f401k-board" aria-label="Six green signals"></div>
+        <div id="m401k-metrics" class="f401k-metrics" aria-label="401k KPIs"></div>
       </div>
 
       <div class="dock-page" data-dock-page="optionsdesk">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
-          <h2>Master Option Finder · MAP + SOAP</h2>
+          <h2>Options</h2>
         </div>
-        <p class="muted">Paper research only · DRY_RUN always · Live locked. Strike selector + GREEN/RED ladder cues via Expected-Move (MAP / Fisher SOAP). Same engine family as Master Option Finder workbook. Never places broker orders. Not a forecast.</p>
+        <p class="muted">Master Option Finder · expected-move strike engine · GREEN/RED ladder. Connects to desk market quote when price blank. DRY_RUN · Live locked.</p>
         <div class="strat-orb-inputs">
-          <label for="opt-desk-symbol">Market</label>
-          <input id="opt-desk-symbol" maxlength="16" value="SPY" autocomplete="off">
-          <button id="opt-desk-run" type="button">Scan options setup</button>
-          <button type="button" class="quiet" data-open-dock="fibs">Open Fibs</button>
-          <a class="quiet" href="https://coinmarketcap.com/" target="_blank" rel="noopener noreferrer">CoinMarketCap</a>
+          <label>Ticker<input id="optf_ticker" maxlength="16" value="SPY" autocomplete="off"></label>
+          <label>Price $<input id="optf_price" type="number" step="0.01" placeholder="auto from market"></label>
+          <label>IV %<input id="optf_iv" type="number" step="0.5" value="18"></label>
+          <label>IV Rank %<input id="optf_ivr" type="number" value="45"></label>
+          <label>DTE<input id="optf_dte" type="number" value="35"></label>
+          <label>Account $<input id="optf_account" type="number" step="1000" value="250000"></label>
+          <label>Max risk %<input id="optf_risk" type="number" step="0.1" value="2"></label>
+          <label>Strategy
+            <select id="optf_mode">
+              <option>Cash-Secured Put</option>
+              <option>Covered Call</option>
+              <option>Bull Call Spread</option>
+              <option>Bear Put Spread</option>
+              <option>Long Call / Put</option>
+            </select>
+          </label>
+          <label>Earnings days<input id="optf_earnings" type="number" value="60"></label>
+          <label>Strike step $<input id="optf_inc" type="number" value="5"></label>
         </div>
-        <p id="opt-desk-note" class="muted">Enter a liquid name (SPY · QQQ · NVDA · AAPL …) and press Scan.</p>
-        <div id="opt-desk-board" class="readings" aria-label="Options process greens"></div>
+        <div class="study-actions">
+          <button id="optf_run" type="button">Run Option Finder</button>
+          <button type="button" class="quiet" data-open-dock="fibs">Open Fibs</button>
+        </div>
+        <p id="optf-note" class="muted">Change inputs · ladder recalculates via /api/tools/option-finder</p>
+        <div id="optf-hero" aria-label="Optimal strike hero"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Strategy</th><th>Signal</th><th>Strikes</th><th>Why</th></tr></thead>
-            <tbody id="opt-desk-rows"></tbody>
+            <thead>
+              <tr>
+                <th>Strike</th><th>Type</th><th>Mny</th><th>Mid</th><th>Spread</th><th>OI</th><th>Δ</th><th>Ann ROC</th><th>Signal</th><th>Reason</th>
+              </tr>
+            </thead>
+            <tbody id="optf-ladder-body"></tbody>
           </table>
         </div>
       </div>
-
-      <div class="dock-page" data-dock-page="journal">
-        <div class="dock-page-head">
-          <button type="button" class="dock-back quiet">Back</button>
-          <h2>Today's check</h2>
-        </div>
-        <p id="journal-check-note" class="muted">Open Journal each day. Buy names come from Fire 5 / today's best (held back while Tide Alert is on, and while Market Internals are Defensive when the Respect internals switch is on — live NYSE TICK/ADD/TRIN/VOLD fold into that score when Schwab paints them). Fire pins carry Gate Print + Fire Precision. Lane Align and Range Seat tag each name for desk review. Strat Health (Strategies) holds Auto buys when a strategy is Incubating or Soft. Sell names are open paper longs with an Edge exit. Go Long 5 on Markets is review-only pressure under Tide (not Fire 5) — this desk does not short. Tap a product to review the chart. Auto still asks Yes before any paper fill. Paper only. Not a forecast.</p>
-
 
       <div class="dock-page" data-dock-page="journal">
         <div class="dock-page-head">
@@ -1689,6 +1678,7 @@ AddOrder(Sell, sellFire);</textarea>
   <script src="fibs.js?v=215"></script>
   <script src="f401k.js?v=215"></script>
   <script src="options_desk.js?v=215"></script>
+  <script src="master_finance_ui.js?v=214"></script>
   <script src="booster.js?v=215"></script>
   <script src="app.js?v=215"></script>
 </body>

@@ -2396,3 +2396,14 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 .f401k-metrics strong { display: block; font-size: 16px; margin-top: 4px; }
 #opt-desk-board .ok { border-color: #2fbf7f; }
 #opt-desk-board .bad { border-color: #e25566; }
+
+.strike-badge {
+  display: inline-block; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;
+  max-width: 220px; white-space: normal;
+}
+.strike-badge.ok { background: #D4EDDA; color: #155724; }
+.strike-badge.bad { background: #F8D7DA; color: #721C24; }
+#optf-ladder-body td.tiny { font-size: 11px; color: var(--muted); max-width: 220px; }
+#m401k-signals .f401k-row.ok strong { color: #155724; }
+#m401k-signals .f401k-row.bad strong { color: #721C24; }
+#m401k-signals .f401k-row.warn strong { color: #856404; }

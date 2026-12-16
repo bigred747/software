@@ -114,13 +114,13 @@ STATIC = {
     "/fibs.js": "fibs.js",
     "/f401k.js": "f401k.js",
     "/options_desk.js": "options_desk.js",
+    "/master_finance_ui.js": "master_finance_ui.js",
     "/booster.js": "booster.js",
     "/frame.js": "frame.js",
     "/frame.html": "frame.html",
     "/schwab-wait.html": "schwab-wait.html",
     "/manifest.webmanifest": "manifest.webmanifest",
     "/icon.png": "icon.png",
-    "/Master_401k_Workbook.xlsx": "Master_401k_Workbook.xlsx",
 }
 TYPES = {
     "index.html": "text/html; charset=utf-8",
@@ -133,13 +133,13 @@ TYPES = {
     "fibs.js": "text/javascript; charset=utf-8",
     "f401k.js": "text/javascript; charset=utf-8",
     "options_desk.js": "text/javascript; charset=utf-8",
+    "master_finance_ui.js": "text/javascript; charset=utf-8",
     "booster.js": "text/javascript; charset=utf-8",
     "frame.js": "text/javascript; charset=utf-8",
     "frame.html": "text/html; charset=utf-8",
     "schwab-wait.html": "text/html; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
     "icon.png": "image/png",
-    "Master_401k_Workbook.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 _STATIC_BYTES: dict[str, bytes] = {}
 _LOCAL_HOSTS = {"127.0.0.1", "localhost"}
@@ -1811,6 +1811,87 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "POST" and path == "/api/precision/log":
             self._json(precision_log_outcome(body if isinstance(body, dict) else {}))
+            return
+        if method == "GET" and path == "/api/tools":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.BOT_TOOLS_REGISTRY import list_tools
+
+            self._json({"tools": list_tools(), "version": __version__})
+            return
+        if method == "POST" and path == "/api/tools/master-401k":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.master_401k_planner import evaluate_master_401k
+
+            payload = body if isinstance(body, dict) else {}
+            self._json(
+                evaluate_master_401k(
+                    age=int(payload.get("age") or 45),
+                    birth_year=int(payload.get("birth_year") or payload.get("birthYear") or 1981),
+                    tax_year=int(payload.get("tax_year") or payload.get("taxYear") or 2026),
+                    salary=float(payload.get("salary") or 120000),
+                    pay_periods=int(payload.get("pay_periods") or payload.get("payPeriods") or 26),
+                    paychecks_remaining=int(
+                        payload.get("paychecks_remaining") or payload.get("paychecksRemaining") or 12
+                    ),
+                    pretax_pct=float(payload.get("pretax_pct") or payload.get("pretaxPct") or 0.06),
+                    roth_pct=float(payload.get("roth_pct") or payload.get("rothPct") or 0.04),
+                    after_tax_pct=float(payload.get("after_tax_pct") or payload.get("afterTaxPct") or 0.0),
+                    match_rate=float(payload.get("match_rate") or payload.get("matchRate") or 0.5),
+                    match_cap_pct=float(payload.get("match_cap_pct") or payload.get("matchCapPct") or 0.06),
+                    ytd_employee_deferral=float(
+                        payload.get("ytd_employee_deferral") or payload.get("ytdEmployeeDeferral") or 12000
+                    ),
+                    ytd_all_sources=float(payload.get("ytd_all_sources") or payload.get("ytdAllSources") or 15000),
+                    prior_year_fica=float(payload.get("prior_year_fica") or payload.get("priorYearFica") or 140000),
+                    catchup_roth_share=float(
+                        payload.get("catchup_roth_share") or payload.get("catchupRothShare") or 1.0
+                    ),
+                    pretax_balance=float(payload.get("pretax_balance") or payload.get("pretaxBalance") or 250000),
+                    roth_balance=float(payload.get("roth_balance") or payload.get("rothBalance") or 75000),
+                    match_balance=float(payload.get("match_balance") or payload.get("matchBalance") or 40000),
+                    expected_return=float(payload.get("expected_return") or payload.get("expectedReturn") or 0.07),
+                    retire_age=int(payload.get("retire_age") or payload.get("retireAge") or 65),
+                    swr=float(payload.get("swr") or 0.04),
+                )
+            )
+            return
+        if method == "POST" and path == "/api/tools/option-finder":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.master_option_finder import find_optimal_option_strike
+
+            payload = body if isinstance(body, dict) else {}
+            ticker = str(payload.get("ticker") or payload.get("symbol") or "SPY").upper()
+            price = payload.get("underlying_price") or payload.get("price")
+            # Live/fallback market hook: pull last from desk market when price omitted
+            if price is None:
+                try:
+                    mkt = self.desk.market(ticker, False)
+                    price = float((mkt or {}).get("price") or (mkt or {}).get("last") or 0) or None
+                except Exception:
+                    price = None
+            if price is None or float(price) <= 0:
+                price = 450.0
+            self._json(
+                find_optimal_option_strike(
+                    ticker=ticker,
+                    underlying_price=float(price),
+                    iv=float(payload.get("iv") or 0.18),
+                    iv_rank=float(payload.get("iv_rank") or payload.get("ivRank") or 0.45),
+                    dte=int(payload.get("dte") or 35),
+                    account_value=float(payload.get("account_value") or payload.get("accountValue") or 250000),
+                    max_risk_pct=float(payload.get("max_risk_pct") or payload.get("maxRiskPct") or 0.02),
+                    strategy_mode=str(payload.get("strategy_mode") or payload.get("mode") or "Cash-Secured Put"),
+                    earnings_days=int(payload.get("earnings_days") or payload.get("earningsDays") or 60),
+                    strike_increment=float(payload.get("strike_increment") or payload.get("strikeIncrement") or 5),
+                    chain=payload.get("chain"),
+                )
+            )
             return
         if method == "POST" and path == "/api/schwab/connect":
             self._json(schwab_authorize_url())

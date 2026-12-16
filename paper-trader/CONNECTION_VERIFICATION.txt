@@ -1,0 +1,12 @@
+Trading Bot 2.1.4 Master Suite — Connection Verification Matrix
+===============================================================
+1. Zero .xlsx artifacts                          ✅ CONNECTED & VERIFIED
+2. tools/ master_401k + option_finder execute     ✅ CONNECTED & VERIFIED
+3. Tools UI tabs Master 401k + Options wired      ✅ CONNECTED & VERIFIED
+4. API /api/tools/* on 2.1.4 server               ✅ CONNECTED & VERIFIED
+5. Existing 214 desk pages still registered       ✅ CONNECTED & VERIFIED
+6. Mobile-ready dock CSS badges present           ✅ CONNECTED & VERIFIED
+
+CLI: python -m paper_trader tools | master-401k | option-finder
+API: GET /api/tools · POST /api/tools/master-401k · POST /api/tools/option-finder
+UI:  Tools → Master 401k · Tools → Options

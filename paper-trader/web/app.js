@@ -7029,17 +7029,27 @@ function deskHookHealthItems() {
     $("f401k_run") &&
     $("f401k-board")
   );
-  add("401(k) Tools", f401kOk, f401kOk ? "Native Tools dock · Master 401k · Live locked" : "401(k) dock missing");
+  const m401kNative = !!(window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function" && $("m401k_run"));
+  add(
+    "Master 401k Tools",
+    f401kOk || m401kNative,
+    m401kNative
+      ? "Native Tools dock · /api/tools/master-401k · Live locked"
+      : f401kOk
+        ? "Legacy 401k dock ready · Live locked"
+        : "Master 401k dock missing"
+  );
   const optOk = !!(
-    window.PaperOptionsDesk &&
-    typeof PaperOptionsDesk.runOptionsDesk === "function" &&
-    $("opt-desk-run") &&
-    $("opt-desk-board")
+    (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function" && $("optf_run")) ||
+    (window.PaperOptionsDesk &&
+      typeof PaperOptionsDesk.runOptionsDesk === "function" &&
+      $("opt-desk-run") &&
+      $("opt-desk-board"))
   );
   add(
-    "Options Desk",
+    "Options Tools",
     optOk,
-    optOk ? "Master Option Finder · MAP + SOAP · DRY_RUN · Live locked" : "Options Desk dock missing"
+    optOk ? "Native Options dock · /api/tools/option-finder · Live locked" : "Options dock missing"
   );
   const forecastOk = typeof PaperFrames !== "undefined" && !!PaperFrames.marketForecastRead;
   add(
@@ -14463,31 +14473,35 @@ function showDock(name, opts) {
   }
   if (name === "f401k") {
     try {
-      if (window.PaperF401k) {
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function") {
+        MasterFinanceUI.open401k();
+      } else if (window.PaperF401k) {
         if (typeof PaperF401k.bindF401kUi === "function") PaperF401k.bindF401kUi();
         if (typeof PaperF401k.renderF401kToolsTab === "function") PaperF401k.renderF401kToolsTab();
         else if (typeof PaperF401k.runF401kEngine === "function") PaperF401k.runF401kEngine();
       } else {
-        const note = document.getElementById("f401k-note");
-        if (note) note.textContent = "401(k) script did not load. Restart the desk / FORCE-UPGRADE.";
+        const note = document.getElementById("m401k-note") || document.getElementById("f401k-note");
+        if (note) note.textContent = "Master 401k UI did not load. Restart the desk / FORCE-UPGRADE.";
       }
     } catch (error) {
-      const note = document.getElementById("f401k-note");
-      if (note) note.textContent = "401(k) open failed: " + (error && error.message ? error.message : "unknown");
+      const note = document.getElementById("m401k-note") || document.getElementById("f401k-note");
+      if (note) note.textContent = "Master 401k open failed: " + (error && error.message ? error.message : "unknown");
     }
   }
   if (name === "optionsdesk") {
     try {
-      if (window.PaperOptionsDesk) {
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function") {
+        MasterFinanceUI.openOptions();
+      } else if (window.PaperOptionsDesk) {
         if (typeof PaperOptionsDesk.bindOptionsDeskUi === "function") PaperOptionsDesk.bindOptionsDeskUi();
         if (typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
       } else {
-        const note = document.getElementById("opt-desk-note");
-        if (note) note.textContent = "Options Desk script did not load. Restart the desk / FORCE-UPGRADE.";
+        const note = document.getElementById("optf-note") || document.getElementById("opt-desk-note");
+        if (note) note.textContent = "Options UI did not load. Restart the desk / FORCE-UPGRADE.";
       }
     } catch (error) {
-      const note = document.getElementById("opt-desk-note");
-      if (note) note.textContent = "Options Desk open failed: " + (error && error.message ? error.message : "unknown");
+      const note = document.getElementById("optf-note") || document.getElementById("opt-desk-note");
+      if (note) note.textContent = "Options open failed: " + (error && error.message ? error.message : "unknown");
     }
   }
   if (name === "signals") {
