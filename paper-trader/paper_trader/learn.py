@@ -74,6 +74,8 @@ _DESK_PAGES: list[tuple[str, str]] = [
     ("deskpool", "Desk Pool · Big Prints · Form Prints · Civic Trades"),
     ("leanbook", "Lean Book · Coil Spark · Stack Climb · Seat High · Cash Guard"),
     ("latchdesk", "Latch Desk · Edge Latch · Coil Latch · Twin Rail · Desk Manage"),
+    ("f401k", "401(k) · Master raise · tax · ratchet board"),
+    ("optionsdesk", "Options Desk · Master Option Finder · MAP · SOAP"),
     ("journal", "Journal · paper fills and timing"),
     ("backtest", "Backtest · closed-bar replay"),
     ("signals", "Signals · desk checks"),

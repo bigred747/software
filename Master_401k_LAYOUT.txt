@@ -1,16 +1,11 @@
-MASTER FINANCE COMMAND CENTER — LAYOUT MAP
+MASTER FINANCE COMMAND CENTER — LAYOUT
 Sheets: README_Install | Dashboard | Master 401k | Master Option Finder
 
-MASTER 401k (unchanged)
-  Green Signals A1:B6 · Modules A–E · ULT C186:D234 ages 72–120 · KPI B200:B202
+MASTER 401k — Green Signals A1:B6 · Modules A–E · ULT C186:D234 (72–120) · KPI B200:B202
+MASTER OPTION FINDER — Controls B2:B8 / E2:E8 · Selector B12:F14 · Ladder A20:P34 · B36 green count
+DASHBOARD — B5:B12 Master 401k KPIs · B25:B29 Option Finder KPIs
 
-MASTER OPTION FINDER
-  B2 Ticker · B3 Spot · B4 IV · B5 IV Rank · B6 DTE · B7 Account · B8 Max Risk %
-  E2 Strategy Mode · E3 Earnings/Ex-Div days · E4 1-SD Expected Move · E5/E6 bounds
-  B11 Type · D11 Seller/Buyer · B12 Recommended Strike · B13 POP · D13/F13 Max P/L · B14 ROC
-  Rows 20–34: 15-strike ladder (−7…+7 × increment) with live Mid/Spread/Δ/BE/ROC
-  O20:O34 GREEN/RED strike signals · P20:P34 breakdown · B36 green count · D36 best ROC
-
-DASHBOARD
-  B5:B12 Master 401k KPIs (preserved)
-  B25:B29 Master Option Finder KPIs (Recommended Strike, Best ROC, Green Count, Status, Expected Move)
+BOT TOOLS (paper-trader/tools/)
+  master_401k_planner.py  → evaluate_master_401k()  · CLI master-401k
+  master_option_finder.py → find_optimal_option_strike() · CLI option-finder
+  BOT_TOOLS_REGISTRY.py   → Tools menu / agent registry
