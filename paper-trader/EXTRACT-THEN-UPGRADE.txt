@@ -1,18 +1,12 @@
-Paper Trader 1.10.53 — computer open + Connect
+Paper Trader 2.0.11 — URL ?seal= is NOT the desk
 
-Phone: https://paper-trader.apps.grok.bot
-Computer FULL zip (has runtime):
-  https://github.com/bigred747/software/raw/main/Paper-Trader.zip
+http://127.0.0.1:8765/?seal=2.0.11 can still be an OLD 2.0.8 server.
+The real seal is Signals → Version, and the Paper header after a NEW Edge window.
 
-OPEN
-1. Close every Paper Trader window, black cmd, Edge 127.0.0.1
-2. Save FULL Paper-Trader.zip in Downloads
-3. Right-click → Extract All → Downloads\Paper-Trader
-4. Open Downloads\Paper-Trader\paper-trader
-5. FORCE-UPGRADE.bat once
-6. OPEN-COMPUTER.bat — leave black window open; Edge shows desk seal 1.10.53
-
-CONNECT
-1. Desk open (black window running)
-2. Connect-Schwab.bat in Documents\Paper Trader (or notepad .env)
-3. Desk Connect, then Test
+1. Close EVERY Edge tab on 127.0.0.1 (not just minimize)
+2. Close every black Paper Trader cmd window
+3. Download:
+   https://github.com/bigred747/software/raw/paper-trader-2-0-11u/Paper-Trader.zip
+4. Extract All → FORCE-UPGRADE.bat → Start
+5. A NEW Edge window must open. Header + Signals must say 2.0.11
+6. If any old tab still says 2.0.8, close that tab

@@ -156,7 +156,38 @@ def load_dotenv(path: Path | None = None) -> dict[str, str]:
 
 
 def _configured_value(name: str) -> str:
-    """Prefer real secrets from .env over sticky placeholder values in os.environ."""
+    """Prefer durable Luxe vault → Credential Manager → .env → process env."""
+    if name in {"SCHWAB_APP_KEY", "SCHWAB_APP_SECRET", "SCHWAB_CALLBACK_URL"}:
+        try:
+            from paper_trader.schwab_vault import load_credentials
+
+            durable = load_credentials()
+            if name == "SCHWAB_APP_KEY" and _is_real_secret(durable.get("app_key") or ""):
+                return (durable.get("app_key") or "").strip()
+            if name == "SCHWAB_APP_SECRET" and _is_real_secret(durable.get("app_secret") or ""):
+                return (durable.get("app_secret") or "").strip()
+            if name == "SCHWAB_CALLBACK_URL" and (durable.get("callback_url") or "").strip():
+                return (durable.get("callback_url") or "").strip()
+        except Exception:
+            pass
+    if name == "SCHWAB_APP_KEY":
+        try:
+            from paper_trader.wincred import get_app_key
+
+            vault = (get_app_key() or "").strip()
+            if _is_real_secret(vault):
+                return vault
+        except Exception:
+            pass
+    if name == "SCHWAB_APP_SECRET":
+        try:
+            from paper_trader.wincred import get_app_secret
+
+            vault = (get_app_secret() or "").strip()
+            if _is_real_secret(vault):
+                return vault
+        except Exception:
+            pass
     file_values = _env_file_values()
     from_file = (file_values.get(name) or "").strip()
     if _is_real_secret(from_file):
@@ -382,6 +413,75 @@ def heal_env_from_documents(folder: Path | None = None) -> Path:
     return target
 
 
+def merge_modal_credentials(
+    *,
+    app_key: str = "",
+    app_secret: str = "",
+    folder: Path | None = None,
+) -> Path:
+    """Write App Key / Secret from the Finish Schwab window into .env.
+
+    Local desk only (127.0.0.1). Never replaces a real secret with a blank/placeholder.
+    Lets Save connection finish when keys were missing and the user pasted them in the modal.
+    """
+    root = folder if folder is not None else INSTALL_ROOT
+    ensure_env_file(root)
+    target = root / ".env"
+    current = _env_file_values(target)
+    key = (app_key or "").strip()
+    secret = (app_secret or "").strip()
+    changed = False
+    if _is_real_secret(key) and not _is_real_secret(current.get("SCHWAB_APP_KEY", "")):
+        current["SCHWAB_APP_KEY"] = key
+        changed = True
+    elif _is_real_secret(key):
+        # Allow updating key from the modal when user re-pastes a real key.
+        if (current.get("SCHWAB_APP_KEY") or "").strip() != key:
+            current["SCHWAB_APP_KEY"] = key
+            changed = True
+    if _is_real_secret(secret):
+        current["SCHWAB_APP_SECRET"] = secret
+        changed = True
+    if not (current.get("SCHWAB_CALLBACK_URL") or "").strip():
+        current["SCHWAB_CALLBACK_URL"] = "https://127.0.0.1"
+        changed = True
+    if not (current.get("SCHWAB_APP_NAME") or "").strip():
+        current["SCHWAB_APP_NAME"] = "personal-market-data"
+        changed = True
+    if changed:
+        try:
+            target.write_text(_format_env(current), encoding="utf-8", newline="\n")
+        except OSError:
+            return target
+    # Phase A: mirror real keys into Windows Credential Manager when available.
+    try:
+        from paper_trader.wincred import set_app_credentials
+
+        set_app_credentials(
+            app_key=current.get("SCHWAB_APP_KEY", "") if _is_real_secret(current.get("SCHWAB_APP_KEY", "")) else "",
+            app_secret=current.get("SCHWAB_APP_SECRET", "")
+            if _is_real_secret(current.get("SCHWAB_APP_SECRET", ""))
+            else "",
+        )
+    except Exception:
+        pass
+    # Durable vault outside the zip/app folder — survives FORCE-UPGRADE / extract.
+    try:
+        from paper_trader.schwab_vault import save_credentials
+
+        save_credentials(
+            app_key=current.get("SCHWAB_APP_KEY", "") if _is_real_secret(current.get("SCHWAB_APP_KEY", "")) else "",
+            app_secret=current.get("SCHWAB_APP_SECRET", "")
+            if _is_real_secret(current.get("SCHWAB_APP_SECRET", ""))
+            else "",
+            callback_url=(current.get("SCHWAB_CALLBACK_URL") or "").strip(),
+        )
+    except Exception:
+        pass
+    load_dotenv(target)
+    return target
+
+
 def credentials_ready() -> bool:
     """True when App Key and App Secret are real (not empty/placeholder). No API call."""
     ensure_env_file(ENV_PATH.parent)
@@ -412,6 +512,16 @@ def status_report() -> dict[str, object]:
     """Safe-check / CLI payload. Connection state comes from the local token store."""
     load_dotenv()
     ready = credentials_ready()
+    file_values = _env_file_values(ENV_PATH)
+    key = (file_values.get("SCHWAB_APP_KEY") or "").strip()
+    secret = (file_values.get("SCHWAB_APP_SECRET") or "").strip()
+    callback = (
+        (file_values.get("SCHWAB_CALLBACK_URL") or "").strip()
+        or _configured_value("SCHWAB_CALLBACK_URL")
+        or "https://127.0.0.1"
+    )
+    key_placeholder = (not key) or (not _is_real_secret(key))
+    secret_placeholder = (not secret) or (not _is_real_secret(secret))
     connected = False
     connect_detail = "not connected"
     try:
@@ -423,6 +533,15 @@ def status_report() -> dict[str, object]:
     except Exception:
         connected = False
     detail = status_line() if not connected else connect_detail
+    if not ready:
+        if key_placeholder and secret_placeholder:
+            detail = "missing — .env still has paste-... placeholders (or empty keys)"
+        elif key_placeholder:
+            detail = "missing — SCHWAB_APP_KEY still placeholder/empty"
+        elif secret_placeholder:
+            detail = "missing — SCHWAB_APP_SECRET still placeholder/empty"
+        else:
+            detail = "missing — keys not loaded (check .env encoding / names)"
     return {
         "name": "Schwab credentials",
         "ok": True,
@@ -430,8 +549,13 @@ def status_report() -> dict[str, object]:
         "detail": detail,
         "kind": "health",
         "env_path": str(ENV_PATH),
-        "callback": _configured_value("SCHWAB_CALLBACK_URL") or "https://127.0.0.1",
+        "callback": callback,
         "app_name": _configured_value("SCHWAB_APP_NAME") or "personal-market-data",
         "connected": connected,
         "live": False,
+        "key_len": len(key),
+        "secret_len": len(secret),
+        "key_placeholder": key_placeholder,
+        "secret_placeholder": secret_placeholder,
+        "env_keys_found": sorted(file_values.keys()),
     }

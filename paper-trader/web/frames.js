@@ -191,9 +191,9 @@
   }
 
   function squeezeTone(level) {
-    if (level >= 3) return "#ff9f1c";
-    if (level === 2) return "#ff4d4d";
-    if (level === 1) return "#101418";
+    // Match public BB-in-KC paint: Off/fired = green, On = red, High (tighter) = orange.
+    if (level >= 2) return "#ff9f1c";
+    if (level === 1) return "#ff4d4d";
     return "#3ddc97";
   }
 
@@ -217,9 +217,8 @@
   }
 
   function squeezeName(level) {
-    if (level >= 3) return "High";
-    if (level === 2) return "Mid";
-    if (level === 1) return "Low";
+    if (level >= 2) return "High";
+    if (level === 1) return "On";
     return "Off";
   }
 
@@ -711,6 +710,10 @@
   }
 
   function compression(bars, length) {
+    // Public BB-in-KC squeeze structure (length 20, BB 2σ, KC 1.5·ATR of true range):
+    // On = Bollinger entirely inside Keltner 1.5 (chart red dots). Off = fired / green dots.
+    // Desk High = tighter coil when BB is also inside 1.0·ATR. Own desk paint — not a third-party product.
+    // Momentum = linreg of close vs (Donchian mid + SMA)/2 — same family as common public squeeze ports.
     const window = length || 20;
     const count = bars.length;
     const momentum = new Array(count).fill(null);
@@ -755,9 +758,10 @@
       const lower = mean - 2 * deviation;
       const band = width[index];
       let squeezeLevel = 0;
-      [[2, 1], [1.5, 2], [1, 3]].forEach(([multiple, code]) => {
-        if (upper < mean + multiple * band && lower > mean - multiple * band) squeezeLevel = code;
-      });
+      // Classic On: BB inside KC 1.5. High: BB inside KC 1.0. Do not paint On for 2.0 ATR —
+      // that false "Low" read as squeeze while public charts still show fired/green.
+      if (band != null && upper < mean + 1.5 * band && lower > mean - 1.5 * band) squeezeLevel = 1;
+      if (band != null && upper < mean + 1.0 * band && lower > mean - 1.0 * band) squeezeLevel = 2;
       level[index] = squeezeLevel;
     }
     const sumX = (window * (window - 1)) / 2;
@@ -2467,7 +2471,7 @@
 
   const STRATEGY_INFO = {
     edge: { name: "Edge · Ready · Aim · Fire", who: "This bot", idea: "Ready at 5 of 7, Aim at 6, Fire when all seven turn on together on a closed bar: TMO above −10, TMO turns green (main above signal / bullish green paint), 5 squeeze dots or in a squeeze, squeeze momentum above zero, CCI 50 · 14 · 5 all into zone +100 on a closed-bar cross, Desk Waves green / up (Volume Wave pane under CCI; fail closed without volume), and VIX falling on its latest closed daily bar vs the prior close (real ^VIX / .VIX only; fail closed if missing). Same gates drive Squeeze scan, Fire 5, and desk scanners. Buy fills at the next open. Auto prefers Fire with bullish big4indicator. Exits on squeeze momentum under zero or a 2.5 ATR trail under the best close. Desk staging only — not a third-party product." },
-    squeeze: { name: "Squeeze release", who: "Volatility compression", idea: "Buy the first bar after Bollinger Bands move back outside Keltner Channels when momentum is above zero and rising. Stop under the low of that bar. Exit after two falling momentum bars." },
+    squeeze: { name: "Squeeze release", who: "Volatility compression", idea: "Buy the first bar after Bollinger Bands (20, 2σ) move back outside Keltner Channels (20, 1.5·ATR) when momentum is above zero and rising — same public BB-in-KC fire structure used on many desks. Red = On, green = fired/Off; High = tighter 1.0·ATR coil. Own closed-bar math. Stop under the low of that bar. Exit after two falling momentum bars." },
     quad: {
       name: "Squeeze · TMO · big4indicator · stack · MTF",
       who: "Four desk studies · multi-TF",
@@ -2499,6 +2503,11 @@
       name: "Lean Book",
       who: "Small-paper category desk",
       idea: "Original closed-bar Lean Book for a paper small book: Coil Spark (desk squeeze on or just fired with bullish momentum), Stack Climb (EMA 8 over 21 over 34 with close above 34), Seat High (Range Seat Mid or High), and Book Sync (weekly squeeze or weekly close above the 20 EMA). Armed when Coil Spark · Stack Climb · Seat High agree. Stop under close by 2×ATR(14); exit on that trail under the best high, when Coil Spark fades, or after 25 held bars. Cash Guard on the Tools board keeps paper risk lean. Own desk names only — not a third-party course or product. Paper only. Live locked. Not a forecast.",
+    },
+    latchdesk: {
+      name: "Latch Desk",
+      who: "Precision automation desk",
+      idea: "Original Paper Trader Latch Desk: precise closed-bar entry latches from our own algos (Edge Latch · Coil Latch · Twin Rail · Long Rail · Coil Pop · Box Break · Flip Snap), then Desk Manage templates (Trail One · Split Twin · Edge Exit · Lean Guard) for stop · trail · target. Full Latch runs under Auto + Yes; Semi Latch loads a paper ticket for confirm; Manual Arm only paints the latch. Own desk names and math only — not a third-party order-entry product. Paper only. Live locked. Not a forecast.",
     },
     pulseband: {
       name: "Pulse Band Lock",
@@ -2624,7 +2633,7 @@
     if (end >= 60) {
       const study = compression(list, 20);
       const mom = study.momentum;
-      const on = study.level.map((value) => value >= 2);
+      const on = study.level.map((value) => value >= 1);
       const fast = ema(closes, 8);
       const slow = ema(closes, 21);
       const rising = (index) => mom[index] != null && mom[index - 1] != null && mom[index] > 0 && mom[index] > mom[index - 1];
@@ -2650,7 +2659,7 @@
     if (end >= 260) {
       const study = compression(list, 20);
       const mom = study.momentum;
-      const on = study.level.map((value) => value >= 2);
+      const on = study.level.map((value) => value >= 1);
       const tmo = trueMomentum(list, 14, 5, 3);
       const ema50 = ema(closes, 50);
       const stack = stackAverages(list);
@@ -2923,6 +2932,33 @@
       });
     } else notReady("leanbook", "Needs at least 80 bars.");
 
+    if (end >= 80) {
+      const ranges = edgeAtr(list, LATCH_ATR);
+      const run = runRule(list, end, 55, {
+        enter: (index) => {
+          const snap = latchDeskAt(list, index, { modeIds: ["coil", "twin", "box", "flip", "pop"] });
+          if (!snap || !snap.latched || ranges[index] == null) return null;
+          return { stop: closes[index] - LATCH_STOP_ATR * ranges[index], latch: true, latchId: snap.bestId };
+        },
+        exit: (index, open) => {
+          if (!open || ranges[index] == null) return false;
+          const held = index - open.entryIndex + 1;
+          if (held >= LATCH_MAX_HOLD) return true;
+          let peak = open.entry;
+          for (let back = open.entryIndex; back <= index; back += 1) peak = Math.max(peak, list[back].high);
+          return closes[index] < peak - LATCH_STOP_ATR * ranges[index];
+        },
+      });
+      const latch = latchDeskRead(list, { live });
+      finish("latchdesk", run, {
+        latched: !!(latch && latch.latched),
+        bestId: latch && latch.bestId,
+        bestName: latch && latch.bestName,
+        modes: latch && latch.modes,
+        manage: latch && latch.manage,
+      });
+    } else notReady("latchdesk", "Needs at least 80 bars.");
+
     if (end >= 40) {
       const dir = pulseBandDir(list);
       const run = runRule(list, end, 25, {
@@ -3036,7 +3072,7 @@
     if (count < 60) return { ready: false, reason: "Needs at least 60 closed bars." };
     const study = compression(list, 20);
     const mom = study.momentum;
-    const on = study.level.map((value) => value >= 2);
+    const on = study.level.map((value) => value >= 1);
     const last = count - 1;
     let dots = 0;
     for (let index = last; index >= 0 && on[index]; index -= 1) dots += 1;
@@ -3077,7 +3113,7 @@
       const weeks = barsFor(list, frameById("1W"));
       if (weeks.length >= 30) {
         const weekStudy = compression(weeks, 20);
-        weekly = weekStudy.level[weeks.length - 1] >= 2;
+        weekly = weekStudy.level[weeks.length - 1] >= 1;
       }
     } catch (error) {
       weekly = false;
@@ -3094,7 +3130,7 @@
     };
     add(row.state === "ON" ? "Squeeze on" : "Just fired", row.state === "ON" ? 30 : 25);
     add("Energy built (dots)", Math.round((Math.min(row.dots, 8) / 8) * 10));
-    add(row.level >= 3 ? "High compression" : row.level === 2 ? "Mid compression" : row.level === 1 ? "Low compression" : "", row.level >= 3 ? 10 : row.level === 2 ? 5 : row.level === 1 ? 2 : 0);
+    add(row.level >= 2 ? "High compression" : row.level === 1 ? "On (classic coil)" : "", row.level >= 2 ? 10 : row.level === 1 ? 5 : 0);
     const aligned = (row.direction === "bull" && row.stack === "positive") || (row.direction === "bear" && row.stack === "negative");
     add("Averages stacked with momentum", aligned ? 20 : 0);
     add("Clean squeeze, momentum never crossed", row.clean ? 10 : 0);
@@ -3113,120 +3149,6 @@
 
   const SECTOR_FUNDS = ["XLK", "XLI", "XLF", "XLE", "XLV", "XLY", "XLP", "XLU", "XLB", "XLRE"];
   const INTERNAL_SYMBOLS = ["^VIX", "^VXN", "^VIX9D", "^TNX", "DX-Y.NYB", "RSP", "SPY", "QQQ", "IWM", "HYG", "IEF"].concat(SECTOR_FUNDS);
-
-  // Live NYSE tape from Schwab $TICK/$ADD/$TRIN/$VOLD (Chart boxes). Optional — omit when No feed.
-  function nyseTapeParts(breadth) {
-    const values = (breadth && breadth.values) || {};
-    const parts = [];
-    const push = (id, name, weight, raw, says, text) => {
-      if (raw == null || raw === "") return;
-      const number = Number(raw);
-      if (!Number.isFinite(number)) return;
-      parts.push({
-        id,
-        name,
-        weight,
-        says,
-        points: says === "good" ? weight : says === "neutral" ? weight / 2 : 0,
-        text,
-        nyse: true,
-      });
-    };
-    const tick = values.TICK;
-    if (tick != null && Number.isFinite(Number(tick))) {
-      const n = Number(tick);
-      push(
-        "tick",
-        "NYSE TICK ($TICK)",
-        8,
-        n,
-        n >= 400 ? "good" : n <= -400 ? "bad" : "neutral",
-        "TICK " + (n > 0 ? "+" : "") + Math.round(n).toLocaleString("en-US") + " (upticks − downticks)."
-      );
-    }
-    const addN = values.ADD;
-    if (addN != null && Number.isFinite(Number(addN))) {
-      const n = Number(addN);
-      push(
-        "add",
-        "NYSE ADD ($ADD)",
-        8,
-        n,
-        n >= 200 ? "good" : n <= -200 ? "bad" : "neutral",
-        "ADD " + (n > 0 ? "+" : "") + Math.round(n).toLocaleString("en-US") + " (advancers − decliners)."
-      );
-    }
-    const trin = values.TRIN;
-    if (trin != null && Number.isFinite(Number(trin))) {
-      const n = Number(trin);
-      push(
-        "trin",
-        "NYSE TRIN ($TRIN)",
-        8,
-        n,
-        n < 0.9 ? "good" : n > 1.2 ? "bad" : "neutral",
-        "TRIN " + n.toFixed(3) + " (Arms Index — below 1 is risk-on)."
-      );
-    }
-    const vold = values.VOLD;
-    if (vold != null && Number.isFinite(Number(vold))) {
-      const n = Number(vold);
-      const abs = Math.abs(n);
-      const shown =
-        abs >= 1e9 ? (n / 1e9).toFixed(2).replace(/\.?0+$/, "") + "B" : abs >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : Math.round(n).toLocaleString("en-US");
-      push(
-        "vold",
-        "NYSE VOLD ($VOLD)",
-        6,
-        n,
-        n > 0 ? "good" : n < 0 ? "bad" : "neutral",
-        "VOLD " + (n > 0 ? "+" : "") + shown + " (up volume − down volume)."
-      );
-    }
-    return parts;
-  }
-
-  function nyseTapeSummary(breadth) {
-    const parts = nyseTapeParts(breadth);
-    if (!parts.length) {
-      return { ready: false, lean: "unread", good: 0, bad: 0, parts: [], why: "NYSE TICK/ADD/TRIN/VOLD No feed — soft only." };
-    }
-    const good = parts.filter((part) => part.says === "good").length;
-    const bad = parts.filter((part) => part.says === "bad").length;
-    const lean = good > bad ? "supportive" : bad > good ? "hostile" : "mixed";
-    const why =
-      "NYSE tape " +
-      lean +
-      " (" +
-      good +
-      " good · " +
-      bad +
-      " bad of " +
-      parts.length +
-      " live prints)";
-    return { ready: true, lean, good, bad, parts, why };
-  }
-
-  function foldNyseTape(internalsResult, breadth) {
-    if (!internalsResult || typeof internalsResult !== "object") return internalsResult;
-    const kept = (internalsResult.parts || []).filter((part) => !part.nyse);
-    const extra = nyseTapeParts(breadth);
-    const parts = kept.concat(extra);
-    const total = parts.reduce((sum, item) => sum + item.weight, 0);
-    const earned = parts.reduce((sum, item) => sum + item.points, 0);
-    const score = total > 0 ? Math.round((earned / total) * 100) : 0;
-    const label = total < 60 ? "Unknown" : score >= 65 ? "Supportive" : score >= 40 ? "Mixed" : "Defensive";
-    const tape = nyseTapeSummary(breadth);
-    return Object.assign({}, internalsResult, {
-      parts,
-      score,
-      label,
-      ready: total >= 60,
-      coverage: total,
-      missing: (internalsResult.missing || []).slice(),
-      nyse: tape,
-    });
-  }
 
   function internals(data) {
     const source = data || {};
@@ -3386,7 +3308,7 @@
     const closes = list.map((bar) => bar.close);
     const study = compression(list, 20);
     const mom = study.momentum;
-    const on = study.level.map((value) => value >= 2);
+    const on = study.level.map((value) => value >= 1);
     const last = end - 1;
     const rising = mom[last] != null && mom[last - 1] != null && mom[last] > 0 && mom[last] > mom[last - 1];
     const fired = last > 0 && !on[last] && on[last - 1];
@@ -3781,10 +3703,12 @@
     return "Edge " + known.call + " · " + (known.score == null ? "—" : known.score + " of " + EDGE_SCORE) + stop + " · " + known.record.trades + " past trades, " + (known.record.trades ? Math.round(known.record.winRate * 100) + "% won" : "none yet");
   }
 
-  // Big 3 Market Scorecard: index/sector strength, strict A+ squeezes, day bias.
-  // Desk closed-bar math only — not a third-party or trademarked scorecard product.
+  // Rank Board (desk market scorecard): index/sector strength, strict A+ coils, day bias.
+  // Desk closed-bar math only — own name, not a third-party or trademarked product.
   const SCORECARD_INDEXES = ["SPY", "QQQ", "IWM", "DIA", "ES", "NQ"];
   const SCORECARD_SECTORS = ["XLK", "SMH", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB"];
+  // Scout Sheet average pins — desk rails 21 / 200 EMA on the names that steer the board.
+  const SCOUT_PIN_SYMBOLS = ["SPY", "QQQ", "SMH", "NVDA", "IWM", "DIA"];
 
   function strengthRead(bars) {
     const list = closedBars(bars || [], false);
@@ -4036,6 +3960,85 @@
   const LEAN_BOOK_MAX_OPEN = 5;
   const LEAN_BOOK_RISK_PCT = 0.02;
   const LEAN_BOOK_CASH_FLOOR = 0.7;
+  // Latch Desk — original precision automation (own names · our algos · paper only).
+  const LATCH_ATR = 14;
+  const LATCH_STOP_ATR = 2.0;
+  const LATCH_MAX_HOLD = 30;
+  const LATCH_TARGET_ATR = 1.5;
+  const LATCH_MODE_INFO = {
+    edge: {
+      id: "edge",
+      name: "Edge Latch",
+      detail: "Edge Fire · all seven closed-bar gates",
+    },
+    coil: {
+      id: "coil",
+      name: "Coil Latch",
+      detail: "Lean Book armed · Coil Spark · Stack Climb · Seat High",
+    },
+    twin: {
+      id: "twin",
+      name: "Twin Rail",
+      detail: "20/50 EMA cross up on a closed bar",
+    },
+    long: {
+      id: "long",
+      name: "Long Rail",
+      detail: "50/200 average cross up on a closed bar",
+    },
+    pop: {
+      id: "pop",
+      name: "Coil Pop",
+      detail: "Squeeze release with rising momentum",
+    },
+    box: {
+      id: "box",
+      name: "Box Break",
+      detail: "Inside-bar break above prior high",
+    },
+    flip: {
+      id: "flip",
+      name: "Flip Snap",
+      detail: "TMO flips green with squeeze mom up",
+    },
+  };
+  const LATCH_MANAGE_INFO = {
+    trailone: {
+      id: "trailone",
+      name: "Trail One",
+      detail: "Single 2×ATR trail under best high",
+      targets: 1,
+      trailAtr: 2.0,
+      scale: null,
+    },
+    splittwin: {
+      id: "splittwin",
+      name: "Split Twin",
+      detail: "Half at 1.5×ATR · rest on 2×ATR trail",
+      targets: 2,
+      trailAtr: 2.0,
+      scale: 0.5,
+      targetAtr: 1.5,
+    },
+    edgeexit: {
+      id: "edgeexit",
+      name: "Edge Exit",
+      detail: "Squeeze mom under zero or 2.5×ATR trail",
+      targets: 1,
+      trailAtr: 2.5,
+      scale: null,
+      momExit: true,
+    },
+    leanguard: {
+      id: "leanguard",
+      name: "Lean Guard",
+      detail: "2×ATR trail · 25-bar max hold (Lean Book stop math)",
+      targets: 1,
+      trailAtr: 2.0,
+      scale: null,
+      maxHold: LEAN_BOOK_MAX_HOLD,
+    },
+  };
 
   function seatTrailMult(seat) {
     if (seat === "high") return SEAT_TRAIL_HIGH;
@@ -4146,7 +4149,7 @@
     const closes = slice.map((bar) => bar.close);
     const study = compression(slice, 20);
     const mom = study.momentum;
-    const on = study.level.map((value) => value >= 2);
+    const on = study.level.map((value) => value >= 1);
     const last = slice.length - 1;
     let dots = 0;
     for (let back = last; back >= 0 && on[back]; back -= 1) dots += 1;
@@ -4175,7 +4178,7 @@
         const wLast = weeks.length - 1;
         const wClose = weeks.map((bar) => bar.close);
         const wEma = ema(wClose, 20)[wLast];
-        bookSync = !!(weekStudy.level[wLast] >= 2 || (wEma != null && weeks[wLast].close > wEma));
+        bookSync = !!(weekStudy.level[wLast] >= 1 || (wEma != null && weeks[wLast].close > wEma));
       }
     } catch (error) {
       bookSync = false;
@@ -4297,6 +4300,294 @@
           (riskFrac != null ? " · stop risk " + (riskFrac * 100).toFixed(1) + "%" : "") +
           ". Guidance only. Paper only.",
     };
+  }
+
+  function insideBarAt(list, index) {
+    if (!list || index < 2 || index >= list.length) return null;
+    const prior = list[index - 1];
+    const bar = list[index];
+    const nested =
+      prior &&
+      bar &&
+      bar.high <= prior.high &&
+      bar.low >= prior.low &&
+      prior.high > prior.low;
+    return {
+      nested: !!nested,
+      priorHigh: prior ? prior.high : null,
+      priorLow: prior ? prior.low : null,
+      range: prior ? prior.high - prior.low : null,
+    };
+  }
+
+  function latchModeFire(list, index, modeId, options) {
+    const info = LATCH_MODE_INFO[modeId];
+    if (!info || !list || index < 2 || index >= list.length) {
+      return { id: modeId, name: modeId, ok: false, detail: "Unread", precision: 0 };
+    }
+    const closes = list.map((bar) => bar.close);
+    const ranges = edgeAtr(list, LATCH_ATR);
+    const atr = ranges[index];
+    if (modeId === "edge") {
+      const slice = list.slice(0, index + 1);
+      const timing = edge(slice, {
+        live: false,
+        vixBars: options && options.vixBars,
+      });
+      const ok = !!(timing && timing.ready && timing.call === "BUY" && timing.stage === "fire");
+      const score = timing && timing.score != null ? Number(timing.score) : 0;
+      return {
+        id: "edge",
+        name: info.name,
+        ok,
+        detail: ok
+          ? "Edge Fire " + score + "/" + EDGE_SCORE
+          : timing && timing.ready
+            ? "Edge " + (timing.stage || "wait") + " · " + score + "/" + EDGE_SCORE
+            : "Edge unread",
+        precision: ok ? 100 : Math.round((score / EDGE_SCORE) * 100),
+        stop: atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "coil") {
+      const snap = leanBookAt(list, index);
+      const ok = !!(snap && snap.armed);
+      return {
+        id: "coil",
+        name: info.name,
+        ok,
+        detail: ok
+          ? snap.prime
+            ? "Lean Book Prime · " + snap.hits + "/4"
+            : "Lean Book Armed · " + snap.hits + "/4"
+          : snap
+            ? "Lean Book Wait · " + snap.hits + "/4"
+            : "Lean Book unread",
+        precision: snap ? Math.round((snap.hits / 4) * 100) : 0,
+        stop: snap && snap.stop != null ? snap.stop : atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "twin") {
+      const fast = ema(closes, 20);
+      const slow = ema(closes, 50);
+      const ok = !!(
+        fast[index] != null &&
+        slow[index] != null &&
+        fast[index - 1] != null &&
+        slow[index - 1] != null &&
+        fast[index] > slow[index] &&
+        fast[index - 1] <= slow[index - 1]
+      );
+      return {
+        id: "twin",
+        name: info.name,
+        ok,
+        detail: ok ? "20 EMA crossed above 50" : "No Twin Rail cross",
+        precision: ok ? 92 : 0,
+        stop: atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "long") {
+      const fast = simpleAverage(closes, 50);
+      const slow = simpleAverage(closes, 200);
+      const ok = !!(
+        fast[index] != null &&
+        slow[index] != null &&
+        fast[index - 1] != null &&
+        slow[index - 1] != null &&
+        fast[index] > slow[index] &&
+        fast[index - 1] <= slow[index - 1]
+      );
+      return {
+        id: "long",
+        name: info.name,
+        ok,
+        detail: ok ? "50 SMA crossed above 200" : "No Long Rail cross",
+        precision: ok ? 88 : 0,
+        stop: atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "pop") {
+      const study = compression(list.slice(0, index + 1), 20);
+      const last = study.level.length - 1;
+      const on = study.level.map((value) => value >= 1);
+      const mom = study.momentum;
+      const fired = last >= 1 && !on[last] && on[last - 1];
+      const rising =
+        mom[last] != null &&
+        mom[last - 1] != null &&
+        mom[last] > 0 &&
+        mom[last] > mom[last - 1];
+      const ok = !!(fired && rising);
+      return {
+        id: "pop",
+        name: info.name,
+        ok,
+        detail: ok ? "Squeeze just released · mom rising" : "No Coil Pop",
+        precision: ok ? 90 : 0,
+        stop: atr != null ? list[index].low : null,
+      };
+    }
+    if (modeId === "box") {
+      const nest = insideBarAt(list, index - 1);
+      const bar = list[index];
+      const ok = !!(nest && nest.nested && nest.priorHigh != null && bar.close > nest.priorHigh);
+      return {
+        id: "box",
+        name: info.name,
+        ok,
+        detail: ok
+          ? "Broke above inside-bar high " + plainPrice(nest.priorHigh)
+          : nest && nest.nested
+            ? "Inside bar waiting for break"
+            : "No inside-bar box",
+        precision: ok ? 94 : nest && nest.nested ? 40 : 0,
+        stop: nest && nest.priorLow != null ? nest.priorLow : atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    if (modeId === "flip") {
+      const tmo = trueMomentum(list.slice(0, index + 1), 14, 5, 3);
+      const main = tmo.main;
+      const signal = tmo.signal;
+      const last = main.length - 1;
+      const flip =
+        last >= 1 &&
+        main[last] != null &&
+        signal[last] != null &&
+        main[last - 1] != null &&
+        signal[last - 1] != null &&
+        main[last] > signal[last] &&
+        main[last - 1] <= signal[last - 1];
+      const study = compression(list.slice(0, index + 1), 20);
+      const mom = study.momentum;
+      const mLast = mom.length - 1;
+      const momUp = mom[mLast] != null && mom[mLast] > 0;
+      const ok = !!(flip && momUp);
+      return {
+        id: "flip",
+        name: info.name,
+        ok,
+        detail: ok ? "TMO flipped green · squeeze mom up" : "No Flip Snap",
+        precision: ok ? 91 : 0,
+        stop: atr != null ? closes[index] - LATCH_STOP_ATR * atr : null,
+      };
+    }
+    return { id: modeId, name: info.name, ok: false, detail: "Unknown latch", precision: 0 };
+  }
+
+  function latchManagePlan(planId, price, atr) {
+    const info = LATCH_MANAGE_INFO[planId] || LATCH_MANAGE_INFO.trailone;
+    const px = Number(price);
+    const width = Number(atr);
+    const trailAtr = Number(info.trailAtr) || 2;
+    const stop = Number.isFinite(px) && Number.isFinite(width) ? px - trailAtr * width : null;
+    const targetAtr = Number(info.targetAtr) || LATCH_TARGET_ATR;
+    const target = Number.isFinite(px) && Number.isFinite(width) ? px + targetAtr * width : null;
+    return {
+      id: info.id,
+      name: info.name,
+      detail: info.detail,
+      targets: info.targets || 1,
+      trailAtr,
+      scale: info.scale == null ? null : Number(info.scale),
+      momExit: !!info.momExit,
+      maxHold: info.maxHold || LATCH_MAX_HOLD,
+      stop,
+      target,
+      breakevenAfter: target,
+    };
+  }
+
+  function latchDeskAt(list, index, options) {
+    if (!list || index < 79 || index >= list.length) return null;
+    const opts = options || {};
+    const modeIds = (opts.modeIds && opts.modeIds.length ? opts.modeIds : Object.keys(LATCH_MODE_INFO)).filter(
+      (id) => LATCH_MODE_INFO[id]
+    );
+    const modes = modeIds.map((id) => latchModeFire(list, index, id, opts));
+    const hits = modes.filter((row) => row.ok);
+    const best = hits.slice().sort((a, b) => b.precision - a.precision || a.name.localeCompare(b.name))[0] || null;
+    const ranges = edgeAtr(list, LATCH_ATR);
+    const atr = ranges[index];
+    const price = list[index].close;
+    const manageId = opts.manageId && LATCH_MANAGE_INFO[opts.manageId] ? opts.manageId : "trailone";
+    const manage = latchManagePlan(manageId, price, atr);
+    const stop = best && best.stop != null ? best.stop : manage.stop;
+    return {
+      ready: true,
+      latched: hits.length > 0,
+      call: hits.length > 0 ? "BUY" : "WAIT",
+      bestId: best ? best.id : "",
+      bestName: best ? best.name : "",
+      precision: best ? best.precision : 0,
+      hits: hits.length,
+      modes,
+      manage,
+      stop,
+      atr,
+      price,
+      asOf: list[index].date,
+    };
+  }
+
+  function latchDeskRead(bars, options) {
+    const all = bars || [];
+    const live = !!(options && options.live) && all.length > 0;
+    const list = live ? all.slice(0, -1) : all;
+    const opts = options || {};
+    if (list.length < 80) {
+      return {
+        ready: false,
+        latched: false,
+        call: "WAIT",
+        why: "Needs at least 80 closed bars for Latch Desk.",
+        modes: [],
+        hits: 0,
+        precision: 0,
+        manage: latchManagePlan(opts.manageId || "trailone", null, null),
+      };
+    }
+    const snap = latchDeskAt(list, list.length - 1, opts);
+    if (!snap) {
+      return {
+        ready: false,
+        latched: false,
+        call: "WAIT",
+        why: "Latch Desk unread.",
+        modes: [],
+        hits: 0,
+        precision: 0,
+        manage: latchManagePlan(opts.manageId || "trailone", null, null),
+      };
+    }
+    const lit = snap.modes.filter((row) => row.ok).map((row) => row.name);
+    const waiting = snap.modes.filter((row) => !row.ok).map((row) => row.name);
+    return {
+      ...snap,
+      why: snap.latched
+        ? "Latch Desk BUY · " +
+          snap.bestName +
+          " · precision " +
+          snap.precision +
+          " · " +
+          lit.join(" · ") +
+          " · manage " +
+          snap.manage.name +
+          ". Closed bars only. Own desk. Not a forecast."
+        : "Latch Desk WAIT · " +
+          (waiting.length ? waiting.slice(0, 3).join(" · ") + " quiet" : "no latch") +
+          " · manage " +
+          snap.manage.name +
+          ". Closed bars only. Not a forecast.",
+    };
+  }
+
+  function latchDeskModes() {
+    return Object.keys(LATCH_MODE_INFO).map((id) => ({ ...LATCH_MODE_INFO[id] }));
+  }
+
+  function latchDeskPlans() {
+    return Object.keys(LATCH_MANAGE_INFO).map((id) => ({ ...LATCH_MANAGE_INFO[id] }));
   }
 
   function laneAlign(input) {
@@ -4457,6 +4748,81 @@
       tide,
       day,
       asOf: (indexes[0] && indexes[0].asOf) || (sectors[0] && sectors[0].asOf) || "",
+    };
+  }
+
+  // Average Pins — close vs desk 21 EMA and 200 EMA on closed bars. Own math only.
+  function averagePinRead(bars) {
+    const list = closedBars(bars || [], false);
+    if (list.length < 30) return null;
+    const closes = list.map((bar) => bar.close);
+    const close = closes[closes.length - 1];
+    const e21 = ema(closes, 21);
+    const e200 = ema(closes, 200);
+    const last21 = e21[e21.length - 1];
+    const last200 = list.length >= 200 ? e200[e200.length - 1] : null;
+    if (!(last21 > 0)) return null;
+    return {
+      ready: true,
+      close,
+      ema21: last21,
+      ema200: last200 != null && last200 > 0 ? last200 : null,
+      above21: close > last21,
+      above200: last200 != null && last200 > 0 ? close > last200 : null,
+      asOf: list[list.length - 1].date,
+    };
+  }
+
+  // Scout Sheet — one desk board: Stance · Flow Split · Coil A+ · Average Pins · Night Rule.
+  // Composes Rank Board math with pin levels. Own names only. Paper guidance. Not a forecast.
+  function scoutSheetRead(input) {
+    const source = input || {};
+    const card = marketScorecard(source);
+    const barsMap = source.bars || {};
+    const pinSymbols = source.pinSymbols || SCOUT_PIN_SYMBOLS;
+    const pins = (pinSymbols || [])
+      .map((symbol) => {
+        const pin = averagePinRead(barsMap[symbol]);
+        if (!pin) return null;
+        return Object.assign({ symbol }, pin);
+      })
+      .filter(Boolean);
+    const sectors = card.sectors || [];
+    const leaders = sectors
+      .filter((row) => row && (row.ret5 > 0 || row.stacked))
+      .slice()
+      .sort((left, right) => right.score - left.score || left.symbol.localeCompare(right.symbol))
+      .slice(0, 5);
+    const laggards = sectors
+      .filter((row) => row && row.ret5 < 0)
+      .slice()
+      .sort((left, right) => left.ret5 - right.ret5 || left.symbol.localeCompare(right.symbol))
+      .slice(0, 5);
+    const biasText = (card.day && card.day.bias) || "";
+    const tideOn = !!(card.tide && card.tide.on);
+    const flatNight =
+      tideOn || /flat|tide/i.test(biasText) || /defensive/i.test(biasText);
+    const nightRule = {
+      flat: flatNight,
+      label: flatNight ? "Stay flat overnight" : "Overnight holds OK if Edge / Auto agree",
+      why: tideOn
+        ? "Tide Alert is on — day trade only and flatten before the close when you can."
+        : flatNight
+          ? "Desk stance is flat or defensive — skip overnight risk until Stance opens up."
+          : "Stance allows multi-bar holds when Edge, Lane, and Auto still agree. Paper only.",
+    };
+    return {
+      ready: !!(card.ready || pins.length),
+      stance: card.day || { bias: "Waiting", why: "Run Scout Sheet for Stance." },
+      tide: card.tide || { ready: false, on: false, why: "" },
+      leaders,
+      laggards,
+      coilAPlus: card.aPlus || [],
+      indexes: card.indexes || [],
+      sectors,
+      pins,
+      nightRule,
+      asOf: card.asOf || (pins[0] && pins[0].asOf) || "",
     };
   }
 
@@ -5686,9 +6052,6 @@
     plainPrice,
     internals,
     deskInternals,
-    nyseTapeParts,
-    nyseTapeSummary,
-    foldNyseTape,
     INTERNAL_SYMBOLS,
     squeezeRead,
     squeezeScore,
@@ -5713,6 +6076,18 @@
     LEAN_BOOK_MAX_OPEN,
     LEAN_BOOK_RISK_PCT,
     LEAN_BOOK_CASH_FLOOR,
+    latchDeskAt,
+    latchDeskRead,
+    latchDeskModes,
+    latchDeskPlans,
+    latchManagePlan,
+    insideBarAt,
+    LATCH_ATR,
+    LATCH_STOP_ATR,
+    LATCH_MAX_HOLD,
+    LATCH_TARGET_ATR,
+    LATCH_MODE_INFO,
+    LATCH_MANAGE_INFO,
     laneAlign,
     laneAllowsAuto,
     LANE_SECTOR_MIN,
@@ -5724,6 +6099,9 @@
     SEAT_TRAIL_MID,
     SEAT_TRAIL_LOW,
     marketScorecard,
+    averagePinRead,
+    scoutSheetRead,
+    SCOUT_PIN_SYMBOLS,
     horizonOutlook,
     marketOutlook,
     cycleMapRead,

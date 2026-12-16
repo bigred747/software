@@ -15,15 +15,27 @@ KEYS = NYSE_KEYS + ("VIX",)
 # TradingView Market Internals Pine is not wired (no scrape). Edge VIX gate stays closed-bar only.
 
 NOTE_EMPTY = (
-    "NYSE TICK, ADD, TRIN, and VOLD stay No feed until Schwab Connect returns real "
-    "$TICK / $ADD / $TRIN / $VOLD quotes — Yahoo/CNBC do not carry them, and this desk "
-    "will not paint fake numbers. VIX paints and gates Edge only from a real ^VIX / .VIX quote."
+    "NYSE TICK, ADD, TRIN, and VOLD stay No feed until Schwab is Connected and the "
+    "Developer app returns real $TICK / $ADD / $TRIN / $VOLD — Yahoo/CNBC do not carry them, "
+    "and this desk will not invent numbers. Press Connect, then Test. VIX paints from ^VIX."
+)
+
+NOTE_CONNECTED_EMPTY = (
+    "Schwab is connected, but NYSE internals did not return quotes "
+    "($TICK/$ADD/$TRIN/$VOLD, or $ADVN−$DECN / $UVOL−$DVOL parts). "
+    "In developer.schwab.com the app needs market-indicator / index access. "
+    "VIX still paints from ^VIX. This desk will not invent NYSE internals."
 )
 
 NOTE_SCHWAB = (
-    "NYSE boxes paint from Schwab Connect quotes ($TICK · $ADD · $TRIN · $VOLD) when the "
-    "session is entitled. Missing symbols stay No feed — never invented. VIX still comes "
-    "from a real ^VIX / .VIX quote for Edge."
+    "NYSE boxes paint from Schwab Connect. TICK/TRIN use $TICK/$TRIN. "
+    "ADD/VOLD prefer $ADVN−$DECN / $UVOL−$DVOL (Trader API $ADD/$VOLD are often stub zeros). "
+    "Missing chips stay No feed — never invented. VIX from a real ^VIX / .VIX quote."
+)
+
+NOTE_PARTIAL = (
+    "Some NYSE chips painted from Schwab. ADD/VOLD need $ADVN/$DECN and $UVOL/$DVOL "
+    "(direct $ADD/$VOLD zeros are ignored). VIX from ^VIX. This desk will not invent numbers."
 )
 
 NEXT = (
@@ -172,6 +184,20 @@ def snapshot(refresh: bool = False) -> dict:
             sources.append("yahoo:^VIX")
 
     nyse_any = any(values.get(key) is not None for key in NYSE_KEYS)
+    nyse_all = all(values.get(key) is not None for key in NYSE_KEYS)
+    note = NOTE_EMPTY
+    if nyse_all:
+        note = NOTE_SCHWAB
+    elif nyse_any:
+        note = NOTE_PARTIAL
+    else:
+        try:
+            from paper_trader.schwab_auth import connection_status
+
+            if connection_status().get("connected"):
+                note = NOTE_CONNECTED_EMPTY
+        except Exception:
+            note = NOTE_EMPTY
     return {
         "ready": values["VIX"] is not None or nyse_any,
         "source": ",".join(sources) if sources else None,
@@ -179,7 +205,7 @@ def snapshot(refresh: bool = False) -> dict:
         "changes": changes,
         "tones": tones,
         "vixBars": vix_bars,
-        "note": NOTE_SCHWAB if nyse_any else NOTE_EMPTY,
+        "note": note,
         "next": NEXT,
         "will_not_invent": True,
         "edge_vix_rule": (

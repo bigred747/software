@@ -127,11 +127,13 @@ class SchwabEnvTests(unittest.TestCase):
                 self.assertFalse(schwab_env.credentials_ready())
                 self.assertEqual(schwab_env.status_line(), "missing")
                 report = schwab_env.status_report()
-        self.assertEqual(report["detail"], "missing")
-        self.assertFalse(report["ready"])
-        self.assertFalse(report["connected"])
-        self.assertFalse(report["live"])
-        self.assertEqual(report["kind"], "health")
+            self.assertTrue(str(report["detail"]).startswith("missing"))
+            self.assertTrue(report.get("key_placeholder"))
+            self.assertTrue(report.get("secret_placeholder"))
+            self.assertFalse(report["ready"])
+            self.assertFalse(report["connected"])
+            self.assertFalse(report["live"])
+            self.assertEqual(report["kind"], "health")
 
     def test_env_file_marks_ready_without_connecting(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -221,11 +223,38 @@ class SchwabEnvTests(unittest.TestCase):
         self.assertNotIn("Paste keys into Documents\\Paper Trader\\.env", page)
         self.assertNotIn("SCHWAB-KEYS.txt", page)
         self.assertNotIn("Documents\\Paper Trader\\.env", page)
+        # 2.0.6 Finish: redirect paste + green signal; keys stay in .env (no modal key fields).
+        self.assertNotIn('id="schwab-app-key"', page)
+        self.assertNotIn('id="schwab-app-secret"', page)
+        self.assertIn('id="schwab-modal-signal"', page)
+        self.assertIn('id="schwab-redirect"', page)
         self.assertIn('id="schwab-market"', page)
         self.assertIn('id="schwab-live"', page)
         # Connect belongs at the top, not only under Trade.
         trade = page.split('id="schwab-box"', 1)[1]
         self.assertNotIn('id="schwab-connect"', trade)
+
+    def test_merge_modal_credentials_writes_key_and_secret(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / ".env").write_text(
+                "SCHWAB_APP_KEY=paste-app-key-here\n"
+                "SCHWAB_APP_SECRET=paste-app-secret-here\n"
+                "SCHWAB_CALLBACK_URL=https://127.0.0.1\n",
+                encoding="utf-8",
+            )
+            schwab_env.merge_modal_credentials(
+                app_key="ModalClientId123456",
+                app_secret="ModalClientSecret789012",
+                folder=root,
+            )
+            text = (root / ".env").read_text(encoding="utf-8")
+            self.assertIn("SCHWAB_APP_KEY=ModalClientId123456", text)
+            self.assertIn("SCHWAB_APP_SECRET=ModalClientSecret789012", text)
+            with patch.object(schwab_env, "ENV_PATH", root / ".env"), patch.object(
+                schwab_env, "INSTALL_ROOT", root
+            ):
+                self.assertTrue(schwab_env.credentials_ready())
 
     def test_ui_script_does_not_advertise_secret_paths(self) -> None:
         script = (Path(__file__).resolve().parents[1] / "web" / "app.js").read_text(encoding="utf-8")

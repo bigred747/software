@@ -1,0 +1,4 @@
+# Phase E — Command Center (optional LAN control plane)
+fastapi>=0.110,<1
+uvicorn[standard]>=0.27,<1
+qrcode>=7.4,<9
