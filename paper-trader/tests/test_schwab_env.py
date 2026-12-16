@@ -223,7 +223,11 @@ class SchwabEnvTests(unittest.TestCase):
         self.assertNotIn("Paste keys into Documents\\Paper Trader\\.env", page)
         self.assertNotIn("SCHWAB-KEYS.txt", page)
         self.assertNotIn("Documents\\Paper Trader\\.env", page)
-        self.assertIn('id="schwab-app-secret"', page)
+        # 2.0.6 Finish: redirect paste + green signal; keys stay in .env (no modal key fields).
+        self.assertNotIn('id="schwab-app-key"', page)
+        self.assertNotIn('id="schwab-app-secret"', page)
+        self.assertIn('id="schwab-modal-signal"', page)
+        self.assertIn('id="schwab-redirect"', page)
         self.assertIn('id="schwab-market"', page)
         self.assertIn('id="schwab-live"', page)
         # Connect belongs at the top, not only under Trade.

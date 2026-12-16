@@ -166,90 +166,120 @@ def build_phone() -> None:
     print(out, out.stat().st_size)
 
 
+# Never ship secrets / local desk state / build junk in the download zip.
+_ZIP_SKIP_NAMES = {
+    ".env",
+    "schwab_tokens.json",
+    "paper_state.json",
+    "learn_state.json",
+    "learn_watch.json",
+    "learn.lock",
+    "breaker.json",
+    "scan_state.json",
+}
+_ZIP_SKIP_DIR_NAMES = {
+    "__pycache__",
+    ".git",
+    "node_modules",
+    "tests",
+    ".pytest_cache",
+    "runtime",  # copied from previous full zip (Windows python.exe bundle)
+}
+
+
+def _zip_skip_path(rel: Path) -> bool:
+    """True when this relative path under paper-trader/ must not ship."""
+    parts = rel.parts
+    if not parts:
+        return True
+    if parts[0] in _ZIP_SKIP_DIR_NAMES:
+        return True
+    if any(part in _ZIP_SKIP_DIR_NAMES for part in parts):
+        return True
+    name = parts[-1]
+    if name in _ZIP_SKIP_NAMES:
+        return True
+    if name.endswith((".pyc", ".pyo", ".tmp")):
+        return True
+    # Old slim artifacts living inside the tree — never nest zips inside the pack.
+    if name.startswith("Paper-Trader-") and name.endswith(".zip"):
+        return True
+    if name.startswith("Paper-Trader-") and name.endswith("-slim.txt"):
+        return True
+    return False
+
+
+def _iter_ship_files() -> list[Path]:
+    """Every file under ROOT that belongs in Paper-Trader.zip (except runtime/)."""
+    files: list[Path] = []
+    for path in ROOT.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(ROOT)
+        if _zip_skip_path(rel):
+            continue
+        files.append(path)
+    return sorted(files, key=lambda p: p.relative_to(ROOT).as_posix())
+
+
+def _copy_runtime_from_zip(zout: zipfile.ZipFile, donor: Path) -> int:
+    """Pull Windows runtime/ from the previous full zip (not on the Linux build host)."""
+    if not donor.is_file():
+        return 0
+    count = 0
+    with zipfile.ZipFile(donor, "r") as zin:
+        for info in zin.infolist():
+            name = info.filename.replace("\\", "/")
+            if not name.startswith("paper-trader/runtime/"):
+                continue
+            if name.endswith("/"):
+                continue
+            zout.writestr(info, zin.read(info.filename))
+            count += 1
+    return count
+
+
 def build_zips(version: str) -> None:
+    """Rebuild Paper-Trader.zip from the LIVE tree — never patch a stale zip file list."""
     full_zip = REPO / "Paper-Trader.zip"
     slim_zip = ROOT / f"Paper-Trader-{version}-slim.zip"
-    update = [
-        "web/frames.js",
-        "web/app.js",
-        "web/index.html",
-        "web/app.css",
-        "web/booster.js",
-        "web/fibs.js",
-        "web/schwab-wait.html",
-        "web/frames.test.mjs",
-        "iphone/index.html",
-        "iphone/PaperTrader.html",
-        "iphone/README.txt",
-        "iphone/manifest.webmanifest",
-        "iphone/icon.png",
-        "paper_trader/quotes.py",
-        "paper_trader/server.py",
-        "paper_trader/schwab_env.py",
-        "paper_trader/schwab_auth.py",
-        "paper_trader/__init__.py",
-        "paper_trader/install.py",
-        "paper_trader/cli.py",
-        "paper_trader/sync.py",
-        "paper_trader/desk_pool.py",
-        "paper_trader/learn.py",
-        "VERSION",
-        "tools/build_phone.py",
-        "tools/stamp_version.py",
-        "tools/pick_upgrade_zip.py",
-        "tools/extract_zip.py",
-        "1 Allow Paper Trader.bat",
-        "1 INSTALL Paper Trader.bat",
-        "2 Open Paper Trader.bat",
-        "OPEN-COMPUTER.bat",
-        "FORCE-UPGRADE.bat",
-        "CHECK-SEAL.bat",
-        "EXTRACT-THEN-UPGRADE.txt",
-        "CLOSE-THEN-EXTRACT.txt",
-        "Erase-Other-Paper-Traders.bat",
-        "Connect-Schwab.bat",
-        "Schwab-Status.bat",
-        "Fix-Desktop-Shortcut.bat",
-        "Start-Paper-Trader.bat",
-        "Open-Beside.bat",
-    ]
+    # Keep prior full zip only long enough to copy runtime/, then replace it.
+    donor = full_zip if full_zip.is_file() else None
+    donor_tmp = None
+    if donor is not None:
+        donor_tmp = full_zip.with_suffix(".zip.runtime-donor")
+        donor_tmp.write_bytes(donor.read_bytes())
+        donor = donor_tmp
 
-    def refresh(zip_path: Path, slim: bool, base: Path | None = None) -> None:
-        source = base if base and base.exists() else zip_path
-        if not source.exists():
-            raise FileNotFoundError(f"Missing zip base: {source}")
+    ship = _iter_ship_files()
+    if not ship:
+        raise RuntimeError("No files found to pack into Paper-Trader.zip")
+
+    def write_pack(zip_path: Path, *, slim: bool) -> None:
         tmp = zip_path.with_suffix(zip_path.suffix + ".tmp")
-        skip = {("paper-trader/" + rel).replace("\\", "/") for rel in update}
-        with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-            for info in zin.infolist():
-                name = info.filename.replace("\\", "/")
-                if name in skip or name.rstrip("/") in skip:
-                    continue
-                if slim and name.startswith("paper-trader/runtime/"):
-                    continue
-                # Drop prior slim notes / versioned slim zips from the archive payload itself.
-                if name.startswith("paper-trader/Paper-Trader-") and name.endswith((".zip", ".txt")):
-                    continue
-                zout.writestr(info, zin.read(info.filename))
-            for rel in update:
-                path = ROOT / rel
-                if path.exists():
-                    zout.write(path, "paper-trader/" + rel)
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            for path in ship:
+                rel = path.relative_to(ROOT).as_posix()
+                zout.write(path, "paper-trader/" + rel)
             note = ROOT / f"Paper-Trader-{version}-slim.txt"
-            if note.exists():
+            if note.is_file():
                 zout.write(note, "paper-trader/" + note.name)
+            if not slim:
+                copied = _copy_runtime_from_zip(zout, donor) if donor else 0
+                if copied < 1:
+                    raise RuntimeError(
+                        "Full zip needs paper-trader/runtime/ from the previous Paper-Trader.zip "
+                        "(Windows python.exe bundle). Donor zip missing or empty."
+                    )
         tmp.replace(zip_path)
         print(zip_path.name, zip_path.stat().st_size)
 
-    refresh(full_zip, False)
-    # Prefer refreshing slim from previous slim if present, else from full.
-    old_slims = sorted(ROOT.glob("Paper-Trader-*-slim.zip"))
-    base_slim = None
-    for path in reversed(old_slims):
-        if path.name != slim_zip.name:
-            base_slim = path
-            break
-    refresh(slim_zip, True, base_slim or full_zip)
+    try:
+        write_pack(full_zip, slim=False)
+        write_pack(slim_zip, slim=True)
+    finally:
+        if donor_tmp is not None and donor_tmp.is_file():
+            donor_tmp.unlink()
 
 
 def verify(version: str) -> None:
@@ -274,10 +304,53 @@ def verify(version: str) -> None:
         phone = zin.read("paper-trader/iphone/index.html").decode()
         init = zin.read("paper-trader/paper_trader/__init__.py").decode()
         schwab_env = zin.read("paper-trader/paper_trader/schwab_env.py").decode()
-        names = set(zin.namelist())
+        names = {name.replace("\\", "/") for name in zin.namelist()}
         if "paper-trader/web/fibs.js" not in names:
             raise RuntimeError("zip missing paper-trader/web/fibs.js")
+        if "paper-trader/launch.py" not in names:
+            raise RuntimeError("zip missing launch.py")
+        if "paper-trader/runtime/python.exe" not in names:
+            raise RuntimeError("zip missing runtime/python.exe")
         fibs = zin.read("paper-trader/web/fibs.js").decode("utf-8", errors="ignore")
+        # Byte-match every live module/page so the zip can never ship a stale patch again.
+        required_dirs = ("paper_trader", "web", "iphone", "tools")
+        stale: list[str] = []
+        missing: list[str] = []
+        for folder in required_dirs:
+            for path in (ROOT / folder).rglob("*"):
+                if not path.is_file():
+                    continue
+                rel = path.relative_to(ROOT)
+                if _zip_skip_path(rel):
+                    continue
+                arc = "paper-trader/" + rel.as_posix()
+                if arc not in names:
+                    missing.append(arc)
+                    continue
+                if zin.read(arc) != path.read_bytes():
+                    stale.append(arc)
+        for rel_name in (
+            "launch.py",
+            "VERSION",
+            "FORCE-UPGRADE.bat",
+            "Start-Paper-Trader.bat",
+            "Connect-Schwab.bat",
+            "Schwab-Status.bat",
+            ".env.example",
+            "SCHWAB-KEYS.txt",
+        ):
+            path = ROOT / rel_name
+            if not path.is_file():
+                continue
+            arc = "paper-trader/" + rel_name
+            if arc not in names:
+                missing.append(arc)
+            elif zin.read(arc) != path.read_bytes():
+                stale.append(arc)
+        if missing:
+            raise RuntimeError("zip missing live files: " + ", ".join(missing[:12]))
+        if stale:
+            raise RuntimeError("zip stale vs disk: " + ", ".join(stale[:12]))
     if ver != version:
         raise RuntimeError(f"zip VERSION {ver} != {version}")
     if f'__version__ = "{version}"' not in init:
@@ -289,7 +362,7 @@ def verify(version: str) -> None:
     if "PaperFibs" not in fibs:
         raise RuntimeError("zip fibs.js missing PaperFibs export")
     if "def merge_modal_credentials" not in schwab_env:
-        raise RuntimeError("zip schwab_env.py missing merge_modal_credentials (stamp update list stale)")
+        raise RuntimeError("zip schwab_env.py missing merge_modal_credentials")
     print("verify ok", version)
 
 
