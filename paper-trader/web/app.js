@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.44";
+const VERSION = "2.0.45";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -7089,7 +7089,7 @@ async function runSafe(manual) {
     button.textContent = bad.length ? "Not safe" : warn.length ? "Safe · " + warn.length + " to check" : "Safe · green";
     const stamp = new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" });
     $("safe-note").textContent = bad.length
-      ? "Fix first: " + bad.map((item) => item.name).join(", ") + ". Auto is stopped."
+      ? "Fix first: " + bad.map((item) => item.name).join(", ") + ". Auto stays on if you armed it — Safe does not flip Auto off."
       : "GREEN · all " +
         report.items.filter((item) => item.kind === "safety").length +
         " safety checks passed at " +
@@ -7106,13 +7106,13 @@ async function runSafe(manual) {
       list.appendChild(row);
     });
     state.safe = report;
-    if (bad.length && state.auto) stopAuto("Safe check failed: " + bad.map((item) => item.name).join(", ") + ". Auto is off.");
-    else if (manual) $("status").textContent = bad.length ? "Not safe: " + bad.map((item) => item.name).join(", ") + "." : "Safe. Every safety check passed.";
+    // Safe warns only — never flips Auto off. You click Auto on; it stays on until you click it off
+    // (or the circuit breaker trips). Tide can still pause Fire 5 buys without turning Auto off.
+    if (manual) $("status").textContent = bad.length ? "Not safe: " + bad.map((item) => item.name).join(", ") + ". Auto stays as you left it." : "Safe. Every safety check passed.";
   } catch (error) {
     button.className = "safe-btn bad";
     button.textContent = "Not safe";
-    $("safe-note").textContent = "The safety check could not run: " + error.message;
-    if (state.auto) stopAuto("The safety check could not run. Auto is off.");
+    $("safe-note").textContent = "The safety check could not run: " + error.message + ". Auto stays as you left it.";
   } finally {
     state.safeBusy = false;
   }
@@ -12349,10 +12349,12 @@ async function autoTick() {
     // Learn in the background — never hold Auto / clicks hostage.
     cycleScanLearn("auto").catch(() => {});
   } catch (error) {
-    state.auto = false;
+    // Keep Auto armed. One bad tick must not flip the button off.
     if (state.paper && !state.switching) render(state.paper);
-    if ($("status")) $("status").textContent = error.message;
-    return;
+    if ($("status")) {
+      $("status").textContent =
+        "Auto still on · tick skipped: " + (error && error.message ? error.message : "error");
+    }
   } finally {
     state.autoBusy = false;
   }

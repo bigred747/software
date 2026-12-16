@@ -990,8 +990,14 @@ class ServerTests(unittest.TestCase):
             self.assertIn("PaperTrader-setup", text)
             self.assertNotIn('Temp\\"', text)
             lowered = text.lower()
-            for blocked in ("powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs", "taskkill"):
-                self.assertNotIn(blocked, lowered)
+            # taskkill is OK in Start / FORCE-UPGRADE (frees port 8765); still banned in Allow / Open.
+            blocked = ("powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs")
+            for word in blocked:
+                self.assertNotIn(word, lowered)
+            if name != "Start-Paper-Trader.bat":
+                self.assertNotIn("taskkill", lowered)
+        force = (ROOT / "FORCE-UPGRADE.bat").read_text(encoding="utf-8").lower()
+        self.assertIn("taskkill", force)  # port free is intentional
         self.assertIn("force-upgrade.bat", allow)
         self.assertIn("start-paper-trader.bat", opener)
         for blocked in ("add-mpexclusion", "set-mppreference", "exclusionpath", "reg add", "netsh"):

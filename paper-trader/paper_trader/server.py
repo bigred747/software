@@ -159,8 +159,9 @@ def fill_note(side: str, last: float, price: float, fee_bps: float) -> dict:
         "at": int(time.time()),
     }
 QUOTE_HOSTS = {"query1.finance.yahoo.com"}
+# taskkill is allowed in FORCE-UPGRADE / Start (frees port 8765). Block real script runners.
 LAUNCHER_BLOCKED = (
-    "powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs", "taskkill",
+    "powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs",
     "add-mpexclusion", "set-mppreference", "exclusionpath", "reg add", "netsh", "pip",
 )
 LIVE_NOTE = "Live is locked. This desk has no broker or bank link, so every order stays paper."
