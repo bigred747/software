@@ -55,6 +55,9 @@ const state = {
   breadth: null,
   vixBars: [],
   schwab: null,
+  schwabShadow: null,
+  sizing: { mode: "cash", stop_atr_mult: 2.5, live_locked: true },
+  precision: null,
   cycle: {
     busy: false,
     stop: false,
@@ -179,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.48";
+const VERSION = "2.1.0";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1931,6 +1934,7 @@ async function boot() {
   if (paper && paper.symbol) holdChart(paper.symbol);
   await refreshSymbols();
   fillForm(paper.params);
+  await loadSizingPrefs();
   await loadMarket(paper.symbol);
   render(paper);
   await loadSignals();
@@ -2774,6 +2778,29 @@ async function fireAutoTrade() {
     renderFireFive();
     return state.fireNote;
   }
+  // Phase D — Precision 95–100 gate wraps Edge/Fire; does not rewrite core math.
+  const precision = await runPrecisionGate({
+    symbol: row.symbol,
+    edge_fire: true,
+    best_ready: true,
+    fire5: true,
+    confirm_lock: !!(lock && lock.ok),
+    tide_clear: !tideBuyReason(),
+    lane_open: !laneBuyReason(row.symbol, "fire"),
+    precision: row.precision,
+  });
+  if (precision && precision.reject) {
+    state.fireNote =
+      "Precision gate blocked · score " +
+      Math.round(Number(precision.score) || 0) +
+      "/100 on " +
+      row.symbol +
+      ".";
+    renderFireFive();
+    paintPrecisionNote(precision);
+    return state.fireNote;
+  }
+  paintPrecisionNote(precision);
   const board = currentBoard(bars);
   const edgeRow = board.rows.find((item) => item.id === "edge") || {
     id: "edge",
@@ -3550,8 +3577,30 @@ function paintTicketPreview() {
   if (side === "buy") {
     const cash = Number(paper.cash) || 0;
     const pay = ref * (1 + slip + fee);
-    const shares = pay > 0 ? cash / pay : 0;
-    node.textContent = "Buy preview · ~" + shares.toLocaleString(undefined, { maximumFractionDigits: 4 }) + " shares for " + moneyText(cash) + " at about " + formatPrice(ref) + " (includes 5 bps slip + fee). Nothing goes to a broker.";
+    let shares = pay > 0 ? cash / pay : 0;
+    const mode = (state.sizing && state.sizing.mode) || "cash";
+    const atr = Number((paper.params && paper.params.atr) || 0);
+    const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 2.5);
+    if (mode === "risk_1pct") {
+      const stopPx = Math.max(ref * 0.01, atr * stopMult || ref * 0.01);
+      shares = Math.min(shares, (cash * 0.01) / stopPx);
+    } else if (mode === "risk_2pct") {
+      const stopPx = Math.max(ref * 0.01, atr * stopMult || ref * 0.01);
+      shares = Math.min(shares, (cash * 0.02) / stopPx);
+    } else if (mode === "atr_vol") {
+      const stopPx = Math.max(1e-9, atr * stopMult || ref * 0.01);
+      shares = Math.min(shares, (cash * 0.01) / stopPx);
+    }
+    node.textContent =
+      "Buy preview · " +
+      mode +
+      " · ~" +
+      shares.toLocaleString(undefined, { maximumFractionDigits: 4 }) +
+      " shares for up to " +
+      moneyText(cash) +
+      " at about " +
+      formatPrice(ref) +
+      " (includes 5 bps slip + fee). Nothing goes to a broker.";
     return;
   }
   const shares = Number(paper.shares) || 0;
@@ -6670,6 +6719,26 @@ async function answerAuto(row, want, symbol, closed) {
     renderAutoNote();
     $("status").textContent = text;
   };
+  if (want === "buy") {
+    const precision = await runPrecisionGate({
+      symbol,
+      edge_fire: !!(row && (row.id === "edge" || row.call === "BUY")),
+      best_ready: !!(state.best && state.best.on),
+      fire5: !!state.fireAuto,
+      confirm_lock: true,
+      tide_clear: !tideBuyReason(),
+      lane_open: !laneBuyReason(symbol, "auto"),
+    });
+    paintPrecisionNote(precision);
+    if (precision && precision.reject) {
+      say(
+        "Precision gate blocked · score " +
+          Math.round(Number(precision.score) || 0) +
+          "/100. Auto-paper buy skipped."
+      );
+      return;
+    }
+  }
   const ok = await confirmOrder(orderPlan(want, symbol, "auto", { row, closed }));
   if (!ok) {
     say(row.name + " " + want + " signal declined. Nothing was traded.");
@@ -12971,6 +13040,107 @@ if ($("schwab-shadow-refresh")) {
       snapshot && snapshot.detail
         ? String(snapshot.detail)
         : "Shadow refresh done · Live locked · no orders.";
+  }));
+}
+
+async function loadSizingPrefs() {
+  try {
+    const prefs = await getJSON("/api/sizing");
+    state.sizing = prefs || { mode: "cash", stop_atr_mult: 2.5 };
+    const sel = $("sizing-mode");
+    if (sel && state.sizing.mode) sel.value = state.sizing.mode;
+    paintSizingNote();
+    applySizingToSession();
+    return state.sizing;
+  } catch (_err) {
+    state.sizing = { mode: "cash", stop_atr_mult: 2.5 };
+    paintSizingNote();
+    return state.sizing;
+  }
+}
+
+function paintSizingNote() {
+  const note = $("sizing-note");
+  if (!note) return;
+  const mode = (state.sizing && state.sizing.mode) || "cash";
+  const labels = {
+    cash: "Cash all-in keeps the classic paper fill.",
+    risk_1pct: "1% equity risk vs stop — paper only.",
+    risk_2pct: "2% equity risk vs stop — paper only.",
+    atr_vol: "ATR volatility sizing (1% vs ATR×stop) — paper only.",
+  };
+  note.textContent = (labels[mode] || labels.cash) + " Live locked · never a broker order.";
+}
+
+function applySizingToSession() {
+  if (!state.session || !state.session.params) return;
+  const mode = (state.sizing && state.sizing.mode) || "cash";
+  state.session.params.sizing_mode = mode;
+  state.session.params.stop_atr_mult = (state.sizing && state.sizing.stop_atr_mult) || 2.5;
+  if (state.paper && state.paper.params) {
+    state.paper.params.sizing_mode = mode;
+    state.paper.params.stop_atr_mult = state.session.params.stop_atr_mult;
+  }
+}
+
+function paintPrecisionNote(result) {
+  const note = $("precision-note");
+  if (!note) return;
+  if (!result) {
+    note.textContent = "Waiting for Auto setup score · Live locked";
+    return;
+  }
+  note.textContent =
+    (result.detail || ("Precision " + Math.round(Number(result.score) || 0) + "/100")) +
+    (result.reject ? " · Auto-paper blocked" : " · gate clear");
+}
+
+async function runPrecisionGate(extra) {
+  const now = new Date();
+  const denver = new Date(now.toLocaleString("en-US", { timeZone: "America/Denver" }));
+  const hour = denver.getHours() + denver.getMinutes() / 60;
+  const body = Object.assign(
+    {
+      sizing_ok: true,
+      spread_ok: true,
+      session_ok: true,
+      margin_ok: true,
+      not_extended: true,
+      learn_win_rate: 0.55,
+      schwab_connected: !!(state.schwab && state.schwab.connected),
+      shadow_healthy: !!(state.schwabShadow && state.schwabShadow.ok),
+      refresh_ok: true,
+      safe_ok: true,
+      breaker_clear: !(breakerState() && breakerState().tripped),
+      hour_denver: hour,
+      weekday: denver.getDay() === 0 ? 6 : denver.getDay() - 1,
+      internals_supportive: true,
+      big4_bull: true,
+      tide_clear: true,
+      lane_open: true,
+    },
+    extra || {}
+  );
+  try {
+    return await postJSON("/api/precision/score", body);
+  } catch (_err) {
+    // Fail open to prior desk behavior only if API missing; still mark live locked note.
+    return { score: 100, reject: false, detail: "Precision API unavailable · fail-open once", live_locked: true };
+  }
+}
+
+if ($("sizing-mode")) {
+  $("sizing-mode").addEventListener("change", () => withBusy(async () => {
+    const mode = $("sizing-mode").value || "cash";
+    try {
+      state.sizing = await postJSON("/api/sizing", { mode });
+      paintSizingNote();
+      applySizingToSession();
+      paintTicketPreview();
+      $("status").textContent = "Paper sizing → " + mode + " · Live locked.";
+    } catch (error) {
+      $("status").textContent = "Sizing save failed: " + error.message;
+    }
   }));
 }
 

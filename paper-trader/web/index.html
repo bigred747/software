@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.48">
+  <meta name="paper-build" content="2.1.0">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.48</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.0</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -426,6 +426,22 @@
             </div>
             <p id="schwab-shadow-state" class="schwab-shadow-state bad">idle · Live locked · no orders</p>
             <ul id="schwab-shadow-list" class="schwab-shadow-list"></ul>
+          </div>
+          <div class="sizing-box" id="sizing-box" aria-label="Paper position sizing">
+            <p class="breaker-note"><strong>Paper sizing</strong> · Phase C · Live locked</p>
+            <label>Mode
+              <select id="sizing-mode">
+                <option value="cash">Cash all-in (default)</option>
+                <option value="risk_1pct">1% equity risk</option>
+                <option value="risk_2pct">2% equity risk</option>
+                <option value="atr_vol">ATR volatility (1% vs ATR stop)</option>
+              </select>
+            </label>
+            <p id="sizing-note" class="breaker-note">Cash all-in keeps the classic paper fill. Risk modes size from equity vs stop — never a broker order.</p>
+          </div>
+          <div class="precision-panel" id="precision-panel" aria-label="Precision gate">
+            <p class="breaker-note"><strong>Precision gate</strong> · Phase D · Auto-paper needs 95–100</p>
+            <p id="precision-note" class="breaker-note">Waiting for Auto setup score · Live locked</p>
           </div>
         </div>
         <div class="breaker" id="breaker">
@@ -1569,12 +1585,12 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2048"></script>
-  <script src="engine.js?v=2048"></script>
-  <script src="study.js?v=2048"></script>
-  <script src="frames.js?v=2048"></script>
+  <script src="live.js?v=210"></script>
+  <script src="engine.js?v=210"></script>
+  <script src="study.js?v=210"></script>
+  <script src="frames.js?v=210"></script>
   <script src="fibs.js?v=2025"></script>
-  <script src="booster.js?v=2048"></script>
-  <script src="app.js?v=2048"></script>
+  <script src="booster.js?v=210"></script>
+  <script src="app.js?v=210"></script>
 </body>
 </html>

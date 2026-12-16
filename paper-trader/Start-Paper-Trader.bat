@@ -48,7 +48,7 @@ rem Build a tiny picker in TEMP so we do not need tools\ from the incomplete zip
 >> "%TEMP%\paper-trader-pick-zip.py" echo     except Exception:
 >> "%TEMP%\paper-trader-pick-zip.py" echo         return (0,)
 >> "%TEMP%\paper-trader-pick-zip.py" echo if not rows: print("NONE"); raise SystemExit(1)
->> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,0,48)
+>> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,1,0)
 >> "%TEMP%\paper-trader-pick-zip.py" echo best = max(rows, key=lambda p: (1 if ver(p)==keep else 0, ver(p), 0 if "-slim" in p.name.lower() else 1, p.stat().st_mtime))
 >> "%TEMP%\paper-trader-pick-zip.py" echo print(best)
 >> "%TEMP%\paper-trader-pick-zip.py" echo raise SystemExit(0 if ver(best) ^>= (1, 10, 40) else 2)

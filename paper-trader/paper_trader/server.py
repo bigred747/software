@@ -92,6 +92,14 @@ from paper_trader.schwab_auth import (
 )
 from paper_trader.schwab_env import status_report as schwab_status_report
 from paper_trader.schwab_shadow import shadow_snapshot as schwab_shadow_snapshot
+from paper_trader.asset_sim import asset_view as asset_sim_view
+from paper_trader.sizing import get_sizing, set_sizing, size_buy
+from paper_trader.precision import (
+    PRECISION_FLOOR,
+    log_outcome as precision_log_outcome,
+    process_memory_summary,
+    score_setup as precision_score_setup,
+)
 
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
 STATIC = {
@@ -1674,6 +1682,27 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/schwab/shadow":
             self._json(schwab_shadow_snapshot())
             return
+        # Phase C — sizing + multi-asset paper sim (never unlocks Live).
+        if method == "GET" and path == "/api/sizing":
+            self._json(get_sizing())
+            return
+        if method == "GET" and path == "/api/asset-sim":
+            symbol = query.get("symbol") or self.desk.journal.symbol
+            try:
+                equity = float(query.get("equity") or 10000)
+            except (TypeError, ValueError):
+                equity = 10000.0
+            self._json(asset_sim_view(str(symbol or ""), equity=equity))
+            return
+        # Phase D — precision gate (Auto-paper reject < 95).
+        if method == "GET" and path == "/api/precision/summary":
+            self._json(process_memory_summary())
+            return
+        if method == "GET" and path == "/api/command-center/banner":
+            from paper_trader.command_center import startup_banner
+
+            self._json(startup_banner())
+            return
         if method == "GET" and path == "/api/bars":
             symbol = query.get("symbol") or self.desk.journal.symbol
             self._json(self.desk.bars(symbol, query.get("frame") or "1D"))
@@ -1734,6 +1763,30 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/paper/mode":
             mode_guard(str(body.get("mode") or ""))
             self._json(self.desk.snapshot())
+            return
+        if method == "POST" and path == "/api/sizing":
+            mode = str(body.get("mode") or "")
+            mult = body.get("stop_atr_mult")
+            prefs = set_sizing(mode, stop_atr_mult=float(mult) if mult is not None else None)
+            self._json(prefs)
+            return
+        if method == "POST" and path == "/api/sizing/preview":
+            self._json(
+                size_buy(
+                    float(body.get("equity") or 0),
+                    float(body.get("price") or 0),
+                    atr=float(body.get("atr") or 0),
+                    stop_atr_mult=body.get("stop_atr_mult"),
+                    symbol=str(body.get("symbol") or "SPY"),
+                )
+            )
+            return
+        if method == "POST" and path == "/api/precision/score":
+            result = precision_score_setup(body if isinstance(body, dict) else {})
+            self._json(result)
+            return
+        if method == "POST" and path == "/api/precision/log":
+            self._json(precision_log_outcome(body if isinstance(body, dict) else {}))
             return
         if method == "POST" and path == "/api/schwab/connect":
             self._json(schwab_authorize_url())

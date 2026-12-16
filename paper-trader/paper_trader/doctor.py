@@ -183,6 +183,66 @@ def run_doctor(*, migrate_vault: bool = False) -> dict[str, Any]:
     except Exception as exc:
         items.append(_ok("Phase B shadow", False, "shadow module error: " + str(exc)))
 
+    # Phase C/D/E module presence (import only).
+    try:
+        from paper_trader.asset_sim import classify_symbol, FUTURE_SPECS
+        from paper_trader.sizing import get_sizing, MODES
+        from paper_trader.precision import PRECISION_FLOOR, score_setup
+
+        sample = score_setup(
+            {
+                "edge_fire": True,
+                "confirm_lock": True,
+                "fire5": True,
+                "best_ready": True,
+                "tide_clear": True,
+                "lane_open": True,
+                "sizing_ok": True,
+                "spread_ok": True,
+                "session_ok": True,
+                "margin_ok": True,
+                "not_extended": True,
+                "learn_win_rate": 0.7,
+                "schwab_connected": True,
+                "shadow_healthy": True,
+                "refresh_ok": True,
+                "safe_ok": True,
+                "breaker_clear": True,
+            }
+        )
+        items.append(
+            _ok(
+                "Phase C asset sim",
+                classify_symbol("/MES").kind == "future" and "/ES" in FUTURE_SPECS,
+                f"{len(FUTURE_SPECS)} future specs · sizing modes {', '.join(MODES)} · mode={get_sizing().get('mode')}",
+            )
+        )
+        items.append(
+            _ok(
+                "Phase D precision",
+                PRECISION_FLOOR == 95 and float(sample.get("score") or 0) >= 95 and sample.get("live_locked") is True,
+                f"floor {PRECISION_FLOOR} · sample score {sample.get('score')} · reject={sample.get('reject')}",
+            )
+        )
+    except Exception as exc:
+        items.append(_ok("Phase C/D modules", False, str(exc)))
+
+    try:
+        from paper_trader.command_center import startup_banner, live_locked as cc_locked
+
+        banner = startup_banner()
+        lan_guide = (root / "Bitdefender-LAN.txt").is_file()
+        launcher = (root / "CommandCenter.bat").is_file()
+        items.append(
+            _ok(
+                "Phase E command center",
+                bool(cc_locked() and banner.get("live_locked") and lan_guide and launcher),
+                f"URL template port {banner.get('port')} · LAN guide+launcher present · Live locked",
+            )
+        )
+    except Exception as exc:
+        items.append(_ok("Phase E command center", False, str(exc)))
+
     failed = [item for item in items if not item["ok"]]
     return {
         "ok": not failed,

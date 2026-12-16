@@ -837,6 +837,25 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
 .schwab-shadow-list li.ok{color:var(--up)}
 .schwab-shadow-list li.bad{color:var(--down)}
 .schwab-shadow-list li.warn{color:var(--fast)}
+.sizing-box,.precision-panel{
+  margin-top:10px;
+  padding-top:8px;
+  border-top:1px solid var(--line);
+}
+.sizing-box label{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  font-size:12px;
+  color:var(--muted);
+}
+.sizing-box select{
+  background:var(--panel-2);
+  color:var(--text);
+  border:1px solid var(--line);
+  border-radius:var(--radius-sm);
+  padding:6px 8px;
+}
 #schwab-market[aria-pressed="true"] { background: var(--fast-deep); border-color: var(--fast); color: var(--fast); }
 #schwab-live[aria-pressed="true"] { background: var(--down-deep); border-color: var(--down); color: #ffb4bc; }
 #schwab-modal textarea {

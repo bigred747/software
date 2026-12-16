@@ -176,6 +176,10 @@ _ZIP_SKIP_NAMES = {
     "learn.lock",
     "breaker.json",
     "scan_state.json",
+    "sizing_prefs.json",
+    "precision_log.jsonl",
+    "command_center_pin.json",
+    "command_center_state.json",
 }
 _ZIP_SKIP_DIR_NAMES = {
     "__pycache__",
