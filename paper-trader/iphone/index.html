@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.39">
+  <meta name="paper-build" content="2.0.40">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2057,6 +2057,38 @@ tr.picked td:first-child{box-shadow:inset 3px 0 0 #6ea8ff;font-weight:700}
 .modal{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:12px}
 .modal[hidden]{display:none}
 #schwab-modal{z-index:10001}
+.schwab-modal-signal{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  margin:0 0 10px;
+  padding:8px 12px;
+  border:1px solid var(--line);
+  border-radius:var(--radius-sm);
+  font-size:14px;
+  font-weight:700;
+  letter-spacing:0.02em;
+  background:var(--panel-ink);
+  color:var(--muted);
+}
+.schwab-modal-signal::before{
+  content:"";
+  width:10px;
+  height:10px;
+  border-radius:50%;
+  background:var(--down);
+}
+.schwab-modal-signal.on{
+  border-color:var(--up-mid);
+  color:var(--up);
+  background:var(--up-deep);
+}
+.schwab-modal-signal.on::before{background:var(--up)}
+.schwab-modal-signal.bad{
+  border-color:var(--down-mid);
+  color:var(--down);
+  background:var(--down-deep);
+}
 .modal-card{
   background:var(--panel-2);
   border:2px solid var(--fast);
@@ -2316,7 +2348,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.39</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.40</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3846,12 +3878,9 @@ AddOrder(Sell, sellFire);</textarea>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p class="breaker-note">Paste App Key + App Secret from developer.schwab.com (skip either field if that key is already saved on this desk). After sign-in, copy the whole <code>https://127.0.0.1/?code=...</code> address and Save.</p>
-      <label for="schwab-app-key">Schwab App Key</label>
-      <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID from developer.schwab.com">
-      <label for="schwab-app-secret">Schwab App Secret</label>
-      <input id="schwab-app-secret" type="password" autocomplete="off" spellcheck="false" placeholder="Client Secret from developer.schwab.com">
-      <label for="schwab-redirect">Redirect URL</label>
+      <p id="schwab-modal-signal" class="schwab-modal-signal bad" aria-live="polite">Schwab · OFF</p>
+      <p class="breaker-note">Same as 2.0.6: keys stay in <code>.env</code>. Connect opens Schwab. After sign-in, paste the full <code>https://127.0.0.1/?code=...</code> address here, then Save. Signal turns green when linked.</p>
+      <label for="schwab-redirect">Paste code / redirect URL</label>
       <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
       <div class="modal-buttons">
@@ -12062,7 +12091,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.39";
+const VERSION = "2.0.40";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -13835,6 +13864,7 @@ async function boot() {
 
 function paintSchwabButtons(status) {
   state.schwab = status || null;
+  paintSchwabModalSignal(status);
   const connectButtons = ["schwab-connect", "schwab-connect-2"]
     .map((id) => $(id))
     .filter(Boolean);
@@ -13997,31 +14027,32 @@ function closeSchwabModal() {
   if (box) box.hidden = true;
 }
 
+function paintSchwabModalSignal(status) {
+  const signal = $("schwab-modal-signal");
+  if (!signal) return;
+  const linked = !!(status && status.connected);
+  signal.className = linked ? "schwab-modal-signal on" : "schwab-modal-signal bad";
+  signal.textContent = linked
+    ? "Schwab · ON · connected"
+    : "Schwab · OFF · paste code after Connect";
+}
+
 function openSchwabModal(message) {
   const box = $("schwab-modal");
   if (!box) return;
-  const keyBox = $("schwab-app-key");
-  const secretBox = $("schwab-app-secret");
-  if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
-  if (secretBox && !secretBox.value && state.schwab && state.schwab.app_key_hint) {
-    secretBox.placeholder = "Secret already in .env — paste again only to replace";
-  }
   if ($("schwab-redirect")) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
+  paintSchwabModalSignal(state.schwab);
   box.hidden = false;
-  if (keyBox && !keyBox.value) keyBox.focus();
-  else if (secretBox && !secretBox.value && !(state.schwab && state.schwab.credentials)) secretBox.focus();
-  else if ($("schwab-redirect")) $("schwab-redirect").focus();
+  if ($("schwab-redirect")) $("schwab-redirect").focus();
 }
 
 function currentSchwabAppKey() {
-  const keyBox = $("schwab-app-key");
-  return ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
+  return readSchwabAppKey().trim();
 }
 
 function currentSchwabAppSecret() {
-  const secretBox = $("schwab-app-secret");
-  return ((secretBox && secretBox.value) || "").trim();
+  return "";
 }
 
 function syncSchwabLoginUrl() {
@@ -14055,11 +14086,10 @@ async function startSchwabConnect() {
   }
   const key = currentSchwabAppKey();
   if (!key) {
-    throw new Error("Paste your Schwab App Key, then press Open Schwab / Connect.");
+    throw new Error(
+      "Schwab keys missing in Documents\\Paper Trader\\.env. Set SCHWAB_APP_KEY and SCHWAB_APP_SECRET, then Connect again (same as 2.0.6)."
+    );
   }
-  saveSchwabAppKey(key);
-  const keyBox = $("schwab-app-key");
-  if (keyBox) keyBox.value = key;
   return buildSchwabAuthorizeUrl(key);
 }
 
@@ -24786,8 +24816,6 @@ if ($("schwab-modal-cancel")) {
 if ($("schwab-modal-save")) {
   $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
     const redirect = $("schwab-redirect").value.trim();
-    const app_key = currentSchwabAppKey();
-    const app_secret = currentSchwabAppSecret();
     if (!redirect) {
       const message = "Paste the full https://127.0.0.1/?code=... URL after Schwab sign-in.";
       if ($("schwab-modal-note")) $("schwab-modal-note").textContent = message;
@@ -24795,13 +24823,19 @@ if ($("schwab-modal-save")) {
       return;
     }
     try {
-      const status = await postJSON("/api/schwab/finish", { redirect, app_key, app_secret });
+      // 2.0.6 path: finish with redirect only — App Key/Secret come from .env
+      const status = await postJSON("/api/schwab/finish", { redirect });
       paintSchwabButtons(status);
-      closeSchwabModal();
+      paintSchwabModalSignal(status);
+      if ($("schwab-modal-note")) $("schwab-modal-note").textContent = "Connected · green. Market Data still off · Live locked.";
       await loadSignals();
       await loadBreadth();
       $("status").textContent = "Schwab connected. Signals show green. Market Data is still off.";
+      if (status && status.connected) {
+        setTimeout(() => closeSchwabModal(), 900);
+      }
     } catch (error) {
+      paintSchwabModalSignal({ connected: false });
       if ($("schwab-modal-note")) $("schwab-modal-note").textContent = error.message;
       $("status").textContent = error.message;
     }

@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.39";
+const VERSION = "2.0.40";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1952,6 +1952,7 @@ async function boot() {
 
 function paintSchwabButtons(status) {
   state.schwab = status || null;
+  paintSchwabModalSignal(status);
   const connectButtons = ["schwab-connect", "schwab-connect-2"]
     .map((id) => $(id))
     .filter(Boolean);
@@ -2114,31 +2115,32 @@ function closeSchwabModal() {
   if (box) box.hidden = true;
 }
 
+function paintSchwabModalSignal(status) {
+  const signal = $("schwab-modal-signal");
+  if (!signal) return;
+  const linked = !!(status && status.connected);
+  signal.className = linked ? "schwab-modal-signal on" : "schwab-modal-signal bad";
+  signal.textContent = linked
+    ? "Schwab · ON · connected"
+    : "Schwab · OFF · paste code after Connect";
+}
+
 function openSchwabModal(message) {
   const box = $("schwab-modal");
   if (!box) return;
-  const keyBox = $("schwab-app-key");
-  const secretBox = $("schwab-app-secret");
-  if (keyBox && !keyBox.value) keyBox.value = readSchwabAppKey();
-  if (secretBox && !secretBox.value && state.schwab && state.schwab.app_key_hint) {
-    secretBox.placeholder = "Secret already in .env — paste again only to replace";
-  }
   if ($("schwab-redirect")) $("schwab-redirect").value = "";
   $("schwab-modal-note").textContent = message || "";
+  paintSchwabModalSignal(state.schwab);
   box.hidden = false;
-  if (keyBox && !keyBox.value) keyBox.focus();
-  else if (secretBox && !secretBox.value && !(state.schwab && state.schwab.credentials)) secretBox.focus();
-  else if ($("schwab-redirect")) $("schwab-redirect").focus();
+  if ($("schwab-redirect")) $("schwab-redirect").focus();
 }
 
 function currentSchwabAppKey() {
-  const keyBox = $("schwab-app-key");
-  return ((keyBox && keyBox.value) || readSchwabAppKey()).trim();
+  return readSchwabAppKey().trim();
 }
 
 function currentSchwabAppSecret() {
-  const secretBox = $("schwab-app-secret");
-  return ((secretBox && secretBox.value) || "").trim();
+  return "";
 }
 
 function syncSchwabLoginUrl() {
@@ -2172,11 +2174,10 @@ async function startSchwabConnect() {
   }
   const key = currentSchwabAppKey();
   if (!key) {
-    throw new Error("Paste your Schwab App Key, then press Open Schwab / Connect.");
+    throw new Error(
+      "Schwab keys missing in Documents\\Paper Trader\\.env. Set SCHWAB_APP_KEY and SCHWAB_APP_SECRET, then Connect again (same as 2.0.6)."
+    );
   }
-  saveSchwabAppKey(key);
-  const keyBox = $("schwab-app-key");
-  if (keyBox) keyBox.value = key;
   return buildSchwabAuthorizeUrl(key);
 }
 
@@ -12903,8 +12904,6 @@ if ($("schwab-modal-cancel")) {
 if ($("schwab-modal-save")) {
   $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
     const redirect = $("schwab-redirect").value.trim();
-    const app_key = currentSchwabAppKey();
-    const app_secret = currentSchwabAppSecret();
     if (!redirect) {
       const message = "Paste the full https://127.0.0.1/?code=... URL after Schwab sign-in.";
       if ($("schwab-modal-note")) $("schwab-modal-note").textContent = message;
@@ -12912,13 +12911,19 @@ if ($("schwab-modal-save")) {
       return;
     }
     try {
-      const status = await postJSON("/api/schwab/finish", { redirect, app_key, app_secret });
+      // 2.0.6 path: finish with redirect only — App Key/Secret come from .env
+      const status = await postJSON("/api/schwab/finish", { redirect });
       paintSchwabButtons(status);
-      closeSchwabModal();
+      paintSchwabModalSignal(status);
+      if ($("schwab-modal-note")) $("schwab-modal-note").textContent = "Connected · green. Market Data still off · Live locked.";
       await loadSignals();
       await loadBreadth();
       $("status").textContent = "Schwab connected. Signals show green. Market Data is still off.";
+      if (status && status.connected) {
+        setTimeout(() => closeSchwabModal(), 900);
+      }
     } catch (error) {
+      paintSchwabModalSignal({ connected: false });
       if ($("schwab-modal-note")) $("schwab-modal-note").textContent = error.message;
       $("status").textContent = error.message;
     }

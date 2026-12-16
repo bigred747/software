@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.39">
+  <meta name="paper-build" content="2.0.40">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.39</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.40</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1549,12 +1549,9 @@ AddOrder(Sell, sellFire);</textarea>
   <div id="schwab-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="schwab-modal-title" hidden>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
-      <p class="breaker-note">Paste App Key + App Secret from developer.schwab.com (skip either field if that key is already saved on this desk). After sign-in, copy the whole <code>https://127.0.0.1/?code=...</code> address and Save.</p>
-      <label for="schwab-app-key">Schwab App Key</label>
-      <input id="schwab-app-key" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID from developer.schwab.com">
-      <label for="schwab-app-secret">Schwab App Secret</label>
-      <input id="schwab-app-secret" type="password" autocomplete="off" spellcheck="false" placeholder="Client Secret from developer.schwab.com">
-      <label for="schwab-redirect">Redirect URL</label>
+      <p id="schwab-modal-signal" class="schwab-modal-signal bad" aria-live="polite">Schwab · OFF</p>
+      <p class="breaker-note">Same as 2.0.6: keys stay in <code>.env</code>. Connect opens Schwab. After sign-in, paste the full <code>https://127.0.0.1/?code=...</code> address here, then Save. Signal turns green when linked.</p>
+      <label for="schwab-redirect">Paste code / redirect URL</label>
       <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
       <div class="modal-buttons">
@@ -1564,12 +1561,12 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2039"></script>
-  <script src="engine.js?v=2039"></script>
-  <script src="study.js?v=2039"></script>
-  <script src="frames.js?v=2039"></script>
+  <script src="live.js?v=2040"></script>
+  <script src="engine.js?v=2040"></script>
+  <script src="study.js?v=2040"></script>
+  <script src="frames.js?v=2040"></script>
   <script src="fibs.js?v=2025"></script>
-  <script src="booster.js?v=2039"></script>
-  <script src="app.js?v=2039"></script>
+  <script src="booster.js?v=2040"></script>
+  <script src="app.js?v=2040"></script>
 </body>
 </html>

@@ -2040,6 +2040,38 @@ tr.picked td:first-child{box-shadow:inset 3px 0 0 #6ea8ff;font-weight:700}
 .modal{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:12px}
 .modal[hidden]{display:none}
 #schwab-modal{z-index:10001}
+.schwab-modal-signal{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  margin:0 0 10px;
+  padding:8px 12px;
+  border:1px solid var(--line);
+  border-radius:var(--radius-sm);
+  font-size:14px;
+  font-weight:700;
+  letter-spacing:0.02em;
+  background:var(--panel-ink);
+  color:var(--muted);
+}
+.schwab-modal-signal::before{
+  content:"";
+  width:10px;
+  height:10px;
+  border-radius:50%;
+  background:var(--down);
+}
+.schwab-modal-signal.on{
+  border-color:var(--up-mid);
+  color:var(--up);
+  background:var(--up-deep);
+}
+.schwab-modal-signal.on::before{background:var(--up)}
+.schwab-modal-signal.bad{
+  border-color:var(--down-mid);
+  color:var(--down);
+  background:var(--down-deep);
+}
 .modal-card{
   background:var(--panel-2);
   border:2px solid var(--fast);
