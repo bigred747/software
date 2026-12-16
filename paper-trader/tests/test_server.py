@@ -924,6 +924,13 @@ class ServerTests(unittest.TestCase):
             dirty = foreign_scripts_status(dirty_root)
             self.assertFalse(dirty["ok"])
             self.assertIn("hack.ps1", str(dirty["detail"]))
+            # Ship Phase E helpers must not trip Safe.
+            (dirty_root / "hack.ps1").unlink()
+            (dirty_root / "install_or_update.ps1").write_text("# ship", encoding="utf-8")
+            (dirty_root / "CommandCenter.ps1").write_text("# ship", encoding="utf-8")
+            (dirty_root / "Bitdefender-LAN-Allow.ps1").write_text("# ship", encoding="utf-8")
+            ship_ok = foreign_scripts_status(dirty_root)
+            self.assertTrue(ship_ok["ok"], ship_ok)
         self.assertEqual(main(["serve", "--port", "80", "--no-browser"]), 2)
 
     def test_serve_leaves_the_shell_folder_before_it_starts(self) -> None:

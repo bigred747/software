@@ -1018,9 +1018,27 @@ class Desk:
         except (OSError, ValueError):
             add("Journal saves", False, "This folder would not take a file")
         add("Program unchanged", program_fingerprint() == self.fingerprint, "Same files as when it opened" if program_fingerprint() == self.fingerprint else "A program file changed after start-up. Close and reopen")
+        from paper_trader.guard import SHIP_LAUNCHER_ALLOWLIST
+
         bats = sorted(root.glob("*.bat"))
-        dirty = [path.name for path in bats if any(word in path.read_text(encoding="utf-8", errors="ignore").lower() for word in LAUNCHER_BLOCKED)]
-        add("Launchers clean", not dirty, f"{len(bats)} launchers, none run scripts, change Defender, or install packages" if not dirty else "Check " + ", ".join(dirty))
+        dirty = [
+            path.name
+            for path in bats
+            if path.name.lower() not in SHIP_LAUNCHER_ALLOWLIST
+            and any(
+                word in path.read_text(encoding="utf-8", errors="ignore").lower()
+                for word in LAUNCHER_BLOCKED
+            )
+        ]
+        add(
+            "Launchers clean",
+            not dirty,
+            (
+                f"{len(bats)} launchers clean · ship helpers allowed"
+                if not dirty
+                else "Check " + ", ".join(dirty)
+            ),
+        )
         loud = _loud_calls()
         add("Quiet installer", not loud, "Never ends other programs, never deletes other folders, never edits the registry" if not loud else "Found " + ", ".join(loud))
         copy = single_copy_status(Path.home())
