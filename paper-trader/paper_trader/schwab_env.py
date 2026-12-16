@@ -156,7 +156,25 @@ def load_dotenv(path: Path | None = None) -> dict[str, str]:
 
 
 def _configured_value(name: str) -> str:
-    """Prefer real secrets from .env over sticky placeholder values in os.environ."""
+    """Prefer Windows Credential Manager, then real .env secrets, then process env."""
+    if name == "SCHWAB_APP_KEY":
+        try:
+            from paper_trader.wincred import get_app_key
+
+            vault = (get_app_key() or "").strip()
+            if _is_real_secret(vault):
+                return vault
+        except Exception:
+            pass
+    if name == "SCHWAB_APP_SECRET":
+        try:
+            from paper_trader.wincred import get_app_secret
+
+            vault = (get_app_secret() or "").strip()
+            if _is_real_secret(vault):
+                return vault
+        except Exception:
+            pass
     file_values = _env_file_values()
     from_file = (file_values.get(name) or "").strip()
     if _is_real_secret(from_file):
@@ -422,6 +440,18 @@ def merge_modal_credentials(
             target.write_text(_format_env(current), encoding="utf-8", newline="\n")
         except OSError:
             return target
+    # Phase A: mirror real keys into Windows Credential Manager when available.
+    try:
+        from paper_trader.wincred import set_app_credentials
+
+        set_app_credentials(
+            app_key=current.get("SCHWAB_APP_KEY", "") if _is_real_secret(current.get("SCHWAB_APP_KEY", "")) else "",
+            app_secret=current.get("SCHWAB_APP_SECRET", "")
+            if _is_real_secret(current.get("SCHWAB_APP_SECRET", ""))
+            else "",
+        )
+    except Exception:
+        pass
     load_dotenv(target)
     return target
 

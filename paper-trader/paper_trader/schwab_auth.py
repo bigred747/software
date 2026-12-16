@@ -43,12 +43,18 @@ def _app_secret() -> str:
     return _configured_value("SCHWAB_APP_SECRET")
 
 
+# Schwab refresh tokens are typically valid ~7 days from issue/refresh.
+REFRESH_TOKEN_TTL_SEC = 7 * 24 * 3600
+REFRESH_WARN_SEC = 2 * 24 * 3600  # warn when fewer than 2 days remain
+
+
 def _default_store() -> dict[str, Any]:
     return {
         "access_token": "",
         "refresh_token": "",
         "token_type": "Bearer",
         "expires_at": 0,
+        "refresh_token_at": 0,
         "market_data": False,
         "live_trading": False,
         "updated_at": 0,
@@ -56,50 +62,136 @@ def _default_store() -> dict[str, Any]:
     }
 
 
-def load_store(path: Path | None = None) -> dict[str, Any]:
-    target = path if path is not None else TOKEN_PATH
+def _normalize_store(raw: dict[str, Any]) -> dict[str, Any]:
     data = _default_store()
-    if not target.is_file():
-        return data
-    try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return data
-    if not isinstance(raw, dict):
-        return data
     for key in data:
         if key in raw:
             data[key] = raw[key]
     data["market_data"] = bool(data.get("market_data"))
-    data["live_trading"] = bool(data.get("live_trading"))
+    # Max Safe: never restore a live_trading unlock from disk or vault.
+    data["live_trading"] = False
     try:
         data["expires_at"] = int(data.get("expires_at") or 0)
     except (TypeError, ValueError):
         data["expires_at"] = 0
+    try:
+        data["refresh_token_at"] = int(data.get("refresh_token_at") or 0)
+    except (TypeError, ValueError):
+        data["refresh_token_at"] = 0
+    try:
+        data["updated_at"] = int(data.get("updated_at") or 0)
+    except (TypeError, ValueError):
+        data["updated_at"] = 0
     data["access_token"] = str(data.get("access_token") or "")
     data["refresh_token"] = str(data.get("refresh_token") or "")
     data["last_error"] = str(data.get("last_error") or "")
+    # Legacy files: approximate refresh age from updated_at when missing.
+    if data["refresh_token"] and not data["refresh_token_at"]:
+        data["refresh_token_at"] = data["updated_at"] or int(time.time())
     return data
+
+
+def load_store(path: Path | None = None) -> dict[str, Any]:
+    target = path if path is not None else TOKEN_PATH
+    file_data = _default_store()
+    if target.is_file():
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                file_data = _normalize_store(raw)
+        except (OSError, ValueError):
+            pass
+    # Phase A: prefer Windows Credential Manager token blob when it has a refresh token.
+    try:
+        from paper_trader.wincred import get_token_blob
+
+        vault = get_token_blob()
+        if isinstance(vault, dict) and (vault.get("refresh_token") or vault.get("access_token")):
+            vault_data = _normalize_store(vault)
+            # Prefer the newer of file vs vault by updated_at.
+            if int(vault_data.get("updated_at") or 0) >= int(file_data.get("updated_at") or 0):
+                return vault_data
+    except Exception:
+        pass
+    return file_data
 
 
 def save_store(data: dict[str, Any], path: Path | None = None) -> dict[str, Any]:
     target = path if path is not None else TOKEN_PATH
-    payload = _default_store()
-    payload.update(data)
-    payload["updated_at"] = int(time.time())
-    payload["market_data"] = bool(payload.get("market_data"))
-    payload["live_trading"] = bool(payload.get("live_trading"))
+    payload = _normalize_store({**_default_store(), **data})
+    now = int(time.time())
+    payload["updated_at"] = now
+    payload["live_trading"] = False
+    # Stamp refresh_token_at whenever the refresh token value changes or is first set.
+    previous = _default_store()
+    if target.is_file():
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                previous = _normalize_store(raw)
+        except (OSError, ValueError):
+            pass
+    if payload.get("refresh_token") and payload.get("refresh_token") != previous.get("refresh_token"):
+        payload["refresh_token_at"] = now
+    elif payload.get("refresh_token") and not payload.get("refresh_token_at"):
+        payload["refresh_token_at"] = now
     target.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    try:
+        from paper_trader.wincred import set_token_blob
+
+        set_token_blob(payload)
+    except Exception:
+        pass
     return payload
 
 
 def clear_tokens(path: Path | None = None, *, keep_prefs: bool = True) -> dict[str, Any]:
-    current = load_store(path)
     next_data = _default_store()
     if keep_prefs:
         next_data["market_data"] = False
         next_data["live_trading"] = False
+    try:
+        from paper_trader.wincred import clear_tokens as clear_vault_tokens
+
+        clear_vault_tokens()
+    except Exception:
+        pass
     return save_store(next_data, path)
+
+
+def refresh_token_health(store: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Proactive Schwab refresh-token lifecycle (~7 days). Live stays locked."""
+    data = store if store is not None else load_store()
+    has_refresh = bool(data.get("refresh_token"))
+    stamped = int(data.get("refresh_token_at") or data.get("updated_at") or 0)
+    now = int(time.time())
+    age = max(0, now - stamped) if stamped else 0
+    remaining = max(0, REFRESH_TOKEN_TTL_SEC - age) if has_refresh and stamped else 0
+    level = "missing"
+    detail = "No Schwab refresh token yet. Press Connect to sign in (paper only · Live locked)."
+    if has_refresh and stamped:
+        days = remaining / 86400
+        if remaining <= 0:
+            level = "expired"
+            detail = "Schwab refresh token likely expired (~7 days). Press Connect and sign in again."
+        elif remaining <= REFRESH_WARN_SEC:
+            level = "warn"
+            detail = f"Schwab refresh token renew soon · ~{days:.1f} days left. Press Connect before it dies."
+        else:
+            level = "ok"
+            detail = f"Schwab refresh token healthy · ~{days:.1f} days left until re-auth."
+    elif has_refresh:
+        level = "unknown"
+        detail = "Schwab refresh token present but age unknown. Connect once to stamp the clock."
+    return {
+        "level": level,
+        "detail": detail,
+        "has_refresh": has_refresh,
+        "refresh_token_at": stamped,
+        "remaining_sec": remaining,
+        "ttl_sec": REFRESH_TOKEN_TTL_SEC,
+        "live_locked": True,
+    }
 
 
 def authorize_url(state: str | None = None) -> dict[str, str]:
@@ -406,6 +498,16 @@ def connection_status(path: Path | None = None) -> dict[str, Any]:
     if dirty:
         store = save_store(store, path)
     detail = _detail_for(store, connected, credentials)
+    refresh = refresh_token_health(store)
+    if refresh.get("level") in {"warn", "expired"}:
+        detail = detail + " · " + str(refresh.get("detail") or "")
+    vault = {"available": False}
+    try:
+        from paper_trader.wincred import status as wincred_status
+
+        vault = wincred_status()
+    except Exception:
+        pass
     return {
         "name": "Schwab",
         "ok": connected,
@@ -422,6 +524,8 @@ def connection_status(path: Path | None = None) -> dict[str, Any]:
         "live_orders": False,
         "paper_default": True,
         "live_locked": True,
+        "refresh": refresh,
+        "vault": vault,
     }
 
 

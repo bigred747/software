@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.46";
+const VERSION = "2.0.47";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -2001,17 +2001,22 @@ function paintSchwabButtons(status) {
     live.textContent = "Live locked";
   }
   if (!note) return;
+  const refresh = status && status.refresh ? status.refresh : null;
+  const refreshBit =
+    refresh && (refresh.level === "warn" || refresh.level === "expired")
+      ? " · " + String(refresh.detail || "Renew Schwab Connect soon")
+      : "";
   if (!creds) {
     note.textContent =
-      "Schwab keys missing — paste App Key in Finish, then Connect (same as 2.0.6).";
+      "Schwab keys missing — put SCHWAB_APP_KEY / SCHWAB_APP_SECRET in .env (or Credential Manager), then Connect. Live locked.";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
       : "Paper stays the default. Live locked. Press Connect for the Schwab window, then Test.";
   } else if (status.market_data) {
-    note.textContent = "Market Data on · Live locked · paper only.";
+    note.textContent = "Market Data on · Live locked · paper only." + refreshBit;
   } else {
-    note.textContent = "Connected · Market Data off · Live locked · paper only. Press Test anytime.";
+    note.textContent = "Connected · Market Data off · Live locked · paper only. Press Test anytime." + refreshBit;
   }
 }
 

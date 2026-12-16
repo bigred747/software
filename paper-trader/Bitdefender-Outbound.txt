@@ -1,0 +1,41 @@
+Paper Trader — Bitdefender Firewall (Phase A)
+==============================================
+Paper desk only. Live Trading stays LOCKED. No broker orders.
+
+Goal: let Documents\Paper Trader\runtime\python.exe reach Schwab over HTTPS,
+without opening the desk to your Wi-Fi LAN.
+
+1) Outbound allow (required for Connect / Test / ADD-VOLD / quotes via Schwab)
+   - Open Bitdefender → Protection → Firewall → Rules (or Settings → Firewall)
+   - Add / edit a rule for:
+       Program:  %USERPROFILE%\Documents\Paper Trader\runtime\python.exe
+     If runtime\python.exe is missing, use your system python.exe instead.
+   - Direction: Outbound
+   - Protocol: TCP
+   - Remote: Allow HTTPS (443) to:
+       api.schwabapi.com
+       (optional) schwabapi.com / developer.schwab.com for portal only
+   - Local ports: any
+   - Action: Allow
+
+2) Do NOT create inbound LAN rules for port 8765
+   - The desk binds 127.0.0.1 only (this computer).
+   - Phone Private Publish is separate; it does not need Bitdefender inbound on 8765.
+   - Opening 8765 to Wi-Fi would expose the paper desk — Phase A forbids that.
+
+3) Advanced Threat Defense (optional)
+   - If Bitdefender quarantines launchers after FORCE-UPGRADE, add an exclusion for:
+       %USERPROFILE%\Documents\Paper Trader\
+   - Only after you installed from the sealed Paper-Trader.zip you trust.
+
+4) Verify
+   CMD:
+     cd /d "%USERPROFILE%\Documents\Paper Trader"
+     launch.py doctor
+   Then Start-Paper-Trader.bat → Connect → Test.
+   Refresh-token warnings appear in doctor / schwab-status when re-auth is due (~7 days).
+
+5) Sleep / Wi-Fi notes
+   - Keep the black Start CMD window open while the desk runs.
+   - Windows may still sleep on battery; plug in for long sessions.
+   - Phase A does not install a Windows Service (later phase).

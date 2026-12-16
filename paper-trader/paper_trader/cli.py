@@ -61,6 +61,20 @@ def main(argv: list[str] | None = None) -> int:
         "schwab-status",
         help="Show whether Schwab App Key/Secret are in .env (no API call; Live stays locked)",
     )
+    doctor = commands.add_parser(
+        "doctor",
+        help="Phase A diagnostics: seal, vault, refresh token, Live lock, Bitdefender guide",
+    )
+    doctor.add_argument(
+        "--migrate-vault",
+        action="store_true",
+        help="Copy real App Key/Secret from .env into Windows Credential Manager",
+    )
+    doctor.add_argument(
+        "--json",
+        action="store_true",
+        help="Print machine-readable JSON instead of the CMD report",
+    )
     connect = commands.add_parser(
         "schwab-connect",
         help="Connect Schwab from CMD: open sign-in, then paste the https://127.0.0.1/?code=... URL",
@@ -225,11 +239,14 @@ def main(argv: list[str] | None = None) -> int:
             print(canonical_folder(home))
             return 0
         if args.command == "schwab-status":
-            from paper_trader.schwab_auth import connection_status
+            from paper_trader.schwab_auth import connection_status, refresh_token_health
             from paper_trader.schwab_env import status_report
+            from paper_trader import wincred
 
             creds = status_report()
             link = connection_status()
+            refresh = link.get("refresh") or refresh_token_health()
+            vault = link.get("vault") or wincred.status()
             print(f"Schwab credentials: {creds['detail']}")
             print(f"Schwab connection: {link['detail']}")
             print(f".env path: {creds['env_path']}")
@@ -242,12 +259,32 @@ def main(argv: list[str] | None = None) -> int:
             )
             found = creds.get("env_keys_found") or []
             print(f".env keys found: {', '.join(found) if found else '(none)'}")
+            print(
+                "Credential Manager: "
+                + (
+                    f"key={vault.get('has_app_key')} secret={vault.get('has_app_secret')} "
+                    f"tokens={vault.get('has_token_blob')}"
+                    if vault.get("available")
+                    else "unavailable (use .env)"
+                )
+            )
+            print(f"Refresh token: {refresh.get('level')} · {refresh.get('detail')}")
             if not creds.get("ready"):
                 print("Fix: notepad .env — replace paste-app-key-here / paste-app-secret-here")
                 print("with Client ID + Client Secret from developer.schwab.com (Ready for use).")
                 print("No quotes. No spaces around =. Save as UTF-8, then run schwab-status again.")
-            print("Paper stays the default. No broker orders are sent.")
+                print("Optional: launch.py doctor --migrate-vault  (copies keys into Credential Manager)")
+            print("Paper stays the default. No broker orders are sent. Live locked.")
             return 0
+        if args.command == "doctor":
+            from paper_trader.doctor import print_doctor, run_doctor
+            import json as _json
+
+            report = run_doctor(migrate_vault=bool(args.migrate_vault))
+            if args.json:
+                print(_json.dumps(report, indent=2, sort_keys=True))
+                return 0 if report.get("ok") else 2
+            return print_doctor(report)
         if args.command == "schwab-connect":
             return _schwab_connect_cmd(redirect=args.redirect, open_browser=not args.no_browser)
         params = Params(
