@@ -1840,8 +1840,63 @@ def _empty_book() -> dict:
     }
 
 
+def _json_safe(value):
+    """Strip NaN/±Inf before disk or wire JSON (Windows desk must never raise)."""
+    import math
+
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            return None
+        return value
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
 def _store(path: Path, payload: dict) -> None:
+    """Atomic write with Windows-safe fallback when .tmp replace races antivirus."""
+    import os
+    import time
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    clean = _json_safe(payload)
+    text = json.dumps(clean, indent=2, allow_nan=False) + "\n"
+    temporary = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    temporary.write_text(text, encoding="utf-8")
+    last_exc: Exception | None = None
+    for attempt in range(6):
+        try:
+            os.replace(temporary, path)
+            return
+        except FileNotFoundError as exc:
+            # AV / indexer deleted the tmp mid-flight — rewrite and retry.
+            last_exc = exc
+            try:
+                temporary.write_text(text, encoding="utf-8")
+            except OSError:
+                pass
+            time.sleep(0.05 * (attempt + 1))
+        except PermissionError as exc:
+            last_exc = exc
+            time.sleep(0.05 * (attempt + 1))
+        except OSError as exc:
+            last_exc = exc
+            time.sleep(0.05 * (attempt + 1))
+    # Last resort: direct write (still better than crashing the desk).
+    try:
+        path.write_text(text, encoding="utf-8")
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return
+    except OSError:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        if last_exc:
+            raise last_exc
+        raise

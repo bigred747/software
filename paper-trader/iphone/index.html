@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.4">
+  <meta name="paper-build" content="2.1.5">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2396,12 +2396,41 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 .fibs-mini { min-height: 26px !important; padding: 2px 8px !important; font-size: 11px !important; margin-left: 6px; }
 .fibs-ext-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 
+.f401k-board { display: grid; gap: 8px; margin: 10px 0; }
+.f401k-board .f401k-row {
+  display: grid; grid-template-columns: 1.4fr 0.9fr 1.6fr; gap: 8px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel-ink); font-size: 13px;
+}
+.f401k-board .ok { border-color: #2fbf7f; }
+.f401k-board .warn { border-color: #d97706; }
+.f401k-board .bad { border-color: #e25566; }
+.f401k-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }
+.f401k-metrics div {
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel-2);
+}
+.f401k-metrics strong { display: block; font-size: 16px; margin-top: 4px; }
+#opt-desk-board .ok { border-color: #2fbf7f; }
+#opt-desk-board .bad { border-color: #e25566; }
+
+.strike-badge {
+  display: inline-block; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;
+  max-width: 220px; white-space: normal;
+}
+.strike-badge.ok { background: #D4EDDA; color: #155724; }
+.strike-badge.bad { background: #F8D7DA; color: #721C24; }
+#optf-ladder-body td.tiny { font-size: 11px; color: var(--muted); max-width: 220px; }
+#m401k-signals .f401k-row.ok strong { color: #155724; }
+#m401k-signals .f401k-row.bad strong { color: #721C24; }
+#m401k-signals .f401k-row.warn strong { color: #856404; }
+
 </style>
 </head>
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.4</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.5</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2611,6 +2640,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <p class="chart-tools-label">Next pages</p>
         <div id="study-pages" class="study-pages" aria-label="Open Tools pages">
           <button type="button" data-open-dock="home">All tools</button>
+          <button type="button" data-open-dock="f401k">Master 401k</button>
+          <button type="button" data-open-dock="optionsdesk">Options</button>
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>
@@ -2867,6 +2898,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
     <section id="view-study" class="panel dock" aria-label="Desk tools">
       <div class="dock-tabs" role="tablist">
         <button type="button" class="dock-tab on" data-dock="home">Tools</button>
+        <button type="button" class="dock-tab" data-dock="f401k">Master 401k</button>
+        <button type="button" class="dock-tab" data-dock="optionsdesk">Options</button>
         <button type="button" class="dock-tab" data-dock="study">Study</button>
         <button type="button" class="dock-tab" data-dock="strategies">Strategies</button>
         <button type="button" class="dock-tab" data-dock="productscan">Product Scan</button>
@@ -2894,6 +2927,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         </div>
         <p class="muted">Open a page full-screen. Use Back on that page to return here, then Markets · Chart · Trade · Tools below (or Back to desk).</p>
         <div id="tools-index" class="study-pages tools-index" aria-label="Tools index">
+          <button type="button" data-open-dock="f401k">Master 401k</button>
+          <button type="button" data-open-dock="optionsdesk">Options</button>
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>
@@ -3502,6 +3537,86 @@ AddOrder(Sell, sellFire);</textarea>
           <table>
             <thead><tr><th>#</th><th>Market</th><th>Call</th><th>Best</th><th>Precision</th><th>Latches</th><th></th></tr></thead>
             <tbody id="latch-scan-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="dock-page" data-dock-page="f401k">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Master 401k</h2>
+        </div>
+        <p class="muted">Native Tools engine · IRS 2026/2027 limits · SECURE 2.0 Roth catch-up · paycheck pacing · growth to age 90 · 6 GREEN/RED signals. Live locked · paper guidance only.</p>
+        <div class="strat-orb-inputs">
+          <label>Age<input id="m401k_age" type="number" min="18" max="90" value="45"></label>
+          <label>Birth year<input id="m401k_birth" type="number" value="1981"></label>
+          <label>Tax year
+            <select id="m401k_tax_year"><option value="2026" selected>2026</option><option value="2027">2027</option></select>
+          </label>
+          <label>Salary $<input id="m401k_salary" type="number" step="1000" value="120000"></label>
+          <label>Pay periods<input id="m401k_pay_periods" type="number" value="26"></label>
+          <label>Remaining pays<input id="m401k_remaining" type="number" value="12"></label>
+          <label>Pre-tax %<input id="m401k_pretax" type="number" step="0.5" value="6"></label>
+          <label>Roth %<input id="m401k_roth" type="number" step="0.5" value="4"></label>
+          <label>Match rate %<input id="m401k_match_rate" type="number" value="50"></label>
+          <label>Match cap %<input id="m401k_match_cap" type="number" value="6"></label>
+          <label>Prior FICA $<input id="m401k_fica" type="number" step="1000" value="140000"></label>
+          <label>Catch-up Roth %<input id="m401k_catchup_roth" type="number" value="100"></label>
+          <label>Pre-tax bal $<input id="m401k_pretax_bal" type="number" step="1000" value="250000"></label>
+          <label>Roth bal $<input id="m401k_roth_bal" type="number" step="1000" value="75000"></label>
+          <label>Match bal $<input id="m401k_match_bal" type="number" step="1000" value="40000"></label>
+          <label>Return %<input id="m401k_return" type="number" step="0.5" value="7"></label>
+          <label>Retire age<input id="m401k_retire" type="number" value="65"></label>
+          <label>SWR %<input id="m401k_swr" type="number" step="0.1" value="4"></label>
+        </div>
+        <div class="study-actions">
+          <button id="m401k_run" type="button">Run Master 401k</button>
+        </div>
+        <p id="m401k-note" class="muted">Change inputs · signals recalculate via /api/tools/master-401k</p>
+        <div id="m401k-signals" class="f401k-board" aria-label="Six green signals"></div>
+        <div id="m401k-metrics" class="f401k-metrics" aria-label="401k KPIs"></div>
+      </div>
+
+      <div class="dock-page" data-dock-page="optionsdesk">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Options</h2>
+        </div>
+        <p class="muted">Master Option Finder · expected-move strike engine · GREEN/RED ladder. Connects to desk market quote when price blank. DRY_RUN · Live locked.</p>
+        <div class="strat-orb-inputs">
+          <label>Ticker<input id="optf_ticker" maxlength="16" value="SPY" autocomplete="off"></label>
+          <label>Price $<input id="optf_price" type="number" step="0.01" placeholder="auto from market"></label>
+          <label>IV %<input id="optf_iv" type="number" step="0.5" value="18"></label>
+          <label>IV Rank %<input id="optf_ivr" type="number" value="45"></label>
+          <label>DTE<input id="optf_dte" type="number" value="35"></label>
+          <label>Account $<input id="optf_account" type="number" step="1000" value="250000"></label>
+          <label>Max risk %<input id="optf_risk" type="number" step="0.1" value="2"></label>
+          <label>Strategy
+            <select id="optf_mode">
+              <option>Cash-Secured Put</option>
+              <option>Covered Call</option>
+              <option>Bull Call Spread</option>
+              <option>Bear Put Spread</option>
+              <option>Long Call / Put</option>
+            </select>
+          </label>
+          <label>Earnings days<input id="optf_earnings" type="number" value="60"></label>
+          <label>Strike step $<input id="optf_inc" type="number" value="5"></label>
+        </div>
+        <div class="study-actions">
+          <button id="optf_run" type="button">Run Option Finder</button>
+          <button type="button" class="quiet" data-open-dock="fibs">Open Fibs</button>
+        </div>
+        <p id="optf-note" class="muted">Change inputs · ladder recalculates via /api/tools/option-finder</p>
+        <div id="optf-hero" aria-label="Optimal strike hero"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Strike</th><th>Type</th><th>Mny</th><th>Mid</th><th>Spread</th><th>OI</th><th>Δ</th><th>Ann ROC</th><th>Signal</th><th>Reason</th>
+              </tr>
+            </thead>
+            <tbody id="optf-ladder-body"></tbody>
           </table>
         </div>
       </div>
@@ -11875,7 +11990,10 @@ AddOrder(Sell, sellFire);</textarea>
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 </script>
-  <script src="fibs.js?v=2025"></script>
+  <script src="fibs.js?v=215"></script>
+  <script src="f401k.js?v=215"></script>
+  <script src="options_desk.js?v=215"></script>
+  <script src="master_finance_ui.js?v=215"></script>
   <script>
 /* Paper Trader desk booster — pace, lanes, and learn gap.
    Fail closed: never unlocks Live, never invents quotes, never skips Safe.
@@ -12188,7 +12306,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.4";
+const VERSION = "2.1.5";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -18339,6 +18457,8 @@ function deskLearnPages() {
     "deskpool",
     "leanbook",
     "latchdesk",
+    "f401k",
+    "optionsdesk",
     "journal",
     "backtest",
     "signals",
@@ -19027,6 +19147,34 @@ function deskHookHealthItems() {
     typeof bestFires === "function" ||
     (typeof PaperFrames !== "undefined" && (!!PaperFrames.squeezeRead || !!PaperFrames.bestFades));
   add("Scanners", !!scanOk, scanOk ? "Fire / Squeeze / Tide scanners wired" : "Scanner hooks missing");
+  const f401kOk = !!(
+    window.PaperF401k &&
+    typeof PaperF401k.runF401kEngine === "function" &&
+    $("f401k_run") &&
+    $("f401k-board")
+  );
+  const m401kNative = !!(window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function" && $("m401k_run"));
+  add(
+    "Master 401k Tools",
+    f401kOk || m401kNative,
+    m401kNative
+      ? "Native Tools dock · /api/tools/master-401k · Live locked"
+      : f401kOk
+        ? "Legacy 401k dock ready · Live locked"
+        : "Master 401k dock missing"
+  );
+  const optOk = !!(
+    (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function" && $("optf_run")) ||
+    (window.PaperOptionsDesk &&
+      typeof PaperOptionsDesk.runOptionsDesk === "function" &&
+      $("opt-desk-run") &&
+      $("opt-desk-board"))
+  );
+  add(
+    "Options Tools",
+    optOk,
+    optOk ? "Native Options dock · /api/tools/option-finder · Live locked" : "Options dock missing"
+  );
   const forecastOk = typeof PaperFrames !== "undefined" && !!PaperFrames.marketForecastRead;
   add(
     "Forecaster",
@@ -26445,6 +26593,39 @@ function showDock(name, opts) {
     } catch (error) {
       const note = document.getElementById("fibs-note");
       if (note) note.textContent = "Fibs open failed: " + (error && error.message ? error.message : "unknown");
+    }
+  }
+  if (name === "f401k") {
+    try {
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function") {
+        MasterFinanceUI.open401k();
+      } else if (window.PaperF401k) {
+        if (typeof PaperF401k.bindF401kUi === "function") PaperF401k.bindF401kUi();
+        if (typeof PaperF401k.renderF401kToolsTab === "function") PaperF401k.renderF401kToolsTab();
+        else if (typeof PaperF401k.runF401kEngine === "function") PaperF401k.runF401kEngine();
+      } else {
+        const note = document.getElementById("m401k-note") || document.getElementById("f401k-note");
+        if (note) note.textContent = "Master 401k UI did not load. Restart the desk / FORCE-UPGRADE.";
+      }
+    } catch (error) {
+      const note = document.getElementById("m401k-note") || document.getElementById("f401k-note");
+      if (note) note.textContent = "Master 401k open failed: " + (error && error.message ? error.message : "unknown");
+    }
+  }
+  if (name === "optionsdesk") {
+    try {
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function") {
+        MasterFinanceUI.openOptions();
+      } else if (window.PaperOptionsDesk) {
+        if (typeof PaperOptionsDesk.bindOptionsDeskUi === "function") PaperOptionsDesk.bindOptionsDeskUi();
+        if (typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
+      } else {
+        const note = document.getElementById("optf-note") || document.getElementById("opt-desk-note");
+        if (note) note.textContent = "Options UI did not load. Restart the desk / FORCE-UPGRADE.";
+      }
+    } catch (error) {
+      const note = document.getElementById("optf-note") || document.getElementById("opt-desk-note");
+      if (note) note.textContent = "Options open failed: " + (error && error.message ? error.message : "unknown");
     }
   }
   if (name === "signals") {

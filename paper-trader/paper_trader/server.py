@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -12,6 +13,19 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
+
+
+def json_safe(value):
+    """Replace NaN/±Inf so json.dumps(..., allow_nan=False) never blows up the desk."""
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            return None
+        return value
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    return value
 
 from paper_trader import __version__
 from paper_trader.breadth import snapshot as breadth_snapshot
@@ -1995,7 +2009,7 @@ class DeskHandler(BaseHTTPRequestHandler):
             raise
 
     def _json(self, payload: dict, status: int = 200) -> None:
-        body = json.dumps(payload, allow_nan=False).encode("utf-8")
+        body = json.dumps(json_safe(payload), allow_nan=False).encode("utf-8")
         self._send_bytes(body, "application/json; charset=utf-8", status)
 
     def _safe_json(self, payload: dict, status: int = 200) -> None:
