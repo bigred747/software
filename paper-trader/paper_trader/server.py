@@ -1730,7 +1730,13 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(schwab_authorize_url())
             return
         if method == "POST" and path == "/api/schwab/keys":
-            from paper_trader.schwab_env import merge_modal_credentials
+            try:
+                from paper_trader.schwab_env import merge_modal_credentials
+            except ImportError as exc:
+                raise ValueError(
+                    "This install is missing merge_modal_credentials. "
+                    "Extract a fresh Paper-Trader.zip and run FORCE-UPGRADE.bat."
+                ) from exc
 
             # Save App Key / Secret from the Finish box into Documents\\.env
             # so Open Schwab / Save can finish without a separate Notepad step.
@@ -1744,14 +1750,17 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._json(schwab_test_connection())
             return
         if method == "POST" and path == "/api/schwab/finish":
-            from paper_trader.schwab_env import merge_modal_credentials
+            # 2.0.6 path: redirect only. App Key/Secret stay in Documents\\.env.
+            # Optional modal keys still accepted when present (older Finish boxes).
+            app_key = str(body.get("app_key") or body.get("key") or "").strip()
+            app_secret = str(body.get("app_secret") or body.get("secret") or "").strip()
+            if app_key or app_secret:
+                try:
+                    from paper_trader.schwab_env import merge_modal_credentials
 
-            # Accept keys from the Finish window so Save can turn the desk green
-            # when Documents\\.env still had placeholders / missing keys.
-            merge_modal_credentials(
-                app_key=str(body.get("app_key") or body.get("key") or ""),
-                app_secret=str(body.get("app_secret") or body.get("secret") or ""),
-            )
+                    merge_modal_credentials(app_key=app_key, app_secret=app_secret)
+                except ImportError:
+                    pass
             schwab_finish_oauth(str(body.get("redirect") or body.get("code") or ""))
             self._json(schwab_connection_status())
             return

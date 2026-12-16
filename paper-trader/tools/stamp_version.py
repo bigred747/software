@@ -185,6 +185,8 @@ def build_zips(version: str) -> None:
         "iphone/icon.png",
         "paper_trader/quotes.py",
         "paper_trader/server.py",
+        "paper_trader/schwab_env.py",
+        "paper_trader/schwab_auth.py",
         "paper_trader/__init__.py",
         "paper_trader/install.py",
         "paper_trader/cli.py",
@@ -271,6 +273,7 @@ def verify(version: str) -> None:
         html = zin.read("paper-trader/web/index.html").decode()
         phone = zin.read("paper-trader/iphone/index.html").decode()
         init = zin.read("paper-trader/paper_trader/__init__.py").decode()
+        schwab_env = zin.read("paper-trader/paper_trader/schwab_env.py").decode()
         names = set(zin.namelist())
         if "paper-trader/web/fibs.js" not in names:
             raise RuntimeError("zip missing paper-trader/web/fibs.js")
@@ -285,6 +288,8 @@ def verify(version: str) -> None:
         raise RuntimeError("zip index.html missing Fibs Lab wiring")
     if "PaperFibs" not in fibs:
         raise RuntimeError("zip fibs.js missing PaperFibs export")
+    if "def merge_modal_credentials" not in schwab_env:
+        raise RuntimeError("zip schwab_env.py missing merge_modal_credentials (stamp update list stale)")
     print("verify ok", version)
 
 
