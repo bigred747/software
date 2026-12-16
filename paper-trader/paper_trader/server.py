@@ -1523,25 +1523,47 @@ class DeskHandler(BaseHTTPRequestHandler):
                 return
             raise
 
+    def _api_fail(self, exc: BaseException, status: int) -> None:
+        """Show the real error in the desk UI and the black CMD window (local only)."""
+        import traceback
+
+        message = str(exc).strip() or exc.__class__.__name__
+        # Keep one familiar lead-in so older notes still match; append the cause.
+        if status >= 500:
+            shown = "The desk could not complete that request · " + message
+        else:
+            shown = message
+        try:
+            print("DESK ERROR:", shown, file=sys.stderr, flush=True)
+            traceback.print_exc()
+        except Exception:
+            pass
+        try:
+            log = Path.home() / "Documents" / "paper-trader-desk-error.txt"
+            log.write_text(shown + "\n\n" + traceback.format_exc(), encoding="utf-8")
+        except OSError:
+            pass
+        self._safe_json({"error": shown}, status)
+
     def do_GET(self) -> None:  # noqa: N802
         try:
             self._route("GET")
         except ValueError as exc:
-            self._safe_json({"error": str(exc)}, 400)
+            self._api_fail(exc, 400)
         except Exception as exc:
             if _is_client_gone(exc):
                 return
-            self._safe_json({"error": "The desk could not complete that request"}, 500)
+            self._api_fail(exc, 500)
 
     def do_POST(self) -> None:  # noqa: N802
         try:
             self._route("POST")
         except ValueError as exc:
-            self._safe_json({"error": str(exc)}, 400)
+            self._api_fail(exc, 400)
         except Exception as exc:
             if _is_client_gone(exc):
                 return
-            self._safe_json({"error": "The desk could not complete that request"}, 500)
+            self._api_fail(exc, 500)
 
     def log_message(self, fmt: str, *args) -> None:
         return
