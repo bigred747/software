@@ -195,6 +195,22 @@ def main(argv: list[str] | None = None) -> int:
                     heal_env_from_documents(install_root)
                 except OSError:
                     pass
+            # Zero-breakage: backup durable Schwab vault before desk binds (never inside zip tree).
+            try:
+                from paper_trader.schwab_vault import preflight_protect
+
+                protected = preflight_protect(reason="pre-start")
+                print(protected.get("detail") or "Schwab vault protected · Live locked")
+            except Exception as exc:  # noqa: BLE001
+                print(f"Vault preflight note: {exc}")
+            try:
+                from paper_trader.keep_awake import enable as keep_awake_enable
+
+                awake = keep_awake_enable()
+                if awake.get("active"):
+                    print(awake.get("detail"))
+            except Exception:
+                pass
             if stay_here:
                 print(f"Side-by-side mode: serving THIS folder only on port {args.port}")
                 print(f"Folder: {install_root}")

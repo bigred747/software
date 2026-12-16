@@ -48,11 +48,12 @@ class DoctorPhaseATests(unittest.TestCase):
         self.assertTrue(report["live_locked"])
         self.assertTrue(report["paper_only"])
         names = {item["name"] for item in report["items"]}
-        self.assertIn("Live locked", names)
-        self.assertIn("Bitdefender guide", names)
+        self.assertIn("Live-Lock Safety Guardrails", names)
         self.assertIn("Windows Credential Manager", names)
-        self.assertIn("Phase B shadow", names)
-        live = next(item for item in report["items"] if item["name"] == "Live locked")
+        self.assertIn("Schwab durable vault", names)
+        self.assertIn("Schwab REST & Stream Health", names)
+        self.assertIn("Zero-breakage installer", names)
+        live = next(item for item in report["items"] if item["name"] == "Live-Lock Safety Guardrails")
         self.assertTrue(live["ok"])
 
 

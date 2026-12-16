@@ -101,18 +101,29 @@ def load_store(path: Path | None = None) -> dict[str, Any]:
                 file_data = _normalize_store(raw)
         except (OSError, ValueError):
             pass
-    # Phase A: prefer Windows Credential Manager token blob when it has a refresh token.
+    candidates: list[dict[str, Any]] = [file_data]
+    # Durable %LOCALAPPDATA%\LuxeSchwabBot\vault (survives zip replace).
+    try:
+        from paper_trader.schwab_vault import load_tokens as load_durable_tokens
+
+        durable = load_durable_tokens()
+        if isinstance(durable, dict) and (durable.get("refresh_token") or durable.get("access_token")):
+            candidates.append(_normalize_store(durable))
+    except Exception:
+        pass
+    # Phase A: Windows Credential Manager token blob.
     try:
         from paper_trader.wincred import get_token_blob
 
         vault = get_token_blob()
         if isinstance(vault, dict) and (vault.get("refresh_token") or vault.get("access_token")):
-            vault_data = _normalize_store(vault)
-            # Prefer the newer of file vs vault by updated_at.
-            if int(vault_data.get("updated_at") or 0) >= int(file_data.get("updated_at") or 0):
-                return vault_data
+            candidates.append(_normalize_store(vault))
     except Exception:
         pass
+    # Prefer the newest store by updated_at (never drop a richer refresh token).
+    best = max(candidates, key=lambda item: int(item.get("updated_at") or 0))
+    if best.get("refresh_token") or best.get("access_token"):
+        return best
     return file_data
 
 
@@ -142,6 +153,12 @@ def save_store(data: dict[str, Any], path: Path | None = None) -> dict[str, Any]
         set_token_blob(payload)
     except Exception:
         pass
+    try:
+        from paper_trader.schwab_vault import save_tokens as save_durable_tokens
+
+        save_durable_tokens(payload)
+    except Exception:
+        pass
     return payload
 
 
@@ -154,6 +171,13 @@ def clear_tokens(path: Path | None = None, *, keep_prefs: bool = True) -> dict[s
         from paper_trader.wincred import clear_tokens as clear_vault_tokens
 
         clear_vault_tokens()
+    except Exception:
+        pass
+    try:
+        from paper_trader.schwab_vault import clear_tokens_vault, backup_vault
+
+        backup_vault(reason="clear-tokens")
+        clear_tokens_vault()
     except Exception:
         pass
     return save_store(next_data, path)

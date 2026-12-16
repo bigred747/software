@@ -156,7 +156,20 @@ def load_dotenv(path: Path | None = None) -> dict[str, str]:
 
 
 def _configured_value(name: str) -> str:
-    """Prefer Windows Credential Manager, then real .env secrets, then process env."""
+    """Prefer durable Luxe vault → Credential Manager → .env → process env."""
+    if name in {"SCHWAB_APP_KEY", "SCHWAB_APP_SECRET", "SCHWAB_CALLBACK_URL"}:
+        try:
+            from paper_trader.schwab_vault import load_credentials
+
+            durable = load_credentials()
+            if name == "SCHWAB_APP_KEY" and _is_real_secret(durable.get("app_key") or ""):
+                return (durable.get("app_key") or "").strip()
+            if name == "SCHWAB_APP_SECRET" and _is_real_secret(durable.get("app_secret") or ""):
+                return (durable.get("app_secret") or "").strip()
+            if name == "SCHWAB_CALLBACK_URL" and (durable.get("callback_url") or "").strip():
+                return (durable.get("callback_url") or "").strip()
+        except Exception:
+            pass
     if name == "SCHWAB_APP_KEY":
         try:
             from paper_trader.wincred import get_app_key
@@ -449,6 +462,19 @@ def merge_modal_credentials(
             app_secret=current.get("SCHWAB_APP_SECRET", "")
             if _is_real_secret(current.get("SCHWAB_APP_SECRET", ""))
             else "",
+        )
+    except Exception:
+        pass
+    # Durable vault outside the zip/app folder — survives FORCE-UPGRADE / extract.
+    try:
+        from paper_trader.schwab_vault import save_credentials
+
+        save_credentials(
+            app_key=current.get("SCHWAB_APP_KEY", "") if _is_real_secret(current.get("SCHWAB_APP_KEY", "")) else "",
+            app_secret=current.get("SCHWAB_APP_SECRET", "")
+            if _is_real_secret(current.get("SCHWAB_APP_SECRET", ""))
+            else "",
+            callback_url=(current.get("SCHWAB_CALLBACK_URL") or "").strip(),
         )
     except Exception:
         pass

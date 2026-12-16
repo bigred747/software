@@ -22,8 +22,21 @@ def main() -> int:
     from paper_trader.precision import PRECISION_FLOOR, score_setup, log_outcome, process_memory_summary
     from paper_trader.command_center import startup_banner, live_locked
     from paper_trader.doctor import run_doctor
+    from paper_trader.schwab_vault import preflight_protect, save_credentials, load_credentials, vault_root
 
     print(f"VERSION={__version__}")
+
+    # Zero-breakage vault
+    protect = preflight_protect(reason="e2e")
+    if not protect.get("ok") or not protect.get("live_locked"):
+        errors.append(f"vault preflight fail: {protect}")
+    else:
+        print("PASS durable vault", vault_root(), protect.get("detail"))
+    save_credentials(app_key="e2e-test-key-abcdefgh", app_secret="e2e-test-secret-ijklmnop")
+    if not load_credentials().get("app_key"):
+        errors.append("vault credentials not durable")
+    else:
+        print("PASS vault credentials roundtrip")
 
     # Live lock
     try:

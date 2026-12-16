@@ -210,6 +210,13 @@ def install_newest(source: Path, home: Path, *, force: bool = False) -> tuple[Pa
     assert_safe_install(source, dest)
     if not is_install(source):
         raise ValueError("This folder is not a Paper Trader install")
+    # Never lose Schwab session across upgrade — vault lives outside Dest.
+    try:
+        from paper_trader.schwab_vault import preflight_protect
+
+        preflight_protect(reason="pre-install")
+    except Exception:
+        pass
     from paper_trader.learn import ask_learners_to_close
 
     ask_learners_to_close(home, source)
@@ -359,6 +366,13 @@ def force_upgrade(source: Path, home: Path) -> Path:
     dest = canonical_folder(home).resolve()
     if not is_install(source):
         raise ValueError("This folder is not a Paper Trader install")
+    # Encrypted vault backup BEFORE any rename/copy — tokens never live only in Dest.
+    try:
+        from paper_trader.schwab_vault import preflight_protect
+
+        preflight_protect(reason="force-upgrade")
+    except Exception:
+        pass
     if source == dest:
         raise ValueError(
             "Run FORCE-UPGRADE.bat from the NEW extracted zip folder, not from Documents\\Paper Trader. "
@@ -615,7 +629,7 @@ def _copy_label(folder: Path) -> str:
 
 
 def single_copy_status(home: Path) -> dict[str, str | bool]:
-    """Accurate install count. Guides keep Documents\\Paper Trader 2.1.0 only."""
+    """Accurate install count. Guides keep Documents\\Paper Trader 2.1.1 only."""
     copies = sorted(find_installs(home), key=_installed_version, reverse=True)
     if not copies:
         return {"name": "Install", "ok": True, "detail": "No extra copies"}
@@ -626,7 +640,7 @@ def single_copy_status(home: Path) -> dict[str, str | bool]:
     shown = ", ".join(_copy_label(path) for path in extras[:4])
     more = f" +{len(extras) - 4} more" if len(extras) > 4 else ""
     detail = (
-        f"{len(copies)} copies · keep Documents\\Paper Trader (2.1.0) · newest {_copy_label(newest)} · also {shown}{more}. "
+        f"{len(copies)} copies · keep Documents\\Paper Trader (2.1.1) · newest {_copy_label(newest)} · also {shown}{more}. "
         "Double-click Erase-Other-Paper-Traders.bat in Documents\\Paper Trader to erase the extras."
     )
     return {"name": "Install", "ok": False, "detail": detail}
@@ -710,7 +724,7 @@ def remove_desktop_opener(home: Path) -> list[Path]:
     return removed
 
 
-KEEP_VERSION = "2.1.0"
+KEEP_VERSION = "2.1.1"
 
 
 def read_install_version(folder: Path) -> str:
@@ -743,7 +757,7 @@ def erase_other_installs(
     keep_version: str = KEEP_VERSION,
     killer=None,
 ) -> dict[str, object]:
-    """Keep only Paper Trader keep_version (default 2.1.0). Erase other installs, zips, and extra Bots."""
+    """Keep only Paper Trader keep_version (default 2.1.1). Erase other installs, zips, and extra Bots."""
     from paper_trader.learn import end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid

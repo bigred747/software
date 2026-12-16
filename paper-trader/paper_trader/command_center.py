@@ -229,6 +229,8 @@ def build_app():
     @app.get("/api/status")
     def status(_: None = Depends(_auth)) -> dict[str, Any]:
         from paper_trader.schwab_auth import connection_status
+        from paper_trader.doctor import run_doctor
+        from paper_trader.schwab_vault import status as vault_status
 
         try:
             from paper_trader.schwab_shadow import shadow_snapshot
@@ -236,6 +238,10 @@ def build_app():
             shadow = shadow_snapshot()
         except Exception as exc:  # noqa: BLE001
             shadow = {"ok": False, "detail": str(exc)}
+        try:
+            doctor = run_doctor()
+        except Exception as exc:  # noqa: BLE001
+            doctor = {"ok": False, "all_green": False, "banner": "FAIL", "detail": str(exc)}
         return {
             "version": __version__,
             "live_locked": True,
@@ -244,6 +250,9 @@ def build_app():
             "precision": process_memory_summary(),
             "schwab": connection_status(),
             "shadow": shadow,
+            "vault": vault_status(),
+            "all_green": bool(doctor.get("all_green")),
+            "doctor_banner": doctor.get("banner"),
             "floor": PRECISION_FLOOR,
         }
 
@@ -328,12 +337,13 @@ button.danger {{ background:var(--bad); color:#1a0505; }}
 #status {{ white-space:pre-wrap; font-size:.88rem; color:var(--muted); min-height:4.5em; }}
 .badge {{ display:inline-block; padding:3px 8px; border-radius:999px; background:#1c2b1f; color:var(--good); font-size:.75rem; }}
 .badge.bad {{ background:#2b1818; color:var(--bad); }}
+.badge.warn {{ background:#2b2618; color:#ffd166; }}
 </style>
 </head>
 <body>
 <header>
   <h1>Paper Trader · Command Center</h1>
-  <p class="sub">{version} · Live locked · Precision floor {floor} · <span id="badge" class="badge bad">PIN needed</span></p>
+  <p class="sub">{version} · Live locked · Precision floor {floor} · <span id="badge" class="badge bad">PIN needed</span> · <span id="allgreen" class="badge warn">All-Green pending</span></p>
 </header>
 <div class="grid">
   <section class="card">
@@ -373,6 +383,11 @@ async function refresh() {{
     const data = await call("/api/status");
     $("badge").textContent = "Live locked · paper";
     $("badge").className = "badge";
+    const ag = $("allgreen");
+    if (ag) {{
+      if (data.all_green) {{ ag.textContent = "ALL GREEN"; ag.className = "badge"; }}
+      else {{ ag.textContent = data.doctor_banner || "warnings"; ag.className = "badge warn"; }}
+    }}
     $("status").textContent = JSON.stringify(data, null, 2);
   }} catch (err) {{
     $("badge").textContent = "auth / error";
