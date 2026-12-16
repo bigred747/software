@@ -1,0 +1,27 @@
+MASTER 401k WORKBOOK — LAYOUT MAP (production)
+Sheets: README_Install | Dashboard | Master 401k
+
+GREEN SIGNALS A1:B6
+  B1 Deferral limit  B2 415(c)  B3 Match capture  B4 Pace  B5 Roth catch-up  B6 Weights=100%
+
+MODULE A Rows 8–39  Profile + IRS limits
+  D11/E11 2026/2027 elective deferral under 50: 24500 / 25500
+  D13/E13 age 50+: 32500 / 34000
+  D15/E15 ages 60–63: 35750 / 37250
+  B31 catch-up tier from B10; B33/B34 select year+tier limits
+  B39 RMD age from B11 birth year (73 if 1951–1959 else 75 if ≥1960)
+
+MODULE B Rows 41–67  Paycheck math
+  E44:E49 live paycheck formulas; E52:E54 annual; B61 headroom; B64:B66 true-up/SECURE 2.0 $150k Roth catch-up
+
+MODULE C Rows 71–87  Allocation
+  10 fund rows 74:83 live weight/drift/ER; B84:B87 totals + WAER + annual fee drag (IFERROR → no #DIV/0!)
+
+MODULE D Rows 90–170  Accumulation to age 90
+  B93:H167 year rows; B169 retirement balance; B170 age-90 balance
+
+MODULE E Rows 172–235  Withdrawal / RMD
+  C186:D234 complete IRS Uniform Lifetime Table ages 72–120 (divisors 27.4→2.0)
+  B184/B195 VLOOKUP divisor; B196 first-year RMD; F186:M235 50-yr retire sim
+
+KPI B200:B202 (=B37, =E52+E53+E54, =B169) — Dashboard wired here
