@@ -9,9 +9,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
 
-DENVER = ZoneInfo("America/Denver")
+# Windows embeddable Python has no tzdata — use bundled zone files (see zones.py).
+from paper_trader.zones import zone
+
+DENVER = zone("America/Denver")
 
 # PAPER-ONLY approximate margin (USD per contract). Not broker truth.
 FUTURE_SPECS: dict[str, dict[str, Any]] = {

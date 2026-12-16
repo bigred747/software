@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from paper_trader.asset_sim import (
     classify_symbol,
@@ -13,9 +12,10 @@ from paper_trader.asset_sim import (
     session_ok,
     simulate_fill,
 )
+from paper_trader.zones import zone
 
 
-DENVER = ZoneInfo("America/Denver")
+DENVER = zone("America/Denver")
 
 
 def test_classify_equity_etf_future_option():
