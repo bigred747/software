@@ -91,6 +91,7 @@ from paper_trader.schwab_auth import (
     test_connection as schwab_test_connection,
 )
 from paper_trader.schwab_env import status_report as schwab_status_report
+from paper_trader.schwab_shadow import shadow_snapshot as schwab_shadow_snapshot
 
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
 STATIC = {
@@ -1665,6 +1666,13 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/api/schwab":
             self._json(schwab_connection_status())
+            return
+        if method == "GET" and path == "/api/schwab/shadow":
+            # Phase B: read-only shadow probes. Never places orders. Live stays locked.
+            self._json(schwab_shadow_snapshot())
+            return
+        if method == "POST" and path == "/api/schwab/shadow":
+            self._json(schwab_shadow_snapshot())
             return
         if method == "GET" and path == "/api/bars":
             symbol = query.get("symbol") or self.desk.journal.symbol

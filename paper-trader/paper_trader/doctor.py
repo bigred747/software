@@ -166,6 +166,23 @@ def run_doctor(*, migrate_vault: bool = False) -> dict[str, Any]:
         )
     )
 
+    # Phase B presence check (module import only — no network required for PASS).
+    try:
+        from paper_trader.schwab_shadow import shadow_snapshot
+
+        shadow = shadow_snapshot()
+        items.append(
+            _ok(
+                "Phase B shadow",
+                bool(shadow.get("live_locked") is True and shadow.get("orders") is False),
+                str(shadow.get("detail") or "shadow module ready")
+                + " · transport="
+                + str(shadow.get("transport") or "https_poll"),
+            )
+        )
+    except Exception as exc:
+        items.append(_ok("Phase B shadow", False, "shadow module error: " + str(exc)))
+
     failed = [item for item in items if not item["ok"]]
     return {
         "ok": not failed,

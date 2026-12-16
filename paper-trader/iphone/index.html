@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.0.47">
+  <meta name="paper-build" content="2.0.48">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -820,6 +820,40 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
   gap: 4px;
 }
 .schwab-actions button { padding-left: 4px; padding-right: 4px; font-size: 13px; }
+.schwab-shadow{
+  margin-top:6px;
+  padding-top:6px;
+  border-top:1px solid var(--line);
+  display:grid;
+  gap:4px;
+}
+.schwab-shadow-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.schwab-shadow-head strong{font-size:13px}
+.schwab-shadow-state{
+  margin:0;
+  font-size:12px;
+  color:var(--muted);
+}
+.schwab-shadow-state.on{color:var(--up)}
+.schwab-shadow-state.bad{color:var(--down)}
+.schwab-shadow-state.warn{color:var(--fast)}
+.schwab-shadow-list{
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:grid;
+  gap:2px;
+  font-size:12px;
+  color:var(--muted);
+}
+.schwab-shadow-list li.ok{color:var(--up)}
+.schwab-shadow-list li.bad{color:var(--down)}
+.schwab-shadow-list li.warn{color:var(--fast)}
 #schwab-market[aria-pressed="true"] { background: var(--fast-deep); border-color: var(--fast); color: var(--fast); }
 #schwab-live[aria-pressed="true"] { background: var(--down-deep); border-color: var(--down); color: #ffb4bc; }
 #schwab-modal textarea {
@@ -2348,7 +2382,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.47</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.0.48</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2748,6 +2782,14 @@ body.ready #mood-clock { width: 88px; height: 88px; }
             <button id="schwab-live" type="button" aria-pressed="false" disabled>Live Trading</button>
           </div>
           <p id="schwab-note" class="breaker-note">Paper stays the default. Connect opens the Schwab window (same as 2.0.6). Test checks the link.</p>
+          <div class="schwab-shadow" id="schwab-shadow" aria-label="Schwab shadow stream health">
+            <div class="schwab-shadow-head">
+              <strong>Shadow stream</strong>
+              <button id="schwab-shadow-refresh" type="button" class="quiet">Refresh shadow</button>
+            </div>
+            <p id="schwab-shadow-state" class="schwab-shadow-state bad">idle · Live locked · no orders</p>
+            <ul id="schwab-shadow-list" class="schwab-shadow-list"></ul>
+          </div>
         </div>
         <div class="breaker" id="breaker">
           <button id="halt" type="button" class="halt">Sell all · Stop buys</button>
@@ -12091,7 +12133,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.47";
+const VERSION = "2.0.48";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -13949,6 +13991,8 @@ async function loadSchwab() {
     if (status && status.credentials) {
       prefetchSchwabLoginUrl().catch(() => {});
     }
+    // Phase B: refresh shadow health panel without blocking the desk.
+    loadSchwabShadow().catch(() => {});
     return status;
   } catch (error) {
     paintSchwabButtons({
@@ -13957,6 +14001,11 @@ async function loadSchwab() {
       market_data: false,
       live_trading: false,
       detail: "not connected · " + error.message,
+    });
+    paintSchwabShadow({
+      detail: "Shadow idle · " + error.message,
+      stream: { state: "blocked", detail: "Schwab status failed · Live locked", healthy: false },
+      live_locked: true,
     });
     return state.schwab;
   }
@@ -24773,6 +24822,65 @@ async function runSchwabConnect() {
   }
 }
 
+function paintSchwabShadow(snapshot) {
+  const stateNode = $("schwab-shadow-state");
+  const list = $("schwab-shadow-list");
+  if (!stateNode || !list) return;
+  const stream = (snapshot && snapshot.stream) || {};
+  const healthy = !!(stream.healthy || stream.state === "healthy");
+  const degraded = stream.state === "degraded" || stream.state === "expired";
+  stateNode.className =
+    "schwab-shadow-state " + (healthy ? "on" : degraded ? "warn" : "bad");
+  stateNode.textContent = String(
+    stream.detail ||
+      ((snapshot && snapshot.detail) || "Shadow stream idle · Live locked · no orders")
+  );
+  const rows = [
+    ["Quotes", snapshot && snapshot.quotes],
+    ["Accounts", snapshot && snapshot.accounts],
+    ["Sessions", snapshot && snapshot.markets],
+    ["Breadth", snapshot && snapshot.breadth],
+    ["Refresh", snapshot && snapshot.refresh],
+  ];
+  list.replaceChildren();
+  rows.forEach(([label, part]) => {
+    const li = document.createElement("li");
+    const ok = part && (part.ok === true || part.level === "ok" || (part.keys && part.keys.length));
+    const warn = part && (part.level === "warn" || part.level === "unknown");
+    li.className = ok ? "ok" : warn ? "warn" : "bad";
+    li.textContent = label + " · " + String((part && (part.detail || part.level)) || "n/a");
+    list.appendChild(li);
+  });
+  const lock = document.createElement("li");
+  lock.className = "ok";
+  lock.textContent = "Live locked · shadow read only · Edge spine unchanged";
+  list.appendChild(lock);
+}
+
+async function loadSchwabShadow() {
+  if (state.offline) {
+    paintSchwabShadow({
+      detail: "Shadow probes need the computer desk on 127.0.0.1.",
+      stream: { state: "blocked", detail: "Offline / phone copy — shadow idle.", healthy: false },
+      live_locked: true,
+    });
+    return null;
+  }
+  try {
+    const snapshot = await getJSON("/api/schwab/shadow");
+    state.schwabShadow = snapshot;
+    paintSchwabShadow(snapshot);
+    return snapshot;
+  } catch (error) {
+    paintSchwabShadow({
+      detail: error && error.message ? error.message : "Shadow read failed",
+      stream: { state: "degraded", detail: "Shadow read failed · Live locked", healthy: false },
+      live_locked: true,
+    });
+    return null;
+  }
+}
+
 async function runSchwabTest() {
   // 1.10.40 Test button — checks the Schwab link on the computer desk.
   if (state.offline) {
@@ -24786,6 +24894,7 @@ async function runSchwabTest() {
   try {
     const report = await postJSON("/api/schwab/test", {});
     await loadSchwab();
+    await loadSchwabShadow();
     await loadSignals();
     await loadBreadth();
     const detail = report.detail || (report.ok ? "Schwab test passed." : "Schwab test failed.");
@@ -24808,6 +24917,16 @@ async function runSchwabTest() {
   const button = $(id);
   if (button) button.addEventListener("click", () => withBusy(runSchwabTest));
 });
+
+if ($("schwab-shadow-refresh")) {
+  $("schwab-shadow-refresh").addEventListener("click", () => withBusy(async () => {
+    const snapshot = await loadSchwabShadow();
+    $("status").textContent =
+      snapshot && snapshot.detail
+        ? String(snapshot.detail)
+        : "Shadow refresh done · Live locked · no orders.";
+  }));
+}
 
 if ($("schwab-modal-open")) {
   $("schwab-modal-open").addEventListener("click", () => withBusy(runSchwabConnect));

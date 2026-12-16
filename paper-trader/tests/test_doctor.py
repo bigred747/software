@@ -51,6 +51,7 @@ class DoctorPhaseATests(unittest.TestCase):
         self.assertIn("Live locked", names)
         self.assertIn("Bitdefender guide", names)
         self.assertIn("Windows Credential Manager", names)
+        self.assertIn("Phase B shadow", names)
         live = next(item for item in report["items"] if item["name"] == "Live locked")
         self.assertTrue(live["ok"])
 

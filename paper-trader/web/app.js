@@ -179,7 +179,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.0.47";
+const VERSION = "2.0.48";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -2037,6 +2037,8 @@ async function loadSchwab() {
     if (status && status.credentials) {
       prefetchSchwabLoginUrl().catch(() => {});
     }
+    // Phase B: refresh shadow health panel without blocking the desk.
+    loadSchwabShadow().catch(() => {});
     return status;
   } catch (error) {
     paintSchwabButtons({
@@ -2045,6 +2047,11 @@ async function loadSchwab() {
       market_data: false,
       live_trading: false,
       detail: "not connected · " + error.message,
+    });
+    paintSchwabShadow({
+      detail: "Shadow idle · " + error.message,
+      stream: { state: "blocked", detail: "Schwab status failed · Live locked", healthy: false },
+      live_locked: true,
     });
     return state.schwab;
   }
@@ -12861,6 +12868,65 @@ async function runSchwabConnect() {
   }
 }
 
+function paintSchwabShadow(snapshot) {
+  const stateNode = $("schwab-shadow-state");
+  const list = $("schwab-shadow-list");
+  if (!stateNode || !list) return;
+  const stream = (snapshot && snapshot.stream) || {};
+  const healthy = !!(stream.healthy || stream.state === "healthy");
+  const degraded = stream.state === "degraded" || stream.state === "expired";
+  stateNode.className =
+    "schwab-shadow-state " + (healthy ? "on" : degraded ? "warn" : "bad");
+  stateNode.textContent = String(
+    stream.detail ||
+      ((snapshot && snapshot.detail) || "Shadow stream idle · Live locked · no orders")
+  );
+  const rows = [
+    ["Quotes", snapshot && snapshot.quotes],
+    ["Accounts", snapshot && snapshot.accounts],
+    ["Sessions", snapshot && snapshot.markets],
+    ["Breadth", snapshot && snapshot.breadth],
+    ["Refresh", snapshot && snapshot.refresh],
+  ];
+  list.replaceChildren();
+  rows.forEach(([label, part]) => {
+    const li = document.createElement("li");
+    const ok = part && (part.ok === true || part.level === "ok" || (part.keys && part.keys.length));
+    const warn = part && (part.level === "warn" || part.level === "unknown");
+    li.className = ok ? "ok" : warn ? "warn" : "bad";
+    li.textContent = label + " · " + String((part && (part.detail || part.level)) || "n/a");
+    list.appendChild(li);
+  });
+  const lock = document.createElement("li");
+  lock.className = "ok";
+  lock.textContent = "Live locked · shadow read only · Edge spine unchanged";
+  list.appendChild(lock);
+}
+
+async function loadSchwabShadow() {
+  if (state.offline) {
+    paintSchwabShadow({
+      detail: "Shadow probes need the computer desk on 127.0.0.1.",
+      stream: { state: "blocked", detail: "Offline / phone copy — shadow idle.", healthy: false },
+      live_locked: true,
+    });
+    return null;
+  }
+  try {
+    const snapshot = await getJSON("/api/schwab/shadow");
+    state.schwabShadow = snapshot;
+    paintSchwabShadow(snapshot);
+    return snapshot;
+  } catch (error) {
+    paintSchwabShadow({
+      detail: error && error.message ? error.message : "Shadow read failed",
+      stream: { state: "degraded", detail: "Shadow read failed · Live locked", healthy: false },
+      live_locked: true,
+    });
+    return null;
+  }
+}
+
 async function runSchwabTest() {
   // 1.10.40 Test button — checks the Schwab link on the computer desk.
   if (state.offline) {
@@ -12874,6 +12940,7 @@ async function runSchwabTest() {
   try {
     const report = await postJSON("/api/schwab/test", {});
     await loadSchwab();
+    await loadSchwabShadow();
     await loadSignals();
     await loadBreadth();
     const detail = report.detail || (report.ok ? "Schwab test passed." : "Schwab test failed.");
@@ -12896,6 +12963,16 @@ async function runSchwabTest() {
   const button = $(id);
   if (button) button.addEventListener("click", () => withBusy(runSchwabTest));
 });
+
+if ($("schwab-shadow-refresh")) {
+  $("schwab-shadow-refresh").addEventListener("click", () => withBusy(async () => {
+    const snapshot = await loadSchwabShadow();
+    $("status").textContent =
+      snapshot && snapshot.detail
+        ? String(snapshot.detail)
+        : "Shadow refresh done · Live locked · no orders.";
+  }));
+}
 
 if ($("schwab-modal-open")) {
   $("schwab-modal-open").addEventListener("click", () => withBusy(runSchwabConnect));

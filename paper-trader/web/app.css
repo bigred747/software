@@ -803,6 +803,40 @@ dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
   gap: 4px;
 }
 .schwab-actions button { padding-left: 4px; padding-right: 4px; font-size: 13px; }
+.schwab-shadow{
+  margin-top:6px;
+  padding-top:6px;
+  border-top:1px solid var(--line);
+  display:grid;
+  gap:4px;
+}
+.schwab-shadow-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.schwab-shadow-head strong{font-size:13px}
+.schwab-shadow-state{
+  margin:0;
+  font-size:12px;
+  color:var(--muted);
+}
+.schwab-shadow-state.on{color:var(--up)}
+.schwab-shadow-state.bad{color:var(--down)}
+.schwab-shadow-state.warn{color:var(--fast)}
+.schwab-shadow-list{
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:grid;
+  gap:2px;
+  font-size:12px;
+  color:var(--muted);
+}
+.schwab-shadow-list li.ok{color:var(--up)}
+.schwab-shadow-list li.bad{color:var(--down)}
+.schwab-shadow-list li.warn{color:var(--fast)}
 #schwab-market[aria-pressed="true"] { background: var(--fast-deep); border-color: var(--fast); color: var(--fast); }
 #schwab-live[aria-pressed="true"] { background: var(--down-deep); border-color: var(--down); color: #ffb4bc; }
 #schwab-modal textarea {
