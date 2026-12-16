@@ -97,6 +97,32 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--fee-bps", type=float, default=5.0)
     check.add_argument("--stop-pct", type=float, default=8.0)
     check.add_argument("--rsi", type=int, default=14)
+    commands.add_parser(
+        "tools",
+        help="List Master 401k Planner + Master Option Finder tools (Tools menu registry)",
+    )
+    m401k = commands.add_parser(
+        "master-401k",
+        help="Run Master 401k Planner (IRS limits, SECURE 2.0, 6 GREEN/RED signals)",
+    )
+    m401k.add_argument("--age", type=int, default=45)
+    m401k.add_argument("--birth-year", type=int, default=1981)
+    m401k.add_argument("--tax-year", type=int, default=2026)
+    m401k.add_argument("--salary", type=float, default=120_000.0)
+    m401k.add_argument("--json", action="store_true")
+    optf = commands.add_parser(
+        "option-finder",
+        help="Run Master Option Finder (expected-move strike + GREEN/RED ladder)",
+    )
+    optf.add_argument("--ticker", default="SPY")
+    optf.add_argument("--price", type=float, default=450.0)
+    optf.add_argument("--iv", type=float, default=0.18)
+    optf.add_argument("--dte", type=int, default=35)
+    optf.add_argument("--mode", default="Cash-Secured Put")
+    optf.add_argument("--account", type=float, default=250_000.0)
+    optf.add_argument("--risk", type=float, default=0.02)
+    optf.add_argument("--earnings-days", type=int, default=60)
+    optf.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "install":
@@ -303,6 +329,91 @@ def main(argv: list[str] | None = None) -> int:
             return print_doctor(report)
         if args.command == "schwab-connect":
             return _schwab_connect_cmd(redirect=args.redirect, open_browser=not args.no_browser)
+        if args.command == "tools":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.BOT_TOOLS_REGISTRY import list_tools
+
+            for row in list_tools():
+                print(f"{row['cli']:16}  {row['label']}  ·  {row['summary']}")
+            return 0
+        if args.command == "master-401k":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.master_401k_planner import evaluate_master_401k, main as m401k_main
+            import json as _json
+
+            if args.json:
+                print(
+                    _json.dumps(
+                        evaluate_master_401k(
+                            age=args.age,
+                            birth_year=args.birth_year,
+                            tax_year=args.tax_year,
+                            salary=args.salary,
+                        ),
+                        indent=2,
+                    )
+                )
+                return 0
+            return m401k_main(
+                [
+                    "--age",
+                    str(args.age),
+                    "--birth-year",
+                    str(args.birth_year),
+                    "--tax-year",
+                    str(args.tax_year),
+                    "--salary",
+                    str(args.salary),
+                ]
+            )
+        if args.command == "option-finder":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.master_option_finder import find_optimal_option_strike, main as opt_main
+            import json as _json
+
+            if args.json:
+                print(
+                    _json.dumps(
+                        find_optimal_option_strike(
+                            ticker=args.ticker,
+                            underlying_price=args.price,
+                            iv=args.iv,
+                            dte=args.dte,
+                            strategy_mode=args.mode,
+                            account_value=args.account,
+                            max_risk_pct=args.risk,
+                            earnings_days=args.earnings_days,
+                        ),
+                        indent=2,
+                    )
+                )
+                return 0
+            return opt_main(
+                [
+                    "--ticker",
+                    args.ticker,
+                    "--price",
+                    str(args.price),
+                    "--iv",
+                    str(args.iv),
+                    "--dte",
+                    str(args.dte),
+                    "--mode",
+                    args.mode,
+                    "--account",
+                    str(args.account),
+                    "--risk",
+                    str(args.risk),
+                    "--earnings-days",
+                    str(args.earnings_days),
+                ]
+            )
         params = Params(
             fast=args.fast,
             slow=args.slow,

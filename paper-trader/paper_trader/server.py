@@ -112,12 +112,15 @@ STATIC = {
     "/study.js": "study.js",
     "/frames.js": "frames.js",
     "/fibs.js": "fibs.js",
+    "/f401k.js": "f401k.js",
+    "/options_desk.js": "options_desk.js",
     "/booster.js": "booster.js",
     "/frame.js": "frame.js",
     "/frame.html": "frame.html",
     "/schwab-wait.html": "schwab-wait.html",
     "/manifest.webmanifest": "manifest.webmanifest",
     "/icon.png": "icon.png",
+    "/Master_401k_Workbook.xlsx": "Master_401k_Workbook.xlsx",
 }
 TYPES = {
     "index.html": "text/html; charset=utf-8",
@@ -128,12 +131,15 @@ TYPES = {
     "study.js": "text/javascript; charset=utf-8",
     "frames.js": "text/javascript; charset=utf-8",
     "fibs.js": "text/javascript; charset=utf-8",
+    "f401k.js": "text/javascript; charset=utf-8",
+    "options_desk.js": "text/javascript; charset=utf-8",
     "booster.js": "text/javascript; charset=utf-8",
     "frame.js": "text/javascript; charset=utf-8",
     "frame.html": "text/html; charset=utf-8",
     "schwab-wait.html": "text/html; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
     "icon.png": "image/png",
+    "Master_401k_Workbook.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 _STATIC_BYTES: dict[str, bytes] = {}
 _LOCAL_HOSTS = {"127.0.0.1", "localhost"}

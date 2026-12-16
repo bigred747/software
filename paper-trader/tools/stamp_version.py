@@ -70,7 +70,7 @@ def stamp(version: str) -> None:
     )
     replace_file(
         ROOT / "web" / "index.html",
-        r'(src="(?:live|engine|study|frames|booster|app)\.js)\?v=[^"]*"',
+        r'(src="(?:live|engine|study|frames|fibs|f401k|options_desk|booster|app)\.js)\?v=[^"]*"',
         rf'\1?v={tag}"',
     )
     replace_file(ROOT / "paper_trader" / "install.py", r'KEEP_VERSION = "[^"]*"', f'KEEP_VERSION = "{version}"')

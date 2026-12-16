@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.4";
+const VERSION = "2.1.5";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -6333,6 +6333,8 @@ function deskLearnPages() {
     "deskpool",
     "leanbook",
     "latchdesk",
+    "f401k",
+    "optionsdesk",
     "journal",
     "backtest",
     "signals",
@@ -7021,6 +7023,24 @@ function deskHookHealthItems() {
     typeof bestFires === "function" ||
     (typeof PaperFrames !== "undefined" && (!!PaperFrames.squeezeRead || !!PaperFrames.bestFades));
   add("Scanners", !!scanOk, scanOk ? "Fire / Squeeze / Tide scanners wired" : "Scanner hooks missing");
+  const f401kOk = !!(
+    window.PaperF401k &&
+    typeof PaperF401k.runF401kEngine === "function" &&
+    $("f401k_run") &&
+    $("f401k-board")
+  );
+  add("401(k) Tools", f401kOk, f401kOk ? "Native Tools dock · Master 401k · Live locked" : "401(k) dock missing");
+  const optOk = !!(
+    window.PaperOptionsDesk &&
+    typeof PaperOptionsDesk.runOptionsDesk === "function" &&
+    $("opt-desk-run") &&
+    $("opt-desk-board")
+  );
+  add(
+    "Options Desk",
+    optOk,
+    optOk ? "Master Option Finder · MAP + SOAP · DRY_RUN · Live locked" : "Options Desk dock missing"
+  );
   const forecastOk = typeof PaperFrames !== "undefined" && !!PaperFrames.marketForecastRead;
   add(
     "Forecaster",
@@ -14439,6 +14459,35 @@ function showDock(name, opts) {
     } catch (error) {
       const note = document.getElementById("fibs-note");
       if (note) note.textContent = "Fibs open failed: " + (error && error.message ? error.message : "unknown");
+    }
+  }
+  if (name === "f401k") {
+    try {
+      if (window.PaperF401k) {
+        if (typeof PaperF401k.bindF401kUi === "function") PaperF401k.bindF401kUi();
+        if (typeof PaperF401k.renderF401kToolsTab === "function") PaperF401k.renderF401kToolsTab();
+        else if (typeof PaperF401k.runF401kEngine === "function") PaperF401k.runF401kEngine();
+      } else {
+        const note = document.getElementById("f401k-note");
+        if (note) note.textContent = "401(k) script did not load. Restart the desk / FORCE-UPGRADE.";
+      }
+    } catch (error) {
+      const note = document.getElementById("f401k-note");
+      if (note) note.textContent = "401(k) open failed: " + (error && error.message ? error.message : "unknown");
+    }
+  }
+  if (name === "optionsdesk") {
+    try {
+      if (window.PaperOptionsDesk) {
+        if (typeof PaperOptionsDesk.bindOptionsDeskUi === "function") PaperOptionsDesk.bindOptionsDeskUi();
+        if (typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
+      } else {
+        const note = document.getElementById("opt-desk-note");
+        if (note) note.textContent = "Options Desk script did not load. Restart the desk / FORCE-UPGRADE.";
+      }
+    } catch (error) {
+      const note = document.getElementById("opt-desk-note");
+      if (note) note.textContent = "Options Desk open failed: " + (error && error.message ? error.message : "unknown");
     }
   }
   if (name === "signals") {
