@@ -646,33 +646,42 @@ def build() -> Path:
     ws["B183"] = "=IFERROR(MAX(0,B182-B10),0)"
     style_formula(ws["B183"])
 
-    # Uniform Lifetime Table (selected ages) — IRS Pub 590-B simplified
-    ws["A185"] = "IRS Uniform Lifetime Table (divisor samples)"
+    # Complete IRS Uniform Lifetime Table (Pub 590-B) — Ages 72–120+
+    ws["A185"] = "IRS Uniform Lifetime Table (complete · Ages 72–120+)"
     ws["A185"].font = SUBHEAD
     ws["C185"] = "Age"
     ws["D185"] = "Divisor"
     for col in (3, 4):
-        ws.cell(185, col).font = Font(bold=True)
-        ws.cell(185, col).fill = FILL_MOD
+        ws.cell(185, col).font = Font(bold=True, color="FFFFFF")
+        ws.cell(185, col).fill = PatternFill("solid", fgColor="1A5276")
 
+    # Official IRS Uniform Lifetime Table divisors (SECURE Act update)
     ult = [
-        (72, 27.4),
-        (73, 26.5),
-        (74, 25.5),
-        (75, 24.6),
-        (76, 23.7),
-        (80, 20.2),
-        (85, 16.0),
-        (90, 12.2),
+        (72, 27.4), (73, 26.5), (74, 25.5), (75, 24.6), (76, 23.7), (77, 22.9),
+        (78, 22.0), (79, 21.1), (80, 20.2), (81, 19.4), (82, 18.5), (83, 17.7),
+        (84, 16.8), (85, 16.0), (86, 15.2), (87, 14.4), (88, 13.7), (89, 12.9),
+        (90, 12.2), (91, 11.5), (92, 10.8), (93, 10.1), (94, 9.5), (95, 8.9),
+        (96, 8.4), (97, 7.8), (98, 7.3), (99, 6.8), (100, 6.4), (101, 6.0),
+        (102, 5.6), (103, 5.2), (104, 4.9), (105, 4.6), (106, 4.3), (107, 4.1),
+        (108, 3.9), (109, 3.7), (110, 3.5), (111, 3.4), (112, 3.3), (113, 3.1),
+        (114, 3.0), (115, 2.9), (116, 2.8), (117, 2.7), (118, 2.5), (119, 2.3),
+        (120, 2.0),
     ]
+    ult_start = 186
     for i, (age, div) in enumerate(ult):
-        ws.cell(186 + i, 3, age)
-        style_formula(ws.cell(186 + i, 3))
-        ws.cell(186 + i, 4, div)
-        style_formula(ws.cell(186 + i, 4))
+        r = ult_start + i
+        ws.cell(r, 3, age)
+        style_formula(ws.cell(r, 3))
+        ws.cell(r, 4, div)
+        style_formula(ws.cell(r, 4))
+    ult_end = ult_start + len(ult) - 1  # 234
 
-    ws["A195"] = "RMD Divisor at RMD Start Age (approx VLOOKUP)"
-    ws["B195"] = "=IFERROR(VLOOKUP(B182,C186:D193,2,TRUE),26.5)"
+    ws["A184"] = "RMD Divisor at RMD Start Age (exact VLOOKUP on full table)"
+    ws["B184"] = f"=IFERROR(VLOOKUP(B182,C{ult_start}:D{ult_end},2,FALSE),IFERROR(VLOOKUP(B182,C{ult_start}:D{ult_end},2,TRUE),26.5))"
+    style_formula(ws["B184"])
+
+    ws["A195"] = "RMD Divisor (alias → B184)"
+    ws["B195"] = "=B184"
     style_formula(ws["B195"])
 
     ws["A196"] = "First-Year RMD $ (Pre-Tax only / divisor)"
@@ -683,8 +692,81 @@ def build() -> Path:
     ws["B197"] = '=IF(B196>B177,"RMD exceeds SWR — plan tax bracket","SWR governs spending plan")'
     style_formula(ws["B197"])
 
-    ws["A199"] = "POST-BUILD KPI SNAPSHOT (wire these to Dashboard)"
-    ws["A199"].font = SUBHEAD
+    # Year-by-year retirement withdrawal simulator (from target retire age for 50 years)
+    ws["F185"] = "Retirement Year"
+    ws["G185"] = "Age"
+    ws["H185"] = "Begin Bal"
+    ws["I185"] = "SWR Draw"
+    ws["J185"] = "RMD Floor"
+    ws["K185"] = "Actual Draw"
+    ws["L185"] = "Tax Drag"
+    ws["M185"] = "End Bal"
+    for col in range(6, 14):
+        c = ws.cell(185, col)
+        c.font = Font(bold=True, color="FFFFFF", size=9)
+        c.fill = PatternFill("solid", fgColor="6C3483")
+        c.border = THIN
+
+    for i in range(0, 50):
+        r = 186 + i
+        ws.cell(r, 6, i + 1)
+        style_formula(ws.cell(r, 6))
+        ws.cell(r, 7, f'=$B$12+{i}')
+        style_formula(ws.cell(r, 7))
+        if i == 0:
+            ws.cell(r, 8, f'=IF(G{r}>120,"",$B$174)')
+        else:
+            ws.cell(r, 8, f'=IF(G{r}>120,"",M{r-1})')
+        style_formula(ws.cell(r, 8), money=True)
+        ws.cell(r, 9, f'=IF(G{r}>120,"",IFERROR(H{r}*$B$26,0))')
+        style_formula(ws.cell(r, 9), money=True)
+        # RMD floor only once age >= RMD start; divisor from full ULT
+        ws.cell(
+            r,
+            10,
+            f'=IF(G{r}>120,"",IF(G{r}<$B$182,0,IFERROR(H{r}*($B$175/MAX(1,$B$174))/IFERROR(VLOOKUP(G{r},$C${ult_start}:$D${ult_end},2,TRUE),12.2),0)))',
+        )
+        style_formula(ws.cell(r, 10), money=True)
+        ws.cell(r, 11, f'=IF(G{r}>120,"",MAX(I{r},J{r}))')
+        style_formula(ws.cell(r, 11), money=True)
+        # Tax drag on taxable share of draw
+        ws.cell(
+            r,
+            12,
+            f'=IF(G{r}>120,"",IFERROR(K{r}*IF($B$174<=0,0,$B$175/$B$174)*$B$27,0))',
+        )
+        style_formula(ws.cell(r, 12), money=True)
+        # End balance after draw + growth
+        ws.cell(
+            r,
+            13,
+            f'=IF(G{r}>120,"",IFERROR(MAX(0,(H{r}-K{r})*(1+$B$38)),0))',
+        )
+        style_formula(ws.cell(r, 13), money=True)
+
+    # Note / KPI aliases stay in columns A–B only — never merge across C–D (ULT lives there).
+    ws["A236"] = "Retire-sim note"
+    ws["B236"] = (
+        "F186:M235 = 50 retirement years. Actual Draw = MAX(SWR, RMD). "
+        "Tax drag applies effective rate B27 to pre-tax share. ULT = C186:D234."
+    )
+    ws["B236"].font = SMALL
+
+    # KPI block below ULT / retire-sim (A237+)
+    kpi_row = 237
+    ws.cell(kpi_row, 1, "POST-BUILD KPI SNAPSHOT (wire these to Dashboard)").font = SUBHEAD
+    ws.cell(kpi_row + 1, 1, "KPI · Total Balance")
+    ws.cell(kpi_row + 1, 2, "=B37")
+    style_formula(ws.cell(kpi_row + 1, 2), money=True)
+    ws.cell(kpi_row + 2, 1, "KPI · Annual Contribution (Employee+Employer)")
+    ws.cell(kpi_row + 2, 2, "=IFERROR(E52+E53+E54,0)")
+    style_formula(ws.cell(kpi_row + 2, 2), money=True)
+    ws.cell(kpi_row + 3, 1, "KPI · Projected Retirement Balance")
+    ws.cell(kpi_row + 3, 2, "=B169")
+    style_formula(ws.cell(kpi_row + 3, 2), money=True)
+
+    # Keep classic B200:B202 aliases for Dashboard wiring (spec / prior docs).
+    # Labels only in A/B so Uniform Lifetime Table ages in C200:D202 stay intact.
     ws["A200"] = "KPI · Total Balance"
     ws["B200"] = "=B37"
     style_formula(ws["B200"], money=True)
@@ -696,13 +778,13 @@ def build() -> Path:
     style_formula(ws["B202"], money=True)
 
     # Checklist area
-    section(ws, 204, "5-STEP POST-BUILD GREEN SIGNAL VERIFICATION CHECKLIST")
+    section(ws, 240, "5-STEP POST-BUILD GREEN SIGNAL VERIFICATION CHECKLIST")
     checks = [
-        (205, "Check 1 — Tab Naming & Link Integrity", "Tab name is exactly Master 401k. Dashboard links use ='Master 401k'!B200 etc. Confirm zero #REF!/#NAME?/#VALUE!."),
-        (206, "Check 2 — IRS Limit Auto-Selection", "Set B13=2026. Set B10=49 → B33=$24,500; B10=50 → $32,500; B10=61 → $35,750."),
-        (207, "Check 3 — Balance Reconciliation", "Enter custodian Pre-Tax/Roth/Match into B18:B20 (and Module C D74:D83). B37 and B84 should match statement to the penny."),
-        (208, "Check 4 — Contribution & Match Math", "Compare E44:E49 to latest pay stub; within $1 after fee/rounding. Adjust B43:B47 if needed."),
-        (209, "Check 5 — Dashboard Roll-Up Sync", "Change B14 or B21; Dashboard KPIs that link to B200:B202 must update immediately."),
+        (241, "Check 1 — Tab Naming & Link Integrity", "Tab name is exactly Master 401k. Dashboard links use ='Master 401k'!B200 etc. Confirm zero #REF!/#NAME?/#VALUE!."),
+        (242, "Check 2 — IRS Limit Auto-Selection", "Set B13=2026. Set B10=49 → B33=$24,500; B10=50 → $32,500; B10=61 → $35,750. For 2027: 49→$25,500; 50→$34,000; 61→$37,250."),
+        (243, "Check 3 — Balance Reconciliation", "Enter custodian Pre-Tax/Roth/Match into B18:B20 (and Module C D74:D83). B37 and B84 should match statement to the penny."),
+        (244, "Check 4 — Contribution & Match Math", "Compare E44:E49 to latest pay stub; within $1 after fee/rounding. Adjust B43:B47 if needed."),
+        (245, "Check 5 — Dashboard Roll-Up Sync", "Change B14 or B21; Dashboard KPIs that link to B200:B202 must update immediately."),
     ]
     for row, title, detail in checks:
         ws.cell(row, 1, title).font = LABEL
@@ -795,13 +877,15 @@ def build() -> Path:
         "  B84:B87   Portfolio totals / fee drag",
         "  Row 93+   Module D age→90 projection",
         "  B169:B170 Retirement & age-90 lookups",
-        "  B173:B197 Module E withdrawal / RMD",
+        "  B173:B197 Module E withdrawal / RMD summary",
+        "  C186:D234 Complete IRS Uniform Lifetime Table ages 72–120",
+        "  F186:M235 50-year retirement draw simulator (SWR vs RMD + tax drag)",
         "  B200:B202 Dashboard KPI outputs",
-        "  Rows 204–209 Verification checklist",
+        "  Rows 240–245 Verification checklist",
         "",
         "5-STEP POST-BUILD GREEN SIGNAL VERIFICATION:",
         "  1) Tab name Master 401k · no #REF!/#NAME?/#VALUE! on Dashboard links",
-        "  2) Age 49/50/61 @ tax year 2026 → deferral cap 24500 / 32500 / 35750",
+        "  2) Age 49/50/61 @ 2026 → 24500 / 32500 / 35750; @ 2027 → 25500 / 34000 / 37250",
         "  3) B18:B20 (+ Module C) reconcile to custodian statement",
         "  4) E44:E49 within $1 of pay stub",
         "  5) Change B14 or B21 · Dashboard KPIs move with Master 401k",
