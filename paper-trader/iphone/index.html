@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.5">
+  <meta name="paper-build" content="2.1.6">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2460,7 +2460,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.5</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.6</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -15840,7 +15840,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.5";
+const VERSION = "2.1.6";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -20706,7 +20706,13 @@ function lineUp(side, symbol, source, row) {
     true
   );
   const safe = state.safe;
-  add("Safe check", !safe || safe.safe, safe ? (safe.safe ? "Every safety check passed" : "A safety check failed. Press Safe check to see which") : "Not run yet", !!(safe && !safe.safe));
+  // Safe hard-blocks Auto only. Manual Send paper buy can still press Yes (warnings stay visible).
+  add(
+    "Safe check",
+    !safe || safe.safe,
+    safe ? (safe.safe ? "Every safety check passed" : "A safety check failed. Press Safe check to see which") : "Not run yet",
+    source === "auto" && !!(safe && !safe.safe)
+  );
   if (side === "buy") {
     const tripped = breakerState().tripped;
     add("Circuit breaker", !tripped, tripped ? "Tripped. Buys stop until tomorrow" : "Armed, buys allowed", true);

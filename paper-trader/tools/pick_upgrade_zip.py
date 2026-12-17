@@ -14,7 +14,7 @@ from pathlib import Path
 # Refuse to auto-pick desks older than this (1.10.40 was Rick's last known-good open).
 MIN_SEAL = (1, 10, 40)
 # Prefer the known-good keep seal over mid seals that otherwise win by number.
-KEEP_SEAL = (2,1,5)
+KEEP_SEAL = (2,1,6)
 
 
 def version_key(text: str) -> tuple[int, ...]:
@@ -60,7 +60,7 @@ def score(path: Path) -> tuple:
     keep_hit = 1 if ver == KEEP_SEAL else 0
     finance = 1 if has_finance_tools_tabs(path) else 0
     slim = 0 if "-slim" in name else 1
-    computer = 1 if "computer" in name or "complete_suite" in name or "2.1.5" in name else 0
+    computer = 1 if "computer" in name or "complete_suite" in name or "2.1.6" in name or "2.1.5" in name else 0
     return (keep_hit, finance, ver, slim, computer, path.stat().st_mtime, name)
 
 

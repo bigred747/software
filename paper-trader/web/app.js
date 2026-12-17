@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.5";
+const VERSION = "2.1.6";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -5048,7 +5048,13 @@ function lineUp(side, symbol, source, row) {
     true
   );
   const safe = state.safe;
-  add("Safe check", !safe || safe.safe, safe ? (safe.safe ? "Every safety check passed" : "A safety check failed. Press Safe check to see which") : "Not run yet", !!(safe && !safe.safe));
+  // Safe hard-blocks Auto only. Manual Send paper buy can still press Yes (warnings stay visible).
+  add(
+    "Safe check",
+    !safe || safe.safe,
+    safe ? (safe.safe ? "Every safety check passed" : "A safety check failed. Press Safe check to see which") : "Not run yet",
+    source === "auto" && !!(safe && !safe.safe)
+  );
   if (side === "buy") {
     const tripped = breakerState().tripped;
     add("Circuit breaker", !tripped, tripped ? "Tripped. Buys stop until tomorrow" : "Armed, buys allowed", true);

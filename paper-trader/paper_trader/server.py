@@ -242,7 +242,8 @@ CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning
 LOUD_CALLS = ("task" + "kill", "os." + "kill(", "winreg", "schtasks", "rmtree(", "Terminate" + "Process")
 # install may rmtree other Paper Trader folders on erase-others; learn may end orphan Bot PIDs.
 LOUD_ALLOWED = {
-    "install.py": {"rmtree("},
+    # install may end locked desk PIDs during FORCE-UPGRADE, then rmtree old copies.
+    "install.py": {"rmtree(", "task" + "kill"},
     "learn.py": {"task" + "kill", "os." + "kill("},
 }
 
