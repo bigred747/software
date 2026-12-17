@@ -60,6 +60,8 @@ def _ui_presence() -> None:
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     assert 'data-dock="f401k">Master 401k</button>' in html
     assert 'data-dock="optionsdesk">Options</button>' in html
+    assert 'data-tab="f401k">401k</button>' in html
+    assert 'data-tab="optionsdesk">Options</button>' in html
     assert "m401k_run" in html and "optf_run" in html
     assert "k401_scan_run" in html and "opt_scan_run" in html
     assert "f401k_run" in html and "opt-desk-run" in html  # original modules restored
@@ -69,8 +71,12 @@ def _ui_presence() -> None:
     js = (ROOT / "web" / "master_finance_ui.js").read_text(encoding="utf-8")
     assert "/api/tools/master-401k" in js and "/api/tools/option-finder" in js
     assert "/api/tools/options-scanner" in js and "/api/tools/k401-scanner" in js
+    assert "offline_fallback" in js or "localOption" in js
+    app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "openMainSection" in app and 'tab === "f401k"' in app
     css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
     assert "strike-badge" in css and "#D4EDDA" in css and "#F8D7DA" in css
+    assert "repeat(6, minmax(0, 1fr))" in css
     print("3. Tools UI tabs Master 401k + Options wired      ✅ CONNECTED & VERIFIED")
 
 

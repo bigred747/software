@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.5";
+const VERSION = "2.1.4";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -14410,8 +14410,6 @@ function showDock(name, opts) {
     try {
       if (window.MasterFinanceUI && typeof MasterFinanceUI.openHome === "function") {
         MasterFinanceUI.openHome();
-      } else if (window.MasterFinanceUI && typeof MasterFinanceUI.loadToolsRegistry === "function") {
-        MasterFinanceUI.loadToolsRegistry();
       }
     } catch (_err) {}
   }
@@ -14579,6 +14577,7 @@ function showDock(name, opts) {
   document.querySelectorAll(".dock-page").forEach((page) => {
     page.classList.toggle("on", page.dataset.dockPage === name);
   });
+  paintMainTabbar(name === "home" ? "study" : name);
   try {
     localStorage.setItem(DOCK_KEY, name);
   } catch (error) {
@@ -14679,7 +14678,7 @@ function showPhoneTab(name) {
       toolsReturnTab = document.body.dataset.tab || "chart";
     }
     document.body.dataset.tab = "study";
-    document.querySelectorAll(".tabbar [data-tab]").forEach((item) => item.classList.toggle("on", item.dataset.tab === "study"));
+    paintMainTabbar("study");
     if (state.market && state.paper) redrawStudies();
     showDock(document.body.dataset.tools || (document.querySelector(".dock-tab.on") || {}).dataset.dock || "home");
     return;
@@ -14687,29 +14686,44 @@ function showPhoneTab(name) {
   delete document.body.dataset.tools;
   paintOpenToolsButton();
   document.body.dataset.tab = name;
-  document.querySelectorAll(".tabbar [data-tab]").forEach((item) => item.classList.toggle("on", item.dataset.tab === name));
+  paintMainTabbar(name);
   if (name === "chart") paintChartToolBoxes(state.market && state.market.history);
   if (state.market && state.paper && name === "chart") redrawStudies();
   nudgeLearn(name);
 }
 
+function openMainSection(name) {
+  const tab = String(name || "chart");
+  if (tab === "f401k" || tab === "optionsdesk") {
+    showDock(tab);
+    const status = $("status");
+    if (status) status.textContent = tab === "f401k" ? "Master 401k." : "Options.";
+    return;
+  }
+  showPhoneTab(tab);
+  const status = $("status");
+  if (status) {
+    status.textContent =
+      tab === "study" ? "Tools." : tab === "markets" ? "Markets." : tab === "trade" ? "Trade." : "Chart.";
+  }
+}
+
+function paintMainTabbar(active) {
+  const on = String(active || document.body.dataset.tools || document.body.dataset.tab || "chart");
+  document.querySelectorAll(".tabbar [data-tab]").forEach((item) => {
+    item.classList.toggle("on", item.dataset.tab === on);
+  });
+  document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((item) => {
+    item.classList.toggle("on", item.dataset.homeTab === on);
+  });
+}
+
 document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
-  button.addEventListener("click", () => showPhoneTab(button.dataset.tab));
+  button.addEventListener("click", () => openMainSection(button.dataset.tab));
 });
 
 document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const name = button.dataset.homeTab;
-    document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((item) => {
-      item.classList.toggle("on", item.dataset.homeTab === name);
-    });
-    showPhoneTab(name);
-    const status = $("status");
-    if (status) {
-      status.textContent =
-        name === "study" ? "Tools." : name === "markets" ? "Markets." : name === "trade" ? "Trade." : "Chart.";
-    }
-  });
+  button.addEventListener("click", () => openMainSection(button.dataset.homeTab));
 });
 
 const chartBack = $("chart-back");

@@ -1,13 +1,13 @@
 === Master Green Signal Audit Report ===
-Paper Trader version: 2.1.5
+Paper Trader version: 2.1.4
 Package: Paper_Trader_2_1_4_Complete_Suite.zip
 
 Signal 1 — History Restoration — Original Options + Master 401k recovered: GREEN
 Signal 2 — Zero Excel Artifacts: GREEN
-Signal 3 — Paper Trader 2.1.5 Full Update — tools import clean: GREEN
-Signal 4 — Tools Section Installation — 4 tools registered + Tools UI registry: GREEN
-Signal 5 — Options Tab & Scanner — product-class algos + GREEN/RED badges: GREEN
-Signal 6 — Master 401k Tab & Scanner — 6 cards + age caps + fund scanner: GREEN
-Signal 7 — iPhone Safari Responsiveness — overflow guards + viewport: GREEN
+Signal 3 — Paper Trader 2.1.4 Full Update — main tabbar Options + 401k: GREEN
+Signal 4 — Tools Section Installation — 4 tools registered: GREEN
+Signal 5 — Options Tab & Scanner — product-class + GREEN/RED: GREEN
+Signal 6 — Master 401k Tab & Scanner — 6 cards + age caps: GREEN
+Signal 7 — iPhone Safari Responsiveness — 6-col tabbar + overflow guards: GREEN
 
 ALL SIGNALS GREEN
