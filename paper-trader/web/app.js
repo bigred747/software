@@ -14578,7 +14578,6 @@ function showDock(name, opts) {
     page.classList.toggle("on", page.dataset.dockPage === name);
   });
   paintMainTabbar("study");
-  if (typeof paintFinanceTabButtons === "function") paintFinanceTabButtons();
   try {
     localStorage.setItem(DOCK_KEY, name);
   } catch (error) {
@@ -14595,7 +14594,7 @@ function showDock(name, opts) {
     renderJournalCheck(state.paper);
   }
   nudgeLearn(name === "home" ? "study" : name);
-  /* Always mark Tools active so .tools-finance-tabs (Master 401k | Options) stay painted. */
+  /* Always mark Tools active so Master 401k | Options dock tabs stay painted. */
   document.body.dataset.tab = "study";
   document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
     button.classList.toggle("on", button.dataset.tab === "study");
@@ -14792,12 +14791,6 @@ if (openTools) {
   });
 }
 
-function paintFinanceTabButtons() {
-  const active = document.body.dataset.tools || "";
-  document.querySelectorAll(".tools-finance-btn[data-open-dock]").forEach((btn) => {
-    btn.classList.toggle("on", btn.getAttribute("data-open-dock") === active);
-  });
-}
 paintOpenToolsButton();
 
 

@@ -1342,40 +1342,6 @@ button.quiet { background: transparent; }
 .mood.greed { color: var(--up); }
 .mood.neutral, .mood.waiting { color: var(--muted); }
 
-/* Master 401k + Options — the only pinned tab strip in Tools. Always on top. */
-.tools-finance-tabs {
-  display: none;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 0 0 12px;
-  flex: 0 0 auto;
-  position: sticky;
-  top: 0;
-  z-index: 6;
-  padding: 8px 0 10px;
-  background: linear-gradient(180deg, var(--bg-elev, #0d1218) 75%, transparent 100%);
-}
-body[data-tab="study"] .tools-finance-tabs,
-body[data-tools] .tools-finance-tabs {
-  display: grid !important;
-}
-.tools-finance-btn {
-  min-height: 52px;
-  padding: 12px 14px;
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  border: 2px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: #1a2430;
-  color: var(--text);
-}
-.tools-finance-btn:active,
-.tools-finance-btn.on {
-  background: #243246;
-  border-color: var(--fast);
-  color: #fff;
-}
 .dock-tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
 .dock-tab {
   min-height: 30px;
@@ -1388,10 +1354,13 @@ body[data-tools] .tools-finance-tabs {
   color: var(--muted);
 }
 .dock-tab.on { border-color: var(--fast); color: var(--text); background: var(--panel-2); }
+/* Single Tools strip: Master 401k | Options (no duplicate finance row). */
 .dock-tab.finance {
+  min-height: 44px;
   border-color: var(--accent);
+  border-width: 2px;
   color: var(--text);
-  font-weight: 700;
+  font-weight: 800;
 }
 .dock-tab.ready::after {
   content: "";
@@ -1477,13 +1446,9 @@ footer { display: none; }
   color: var(--text);
   background: #1c242c;
 }
+/* Hidden: main bottom .tabbar already has Markets · Chart · Trade · Tools. */
 .home-tabbar {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin: 16px 0 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  display: none !important;
 }
 .home-tabbar button {
   min-height: 44px;
@@ -1736,10 +1701,6 @@ footer { display: none; }
     gap: 4px;
   }
   body[data-tab="chart"] #desk-clear .desk-clear-chip { min-width: 0; width: 100%; }
-  body[data-tab="study"] .tools-finance-tabs,
-  body[data-tools] .tools-finance-tabs {
-    display: grid !important;
-  }
   body[data-tab="study"] .dock,
   body[data-tools] .dock {
     flex-direction: column;
@@ -2971,12 +2932,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
     </section>
 
     <section id="view-study" class="panel dock" aria-label="Desk tools">
-      <nav class="tools-finance-tabs" aria-label="Master 401k and Options">
-        <button type="button" class="tools-finance-btn" data-open-dock="f401k">Master 401k</button>
-        <button type="button" class="tools-finance-btn" data-open-dock="optionsdesk">Options</button>
-      </nav>
-      <!-- Only Master 401k + Options as Tools tabs. Other pages open from the Tools home list. -->
-      <div class="dock-tabs" role="tablist">
+      <!-- Single Tools strip: Tools · Master 401k · Options (no duplicate finance row). -->
+      <div class="dock-tabs" role="tablist" aria-label="Master 401k and Options">
         <button type="button" class="dock-tab on" data-dock="home">Tools</button>
         <button type="button" class="dock-tab finance" data-dock="f401k">Master 401k</button>
         <button type="button" class="dock-tab finance" data-dock="optionsdesk">Options</button>
@@ -3006,10 +2963,8 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" class="dock-back quiet">Back to desk</button>
           <h2>Tools</h2>
         </div>
-        <p class="muted">Tap <strong>Master 401k</strong> or <strong>Options</strong> above (always pinned). Other Tools pages are listed below.</p>
+        <p class="muted">Use the <strong>Master 401k</strong> and <strong>Options</strong> tabs above. Other Tools pages are listed below.</p>
         <div id="tools-index" class="study-pages tools-index" aria-label="Tools index">
-          <button type="button" class="tools-finance-btn" data-open-dock="f401k">Master 401k</button>
-          <button type="button" class="tools-finance-btn" data-open-dock="optionsdesk">Options</button>
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>
@@ -30287,7 +30242,6 @@ function showDock(name, opts) {
     page.classList.toggle("on", page.dataset.dockPage === name);
   });
   paintMainTabbar("study");
-  if (typeof paintFinanceTabButtons === "function") paintFinanceTabButtons();
   try {
     localStorage.setItem(DOCK_KEY, name);
   } catch (error) {
@@ -30304,7 +30258,7 @@ function showDock(name, opts) {
     renderJournalCheck(state.paper);
   }
   nudgeLearn(name === "home" ? "study" : name);
-  /* Always mark Tools active so .tools-finance-tabs (Master 401k | Options) stay painted. */
+  /* Always mark Tools active so Master 401k | Options dock tabs stay painted. */
   document.body.dataset.tab = "study";
   document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
     button.classList.toggle("on", button.dataset.tab === "study");
@@ -30501,12 +30455,6 @@ if (openTools) {
   });
 }
 
-function paintFinanceTabButtons() {
-  const active = document.body.dataset.tools || "";
-  document.querySelectorAll(".tools-finance-btn[data-open-dock]").forEach((btn) => {
-    btn.classList.toggle("on", btn.getAttribute("data-open-dock") === active);
-  });
-}
 paintOpenToolsButton();
 
 

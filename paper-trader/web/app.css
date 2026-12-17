@@ -1325,40 +1325,6 @@ button.quiet { background: transparent; }
 .mood.greed { color: var(--up); }
 .mood.neutral, .mood.waiting { color: var(--muted); }
 
-/* Master 401k + Options — the only pinned tab strip in Tools. Always on top. */
-.tools-finance-tabs {
-  display: none;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 0 0 12px;
-  flex: 0 0 auto;
-  position: sticky;
-  top: 0;
-  z-index: 6;
-  padding: 8px 0 10px;
-  background: linear-gradient(180deg, var(--bg-elev, #0d1218) 75%, transparent 100%);
-}
-body[data-tab="study"] .tools-finance-tabs,
-body[data-tools] .tools-finance-tabs {
-  display: grid !important;
-}
-.tools-finance-btn {
-  min-height: 52px;
-  padding: 12px 14px;
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  border: 2px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: #1a2430;
-  color: var(--text);
-}
-.tools-finance-btn:active,
-.tools-finance-btn.on {
-  background: #243246;
-  border-color: var(--fast);
-  color: #fff;
-}
 .dock-tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
 .dock-tab {
   min-height: 30px;
@@ -1371,10 +1337,13 @@ body[data-tools] .tools-finance-tabs {
   color: var(--muted);
 }
 .dock-tab.on { border-color: var(--fast); color: var(--text); background: var(--panel-2); }
+/* Single Tools strip: Master 401k | Options (no duplicate finance row). */
 .dock-tab.finance {
+  min-height: 44px;
   border-color: var(--accent);
+  border-width: 2px;
   color: var(--text);
-  font-weight: 700;
+  font-weight: 800;
 }
 .dock-tab.ready::after {
   content: "";
@@ -1460,13 +1429,9 @@ footer { display: none; }
   color: var(--text);
   background: #1c242c;
 }
+/* Hidden: main bottom .tabbar already has Markets · Chart · Trade · Tools. */
 .home-tabbar {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin: 16px 0 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  display: none !important;
 }
 .home-tabbar button {
   min-height: 44px;
@@ -1719,10 +1684,6 @@ footer { display: none; }
     gap: 4px;
   }
   body[data-tab="chart"] #desk-clear .desk-clear-chip { min-width: 0; width: 100%; }
-  body[data-tab="study"] .tools-finance-tabs,
-  body[data-tools] .tools-finance-tabs {
-    display: grid !important;
-  }
   body[data-tab="study"] .dock,
   body[data-tools] .dock {
     flex-direction: column;

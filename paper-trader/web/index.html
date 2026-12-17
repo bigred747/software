@@ -485,12 +485,8 @@
     </section>
 
     <section id="view-study" class="panel dock" aria-label="Desk tools">
-      <nav class="tools-finance-tabs" aria-label="Master 401k and Options">
-        <button type="button" class="tools-finance-btn" data-open-dock="f401k">Master 401k</button>
-        <button type="button" class="tools-finance-btn" data-open-dock="optionsdesk">Options</button>
-      </nav>
-      <!-- Only Master 401k + Options as Tools tabs. Other pages open from the Tools home list. -->
-      <div class="dock-tabs" role="tablist">
+      <!-- Single Tools strip: Tools · Master 401k · Options (no duplicate finance row). -->
+      <div class="dock-tabs" role="tablist" aria-label="Master 401k and Options">
         <button type="button" class="dock-tab on" data-dock="home">Tools</button>
         <button type="button" class="dock-tab finance" data-dock="f401k">Master 401k</button>
         <button type="button" class="dock-tab finance" data-dock="optionsdesk">Options</button>
@@ -520,10 +516,8 @@
           <button type="button" class="dock-back quiet">Back to desk</button>
           <h2>Tools</h2>
         </div>
-        <p class="muted">Tap <strong>Master 401k</strong> or <strong>Options</strong> above (always pinned). Other Tools pages are listed below.</p>
+        <p class="muted">Use the <strong>Master 401k</strong> and <strong>Options</strong> tabs above. Other Tools pages are listed below.</p>
         <div id="tools-index" class="study-pages tools-index" aria-label="Tools index">
-          <button type="button" class="tools-finance-btn" data-open-dock="f401k">Master 401k</button>
-          <button type="button" class="tools-finance-btn" data-open-dock="optionsdesk">Options</button>
           <button type="button" data-open-dock="strategies">Strategies</button>
           <button type="button" data-open-dock="productscan">Product Scan</button>
           <button type="button" data-open-dock="internals">Internals</button>

@@ -60,9 +60,10 @@ def _ui_presence() -> None:
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     assert 'data-dock="f401k">Master 401k</button>' in html
     assert 'data-dock="optionsdesk">Options</button>' in html
-    assert 'class="tools-finance-tabs"' in html
-    assert html.count('data-open-dock="f401k"') >= 2
-    assert html.count('data-open-dock="optionsdesk"') >= 2
+    # One strip only — no duplicate tools-finance-tabs row
+    assert "tools-finance-tabs" not in html
+    assert html.count('data-open-dock="f401k"') >= 1
+    assert html.count('data-open-dock="optionsdesk"') >= 1
     # Visible Tools tab strip is only Tools + Master 401k + Options (others hidden).
     assert html.count('class="dock-tab') >= 3
     assert 'data-dock="strategies" hidden' in html or 'data-dock="strategies" hidden>' in html
@@ -83,10 +84,9 @@ def _ui_presence() -> None:
     assert "offline_fallback" in js or "localOption" in js
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     assert 'showDock("home")' in app
-    assert "tools-finance" in (ROOT / "web" / "app.css").read_text(encoding="utf-8") or "tools-finance-tabs" in html
     css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
     assert "strike-badge" in css and "#D4EDDA" in css and "#F8D7DA" in css
-    assert "tools-finance-tabs" in css
+    assert "dock-tab.finance" in css
     assert "repeat(4, minmax(0, 1fr))" in css
     # Only the current seal slim zip may exist — no historical duplicate bots
     from paper_trader import __version__

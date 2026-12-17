@@ -1,19 +1,18 @@
 Paper Trader 2.1.4 — computer install (ONE zip only)
 
-You must see header PAPER 2.1.4 and Tools tabs: Master 401k | Options.
-If Tools shows Study / Strategies / Product Scan as the top tabs, you are still on an OLD folder.
+If Tools still looks old (Study / Strategies as top tabs, or seal not 2.1.4),
+you are still running Documents\Paper Trader from a previous extract.
 
-1. Close EVERY Edge / Chrome tab on 127.0.0.1
+1. Close EVERY browser tab on 127.0.0.1 (not just refresh)
 2. Close every black Paper Trader cmd window
-3. Download ONE file only:
-   Paper_Trader_2_1_4_Computer.zip
-4. Right-click that zip → Extract All
-   Extract to: Downloads\Paper-Trader-214
+3. Download ONLY: Paper_Trader_2_1_4_Computer.zip
+4. Right-click → Extract All → folder: Downloads\Paper-Trader-214
 5. Open: Downloads\Paper-Trader-214\paper-trader
-   (that inner paper-trader folder is the app — not a second zip to extract)
 6. Double-click FORCE-UPGRADE.bat
-7. Double-click Start-Paper-Trader.bat
-8. Confirm: PAPER 2.1.4 + Tools → Master 401k and Options at the top
+   - Watch for SUCCESS and VERSION = 2.1.4
+   - If it says STILL NOT 2.1.4, close everything and run FORCE-UPGRADE again
+7. Use the Desktop "Paper Trader.bat" shortcut FORCE-UPGRADE rewrites
+8. Confirm header PAPER 2.1.4 and Tools tabs: Tools | Master 401k | Options (one row only)
 
-Do NOT extract older Paper-Trader-*-slim.zip files from Documents.
+Do NOT open old Downloads extracts. Do not extract slim zips from Documents.
 runtime\python313.zip inside the app is the Windows engine — leave it alone.
