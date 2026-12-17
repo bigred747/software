@@ -38,7 +38,7 @@ ULT: dict[int, float] = {
     120: 2.0,
 }
 
-TOOL_ID = "master_401k_planner"
+TOOL_ID = "master_401k"
 TOOL_LABEL = "Master 401k Planner"
 
 
@@ -213,7 +213,7 @@ def evaluate_master_401k(
     signals.append(
         Signal(
             6,
-            "Portfolio Target Weights = 100%",
+            "Portfolio Target Weights (= 100%) & Low Fee-Drag Scan",
             "GREEN" if ok6 else "RED",
             f"Sum of target weights = {weight_sum:.2%}",
         )

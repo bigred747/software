@@ -2407,3 +2407,29 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 #m401k-signals .f401k-row.ok strong { color: #155724; }
 #m401k-signals .f401k-row.bad strong { color: #721C24; }
 #m401k-signals .f401k-row.warn strong { color: #856404; }
+.dock-page[data-dock-page="f401k"],
+.dock-page[data-dock-page="optionsdesk"] {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.dock-page[data-dock-page="f401k"] .table-wrap,
+.dock-page[data-dock-page="optionsdesk"] .table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+.dock-page[data-dock-page="f401k"] .strat-orb-inputs,
+.dock-page[data-dock-page="optionsdesk"] .strat-orb-inputs {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+@media (max-width: 428px) {
+  .dock-page[data-dock-page="f401k"] .f401k-metrics,
+  .dock-page[data-dock-page="optionsdesk"] .f401k-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  #opt-scan-body td,
+  #optf-ladder-body td {
+    font-size: 11px;
+  }
+}

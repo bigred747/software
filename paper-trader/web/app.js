@@ -14406,6 +14406,15 @@ function showDock(name, opts) {
   if (!name) name = "home";
   if (!document.querySelector('.dock-tab[data-dock="' + name + '"]')) name = "home";
   const skipRun = !!(opts && opts.skipRun);
+  if (name === "home") {
+    try {
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.openHome === "function") {
+        MasterFinanceUI.openHome();
+      } else if (window.MasterFinanceUI && typeof MasterFinanceUI.loadToolsRegistry === "function") {
+        MasterFinanceUI.loadToolsRegistry();
+      }
+    } catch (_err) {}
+  }
   if (name === "internals") loadInternals(false);
   if (name === "scorecard") {
     renderScorecard();
@@ -14473,13 +14482,16 @@ function showDock(name, opts) {
   }
   if (name === "f401k") {
     try {
-      if (window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function") {
-        MasterFinanceUI.open401k();
-      } else if (window.PaperF401k) {
+      // Original F401k modules + native IRS/scanner API UI (both required)
+      if (window.PaperF401k) {
         if (typeof PaperF401k.bindF401kUi === "function") PaperF401k.bindF401kUi();
         if (typeof PaperF401k.renderF401kToolsTab === "function") PaperF401k.renderF401kToolsTab();
         else if (typeof PaperF401k.runF401kEngine === "function") PaperF401k.runF401kEngine();
-      } else {
+      }
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function") {
+        MasterFinanceUI.open401k();
+      }
+      if (!window.PaperF401k && !(window.MasterFinanceUI && MasterFinanceUI.open401k)) {
         const note = document.getElementById("m401k-note") || document.getElementById("f401k-note");
         if (note) note.textContent = "Master 401k UI did not load. Restart the desk / FORCE-UPGRADE.";
       }
@@ -14490,12 +14502,15 @@ function showDock(name, opts) {
   }
   if (name === "optionsdesk") {
     try {
-      if (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function") {
-        MasterFinanceUI.openOptions();
-      } else if (window.PaperOptionsDesk) {
+      // Original MAP/SOAP Options Desk + product-class strike engine / scanner
+      if (window.PaperOptionsDesk) {
         if (typeof PaperOptionsDesk.bindOptionsDeskUi === "function") PaperOptionsDesk.bindOptionsDeskUi();
         if (typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
-      } else {
+      }
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function") {
+        MasterFinanceUI.openOptions();
+      }
+      if (!window.PaperOptionsDesk && !(window.MasterFinanceUI && MasterFinanceUI.openOptions)) {
         const note = document.getElementById("optf-note") || document.getElementById("opt-desk-note");
         if (note) note.textContent = "Options UI did not load. Restart the desk / FORCE-UPGRADE.";
       }

@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--rsi", type=int, default=14)
     commands.add_parser(
         "tools",
-        help="List Master 401k Planner + Master Option Finder tools (Tools menu registry)",
+        help="List Master 401k / Option Finder / scanners (Tools menu registry)",
     )
     m401k = commands.add_parser(
         "master-401k",
@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     m401k.add_argument("--json", action="store_true")
     optf = commands.add_parser(
         "option-finder",
-        help="Run Master Option Finder (expected-move strike + GREEN/RED ladder)",
+        help="Run Master Option Finder (product-class strike + GREEN/RED ladder)",
     )
     optf.add_argument("--ticker", default="SPY")
     optf.add_argument("--price", type=float, default=450.0)
@@ -122,7 +122,27 @@ def main(argv: list[str] | None = None) -> int:
     optf.add_argument("--account", type=float, default=250_000.0)
     optf.add_argument("--risk", type=float, default=0.02)
     optf.add_argument("--earnings-days", type=int, default=60)
+    optf.add_argument("--ex-div-days", type=int, default=90)
     optf.add_argument("--json", action="store_true")
+    oscan = commands.add_parser(
+        "options-scanner",
+        help="Run Options Scanner (multi-ticker GREEN/RED ranking)",
+    )
+    oscan.add_argument("--watchlist", default="SPY,QQQ,IWM,NVDA,AAPL,TSLA,TQQQ,GLD")
+    oscan.add_argument("--dte", type=int, default=35)
+    oscan.add_argument("--mode", default="Cash-Secured Put")
+    oscan.add_argument("--account", type=float, default=250_000.0)
+    oscan.add_argument("--risk", type=float, default=0.02)
+    oscan.add_argument("--green-only", action="store_true")
+    oscan.add_argument("--json", action="store_true")
+    kscan = commands.add_parser(
+        "k401-scanner",
+        help="Run 401k fund/fee/match scanner (GREEN/RED)",
+    )
+    kscan.add_argument("--age", type=int, default=45)
+    kscan.add_argument("--tax-year", type=int, default=2026)
+    kscan.add_argument("--salary", type=float, default=120_000.0)
+    kscan.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "install":
@@ -389,6 +409,7 @@ def main(argv: list[str] | None = None) -> int:
                             account_value=args.account,
                             max_risk_pct=args.risk,
                             earnings_days=args.earnings_days,
+                            ex_div_days=args.ex_div_days,
                         ),
                         indent=2,
                     )
@@ -412,7 +433,65 @@ def main(argv: list[str] | None = None) -> int:
                     str(args.risk),
                     "--earnings-days",
                     str(args.earnings_days),
+                    "--ex-div-days",
+                    str(args.ex_div_days),
                 ]
+            )
+        if args.command == "options-scanner":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.options_scanner import scan_options, main as scan_main
+            import json as _json
+
+            wl = [x.strip() for x in str(args.watchlist).split(",") if x.strip()]
+            if args.json:
+                print(
+                    _json.dumps(
+                        scan_options(
+                            watchlist=wl,
+                            dte=args.dte,
+                            strategy_mode=args.mode,
+                            account_value=args.account,
+                            max_risk_pct=args.risk,
+                            green_only=args.green_only,
+                        ),
+                        indent=2,
+                    )
+                )
+                return 0
+            argv = [
+                "--watchlist",
+                args.watchlist,
+                "--dte",
+                str(args.dte),
+                "--mode",
+                args.mode,
+                "--account",
+                str(args.account),
+                "--risk",
+                str(args.risk),
+            ]
+            if args.green_only:
+                argv.append("--green-only")
+            return scan_main(argv)
+        if args.command == "k401-scanner":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.k401_scanner import scan_k401, main as kscan_main
+            import json as _json
+
+            if args.json:
+                print(
+                    _json.dumps(
+                        scan_k401(age=args.age, tax_year=args.tax_year, salary=args.salary),
+                        indent=2,
+                    )
+                )
+                return 0
+            return kscan_main(
+                ["--age", str(args.age), "--tax-year", str(args.tax_year), "--salary", str(args.salary)]
             )
         params = Params(
             fast=args.fast,

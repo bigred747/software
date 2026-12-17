@@ -10,7 +10,6 @@ from typing import Any, Callable
 
 try:
     from tools.master_401k_planner import (  # type: ignore
-        TOOL_ID as F401K_ID,
         TOOL_LABEL as F401K_LABEL,
         evaluate_master_401k,
     )
@@ -19,9 +18,18 @@ try:
         TOOL_LABEL as OPT_LABEL,
         find_optimal_option_strike,
     )
+    from tools.options_scanner import (  # type: ignore
+        TOOL_ID as SCAN_ID,
+        TOOL_LABEL as SCAN_LABEL,
+        scan_options,
+    )
+    from tools.k401_scanner import (  # type: ignore
+        TOOL_ID as K401_ID,
+        TOOL_LABEL as K401_LABEL,
+        scan_k401,
+    )
 except ImportError:  # running as package sibling
     from master_401k_planner import (  # type: ignore
-        TOOL_ID as F401K_ID,
         TOOL_LABEL as F401K_LABEL,
         evaluate_master_401k,
     )
@@ -30,14 +38,24 @@ except ImportError:  # running as package sibling
         TOOL_LABEL as OPT_LABEL,
         find_optimal_option_strike,
     )
+    from options_scanner import (  # type: ignore
+        TOOL_ID as SCAN_ID,
+        TOOL_LABEL as SCAN_LABEL,
+        scan_options,
+    )
+    from k401_scanner import (  # type: ignore
+        TOOL_ID as K401_ID,
+        TOOL_LABEL as K401_LABEL,
+        scan_k401,
+    )
 
 ToolFn = Callable[..., dict[str, Any]]
 
 BOT_TOOLS: list[dict[str, Any]] = [
     {
-        "id": F401K_ID,
+        "id": "master_401k",
         "label": F401K_LABEL,
-        "module": "tools.master_401k_planner",
+        "module": "tools.master_401k",
         "entrypoint": "evaluate_master_401k",
         "cli": "master-401k",
         "dock": "f401k",
@@ -52,7 +70,27 @@ BOT_TOOLS: list[dict[str, Any]] = [
         "cli": "option-finder",
         "dock": "optionsdesk",
         "call": find_optimal_option_strike,
-        "summary": "Expected-move strike selector + GREEN/RED ladder (liquidity/Δ/earnings/size)",
+        "summary": "Product-class strike algorithms + GREEN/RED ladder (liquidity/Δ/earnings/ex-div/size)",
+    },
+    {
+        "id": SCAN_ID,
+        "label": SCAN_LABEL,
+        "module": "tools.options_scanner",
+        "entrypoint": "scan_options",
+        "cli": "options-scanner",
+        "dock": "optionsdesk",
+        "call": scan_options,
+        "summary": "Live multi-ticker options scanner ranked by EV / POP / Ann ROC / IVR / liquidity",
+    },
+    {
+        "id": K401_ID,
+        "label": K401_LABEL,
+        "module": "tools.k401_scanner",
+        "entrypoint": "scan_k401",
+        "cli": "k401-scanner",
+        "dock": "f401k",
+        "call": scan_k401,
+        "summary": "Fund fee-drag, drift, match capture & compliance scanner with GREEN/RED signals",
     },
 ]
 
@@ -65,10 +103,20 @@ def list_tools() -> list[dict[str, Any]]:
 
 
 def get_tool(tool_id: str) -> dict[str, Any] | None:
-    key = str(tool_id or "").strip().lower()
+    key = str(tool_id or "").strip().lower().replace("_", "-")
     for row in BOT_TOOLS:
-        if row["id"] == key or row["cli"] == key:
+        rid = str(row["id"]).lower().replace("_", "-")
+        cli = str(row["cli"]).lower()
+        if rid == key or cli == key or str(row["id"]).lower() == str(tool_id or "").strip().lower():
             return row
+    # legacy aliases
+    aliases = {
+        "master-401k-planner": "master-401k",
+        "master_401k_planner": "master_401k",
+    }
+    alt = aliases.get(str(tool_id or "").strip().lower()) or aliases.get(key)
+    if alt:
+        return get_tool(alt)
     return None
 
 

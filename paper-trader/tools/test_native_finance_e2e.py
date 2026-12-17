@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end connection audit for native Master 401k + Options (no Excel)."""
+"""End-to-end connection audit for native Master 401k + Options + scanners (no Excel)."""
 
 from __future__ import annotations
 
@@ -7,9 +7,7 @@ import json
 import sys
 import threading
 import time
-import urllib.error
 import urllib.request
-from http.client import HTTPConnection
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +23,6 @@ def _assert_no_xlsx() -> None:
         for p in base.rglob("*"):
             if p.is_file() and p.suffix.lower() == ".xlsx" and ".git" not in p.parts:
                 hits.append(str(p))
-    # Also scan repo root tracked-ish paths
     for p in REPO.glob("*.xlsx"):
         hits.append(str(p))
     assert not hits, f"xlsx still present: {hits}"
@@ -35,6 +32,8 @@ def _assert_no_xlsx() -> None:
 def _tool_smokes() -> None:
     from tools.master_401k_planner import evaluate_master_401k
     from tools.master_option_finder import find_optimal_option_strike
+    from tools.options_scanner import scan_options
+    from tools.k401_scanner import scan_k401
     from tools.BOT_TOOLS_REGISTRY import list_tools, run_tool
 
     out = evaluate_master_401k(age=61, tax_year=2026)
@@ -43,11 +42,18 @@ def _tool_smokes() -> None:
     opt = find_optimal_option_strike(ticker="SPY", underlying_price=450, dte=30)
     assert len(opt["ladder"]) == 15
     assert all(r["signal"].startswith(("GREEN", "RED")) for r in opt["ladder"])
+    scan = scan_options(watchlist=["SPY", "QQQ"])
+    assert scan["rows"]
+    k = scan_k401(age=49, tax_year=2026)
+    assert k["limits"]["elective_deferral"] == 24500
     ids = {t["id"] for t in list_tools()}
-    assert "master_401k_planner" in ids and "master_option_finder" in ids
+    for need in ("master_401k", "master_option_finder", "options_scanner", "k401_scanner"):
+        assert need in ids, need
     run_tool("master-401k", age=45)
     run_tool("option-finder", ticker="QQQ", underlying_price=400)
-    print("2. tools/ master_401k + option_finder execute     ✅ CONNECTED & VERIFIED")
+    run_tool("options-scanner", watchlist=["SPY"])
+    run_tool("k401-scanner", age=50)
+    print("2. tools/ all 4 finance tools execute            ✅ CONNECTED & VERIFIED")
 
 
 def _ui_presence() -> None:
@@ -55,12 +61,16 @@ def _ui_presence() -> None:
     assert 'data-dock="f401k">Master 401k</button>' in html
     assert 'data-dock="optionsdesk">Options</button>' in html
     assert "m401k_run" in html and "optf_run" in html
+    assert "k401_scan_run" in html and "opt_scan_run" in html
+    assert "f401k_run" in html and "opt-desk-run" in html  # original modules restored
     assert "master_finance_ui.js" in html
+    assert "f401k.js" in html and "options_desk.js" in html
     assert ".xlsx" not in html
     js = (ROOT / "web" / "master_finance_ui.js").read_text(encoding="utf-8")
     assert "/api/tools/master-401k" in js and "/api/tools/option-finder" in js
+    assert "/api/tools/options-scanner" in js and "/api/tools/k401-scanner" in js
     css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
-    assert "strike-badge" in css and "#D4EDDA" in css
+    assert "strike-badge" in css and "#D4EDDA" in css and "#F8D7DA" in css
     print("3. Tools UI tabs Master 401k + Options wired      ✅ CONNECTED & VERIFIED")
 
 
@@ -70,7 +80,7 @@ def _api_server() -> None:
     from paper_trader import __version__
     from paper_trader.server import create_server
 
-    port = 18765
+    port = 18766
     stop = threading.Event()
     state = Path(tempfile.mkdtemp()) / "paper_state.json"
     httpd = create_server(state, port)
@@ -96,7 +106,7 @@ def _api_server() -> None:
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=8) as resp:
             return json.loads(resp.read().decode())
 
     def get(path: str) -> dict:
@@ -110,15 +120,22 @@ def _api_server() -> None:
     health = get("/api/health")
     assert health.get("ok") is True
     tools = get("/api/tools")
-    assert any(t["cli"] == "master-401k" for t in tools["tools"])
+    clis = {t["cli"] for t in tools["tools"]}
+    for need in ("master-401k", "option-finder", "options-scanner", "k401-scanner"):
+        assert need in clis, need
     m = post("/api/tools/master-401k", {"age": 50, "tax_year": 2026})
     assert m["limits"]["elective_deferral"] == 32500
     o = post("/api/tools/option-finder", {"ticker": "SPY", "price": 450, "dte": 35})
     assert o["recommendation"]["strike"] > 0
+    assert o["product_class"] == "INDEX_ETF"
+    s = post("/api/tools/options-scanner", {"watchlist": "SPY,NVDA", "dte": 35})
+    assert s["tickers_scanned"] == 2
+    k = post("/api/tools/k401-scanner", {"age": 61, "tax_year": 2026})
+    assert k["limits"]["elective_deferral"] == 35750
     stop.set()
     time.sleep(0.6)
     httpd.server_close()
-    print(f"4. API /api/tools/* on 2.1.4 server ({__version__})   ✅ CONNECTED & VERIFIED")
+    print(f"4. API /api/tools/* on server ({__version__})          ✅ CONNECTED & VERIFIED")
 
 
 def _existing_214_pages() -> None:
@@ -127,7 +144,7 @@ def _existing_214_pages() -> None:
     ids = {k for k, _ in desk_pages()}
     for need in ("markets", "fibs", "journal", "signals", "f401k", "optionsdesk"):
         assert need in ids, need
-    print("5. Existing 214 desk pages still registered       ✅ CONNECTED & VERIFIED")
+    print("5. Existing desk pages still registered           ✅ CONNECTED & VERIFIED")
 
 
 def main() -> int:

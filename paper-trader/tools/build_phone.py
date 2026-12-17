@@ -48,9 +48,29 @@ def build() -> Path:
     html = engine_pattern.sub(lambda _m: engine_block, html, count=1)
     html = inline(html, "study.js", study)
     html = inline(html, "frames.js", frames)
+    fibs = (web / "fibs.js").read_text(encoding="utf-8") if (web / "fibs.js").exists() else ""
+    if fibs:
+        html = inline(html, "fibs.js", fibs)
+    f401k = (web / "f401k.js").read_text(encoding="utf-8")
+    options_desk = (web / "options_desk.js").read_text(encoding="utf-8")
+    master_finance = (web / "master_finance_ui.js").read_text(encoding="utf-8")
+    html = inline(html, "f401k.js", f401k)
+    html = inline(html, "options_desk.js", options_desk)
+    html = inline(html, "master_finance_ui.js", master_finance)
     html = inline(html, "booster.js", booster)
     html = inline(html, "app.js", app)
-    for name in ("live.js", "engine.js", "study.js", "frames.js", "booster.js", "app.js", "app.css"):
+    for name in (
+        "live.js",
+        "engine.js",
+        "study.js",
+        "frames.js",
+        "f401k.js",
+        "options_desk.js",
+        "master_finance_ui.js",
+        "booster.js",
+        "app.js",
+        "app.css",
+    ):
         if _re.search(rf'(?:src|href)="/?{_re.escape(name)}(?:\?[^"]*)?"', html):
             raise RuntimeError(f"{name} was not inlined")
     folder = ROOT / "iphone"
