@@ -527,10 +527,22 @@ body[data-tools] .dock {
   grid-column: 1;
   grid-row: 1;
 }
-/* Tools tab strip is Master 401k | Options only — bury the long dock-tab menu. */
+/* Tools tab strip shows Tools + Master 401k + Options only (other dock-tabs are hidden). */
 body[data-tab="study"] .dock-tabs,
 body[data-tools] .dock-tabs {
-  display: none !important;
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  overflow: visible;
+  margin-bottom: 12px;
+}
+body[data-tab="study"] .dock-tab:not([hidden]),
+body[data-tools] .dock-tab:not([hidden]) {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 700;
 }
 .dock-page-head {
   display: flex;
@@ -1724,12 +1736,6 @@ footer { display: none; }
     gap: 4px;
   }
   body[data-tab="chart"] #desk-clear .desk-clear-chip { min-width: 0; width: 100%; }
-  /* Hide the long dock-tab menu on Tools — Master 401k + Options live only in
-     .tools-finance-tabs so those two tabs cannot get buried or clipped. */
-  body[data-tab="study"] .dock-tabs,
-  body[data-tools] .dock-tabs {
-    display: none !important;
-  }
   body[data-tab="study"] .tools-finance-tabs,
   body[data-tools] .tools-finance-tabs {
     display: grid !important;
@@ -1737,6 +1743,11 @@ footer { display: none; }
   body[data-tab="study"] .dock,
   body[data-tools] .dock {
     flex-direction: column;
+  }
+  body[data-tab="study"] .dock-tabs,
+  body[data-tools] .dock-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   body[data-tab="chart"] .desk-status,
   body[data-tab="chart"] .signal-sum,
@@ -2964,28 +2975,30 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <button type="button" class="tools-finance-btn" data-open-dock="f401k">Master 401k</button>
         <button type="button" class="tools-finance-btn" data-open-dock="optionsdesk">Options</button>
       </nav>
-      <div class="dock-tabs" role="tablist" hidden>
+      <!-- Only Master 401k + Options as Tools tabs. Other pages open from the Tools home list. -->
+      <div class="dock-tabs" role="tablist">
         <button type="button" class="dock-tab on" data-dock="home">Tools</button>
         <button type="button" class="dock-tab finance" data-dock="f401k">Master 401k</button>
         <button type="button" class="dock-tab finance" data-dock="optionsdesk">Options</button>
-        <button type="button" class="dock-tab" data-dock="study">Study</button>
-        <button type="button" class="dock-tab" data-dock="strategies">Strategies</button>
-        <button type="button" class="dock-tab" data-dock="productscan">Product Scan</button>
-        <button type="button" class="dock-tab" data-dock="squeeze">Squeeze scan</button>
-        <button type="button" class="dock-tab" data-dock="scorecard">Rank Board</button>
-        <button type="button" class="dock-tab" data-dock="scout">Scout Sheet</button>
-        <button type="button" class="dock-tab" data-dock="fibs">Fibs</button>
-        <button type="button" class="dock-tab" data-dock="cycle">Cycle Desk</button>
-        <button type="button" class="dock-tab" data-dock="forecast">Forecaster</button>
-        <button type="button" class="dock-tab" data-dock="internals">Internals</button>
-        <button type="button" class="dock-tab" data-dock="frames">Timeframes</button>
-        <button type="button" class="dock-tab" data-dock="readings">big4indicator</button>
-        <button type="button" class="dock-tab" data-dock="deskpool">Desk Pool</button>
-        <button type="button" class="dock-tab" data-dock="leanbook">Lean Book</button>
-        <button type="button" class="dock-tab" data-dock="latchdesk">Latch Desk</button>
-        <button type="button" class="dock-tab" data-dock="journal">Journal</button>
-        <button type="button" class="dock-tab" data-dock="backtest">Backtest</button>
-        <button type="button" class="dock-tab" data-dock="signals">Signals and Booster</button>
+        <!-- Keep remaining dock targets in DOM for showDock(), but off the tab strip -->
+        <button type="button" class="dock-tab" data-dock="study" hidden>Study</button>
+        <button type="button" class="dock-tab" data-dock="strategies" hidden>Strategies</button>
+        <button type="button" class="dock-tab" data-dock="productscan" hidden>Product Scan</button>
+        <button type="button" class="dock-tab" data-dock="squeeze" hidden>Squeeze scan</button>
+        <button type="button" class="dock-tab" data-dock="scorecard" hidden>Rank Board</button>
+        <button type="button" class="dock-tab" data-dock="scout" hidden>Scout Sheet</button>
+        <button type="button" class="dock-tab" data-dock="fibs" hidden>Fibs</button>
+        <button type="button" class="dock-tab" data-dock="cycle" hidden>Cycle Desk</button>
+        <button type="button" class="dock-tab" data-dock="forecast" hidden>Forecaster</button>
+        <button type="button" class="dock-tab" data-dock="internals" hidden>Internals</button>
+        <button type="button" class="dock-tab" data-dock="frames" hidden>Timeframes</button>
+        <button type="button" class="dock-tab" data-dock="readings" hidden>big4indicator</button>
+        <button type="button" class="dock-tab" data-dock="deskpool" hidden>Desk Pool</button>
+        <button type="button" class="dock-tab" data-dock="leanbook" hidden>Lean Book</button>
+        <button type="button" class="dock-tab" data-dock="latchdesk" hidden>Latch Desk</button>
+        <button type="button" class="dock-tab" data-dock="journal" hidden>Journal</button>
+        <button type="button" class="dock-tab" data-dock="backtest" hidden>Backtest</button>
+        <button type="button" class="dock-tab" data-dock="signals" hidden>Signals and Booster</button>
       </div>
 
       <div class="dock-page on" data-dock-page="home">

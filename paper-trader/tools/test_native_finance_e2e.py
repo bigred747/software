@@ -63,6 +63,9 @@ def _ui_presence() -> None:
     assert 'class="tools-finance-tabs"' in html
     assert html.count('data-open-dock="f401k"') >= 2
     assert html.count('data-open-dock="optionsdesk"') >= 2
+    # Visible Tools tab strip is only Tools + Master 401k + Options (others hidden).
+    assert html.count('class="dock-tab') >= 3
+    assert 'data-dock="strategies" hidden' in html or 'data-dock="strategies" hidden>' in html
     # Options + 401k live in Tools only — not on the main 4-tab bar
     assert 'data-tab="f401k"' not in html
     assert 'data-tab="optionsdesk"' not in html

@@ -510,10 +510,22 @@ body[data-tools] .dock {
   grid-column: 1;
   grid-row: 1;
 }
-/* Tools tab strip is Master 401k | Options only — bury the long dock-tab menu. */
+/* Tools tab strip shows Tools + Master 401k + Options only (other dock-tabs are hidden). */
 body[data-tab="study"] .dock-tabs,
 body[data-tools] .dock-tabs {
-  display: none !important;
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  overflow: visible;
+  margin-bottom: 12px;
+}
+body[data-tab="study"] .dock-tab:not([hidden]),
+body[data-tools] .dock-tab:not([hidden]) {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 700;
 }
 .dock-page-head {
   display: flex;
@@ -1707,12 +1719,6 @@ footer { display: none; }
     gap: 4px;
   }
   body[data-tab="chart"] #desk-clear .desk-clear-chip { min-width: 0; width: 100%; }
-  /* Hide the long dock-tab menu on Tools — Master 401k + Options live only in
-     .tools-finance-tabs so those two tabs cannot get buried or clipped. */
-  body[data-tab="study"] .dock-tabs,
-  body[data-tools] .dock-tabs {
-    display: none !important;
-  }
   body[data-tab="study"] .tools-finance-tabs,
   body[data-tools] .tools-finance-tabs {
     display: grid !important;
@@ -1720,6 +1726,11 @@ footer { display: none; }
   body[data-tab="study"] .dock,
   body[data-tools] .dock {
     flex-direction: column;
+  }
+  body[data-tab="study"] .dock-tabs,
+  body[data-tools] .dock-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   body[data-tab="chart"] .desk-status,
   body[data-tab="chart"] .signal-sum,

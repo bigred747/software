@@ -1,12 +1,19 @@
-Paper Trader 2.0.11 — URL ?seal= is NOT the desk
+Paper Trader 2.1.4 — computer install (ONE zip only)
 
-http://127.0.0.1:8765/?seal=2.0.11 can still be an OLD 2.0.8 server.
-The real seal is Signals → Version, and the Paper header after a NEW Edge window.
+You must see header PAPER 2.1.4 and Tools tabs: Master 401k | Options.
+If Tools shows Study / Strategies / Product Scan as the top tabs, you are still on an OLD folder.
 
-1. Close EVERY Edge tab on 127.0.0.1 (not just minimize)
+1. Close EVERY Edge / Chrome tab on 127.0.0.1
 2. Close every black Paper Trader cmd window
-3. Download:
-   https://github.com/bigred747/software/raw/paper-trader-2-0-11u/Paper-Trader.zip
-4. Extract All → FORCE-UPGRADE.bat → Start
-5. A NEW Edge window must open. Header + Signals must say 2.0.11
-6. If any old tab still says 2.0.8, close that tab
+3. Download ONE file only:
+   Paper_Trader_2_1_4_Computer.zip
+4. Right-click that zip → Extract All
+   Extract to: Downloads\Paper-Trader-214
+5. Open: Downloads\Paper-Trader-214\paper-trader
+   (that inner paper-trader folder is the app — not a second zip to extract)
+6. Double-click FORCE-UPGRADE.bat
+7. Double-click Start-Paper-Trader.bat
+8. Confirm: PAPER 2.1.4 + Tools → Master 401k and Options at the top
+
+Do NOT extract older Paper-Trader-*-slim.zip files from Documents.
+runtime\python313.zip inside the app is the Windows engine — leave it alone.
