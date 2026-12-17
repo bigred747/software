@@ -510,23 +510,6 @@ body[data-tools] .dock {
   grid-column: 1;
   grid-row: 1;
 }
-/* Tools tab strip shows Tools + Master 401k + Options only (other dock-tabs are hidden). */
-body[data-tab="study"] .dock-tabs,
-body[data-tools] .dock-tabs {
-  display: grid !important;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  overflow: visible;
-  margin-bottom: 12px;
-}
-body[data-tab="study"] .dock-tab:not([hidden]),
-body[data-tools] .dock-tab:not([hidden]) {
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 10px;
-  font-size: 13px;
-  font-weight: 700;
-}
 .dock-page-head {
   display: flex;
   align-items: center;
@@ -1337,13 +1320,11 @@ button.quiet { background: transparent; }
   color: var(--muted);
 }
 .dock-tab.on { border-color: var(--fast); color: var(--text); background: var(--panel-2); }
-/* Single Tools strip: Master 401k | Options (no duplicate finance row). */
+/* Master 401k + Options sit in the normal Tools tab row. */
 .dock-tab.finance {
-  min-height: 44px;
   border-color: var(--accent);
-  border-width: 2px;
   color: var(--text);
-  font-weight: 800;
+  font-weight: 700;
 }
 .dock-tab.ready::after {
   content: "";
@@ -1690,8 +1671,21 @@ footer { display: none; }
   }
   body[data-tab="study"] .dock-tabs,
   body[data-tools] .dock-tabs {
-    display: grid !important;
+    display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex-wrap: unset;
+    overflow: visible;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  body[data-tab="study"] .dock-tab,
+  body[data-tools] .dock-tab {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 13px;
+    font-weight: 650;
+    background: #151c24;
   }
   body[data-tab="chart"] .desk-status,
   body[data-tab="chart"] .signal-sum,

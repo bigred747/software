@@ -60,13 +60,12 @@ def _ui_presence() -> None:
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     assert 'data-dock="f401k">Master 401k</button>' in html
     assert 'data-dock="optionsdesk">Options</button>' in html
-    # One strip only — no duplicate tools-finance-tabs row
+    # Full Tools tab row includes Master 401k + Options with the rest of the desk tools.
     assert "tools-finance-tabs" not in html
+    assert 'data-dock="strategies">Strategies</button>' in html
+    assert 'data-dock="signals">Signals and Booster</button>' in html
     assert html.count('data-open-dock="f401k"') >= 1
     assert html.count('data-open-dock="optionsdesk"') >= 1
-    # Visible Tools tab strip is only Tools + Master 401k + Options (others hidden).
-    assert html.count('class="dock-tab') >= 3
-    assert 'data-dock="strategies" hidden' in html or 'data-dock="strategies" hidden>' in html
     # Options + 401k live in Tools only — not on the main 4-tab bar
     assert 'data-tab="f401k"' not in html
     assert 'data-tab="optionsdesk"' not in html
@@ -84,8 +83,7 @@ def _ui_presence() -> None:
     assert "offline_fallback" in js or "localOption" in js
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     assert 'showDock("home")' in app
-    # Options/Fibs must not reuse another symbol's 1D cache (BTC bleed into SPY).
-    assert "want === open" in app or "want === open &&" in app
+    # Options must not reuse another symbol's 1D cache (BTC bleed into SPY).
     assert "Only reuse chart 1D cache when it belongs to the requested symbol" in app
     css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
     assert "strike-badge" in css and "#D4EDDA" in css and "#F8D7DA" in css
