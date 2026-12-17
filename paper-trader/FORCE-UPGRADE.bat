@@ -86,22 +86,23 @@ echo  - every Paper Trader window
 echo  - every Edge tab on 127.0.0.1
 echo  - any black cmd window titled Paper Trader
 echo.
-echo Freeing port 8765...
+echo Freeing port 8765 and Paper Trader python locks...
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8765" ^| findstr "LISTENING"') do (
-  if not "%%P"=="0" taskkill /F /PID %%P >nul 2>&1
+  if not "%%P"=="0" taskkill /F /T /PID %%P >nul 2>&1
 )
-timeout /t 5 >nul
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*Paper Trader*' -or $_.CommandLine -like '*Paper Trader*launch.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+timeout /t 3 >nul
 
-echo Installing into Documents\Paper Trader ^(prefer move, else one copy^)...
+echo Updating Documents\Paper Trader in place ^(no OLD copy folders^)...
 if /I "!PYCMD!"=="exe" (
-  "%PYEXE%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  "%PYEXE%" "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
 ) else if /I "!PYCMD!"=="py" (
-  py -3 "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  py -3 "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
 ) else (
-  python "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  python "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
 )
 set "ERR=!errorlevel!"
-type "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt"
+type "%TEMP%\paper-trader-force-upgrade.txt"
 echo.
 if not "!ERR!"=="0" (
   echo FORCE UPGRADE FAILED.
@@ -137,7 +138,6 @@ echo Only use that folder. Ignore Downloads\Paper-Trader extracts if any remain.
   echo @echo off
   echo cd /d "!DEST!"
   echo title Paper Trader !CHECK!
-  echo if exist "SEAL.txt" type "SEAL.txt"
   echo call "Start-Paper-Trader.bat"
 )
 echo Desktop Paper Trader.bat rewritten.
