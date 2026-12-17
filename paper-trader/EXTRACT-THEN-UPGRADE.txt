@@ -1,12 +1,15 @@
-Paper Trader 2.1.4 — computer desk (no duplicate extract)
+Paper Trader 2.1.5 — computer desk
 
-1. Delete EVERY Paper-Trader*.zip and Paper_Trader*.zip in Downloads (old ones hide the tabs)
-2. Download ONLY: Paper-Trader-2.1.4.zip
-3. Right-click → Extract All → folder: Downloads\Paper-Trader-214
-   After extract you should see 0 FIX Desk Now.bat RIGHT AWAY (not inside another paper-trader folder)
-4. Double-click 0 FIX Desk Now.bat
-5. Close every old Edge tab on 127.0.0.1
-6. Tools row must include: Master 401k and Options (after Tools)
+IMPORTANT: Delete EVERY old zip in Downloads first.
+Old Paper-Trader-2.1.4.zip files also say 2.1.4 but do NOT have Master 401k / Options.
 
-One desk only: Documents\Paper Trader
-runtime\python313.zip is the Windows engine — leave it alone
+1. Delete all Paper-Trader*.zip and Paper_Trader*.zip from Downloads
+2. Download ONLY this chat file: Paper-Trader-2.1.5.zip
+3. Right-click → Extract All → Downloads\Paper-Trader-215
+4. Open that folder — you must see 0 FIX Desk Now.bat immediately
+5. Double-click 0 FIX Desk Now.bat
+6. Confirm header PAPER 2.1.5 and Tools tabs: Master 401k + Options
+
+Proof before install (Command Prompt):
+findstr /C:"Master 401k" "%USERPROFILE%\Downloads\Paper-Trader-215\web\index.html"
+If that finds nothing, you extracted the wrong zip.
