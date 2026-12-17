@@ -379,10 +379,13 @@ def free_desk_locks(dest: Path, port: int = 8765) -> None:
                 "-NoProfile",
                 "-Command",
                 "Get-CimInstance Win32_Process | "
-                "Where-Object { $_.ExecutablePath -and ("
-                "$_.ExecutablePath -like '*Paper Trader*' -or "
-                "$_.CommandLine -like '*Paper Trader*launch.py*' -or "
-                "$_.CommandLine -like '*Paper*Trader*serve*'"
+                "Where-Object { ("
+                "($_.ExecutablePath -and $_.ExecutablePath -like '*Paper Trader*') -or "
+                "($_.CommandLine -and ("
+                "$_.CommandLine -like '*Paper Trader*' -or "
+                "$_.CommandLine -like '*Paper*Trader*launch.py*' -or "
+                "$_.CommandLine -like '*Documents*Paper*Trader*'"
+                "))"
                 ") } | Select-Object -ExpandProperty ProcessId",
             ],
             text=True,

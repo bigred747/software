@@ -84,6 +84,9 @@ def _ui_presence() -> None:
     assert "offline_fallback" in js or "localOption" in js
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     assert 'showDock("home")' in app
+    # Options/Fibs must not reuse another symbol's 1D cache (BTC bleed into SPY).
+    assert "want === open" in app or "want === open &&" in app
+    assert "Only reuse chart 1D cache when it belongs to the requested symbol" in app
     css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
     assert "strike-badge" in css and "#D4EDDA" in css and "#F8D7DA" in css
     assert "dock-tab.finance" in css

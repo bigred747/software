@@ -26159,8 +26159,17 @@ function internalsGate(symbol) {
 state.ef = { symbol: "", at: 0, busy: false, rows: {}, bars: {}, token: 0 };
 
 async function fetchFrameBars(symbol, frameId) {
+  const want = String(symbol || "").trim().toUpperCase();
+  const open = String((state.paper && state.paper.symbol) || (state.market && state.market.symbol) || "")
+    .trim()
+    .toUpperCase();
+  // Only reuse chart 1D cache when it belongs to the requested symbol.
+  // (Bug: Options/SPY was painting BTC last when BTC was the open desk chart.)
   const row = (state.frames || []).find((item) => item.id === frameId);
-  if (frameId === "1D" && row && row.bars && row.bars.length) return row.bars;
+  if (frameId === "1D" && want && want === open && row && row.bars && row.bars.length) return row.bars;
+  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId]) {
+    return state.ef.bars[frameId];
+  }
   if (state.offline) {
     const entry = state.catalog.find((item) => item.symbol === symbol);
     return PaperLive.frame(symbol, entry ? entry.category : "", frameId);
