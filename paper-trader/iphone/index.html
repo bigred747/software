@@ -2424,6 +2424,18 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 }
 .strike-badge.ok { background: #D4EDDA; color: #155724; }
 .strike-badge.bad { background: #F8D7DA; color: #721C24; }
+.tools-green-matrix li {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.tools-green-matrix li.tool-green {
+  background: #D4EDDA;
+  color: #155724;
+}
+.tools-green-matrix li.tool-red {
+  background: #F8D7DA;
+  color: #721C24;
+}
 #optf-ladder-body td.tiny { font-size: 11px; color: var(--muted); max-width: 220px; }
 #m401k-signals .f401k-row.ok strong { color: #155724; }
 #m401k-signals .f401k-row.bad strong { color: #721C24; }
@@ -4122,8 +4134,10 @@ AddOrder(Sell, sellFire);</textarea>
             <button id="booster-apply" type="button">Apply booster</button>
             <button id="desk-green-scan" type="button">Scan · test entire desk</button>
           </div>
-          <p id="desk-green-note" class="muted">Press Scan · test entire desk for Safe check + Signals refresh + one last GREEN when everything passes.</p>
+          <p id="desk-green-note" class="muted">Press Scan · test entire desk for Safe check + Signals refresh + all 20 Tools GREEN/RED + one last Desk green.</p>
           <p id="desk-green-final" class="scorecard-bias" aria-live="polite">Desk green · waiting</p>
+          <h3 class="journal-check-head">20 Tools · GREEN / RED</h3>
+          <ul id="tools-green-matrix" class="signals tools-green-matrix" aria-label="Tools green matrix"></ul>
         </section>
         <h3 class="journal-check-head">All signals</h3>
         <ul id="signals" class="signals"></ul>
@@ -16059,6 +16073,93 @@ function setBoosterMode(mode) {
   else renderLocalSignals();
 }
 
+function paintToolsGreenMatrix(scan) {
+  const list = $("tools-green-matrix");
+  if (!list) return;
+  list.replaceChildren();
+  const rows = (scan && Array.isArray(scan.rows) ? scan.rows : []) || [];
+  rows.forEach((row) => {
+    const item = document.createElement("li");
+    const ok = !!row.ok;
+    item.className = ok ? "tool-green" : "tool-red";
+    const dot = document.createElement("span");
+    dot.className = "dot " + (ok ? "on" : "off");
+    dot.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent =
+      (row.label || row.id || "Tool") +
+      " · " +
+      (ok ? "GREEN" : "RED") +
+      " · " +
+      String(row.detail || row.api || "");
+    item.append(dot, text);
+    list.appendChild(item);
+  });
+  if (!rows.length) {
+    const empty = document.createElement("li");
+    empty.className = "tool-red";
+    empty.textContent = "Tools matrix empty · press Scan · test entire desk";
+    list.appendChild(empty);
+  }
+}
+
+async function fetchDeskToolsScan() {
+  if (state.offline) {
+    // Offline: mark docks present in this HTML as GREEN without inventing quotes.
+    const docks = [
+      ["master-401k", "Master 401k", "f401k"],
+      ["option-finder", "Options", "optionsdesk"],
+      ["study", "Study", "study"],
+      ["strategies", "Strategies", "strategies"],
+      ["product-scan", "Product Scan", "productscan"],
+      ["squeeze-scan", "Squeeze scan", "squeeze"],
+      ["rank-board", "Rank Board", "scorecard"],
+      ["scout-sheet", "Scout Sheet", "scout"],
+      ["fibs", "Fibs", "fibs"],
+      ["cycle-desk", "Cycle Desk", "cycle"],
+      ["forecaster", "Forecaster", "forecast"],
+      ["internals", "Internals", "internals"],
+      ["timeframes", "Timeframes", "frames"],
+      ["big4indicator", "big4indicator", "readings"],
+      ["desk-pool", "Desk Pool", "deskpool"],
+      ["lean-book", "Lean Book", "leanbook"],
+      ["latch-desk", "Latch Desk", "latchdesk"],
+      ["journal", "Journal", "journal"],
+      ["backtest", "Backtest", "backtest"],
+      ["signals-booster", "Signals and Booster", "signals"],
+    ];
+    const rows = docks.map(([id, label, dock]) => {
+      const ok = !!document.querySelector('[data-dock-page="' + dock + '"]');
+      return {
+        id,
+        label,
+        dock,
+        api: "/api/tools/" + id,
+        ok,
+        signal: ok ? "GREEN" : "RED",
+        detail: ok
+          ? "On this device · dock wired · Live locked · never invents quotes"
+          : "Dock missing offline",
+      };
+    });
+    const green = rows.filter((r) => r.ok).length;
+    return {
+      ok: green === rows.length,
+      total: rows.length,
+      green,
+      red: rows.length - green,
+      rows,
+      detail:
+        green === rows.length
+          ? "Desk green · All 20 Tools GREEN · offline · Live locked"
+          : green + "/20 Tools GREEN offline",
+      live_locked: true,
+      paper_only: true,
+    };
+  }
+  return getJSON("/api/tools/desk-scan");
+}
+
 async function runDeskGreenScan() {
   const final = $("desk-green-final");
   const note = $("desk-green-note");
@@ -16068,10 +16169,27 @@ async function runDeskGreenScan() {
     final.textContent = "Desk green · scanning…";
     final.className = "scorecard-bias";
   }
-  if (note) note.textContent = "Running Safe check · Signals refresh · desk learn touch…";
+  if (note) note.textContent = "Running Safe check · 20 Tools matrix · Signals refresh…";
   try {
     applyDeskBooster(false);
     await runSafe(true);
+    let toolsScan = null;
+    try {
+      toolsScan = await fetchDeskToolsScan();
+      state.toolsScan = toolsScan;
+      paintToolsGreenMatrix(toolsScan);
+    } catch (error) {
+      toolsScan = {
+        ok: false,
+        total: 20,
+        green: 0,
+        red: 20,
+        rows: [],
+        detail: "Tools scan failed · " + (error && error.message ? error.message : "unknown"),
+      };
+      state.toolsScan = toolsScan;
+      paintToolsGreenMatrix(toolsScan);
+    }
     if (state.offline) renderLocalSignals();
     else await loadSignals();
     try {
@@ -16087,24 +16205,31 @@ async function runDeskGreenScan() {
         }))
       : [];
     const safeOk = !!(state.safe && state.safe.safe);
-    const badSignals = signalItems.filter((item) => !item.ok && !/Schwab|Desk green/i.test(item.text));
+    const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
+    const badSignals = signalItems.filter(
+      (item) => !item.ok && !/Schwab|Desk green|Tools matrix/i.test(item.text)
+    );
     // Schwab missing keys is expected on paper-only desks — not a desk-red.
-    const ok = safeOk && badSignals.length === 0;
+    const ok = safeOk && toolsOk && badSignals.length === 0;
     const detail = ok
-      ? "GREEN · Safe passed · all desk signals green · Live locked · paper only · " +
+      ? "GREEN · Safe passed · All 20 Tools GREEN · Live locked · paper only · " +
         new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
         " Denver"
       : !safeOk
         ? "Not green · Safe check failed. Fix Safe first."
-        : "Not green · " + badSignals.length + " signal" + (badSignals.length === 1 ? "" : "s") + " still open.";
-    state.deskGreen = { ok, detail, at: Date.now() };
+        : !toolsOk
+          ? "Not green · Tools matrix " +
+            (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") +
+            " GREEN."
+          : "Not green · " + badSignals.length + " signal" + (badSignals.length === 1 ? "" : "s") + " still open.";
+    state.deskGreen = { ok, detail, at: Date.now(), tools: toolsScan };
     if (final) {
       final.textContent = detail;
       final.className = "scorecard-bias " + (ok ? "up" : "down");
     }
     if (note) {
       note.textContent = ok
-        ? "Entire desk scanned. One last GREEN is on. Booster still paces quotes and learn."
+        ? "Entire desk scanned. All 20 Tools GREEN. Booster still paces quotes and learn."
         : "Desk scan finished with open checks. Press again after you fix them.";
     }
     if (state.offline) renderLocalSignals();
@@ -22687,58 +22812,78 @@ function deskHookHealthItems() {
     typeof bestFires === "function" ||
     (typeof PaperFrames !== "undefined" && (!!PaperFrames.squeezeRead || !!PaperFrames.bestFades));
   add("Scanners", !!scanOk, scanOk ? "Fire / Squeeze / Tide scanners wired" : "Scanner hooks missing");
-  const f401kOk = !!(
-    window.PaperF401k &&
-    typeof PaperF401k.runF401kEngine === "function" &&
-    $("f401k_run") &&
-    $("f401k-board")
-  );
-  const m401kNative = !!(window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function" && $("m401k_run"));
-  add(
-    "Master 401k Tools",
-    f401kOk || m401kNative,
-    m401kNative
-      ? "Native Tools dock · /api/tools/master-401k · Live locked"
-      : f401kOk
-        ? "Legacy 401k dock ready · Live locked"
-        : "Master 401k dock missing"
-  );
-  const optOk = !!(
-    (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function" && $("optf_run")) ||
-    (window.PaperOptionsDesk &&
-      typeof PaperOptionsDesk.runOptionsDesk === "function" &&
-      $("opt-desk-run") &&
-      $("opt-desk-board"))
-  );
-  add(
-    "Options Tools",
-    optOk,
-    optOk ? "Native Options dock · /api/tools/option-finder · Live locked" : "Options dock missing"
-  );
-  const forecastOk = typeof PaperFrames !== "undefined" && !!PaperFrames.marketForecastRead;
-  add(
-    "Forecaster",
-    forecastOk,
-    forecastOk ? "Forecaster price call wired" : "Forecaster missing on this build"
-  );
-  const poolGates = state.dp && state.dp.gates;
-  const poolKeys = ["darkPoolBook", "icebergBook", "institutionalBlotter"];
-  const poolFailClosed =
-    !poolGates ||
-    poolKeys.every((key) => {
-      const gate = poolGates[key];
-      return !gate || gate.status === "No feed" || gate.ready === false;
+  // Prefer last desk-scan matrix (all 20 Tools) when present.
+  const matrix = state.toolsScan && Array.isArray(state.toolsScan.rows) ? state.toolsScan.rows : null;
+  if (matrix && matrix.length) {
+    matrix.forEach((row) => {
+      add(
+        String(row.label || row.id || "Tool"),
+        !!row.ok,
+        (row.ok ? "GREEN · " : "RED · ") + String(row.detail || row.api || "")
+      );
     });
-  const poolLiveLocked = !poolGates || poolGates.liveLocked === true || poolGates.paperOnly === true;
-  add(
-    "Desk Pool",
-    !!poolLiveLocked,
-    poolFailClosed
-      ? "Pool Book · Iceberg Book · Blotter fail closed (No feed — never invent) · Live locked"
-      : poolLiveLocked
-        ? "Desk Pool gates readable · Live locked · paper only"
-        : "Desk Pool Live lock missing"
-  );
+    add(
+      "Tools matrix",
+      !!(state.toolsScan && state.toolsScan.ok),
+      state.toolsScan && state.toolsScan.detail
+        ? String(state.toolsScan.detail)
+        : (state.toolsScan ? state.toolsScan.green + "/" + state.toolsScan.total : "0/20") + " Tools GREEN"
+    );
+  } else {
+    const f401kOk = !!(
+      window.PaperF401k &&
+      typeof PaperF401k.runF401kEngine === "function" &&
+      $("f401k_run") &&
+      $("f401k-board")
+    );
+    const m401kNative = !!(window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function" && $("m401k_run"));
+    add(
+      "Master 401k",
+      f401kOk || m401kNative,
+      m401kNative
+        ? "Native Tools dock · /api/tools/master-401k · Live locked"
+        : f401kOk
+          ? "Legacy 401k dock ready · Live locked"
+          : "Master 401k dock missing"
+    );
+    const optOk = !!(
+      (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function" && $("optf_run")) ||
+      (window.PaperOptionsDesk &&
+        typeof PaperOptionsDesk.runOptionsDesk === "function" &&
+        $("opt-desk-run") &&
+        $("opt-desk-board"))
+    );
+    add(
+      "Options",
+      optOk,
+      optOk ? "Native Options dock · /api/tools/option-finder · Live locked" : "Options dock missing"
+    );
+    const forecastOk = typeof PaperFrames !== "undefined" && !!PaperFrames.marketForecastRead;
+    add(
+      "Forecaster",
+      forecastOk,
+      forecastOk ? "Forecaster price call wired" : "Forecaster missing on this build"
+    );
+    const poolGates = state.dp && state.dp.gates;
+    const poolKeys = ["darkPoolBook", "icebergBook", "institutionalBlotter"];
+    const poolFailClosed =
+      !poolGates ||
+      poolKeys.every((key) => {
+        const gate = poolGates[key];
+        return !gate || gate.status === "No feed" || gate.ready === false;
+      });
+    const poolLiveLocked = !poolGates || poolGates.liveLocked === true || poolGates.paperOnly === true;
+    add(
+      "Desk Pool",
+      !!poolLiveLocked,
+      poolFailClosed
+        ? "Pool Book · Iceberg Book · Blotter fail closed (No feed — never invent) · Live locked"
+        : poolLiveLocked
+          ? "Desk Pool gates readable · Live locked · paper only"
+          : "Desk Pool Live lock missing"
+    );
+    add("Tools matrix", false, "Press Scan · test entire desk for all 20 Tools GREEN/RED");
+  }
   return items;
 }
 

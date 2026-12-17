@@ -2407,6 +2407,18 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 }
 .strike-badge.ok { background: #D4EDDA; color: #155724; }
 .strike-badge.bad { background: #F8D7DA; color: #721C24; }
+.tools-green-matrix li {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.tools-green-matrix li.tool-green {
+  background: #D4EDDA;
+  color: #155724;
+}
+.tools-green-matrix li.tool-red {
+  background: #F8D7DA;
+  color: #721C24;
+}
 #optf-ladder-body td.tiny { font-size: 11px; color: var(--muted); max-width: 220px; }
 #m401k-signals .f401k-row.ok strong { color: #155724; }
 #m401k-signals .f401k-row.bad strong { color: #721C24; }

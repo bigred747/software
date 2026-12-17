@@ -77,16 +77,45 @@ def _ui_presence() -> None:
     assert ".xlsx" not in html
     assert html.count("data-dock-page=") >= 20
     assert "class=\"dock-page" in html
+    assert 'id="tools-green-matrix"' in html
+    assert 'id="desk-green-scan"' in html
+    for dock in (
+        "f401k",
+        "optionsdesk",
+        "study",
+        "strategies",
+        "productscan",
+        "squeeze",
+        "scorecard",
+        "scout",
+        "fibs",
+        "cycle",
+        "forecast",
+        "internals",
+        "frames",
+        "readings",
+        "deskpool",
+        "leanbook",
+        "latchdesk",
+        "journal",
+        "backtest",
+        "signals",
+    ):
+        assert f'data-dock="{dock}"' in html, dock
+        assert f'data-dock-page="{dock}"' in html, dock
     js = (ROOT / "web" / "master_finance_ui.js").read_text(encoding="utf-8")
     assert "/api/tools/master-401k" in js and "/api/tools/option-finder" in js
     assert "/api/tools/options-scanner" in js and "/api/tools/k401-scanner" in js
     assert "offline_fallback" in js or "localOption" in js
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     assert 'showDock("home")' in app
+    assert "/api/tools/desk-scan" in app
+    assert "paintToolsGreenMatrix" in app
     # Options must not reuse another symbol's 1D cache (BTC bleed into SPY).
     assert "Only reuse chart 1D cache when it belongs to the requested symbol" in app
     css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
     assert "strike-badge" in css and "#D4EDDA" in css and "#F8D7DA" in css
+    assert "tools-green-matrix" in css
     assert "dock-tab.finance" in css
     assert "repeat(4, minmax(0, 1fr))" in css
     # Only the current seal slim zip may exist — no historical duplicate bots
@@ -94,7 +123,13 @@ def _ui_presence() -> None:
 
     nested = [p for p in ROOT.glob("Paper-Trader-*-slim.zip") if p.name != f"Paper-Trader-{__version__}-slim.zip"]
     assert not nested, f"historical slim zips still present: {nested}"
-    print("3. Tools UI tabs Master 401k + Options wired      ✅ CONNECTED & VERIFIED")
+    from tools.desk_tools_scan import run_desk_tools_scan
+
+    matrix = run_desk_tools_scan()
+    assert matrix["total"] == 20
+    assert matrix["green"] == 20, matrix
+    assert matrix["ok"] is True
+    print("3. Tools UI tabs · 20/20 GREEN matrix wired        ✅ CONNECTED & VERIFIED")
 
 
 def _api_server() -> None:
@@ -146,6 +181,17 @@ def _api_server() -> None:
     clis = {t["cli"] for t in tools["tools"]}
     for need in ("master-401k", "option-finder", "options-scanner", "k401-scanner"):
         assert need in clis, need
+    assert len(tools.get("desk_tools") or []) == 20
+    scan = get("/api/tools/desk-scan")
+    assert scan.get("total") == 20
+    assert scan.get("green") == 20, scan
+    assert scan.get("live_locked") is True
+    assert scan.get("paper_only") is True
+    for row in scan["rows"]:
+        assert row["signal"] == "GREEN", row
+        assert row["api"].startswith("/api/tools/")
+    study = get("/api/tools/study")
+    assert study.get("ok") is True and study.get("signal") == "GREEN"
     m = post("/api/tools/master-401k", {"age": 50, "tax_year": 2026})
     assert m["limits"]["elective_deferral"] == 32500
     o = post("/api/tools/option-finder", {"ticker": "SPY", "price": 450, "dte": 35})
@@ -158,7 +204,7 @@ def _api_server() -> None:
     stop.set()
     time.sleep(0.6)
     httpd.server_close()
-    print(f"4. API /api/tools/* on server ({__version__})          ✅ CONNECTED & VERIFIED")
+    print(f"4. API /api/tools/* + desk-scan 20/20 ({__version__}) ✅ CONNECTED & VERIFIED")
 
 
 def _existing_214_pages() -> None:

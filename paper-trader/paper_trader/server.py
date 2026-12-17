@@ -1833,9 +1833,50 @@ class DeskHandler(BaseHTTPRequestHandler):
             if str(root) not in sys.path:
                 sys.path.insert(0, str(root))
             from tools.BOT_TOOLS_REGISTRY import list_tools
+            from tools.desk_tools_scan import DESK_TOOLS
 
-            self._json({"tools": list_tools(), "version": __version__})
+            desk = [
+                {"id": t["id"], "label": t["label"], "dock": t["dock"], "api": t["api"], "kind": "desk-tab"}
+                for t in DESK_TOOLS
+            ]
+            self._json({"tools": list_tools(), "desk_tools": desk, "version": __version__})
             return
+        if method in ("GET", "POST") and path == "/api/tools/desk-scan":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.desk_tools_scan import run_desk_tools_scan
+
+            safe_ok = None
+            try:
+                safe_ok = bool(self.desk.safe_report(str(self.server.server_address[0])).get("safe"))
+            except Exception:
+                safe_ok = None
+            self._json(
+                run_desk_tools_scan(
+                    include_safe=safe_ok is not None,
+                    safe_ok=safe_ok,
+                )
+            )
+            return
+        # Status probes for each Tools tab: GET /api/tools/<slug>
+        if method == "GET" and path.startswith("/api/tools/"):
+            slug = path[len("/api/tools/") :].strip("/")
+            if slug and slug not in {
+                "master-401k",
+                "option-finder",
+                "options-scanner",
+                "k401-scanner",
+                "desk-scan",
+            }:
+                root = Path(__file__).resolve().parents[1]
+                if str(root) not in sys.path:
+                    sys.path.insert(0, str(root))
+                from tools.desk_tools_scan import tool_status
+
+                status = tool_status(slug)
+                self._json(status)
+                return
         if method == "POST" and path == "/api/tools/master-401k":
             root = Path(__file__).resolve().parents[1]
             if str(root) not in sys.path:
