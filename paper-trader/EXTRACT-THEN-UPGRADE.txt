@@ -1,14 +1,12 @@
-Paper Trader 2.1.4 — ONE way to fix the computer desk
+Paper Trader 2.1.4 — computer desk (no duplicate extract)
 
-WRONG: double-clicking files while the zip is only "opened" (Temp path).
-RIGHT: Extract All, then run 0 FIX Desk Now.bat
+1. Delete EVERY Paper-Trader*.zip and Paper_Trader*.zip in Downloads (old ones hide the tabs)
+2. Download ONLY: Paper-Trader-2.1.4.zip
+3. Right-click → Extract All → folder: Downloads\Paper-Trader-214
+   After extract you should see 0 FIX Desk Now.bat RIGHT AWAY (not inside another paper-trader folder)
+4. Double-click 0 FIX Desk Now.bat
+5. Close every old Edge tab on 127.0.0.1
+6. Tools row must include: Master 401k and Options (after Tools)
 
-1. Close every 127.0.0.1 browser tab and Paper Trader cmd window
-2. Task Manager → End task python.exe if needed
-3. Use zip: Paper_Trader_2_1_4_Computer.zip
-4. Right-click → Extract All → Downloads\Paper-Trader-214
-5. Open Downloads\Paper-Trader-214\paper-trader
-6. Double-click: 0 FIX Desk Now.bat
-7. Header must say PAPER 2.1.4
-
-Only Documents\Paper Trader is the desk. No OLD-* folders. No SEAL.txt.
+One desk only: Documents\Paper Trader
+runtime\python313.zip is the Windows engine — leave it alone

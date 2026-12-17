@@ -87,6 +87,23 @@ if /I not "!CHECK!"=="2.1.4" (
   exit /b 1
 )
 
+findstr /C:"data-dock=\"f401k\">Master 401k" "!DEST!\web\index.html" >nul
+if errorlevel 1 (
+  echo STOP — web\index.html still has no Master 401k tab.
+  echo You upgraded from an OLD zip in Downloads.
+  echo Delete every Paper-Trader*.zip in Downloads, download Paper_Trader_2_1_4_Computer.zip,
+  echo Extract All, then run this bat from THAT new paper-trader folder.
+  pause
+  exit /b 1
+)
+findstr /C:"data-dock=\"optionsdesk\">Options" "!DEST!\web\index.html" >nul
+if errorlevel 1 (
+  echo STOP — web\index.html still has no Options tab. Use the Computer zip, not an old slim zip.
+  pause
+  exit /b 1
+)
+echo Tools tabs verified: Master 401k + Options are in web\index.html
+
 > "%USERPROFILE%\Desktop\Paper Trader.bat" (
   echo @echo off
   echo cd /d "!DEST!"
@@ -95,6 +112,7 @@ if /I not "!CHECK!"=="2.1.4" (
 )
 
 echo SUCCESS — starting 2.1.4 from Documents only...
+echo Close EVERY old Edge tab on 127.0.0.1 first so you are not looking at a cached page.
 start "" "!DEST!\Start-Paper-Trader.bat"
 exit /b 0
 

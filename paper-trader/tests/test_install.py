@@ -243,7 +243,10 @@ class InstallTests(unittest.TestCase):
             (pack / "web").mkdir(parents=True, exist_ok=True)
             (pack / "web" / "app.js").write_text(f'const VERSION = "{KEEP_VERSION}";\n', encoding="utf-8")
             (pack / "web" / "index.html").write_text(
-                f'<meta name="paper-build" content="{KEEP_VERSION}">\n', encoding="utf-8"
+                f'<meta name="paper-build" content="{KEEP_VERSION}">\n'
+                '<button type="button" class="dock-tab finance" data-dock="f401k">Master 401k</button>\n'
+                '<button type="button" class="dock-tab finance" data-dock="optionsdesk">Options</button>\n',
+                encoding="utf-8",
             )
             dest = canonical_folder(home)
             make_install(dest, "1.10.40")
@@ -284,7 +287,10 @@ class InstallTests(unittest.TestCase):
             (pack / "web").mkdir(parents=True, exist_ok=True)
             (pack / "web" / "app.js").write_text(f'const VERSION = "{KEEP_VERSION}";\n', encoding="utf-8")
             (pack / "web" / "index.html").write_text(
-                f'<meta name="paper-build" content="{KEEP_VERSION}">\n', encoding="utf-8"
+                f'<meta name="paper-build" content="{KEEP_VERSION}">\n'
+                '<button type="button" class="dock-tab finance" data-dock="f401k">Master 401k</button>\n'
+                '<button type="button" class="dock-tab finance" data-dock="optionsdesk">Options</button>\n',
+                encoding="utf-8",
             )
             dest = canonical_folder(home)
             make_install(dest, "1.10.40")

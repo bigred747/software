@@ -33,14 +33,26 @@ def internal_version(path: Path) -> tuple[int, ...]:
         return (0,)
 
 
+def has_finance_tools_tabs(path: Path) -> bool:
+    """True when the pack's Tools row includes Master 401k + Options."""
+    try:
+        with zipfile.ZipFile(path) as packed:
+            html = packed.read("paper-trader/web/index.html").decode("utf-8", errors="ignore")
+    except (OSError, KeyError, zipfile.BadZipFile, UnicodeError):
+        return False
+    return 'data-dock="f401k">Master 401k</button>' in html and 'data-dock="optionsdesk">Options</button>' in html
+
+
 def score(path: Path) -> tuple:
     ver = internal_version(path)
     name = path.name.lower()
     # Keep seal first so a Downloads 2.0.8 zip does not beat Paper-Trader 2.0.6.
     keep_hit = 1 if ver == KEEP_SEAL else 0
-    # Full packs beat slim. Newer mtime breaks ties. Filename is last resort only.
+    finance = 1 if has_finance_tools_tabs(path) else 0
+    # Full packs beat slim. Prefer packs that actually ship finance Tools tabs.
     slim = 0 if "-slim" in name else 1
-    return (keep_hit, ver, slim, path.stat().st_mtime, name)
+    computer = 1 if "computer" in name or "complete_suite" in name else 0
+    return (keep_hit, finance, ver, slim, computer, path.stat().st_mtime, name)
 
 
 def candidates(homes: list[Path]) -> list[Path]:
@@ -48,10 +60,18 @@ def candidates(homes: list[Path]) -> list[Path]:
     for folder in homes:
         if not folder.is_dir():
             continue
-        for path in folder.glob("Paper-Trader*.zip"):
-            if path.is_file():
-                found.append(path)
-    return found
+        for pattern in ("Paper-Trader*.zip", "Paper_Trader*.zip"):
+            for path in folder.glob(pattern):
+                if path.is_file():
+                    found.append(path)
+    # De-dupe same path from overlapping roots.
+    uniq: dict[str, Path] = {}
+    for path in found:
+        try:
+            uniq[str(path.resolve())] = path
+        except OSError:
+            uniq[str(path)] = path
+    return list(uniq.values())
 
 
 def roots_for(home: Path) -> list[Path]:

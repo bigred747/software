@@ -587,6 +587,12 @@ def force_upgrade(source: Path, home: Path) -> Path:
     html = (dest / "web" / "index.html").read_text(encoding="utf-8", errors="ignore")
     if f'content="{__version__}"' not in html:
         raise ValueError(f"Upgrade wrote VERSION {__version__} but web/index.html did not update. Close Paper Trader and retry.")
+    if 'data-dock="f401k">Master 401k</button>' not in html or 'data-dock="optionsdesk">Options</button>' not in html:
+        raise ValueError(
+            "Upgrade finished but Tools is missing Master 401k / Options tabs. "
+            "Delete old Paper-Trader*.zip files in Downloads, download Paper_Trader_2_1_4_Computer.zip, "
+            "Extract All, then run 0 FIX Desk Now.bat from that new folder."
+        )
     init = (dest / "paper_trader" / "__init__.py").read_text(encoding="utf-8", errors="ignore")
     if f'__version__ = "{__version__}"' not in init:
         raise ValueError(f"Upgrade wrote VERSION {__version__} but paper_trader/__init__.py did not update. Retry FORCE-UPGRADE.")

@@ -132,6 +132,21 @@ if errorlevel 1 (
   exit /b 1
 )
 
+findstr /C:"data-dock=\"f401k\">Master 401k" "!DEST!\web\index.html" >nul
+if errorlevel 1 (
+  echo STOP — Tools still missing Master 401k. You used an OLD zip from Downloads.
+  echo Delete Paper-Trader*.zip in Downloads, use Paper_Trader_2_1_4_Computer.zip, retry.
+  pause
+  exit /b 1
+)
+findstr /C:"data-dock=\"optionsdesk\">Options" "!DEST!\web\index.html" >nul
+if errorlevel 1 (
+  echo STOP — Tools still missing Options. Use the Computer zip and retry.
+  pause
+  exit /b 1
+)
+echo Tools tabs verified: Master 401k + Options
+
 echo SUCCESS - Documents\Paper Trader is !CHECK!
 echo Only use that folder. Ignore Downloads\Paper-Trader extracts if any remain.
 > "%USERPROFILE%\Desktop\Paper Trader.bat" (

@@ -1587,7 +1587,8 @@ class DeskHandler(BaseHTTPRequestHandler):
         except Exception:
             pass
         try:
-            log = Path.home() / "Documents" / "paper-trader-desk-error.txt"
+            # Keep error logs out of Documents (looks like a duplicate/extra install file).
+            log = Path(__import__("os").environ.get("TEMP") or Path.home() / "Documents") / "paper-trader-desk-error.txt"
             log.write_text(shown + "\n\n" + traceback.format_exc(), encoding="utf-8")
         except OSError:
             pass
