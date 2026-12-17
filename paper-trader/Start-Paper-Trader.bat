@@ -40,18 +40,30 @@ rem Build a tiny picker in TEMP so we do not need tools\ from the incomplete zip
 >> "%TEMP%\paper-trader-pick-zip.py" echo od = os.environ.get("OneDrive")
 >> "%TEMP%\paper-trader-pick-zip.py" echo roots += [Path(od)/x for x in ("Downloads","Desktop","Documents")] if od else []
 >> "%TEMP%\paper-trader-pick-zip.py" echo rows = [p for r in roots if r.is_dir() for p in r.glob("Paper-Trader*.zip") if p.is_file()]
+>> "%TEMP%\paper-trader-pick-zip.py" echo def readz(z,*names):
+>> "%TEMP%\paper-trader-pick-zip.py" echo     for n in names:
+>> "%TEMP%\paper-trader-pick-zip.py" echo         try: return z.read(n).decode("utf-8","ignore")
+>> "%TEMP%\paper-trader-pick-zip.py" echo         except KeyError: pass
+>> "%TEMP%\paper-trader-pick-zip.py" echo     return None
 >> "%TEMP%\paper-trader-pick-zip.py" echo def ver(p):
 >> "%TEMP%\paper-trader-pick-zip.py" echo     try:
->> "%TEMP%\paper-trader-pick-zip.py" echo         raw = zipfile.ZipFile(p).read("paper-trader/VERSION").decode("utf-8", "ignore").strip()
->> "%TEMP%\paper-trader-pick-zip.py" echo         m = re.search(r"(\d+(?:\.\d+)+)", raw)
+>> "%TEMP%\paper-trader-pick-zip.py" echo         raw = readz(zipfile.ZipFile(p),"VERSION","paper-trader/VERSION") or ""
+>> "%TEMP%\paper-trader-pick-zip.py" echo         m = re.search(r"(\d+(?:\.\d+)+)", raw.strip())
 >> "%TEMP%\paper-trader-pick-zip.py" echo         return tuple(int(x) for x in m.group(1).split(".")) if m else (0,)
 >> "%TEMP%\paper-trader-pick-zip.py" echo     except Exception:
 >> "%TEMP%\paper-trader-pick-zip.py" echo         return (0,)
+>> "%TEMP%\paper-trader-pick-zip.py" echo def finance(p):
+>> "%TEMP%\paper-trader-pick-zip.py" echo     try:
+>> "%TEMP%\paper-trader-pick-zip.py" echo         html = readz(zipfile.ZipFile(p),"web/index.html","paper-trader/web/index.html") or ""
+>> "%TEMP%\paper-trader-pick-zip.py" echo         return 'data-dock="f401k"' in html and 'data-dock="optionsdesk"' in html
+>> "%TEMP%\paper-trader-pick-zip.py" echo     except Exception:
+>> "%TEMP%\paper-trader-pick-zip.py" echo         return False
 >> "%TEMP%\paper-trader-pick-zip.py" echo if not rows: print("NONE"); raise SystemExit(1)
 >> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,1,5)
->> "%TEMP%\paper-trader-pick-zip.py" echo best = max(rows, key=lambda p: (1 if ver(p)==keep else 0, ver(p), 0 if "-slim" in p.name.lower() else 1, p.stat().st_mtime))
+>> "%TEMP%\paper-trader-pick-zip.py" echo best = max(rows, key=lambda p: (1 if ver(p)==keep else 0, 1 if finance(p) else 0, ver(p), 0 if "-slim" in p.name.lower() else 1, p.stat().st_mtime))
 >> "%TEMP%\paper-trader-pick-zip.py" echo print(best)
->> "%TEMP%\paper-trader-pick-zip.py" echo raise SystemExit(0 if ver(best) ^>= (1, 10, 40) else 2)
+>> "%TEMP%\paper-trader-pick-zip.py" echo v=ver(best)
+>> "%TEMP%\paper-trader-pick-zip.py" echo raise SystemExit(0 if v==keep and finance(best) else (2 if v ^< (1,10,40) else 3))
 
 if exist "%~dp0tools\pick_upgrade_zip.py" (
   call :RunPy "%~dp0tools\pick_upgrade_zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
@@ -68,7 +80,14 @@ if "!PICKERR!"=="1" goto NoZip
 if "!PICKERR!"=="2" (
   echo Newest zip found is too old ^(need seal 1.10.40+^):
   echo   !ZIP!
-  echo Delete old Paper-Trader.zip copies in Downloads, download the latest, retry.
+  echo Delete old Paper-Trader.zip copies in Downloads, download Paper-Trader-2.1.5.zip, retry.
+  pause
+  exit /b 1
+)
+if "!PICKERR!"=="3" (
+  echo Newest zip is not seal 2.1.5 with Master 401k + Options:
+  echo   !ZIP!
+  echo Delete EVERY Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.5.zip only, retry.
   pause
   exit /b 1
 )
@@ -86,20 +105,20 @@ if errorlevel 1 (
   type "%TEMP%\paper-trader-extract.txt"
   goto BadZip
 )
-if not exist "!STAGE!\paper-trader\Start-Paper-Trader.bat" goto BadZip
-if not exist "!STAGE!\paper-trader\launch.py" goto BadZip
-if not exist "!STAGE!\paper-trader\VERSION" goto BadZip
-set /p NEWSEAL=<"!STAGE!\paper-trader\VERSION"
+rem Flat zip (VERSION at root) or nested paper-trader\VERSION both OK.
+set "RUN="
+if exist "!STAGE!\paper-trader\VERSION" if exist "!STAGE!\paper-trader\launch.py" set "RUN=!STAGE!\paper-trader"
+if not defined RUN if exist "!STAGE!\VERSION" if exist "!STAGE!\launch.py" set "RUN=!STAGE!"
+if not defined RUN goto BadZip
+if not exist "!RUN!\Start-Paper-Trader.bat" goto BadZip
+set /p NEWSEAL=<"!RUN!\VERSION"
 echo Unpacked seal: !NEWSEAL!
-echo !NEWSEAL! | findstr /B /C:"1.9." >nul
-if not errorlevel 1 (
-  echo REFUSING seal !NEWSEAL! - that is the old desk.
-  echo Download the latest zip and delete old Paper-Trader.zip files in Downloads.
+if /I not "!NEWSEAL!"=="2.1.5" (
+  echo REFUSING seal !NEWSEAL! - need 2.1.5 with Master 401k + Options.
+  echo Delete old Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.5.zip only.
   pause
   exit /b 1
 )
-
-set "RUN=!STAGE!\paper-trader"
 set "DEST=%USERPROFILE%\Documents\Paper Trader"
 echo.
 echo Installing into Documents\Paper Trader only ^(one desk folder^)...
@@ -159,16 +178,27 @@ set "SEAL="
 if exist "%~dp0VERSION" set /p SEAL=<"%~dp0VERSION"
 echo Starting Paper Trader !SEAL! ...
 if not defined SEAL (
-  echo No VERSION file. Extract All the latest zip and open that Start-Paper-Trader.bat.
+  echo No VERSION file. Extract All Paper-Trader-2.1.5.zip and open 0 FIX Desk Now.bat.
   pause
   exit /b 1
 )
-echo !SEAL! | findstr /B /C:"1.9." >nul
-if not errorlevel 1 (
+if /I not "!SEAL!"=="2.1.5" (
   echo.
-  echo STOP - this folder is seal !SEAL! ^(old 1.9 desk^).
-  echo Your good builds were 1.10.40 / 1.10.51+.
-  echo Download the latest zip, Extract All, open that Start-Paper-Trader.bat.
+  echo STOP - this folder is still seal !SEAL! ^(need 2.1.5^).
+  echo Your Desktop shortcut is pointing at the OLD Documents\Paper Trader.
+  echo.
+  echo Do this:
+  echo   1. Delete EVERY Paper-Trader*.zip in Downloads
+  echo   2. Download Paper-Trader-2.1.5.zip from the chat
+  echo   3. Extract All
+  echo   4. Double-click 0 FIX Desk Now.bat in that new folder
+  echo.
+  pause
+  exit /b 1
+)
+findstr /C:"data-dock=\"f401k\">Master 401k" "%~dp0web\index.html" >nul
+if errorlevel 1 (
+  echo STOP - seal says 2.1.5 but Master 401k tab is missing. Wrong zip. Use chat Paper-Trader-2.1.5.zip.
   pause
   exit /b 1
 )

@@ -16,9 +16,9 @@ if not errorlevel 1 (
   echo.
   echo Do this instead:
   echo   1. Close this window
-  echo   2. Right-click Paper_Trader_2_1_4_Computer.zip
-  echo   3. Extract All to Downloads\Paper-Trader-214
-  echo   4. Open Downloads\Paper-Trader-214\paper-trader
+  echo   2. Right-click Paper-Trader-2.1.5.zip
+  echo   3. Extract All to Downloads\Paper-Trader-215
+  echo   4. Open that folder
   echo   5. Double-click 0 FIX Desk Now.bat
   echo.
   pause

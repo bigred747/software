@@ -1,15 +1,13 @@
 Paper Trader 2.1.5 — computer desk
 
-IMPORTANT: Delete EVERY old zip in Downloads first.
-Old Paper-Trader-2.1.4.zip files also say 2.1.4 but do NOT have Master 401k / Options.
+Your Desktop "Paper Trader" shortcut still opens Documents\Paper Trader.
+If that folder is seal 2.1.4, Start will refuse and say so.
 
-1. Delete all Paper-Trader*.zip and Paper_Trader*.zip from Downloads
-2. Download ONLY this chat file: Paper-Trader-2.1.5.zip
+1. Delete EVERY Paper-Trader*.zip and Paper_Trader*.zip in Downloads
+2. Download ONLY: Paper-Trader-2.1.5.zip from this chat
 3. Right-click → Extract All → Downloads\Paper-Trader-215
-4. Open that folder — you must see 0 FIX Desk Now.bat immediately
+4. Open that folder — you must see 0 FIX Desk Now.bat and VERSION = 2.1.5
 5. Double-click 0 FIX Desk Now.bat
-6. Confirm header PAPER 2.1.5 and Tools tabs: Master 401k + Options
+6. Header must say PAPER 2.1.5 — Tools shows Master 401k + Options
 
-Proof before install (Command Prompt):
-findstr /C:"Master 401k" "%USERPROFILE%\Downloads\Paper-Trader-215\web\index.html"
-If that finds nothing, you extracted the wrong zip.
+Do NOT use Desktop "Paper Trader" until FIX succeeds.
