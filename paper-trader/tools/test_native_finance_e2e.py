@@ -60,6 +60,9 @@ def _ui_presence() -> None:
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     assert 'data-dock="f401k">Master 401k</button>' in html
     assert 'data-dock="optionsdesk">Options</button>' in html
+    assert 'class="tools-finance-tabs"' in html
+    assert html.count('data-open-dock="f401k"') >= 2
+    assert html.count('data-open-dock="optionsdesk"') >= 2
     # Options + 401k live in Tools only — not on the main 4-tab bar
     assert 'data-tab="f401k"' not in html
     assert 'data-tab="optionsdesk"' not in html
@@ -75,8 +78,12 @@ def _ui_presence() -> None:
     assert "/api/tools/master-401k" in js and "/api/tools/option-finder" in js
     assert "/api/tools/options-scanner" in js and "/api/tools/k401-scanner" in js
     assert "offline_fallback" in js or "localOption" in js
+    app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert 'showDock("home")' in app
+    assert "tools-finance" in (ROOT / "web" / "app.css").read_text(encoding="utf-8") or "tools-finance-tabs" in html
     css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
     assert "strike-badge" in css and "#D4EDDA" in css and "#F8D7DA" in css
+    assert "tools-finance-tabs" in css
     assert "repeat(4, minmax(0, 1fr))" in css
     # Only the current seal slim zip may exist — no historical duplicate bots
     from paper_trader import __version__

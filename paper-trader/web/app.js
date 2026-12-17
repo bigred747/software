@@ -14577,7 +14577,8 @@ function showDock(name, opts) {
   document.querySelectorAll(".dock-page").forEach((page) => {
     page.classList.toggle("on", page.dataset.dockPage === name);
   });
-  paintMainTabbar(name === "home" ? "study" : name);
+  paintMainTabbar("study");
+  if (typeof paintFinanceTabButtons === "function") paintFinanceTabButtons();
   try {
     localStorage.setItem(DOCK_KEY, name);
   } catch (error) {
@@ -14594,13 +14595,11 @@ function showDock(name, opts) {
     renderJournalCheck(state.paper);
   }
   nudgeLearn(name === "home" ? "study" : name);
-  const phone = window.matchMedia("(max-width: 980px)").matches;
-  if (phone) {
-    document.body.dataset.tab = "study";
-    document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
-      button.classList.toggle("on", button.dataset.tab === "study");
-    });
-  }
+  /* Always mark Tools active so .tools-finance-tabs (Master 401k | Options) stay painted. */
+  document.body.dataset.tab = "study";
+  document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
+    button.classList.toggle("on", button.dataset.tab === "study");
+  });
   const workspace = document.querySelector(".workspace");
   if (workspace) workspace.scrollTop = 0;
   const page = document.querySelector('.dock-page.on');
@@ -14611,13 +14610,19 @@ function restoreDock() {
   try {
     const name = localStorage.getItem(DOCK_KEY) || "home";
     if (!document.querySelector('.dock-tab[data-dock="' + name + '"]')) return;
-    /* Remember the last Tools page without opening it over the main desk. */
+    /* Remember preference only — keep Tools home page active so opening Tools
+       always shows Master 401k + Options instead of a buried last page. */
     document.querySelectorAll(".dock-tab").forEach((button) => {
-      button.classList.toggle("on", button.dataset.dock === name);
+      button.classList.toggle("on", button.dataset.dock === "home");
     });
     document.querySelectorAll(".dock-page").forEach((page) => {
-      page.classList.toggle("on", page.dataset.dockPage === name);
+      page.classList.toggle("on", page.dataset.dockPage === "home");
     });
+    if (name && name !== "home") {
+      try {
+        localStorage.setItem(DOCK_KEY, "home");
+      } catch (_err) {}
+    }
   } catch (error) {
     return;
   }
@@ -14680,7 +14685,9 @@ function showPhoneTab(name) {
     document.body.dataset.tab = "study";
     paintMainTabbar("study");
     if (state.market && state.paper) redrawStudies();
-    showDock(document.body.dataset.tools || (document.querySelector(".dock-tab.on") || {}).dataset.dock || "home");
+    // Always land on Tools home so Master 401k + Options stay visible.
+    // (Restoring last dock page hid .dock-tabs and buried the finance tabs.)
+    showDock("home");
     return;
   }
   delete document.body.dataset.tools;
@@ -14781,7 +14788,14 @@ if (openTools) {
     }
     showDock("home");
     const status = $("status");
-    if (status) status.textContent = "Tools.";
+    if (status) status.textContent = "Tools · Master 401k · Options.";
+  });
+}
+
+function paintFinanceTabButtons() {
+  const active = document.body.dataset.tools || "";
+  document.querySelectorAll(".tools-finance-btn[data-open-dock]").forEach((btn) => {
+    btn.classList.toggle("on", btn.getAttribute("data-open-dock") === active);
   });
 }
 paintOpenToolsButton();

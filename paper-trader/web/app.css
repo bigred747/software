@@ -506,8 +506,14 @@ body[data-tools] .ticket {
 }
 body[data-tools] .dock {
   display: flex;
+  flex-direction: column;
   grid-column: 1;
   grid-row: 1;
+}
+/* Tools tab strip is Master 401k | Options only — bury the long dock-tab menu. */
+body[data-tab="study"] .dock-tabs,
+body[data-tools] .dock-tabs {
+  display: none !important;
 }
 .dock-page-head {
   display: flex;
@@ -1307,6 +1313,40 @@ button.quiet { background: transparent; }
 .mood.greed { color: var(--up); }
 .mood.neutral, .mood.waiting { color: var(--muted); }
 
+/* Master 401k + Options — the only pinned tab strip in Tools. Always on top. */
+.tools-finance-tabs {
+  display: none;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 0 0 12px;
+  flex: 0 0 auto;
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  padding: 8px 0 10px;
+  background: linear-gradient(180deg, var(--bg-elev, #0d1218) 75%, transparent 100%);
+}
+body[data-tab="study"] .tools-finance-tabs,
+body[data-tools] .tools-finance-tabs {
+  display: grid !important;
+}
+.tools-finance-btn {
+  min-height: 52px;
+  padding: 12px 14px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: #1a2430;
+  color: var(--text);
+}
+.tools-finance-btn:active,
+.tools-finance-btn.on {
+  background: #243246;
+  border-color: var(--fast);
+  color: #fff;
+}
 .dock-tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
 .dock-tab {
   min-height: 30px;
@@ -1319,6 +1359,11 @@ button.quiet { background: transparent; }
   color: var(--muted);
 }
 .dock-tab.on { border-color: var(--fast); color: var(--text); background: var(--panel-2); }
+.dock-tab.finance {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 700;
+}
 .dock-tab.ready::after {
   content: "";
   width: 7px;
@@ -1662,26 +1707,19 @@ footer { display: none; }
     gap: 4px;
   }
   body[data-tab="chart"] #desk-clear .desk-clear-chip { min-width: 0; width: 100%; }
-  body[data-tab="study"] .dock-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    flex-wrap: unset;
-    overflow: visible;
-    gap: 8px;
-    margin-bottom: 12px;
-  }
-  /* Full-screen Tools pages: hide the menu grid so Cycle / Forecaster /
-     Scanner / Signals are not buried under a black empty strip. */
-  body[data-tools]:not([data-tools="home"]) .dock-tabs {
+  /* Hide the long dock-tab menu on Tools — Master 401k + Options live only in
+     .tools-finance-tabs so those two tabs cannot get buried or clipped. */
+  body[data-tab="study"] .dock-tabs,
+  body[data-tools] .dock-tabs {
     display: none !important;
   }
-  body[data-tab="study"] .dock-tab {
-    width: 100%;
-    min-height: 44px;
-    padding: 8px 10px;
-    font-size: 13px;
-    font-weight: 650;
-    background: #151c24;
+  body[data-tab="study"] .tools-finance-tabs,
+  body[data-tools] .tools-finance-tabs {
+    display: grid !important;
+  }
+  body[data-tab="study"] .dock,
+  body[data-tools] .dock {
+    flex-direction: column;
   }
   body[data-tab="chart"] .desk-status,
   body[data-tab="chart"] .signal-sum,
