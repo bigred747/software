@@ -1391,24 +1391,24 @@ th { color: var(--muted); font-size: 12px; font-weight: 600; }
 
 footer { display: none; }
 
-/* Main desk: Markets · Chart · Trade · Options · 401k · Tools (Paper Trader 2.1.4). */
+/* Main desk always keeps Markets · Chart · Trade · Tools. Options + Master 401k are Tools pages. */
 .tabbar {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  gap: 3px;
-  padding: 6px 6px calc(6px + var(--safe-bottom));
+  gap: 4px;
+  padding: 6px 8px calc(6px + var(--safe-bottom));
   background: #0c1014;
   border-top: 1px solid var(--line);
   z-index: 40;
 }
 .tabbar button {
   min-height: 44px;
-  padding: 6px 2px;
-  font-size: 11px;
+  padding: 8px 6px;
+  font-size: 13px;
   font-weight: 650;
   background: #151c24;
   border: 1px solid var(--line);
@@ -1422,8 +1422,8 @@ footer { display: none; }
 }
 .home-tabbar {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   margin: 16px 0 4px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
@@ -2951,7 +2951,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" class="dock-back quiet">Back to desk</button>
           <h2>Tools</h2>
         </div>
-        <p class="muted">Open a page full-screen. Use Back on that page to return here, then Markets · Chart · Trade · Options · 401k · Tools below (or Back to desk).</p>
+        <p class="muted">Open a page full-screen. Master 401k and Options live here in Tools. Use Back, then Markets · Chart · Trade · Tools below.</p>
         <div id="tools-index" class="study-pages tools-index" aria-label="Tools index">
           <button type="button" data-open-dock="f401k">Master 401k</button>
           <button type="button" data-open-dock="optionsdesk">Options</button>
@@ -2974,12 +2974,10 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="backtest">Backtest</button>
           <button type="button" data-open-dock="study">Study</button>
         </div>
-        <nav class="home-tabbar" aria-label="Markets Chart Trade Options 401k Tools">
+        <nav class="home-tabbar" aria-label="Markets Chart Trade Tools">
           <button type="button" data-home-tab="markets">Markets</button>
           <button type="button" data-home-tab="chart">Chart</button>
           <button type="button" data-home-tab="trade">Trade</button>
-          <button type="button" data-home-tab="optionsdesk">Options</button>
-          <button type="button" data-home-tab="f401k">401k</button>
           <button type="button" data-home-tab="study" class="on">Tools</button>
         </nav>
       </div>
@@ -3574,29 +3572,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Master 401k</h2>
         </div>
-        <p class="muted">Original F401k Tools restored · IRS 2026/2027 compliance scanner · 6 GREEN/RED signals · growth &amp; tax engines. Live locked · paper guidance only · no Excel.</p>
-
-        <div class="study-actions">
-          <button id="m401k_run" type="button">Run IRS Compliance Scanner</button>
-          <button id="k401_scan_run" type="button" class="quiet">Run Fund / Fee / Match Scanner</button>
-        </div>
-        <p id="m401k-note" class="muted">Compliance engine via /api/tools/master-401k · Fund scanner via /api/tools/k401-scanner</p>
-        <div id="m401k-signals" class="f401k-board" aria-label="Six green signals"></div>
-        <div id="m401k-metrics" class="f401k-metrics" aria-label="401k KPIs"></div>
-        <div id="k401-scan-board" class="f401k-board" aria-label="401k fund scanner"></div>
-        <h3 class="journal-check-head">Compliance profile (feeds IRS scanner)</h3>
-        <div class="strat-orb-inputs">
-          <label>Age<input id="m401k_age" type="number" min="18" max="90" value="45"></label>
-          <label>Birth year<input id="m401k_birth" type="number" value="1981"></label>
-          <label>Tax year<select id="m401k_tax_year"><option value="2026" selected>2026</option><option value="2027">2027</option></select></label>
-          <label>Salary $<input id="m401k_salary" type="number" value="120000"></label>
-          <label>Pre-tax %<input id="m401k_pretax" type="number" value="6"></label>
-          <label>Roth %<input id="m401k_roth" type="number" value="4"></label>
-          <label>Prior FICA $<input id="m401k_fica" type="number" value="140000"></label>
-          <label>Catch-up Roth %<input id="m401k_catchup_roth" type="number" value="100"></label>
-          <label>Return %<input id="m401k_return" type="number" value="7"></label>
-          <label>Retire age<input id="m401k_retire" type="number" value="65"></label>
-        </div>
+        <p class="muted">Fidelity 401(k) Tools · IRS 2026/2027 compliance + fund scanner · GREEN/RED signals. Live locked · no Excel.</p>
 
         <details class="f401k-config" open>
           <summary>Configure 401(k) balance, raise, tax profile &amp; webhook</summary>
@@ -3649,18 +3625,53 @@ AddOrder(Sell, sellFire);</textarea>
           <label class="strat-switch"><input id="f401k_chk_3" type="checkbox"> Opened BrokerageLink / migrated legacy funds</label>
           <label class="strat-switch"><input id="f401k_chk_4" type="checkbox"> Updated NetBenefits deferral for tax year</label>
         </div>
-      </div>
 
-      <div class="dock-page"
+        <h3 class="journal-check-head">IRS compliance + fund scanner</h3>
+        <div class="strat-orb-inputs">
+          <label>Age<input id="m401k_age" type="number" min="18" max="90" value="45"></label>
+          <label>Birth year<input id="m401k_birth" type="number" value="1981"></label>
+          <label>Tax year<select id="m401k_tax_year"><option value="2026" selected>2026</option><option value="2027">2027</option></select></label>
+          <label>Salary $<input id="m401k_salary" type="number" value="120000"></label>
+          <label>Pre-tax %<input id="m401k_pretax" type="number" value="6"></label>
+          <label>Roth %<input id="m401k_roth" type="number" value="4"></label>
+          <label>Prior FICA $<input id="m401k_fica" type="number" value="140000"></label>
+          <label>Catch-up Roth %<input id="m401k_catchup_roth" type="number" value="100"></label>
+          <label>Return %<input id="m401k_return" type="number" value="7"></label>
+          <label>Retire age<input id="m401k_retire" type="number" value="65"></label>
+        </div>
+        <div class="study-actions">
+          <button id="m401k_run" type="button">Run IRS Compliance Scanner</button>
+          <button id="k401_scan_run" type="button" class="quiet">Run Fund / Fee / Match Scanner</button>
+        </div>
+        <p id="m401k-note" class="muted">Six GREEN/RED cards · fee-drag · match · pacing · Live locked</p>
+        <div id="m401k-signals" class="f401k-board" aria-label="Six green signals"></div>
+        <div id="m401k-metrics" class="f401k-metrics" aria-label="401k KPIs"></div>
+        <div id="k401-scan-board" class="f401k-board" aria-label="401k fund scanner"></div>
+      </div>
 
       <div class="dock-page" data-dock-page="optionsdesk">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Options</h2>
         </div>
-        <p class="muted">Original MAP + SOAP restored · product-specific strike algorithms · live GREEN/RED ladder &amp; scanner. DRY_RUN · Live locked · no Excel.</p>
+        <p class="muted">MAP + SOAP Options desk · product-class strike scanner · GREEN/RED signals. DRY_RUN · Live locked · no Excel.</p>
 
-        <h3 class="journal-check-head">Master Option Finder · product-specific strike engine</h3>
+        <div class="strat-orb-inputs">
+          <label for="opt-desk-symbol">Market</label>
+          <input id="opt-desk-symbol" maxlength="16" value="SPY" autocomplete="off">
+          <button id="opt-desk-run" type="button">Scan options setup</button>
+          <button type="button" class="quiet" data-open-dock="fibs">Open Fibs</button>
+        </div>
+        <p id="opt-desk-note" class="muted">Enter a liquid name (SPY · QQQ · NVDA · AAPL …) and press Scan.</p>
+        <div id="opt-desk-board" class="readings" aria-label="Options process greens"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Strategy</th><th>Signal</th><th>Strikes</th><th>Why</th></tr></thead>
+            <tbody id="opt-desk-rows"></tbody>
+          </table>
+        </div>
+
+        <h3 class="journal-check-head">Strike engine + live scanner</h3>
         <div class="strat-orb-inputs">
           <label>Ticker<input id="optf_ticker" maxlength="16" value="SPY"></label>
           <label>Price $<input id="optf_price" type="number" step="0.01" placeholder="auto"></label>
@@ -3681,22 +3692,19 @@ AddOrder(Sell, sellFire);</textarea>
           <label>Earnings days<input id="optf_earnings" type="number" value="60"></label>
           <label>Ex-div days<input id="optf_exdiv" type="number" value="90"></label>
           <label>Strike step $<input id="optf_inc" type="number" value="5"></label>
+          <label>Watchlist<input id="opt_scan_list" value="SPY,QQQ,IWM,NVDA,AAPL,TSLA,TQQQ,GLD" style="min-width:220px"></label>
         </div>
         <div class="study-actions">
           <button id="optf_run" type="button">Run Strike Engine</button>
           <button id="opt_scan_run" type="button" class="quiet">Run Options Scanner</button>
         </div>
-        <p id="optf-note" class="muted">Product-class algorithm via /api/tools/option-finder · Scanner via /api/tools/options-scanner</p>
+        <p id="optf-note" class="muted">Product-class strikes · GREEN/RED on every row · Live locked</p>
         <div id="optf-hero" aria-label="Optimal strike hero"></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Strike</th><th>Type</th><th>Mny</th><th>Mid</th><th>Spread</th><th>OI</th><th>Δ</th><th>Ann ROC</th><th>Signal</th><th>Reason</th></tr></thead>
             <tbody id="optf-ladder-body"></tbody>
           </table>
-        </div>
-        <h3 class="journal-check-head">Live Options Scanner</h3>
-        <div class="strat-orb-inputs">
-          <label>Watchlist<input id="opt_scan_list" value="SPY,QQQ,IWM,NVDA,AAPL,TSLA,TQQQ,GLD" style="min-width:280px"></label>
         </div>
         <div id="opt-scan-board" class="f401k-board" aria-label="Options scanner results"></div>
         <div class="table-wrap">
@@ -3705,25 +3713,7 @@ AddOrder(Sell, sellFire);</textarea>
             <tbody id="opt-scan-body"></tbody>
           </table>
         </div>
-
-        <div class="strat-orb-inputs">
-          <label for="opt-desk-symbol">Market</label>
-          <input id="opt-desk-symbol" maxlength="16" value="SPY" autocomplete="off">
-          <button id="opt-desk-run" type="button">Scan options setup</button>
-          <button type="button" class="quiet" data-open-dock="fibs">Open Fibs</button>
-          <a class="quiet" href="https://coinmarketcap.com/" target="_blank" rel="noopener noreferrer">CoinMarketCap</a>
-        </div>
-        <p id="opt-desk-note" class="muted">Enter a liquid name (SPY · QQQ · NVDA · AAPL …) and press Scan.</p>
-        <div id="opt-desk-board" class="readings" aria-label="Options process greens"></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Strategy</th><th>Signal</th><th>Strikes</th><th>Why</th></tr></thead>
-            <tbody id="opt-desk-rows"></tbody>
-          </table>
-        </div>
       </div>
-
-      <div class="dock-page"
 
       <div class="dock-page" data-dock-page="journal">
         <div class="dock-page-head">
@@ -4141,8 +4131,6 @@ AddOrder(Sell, sellFire);</textarea>
     <button type="button" data-tab="markets">Markets</button>
     <button type="button" data-tab="chart" class="on">Chart</button>
     <button type="button" data-tab="trade">Trade</button>
-    <button type="button" data-tab="optionsdesk">Options</button>
-    <button type="button" data-tab="f401k">401k</button>
     <button type="button" data-tab="study">Tools</button>
   </nav>
 

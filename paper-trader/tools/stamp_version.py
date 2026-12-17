@@ -187,6 +187,7 @@ _ZIP_SKIP_DIR_NAMES = {
     "node_modules",
     "tests",
     ".pytest_cache",
+    "artifacts",  # never nest download zips inside the bot pack
     "runtime",  # copied from previous full zip (Windows python.exe bundle)
 }
 
@@ -203,11 +204,9 @@ def _zip_skip_path(rel: Path) -> bool:
     name = parts[-1]
     if name in _ZIP_SKIP_NAMES:
         return True
-    if name.endswith((".pyc", ".pyo", ".tmp")):
+    if name.endswith((".pyc", ".pyo", ".tmp", ".zip")):
         return True
-    # Old slim artifacts living inside the tree — never nest zips inside the pack.
-    if name.startswith("Paper-Trader-") and name.endswith(".zip"):
-        return True
+    # Old slim companion notes — never nest inside the pack.
     if name.startswith("Paper-Trader-") and name.endswith("-slim.txt"):
         return True
     return False
