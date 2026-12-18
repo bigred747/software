@@ -142,6 +142,18 @@
     if (fearN <= 25) riskPct *= 0.7;
     else if (fearN >= 75) riskPct *= 0.85;
     riskPct *= Math.max(0.35, 1 - Number(entropy));
+    const eliteScale = Number(input.eliteRiskScale);
+    if (Number.isFinite(eliteScale) && eliteScale >= 0) {
+      if (!(eliteScale > 0)) {
+        return {
+          allowed: false,
+          sizeUnits: 0,
+          effectiveRiskPct: 0,
+          reason: "Master Elite BLOCK · no new paper size",
+        };
+      }
+      riskPct *= Math.max(0.15, Math.min(1, eliteScale));
+    }
     riskPct = Math.max(0.15, Math.min(1.0, riskPct));
     const riskCash = equity * (riskPct / 100);
     const stopDist = atr * 1.5;
@@ -159,11 +171,13 @@
       sizeUnits: units,
       effectiveRiskPct: Math.round(riskPct * 100) / 100,
       atr: atr,
+      eliteRiskScale: Number.isFinite(eliteScale) ? eliteScale : null,
       reason:
         "Paper size · risk " +
         riskPct.toFixed(2) +
         "% · ATR stop · Fear " +
         fearN +
+        (Number.isFinite(eliteScale) ? " · Elite×" + eliteScale : "") +
         " · Live locked · Not a forecast",
     };
   };

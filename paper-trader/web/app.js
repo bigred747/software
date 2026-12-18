@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.22";
+const VERSION = "2.1.23";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -888,6 +888,54 @@ function publishWalkForwardChampionFromBars(bars) {
   return champion;
 }
 
+function masterEliteCardHtml(elite) {
+  const snap = elite || state.masterElite;
+  if (!snap || !snap.elite) {
+    return (
+      '<div class="dtp-card"><div class="dtp-card-title">Master Elite Context</div>' +
+      '<div class="dtp-stat-main">Waiting <span class="dtp-tag">fail closed</span></div>' +
+      '<div class="dtp-sub">Open a ticker · paper equity + closed bars · Live locked · Not a forecast</div></div>'
+    );
+  }
+  const e = snap.elite;
+  const a = snap.account_state || {};
+  const m = snap.market_data || {};
+  const tone = e.allowed ? (e.bias === "LONG" || e.bias === "SHORT" ? "dtp-green" : "dtp-amber") : "dtp-red";
+  return (
+    '<div class="dtp-card"><div class="dtp-card-title">Master Elite Context</div>' +
+    '<div class="dtp-stat-main">' +
+    String(e.bias || "FLAT") +
+    ' <span class="dtp-pill ' +
+    tone +
+    '">' +
+    (e.allowed ? "ARM · risk×" + e.risk_scale : "BLOCK") +
+    "</span></div>" +
+    '<div class="dtp-sub">Equity ' +
+    (a.equity_usd != null ? a.equity_usd : "—") +
+    " · Day " +
+    (a.daily_pnl_pct != null ? a.daily_pnl_pct + "%" : "—") +
+    " · Losses " +
+    (a.consecutive_losses != null ? a.consecutive_losses : "—") +
+    " · Risk open " +
+    (a.open_correlated_risk_pct != null ? a.open_correlated_risk_pct + "%" : "—") +
+    "</div>" +
+    '<div class="dtp-sub">' +
+    String(m.asset || "—") +
+    " · " +
+    (m.price != null ? m.price : "—") +
+    " · ADX " +
+    (m.adx_15m != null ? m.adx_15m : "—") +
+    " · RVOL " +
+    (m.rvol != null ? m.rvol : "—") +
+    " · " +
+    String(m.htf_4h_structure || "structure unread") +
+    "</div>" +
+    '<div class="dtp-sub">' +
+    String(e.detail || "") +
+    " · Funding/OI/macro stay No feed on spot paper</div></div>"
+  );
+}
+
 function deskToolsBooksStatus() {
   const scan = state.toolsScan;
   const rowFind = function (re) {
@@ -941,6 +989,26 @@ function deskToolsLiveTelemetry() {
   if (fpEngine && typeof fpEngine.evaluateClosedBars === "function") {
     fp = fpEngine.evaluateClosedBars(bars) || fp;
   }
+  let elite = null;
+  if (window.masterEliteEngine && typeof masterEliteEngine.evaluate === "function") {
+    elite = masterEliteEngine.evaluate({
+      paper: state.paper,
+      market: state.market,
+      bars: bars,
+      equity: equity,
+      price: price,
+      symbol: (state.paper && state.paper.symbol) || (state.market && state.market.symbol),
+      entropy: fp.entropy,
+      fear: fearScore,
+      paperOn: !state.paper || state.paper.paper !== false,
+      liveLocked: !(state.paper && state.paper.mode === "live"),
+      breakerTripped: !!(typeof breakerState === "function" && breakerState().tripped),
+    });
+  }
+  const eliteScale =
+    elite && elite.elite && Number.isFinite(Number(elite.elite.risk_scale))
+      ? Number(elite.elite.risk_scale)
+      : null;
   let sizing = {
     allowed: false,
     sizeUnits: 0,
@@ -964,6 +1032,7 @@ function deskToolsLiveTelemetry() {
       paperOn: !state.paper || state.paper.paper !== false,
       liveLocked: !(state.paper && state.paper.mode === "live"),
       breakerTripped: !!(typeof breakerState === "function" && breakerState().tripped),
+      eliteRiskScale: eliteScale,
     });
   } else if (equity != null && price != null && fp.entropy != null && fearScore != null) {
     // Inline sizer if quant guard script missing — still fail-closed on missing feeds.
@@ -989,17 +1058,36 @@ function deskToolsLiveTelemetry() {
       if (fearScore <= 25) riskPct *= 0.7;
       else if (fearScore >= 75) riskPct *= 0.85;
       riskPct *= Math.max(0.35, 1 - Number(fp.entropy));
-      riskPct = Math.max(0.15, Math.min(1.0, riskPct));
-      const units = Math.floor(((equity * (riskPct / 100)) / (atr * 1.5)) * 1000) / 1000;
-      sizing = {
-        allowed: units > 0,
-        sizeUnits: units > 0 ? units : 0,
-        effectiveRiskPct: Math.round(riskPct * 100) / 100,
-        reason:
-          units > 0
-            ? "Paper size · risk " + riskPct.toFixed(2) + "% · ATR stop · Fear " + fearScore + " · Live locked"
-            : "Size rounds to 0 · ATR stop too wide for cash",
-      };
+      if (eliteScale != null) {
+        if (!(eliteScale > 0)) {
+          sizing = {
+            allowed: false,
+            sizeUnits: 0,
+            effectiveRiskPct: 0,
+            reason: "Master Elite BLOCK · no new paper size",
+          };
+        } else {
+          riskPct *= Math.max(0.15, Math.min(1, eliteScale));
+        }
+      }
+      if (sizing.reason !== "Master Elite BLOCK · no new paper size") {
+        riskPct = Math.max(0.15, Math.min(1.0, riskPct));
+        const units = Math.floor(((equity * (riskPct / 100)) / (atr * 1.5)) * 1000) / 1000;
+        sizing = {
+          allowed: units > 0,
+          sizeUnits: units > 0 ? units : 0,
+          effectiveRiskPct: Math.round(riskPct * 100) / 100,
+          reason:
+            units > 0
+              ? "Paper size · risk " +
+                riskPct.toFixed(2) +
+                "% · ATR stop · Fear " +
+                fearScore +
+                (eliteScale != null ? " · Elite×" + eliteScale : "") +
+                " · Live locked"
+              : "Size rounds to 0 · ATR stop too wide for cash",
+        };
+      }
     }
   }
   let champ = publishWalkForwardChampionFromBars(bars);
@@ -1010,7 +1098,9 @@ function deskToolsLiveTelemetry() {
   if (window.deskEngine && deskEngine.state) {
     deskEngine.state.books = books;
     if (fearScore != null) deskEngine.state.feeds.fearAndGreed = fearScore;
+    if (elite) deskEngine.state.masterElite = elite;
   }
+  state.masterElite = elite;
   return {
     bars: bars,
     fp: fp,
@@ -1020,6 +1110,7 @@ function deskToolsLiveTelemetry() {
     books: books,
     equity: equity,
     price: price,
+    elite: elite,
   };
 }
 
@@ -1208,6 +1299,7 @@ function paintDeskToolsFallbackPanel() {
     " · " +
     String((live.books && live.books.forecaster) || "Forecaster · Wired") +
     "</div></div>" +
+    masterEliteCardHtml(live.elite) +
     "</div>" +
     '<div class="dtp-matrix-header"><strong>20 TOOLS / PROCESSES · GREEN / RED</strong>' +
     "<span>Booster: " +
@@ -1563,11 +1655,13 @@ function refreshDeskToolsPanel() {
       });
       panel.liveTelemetry.fpDetail = live.fp.detail;
     }
+    if (live.elite) panel.liveTelemetry.elite = live.elite;
     panel.refreshFromDesk({
       bars: bars || [],
       equity: live.equity != null ? live.equity : deskToolsEquity(),
       price: live.price != null ? live.price : deskToolsPrice(bars),
       fear: live.fearScore,
+      elite: live.elite || null,
       paperOn: !state.paper || state.paper.paper !== false,
       liveLocked: !(state.paper && state.paper.mode === "live"),
       breakerTripped: !!(breakerState && breakerState().tripped),
@@ -8316,6 +8410,33 @@ async function autoTrade() {
       state.strat.note = "Strat Health " + health.label + ": " + health.note;
       renderAutoNote();
       return state.strat.note;
+    }
+    // Master Elite soft gate — paper buys only; never unlocks Live.
+    if (window.masterEliteEngine && typeof masterEliteEngine.evaluate === "function") {
+      const liveTel = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+      const eliteSnap =
+        (liveTel && liveTel.elite) ||
+        masterEliteEngine.evaluate({
+          paper: state.paper,
+          market: state.market,
+          bars: bars,
+          equity: deskToolsEquity(),
+          price: deskToolsPrice(bars),
+          symbol: state.paper.symbol,
+          fear: deskToolsFearScore(bars),
+          paperOn: true,
+          liveLocked: true,
+          breakerTripped: breakerState().tripped,
+        });
+      state.masterElite = eliteSnap;
+      if (eliteSnap && eliteSnap.elite && !eliteSnap.elite.allowed) {
+        state.strat.note =
+          "Master Elite blocked Auto buy · " +
+          (eliteSnap.elite.detail || "BLOCK") +
+          " · Live locked · paper only";
+        renderAutoNote();
+        return state.strat.note;
+      }
     }
   }
   // Edge Auto buys only on Fire. Prefer big4indicator + fill-learned precise timing.

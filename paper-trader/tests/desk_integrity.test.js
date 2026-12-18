@@ -128,6 +128,7 @@ function makeBars(n, opts) {
 const root = loadBrowserScripts([
   "first_principles_engine.js",
   "future_proof_quant_guard.js",
+  "master_elite_engine.js",
   "desk_tools_engine.js",
 ]);
 
@@ -406,6 +407,15 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("Closed-bar holdout walk-forward"));
     assert.ok(app.includes("function loadCoinGeckoFollow"));
     assert.ok(app.includes("/api/tools/crypto-follow"));
+    assert.ok(app.includes("function masterEliteCardHtml"));
+    assert.ok(app.includes("Master Elite blocked Auto buy"));
+    assert.ok(fs.existsSync(path.join(WEB, "master_elite_engine.js")));
+    const eliteSrc = fs.readFileSync(path.join(WEB, "master_elite_engine.js"), "utf8");
+    assert.ok(eliteSrc.includes("account_state"));
+    assert.ok(eliteSrc.includes("funding_rate_pct"));
+    assert.ok(eliteSrc.includes("never invent"));
+    const indexHtml = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+    assert.ok(indexHtml.includes("master_elite_engine.js"));
     const cryptoFollow = fs.readFileSync(path.join(ROOT, "paper_trader", "crypto_follow.py"), "utf8");
     assert.ok(cryptoFollow.includes("https://www.coingecko.com/"));
     assert.ok(cryptoFollow.includes("api.coingecko.com"));
@@ -415,6 +425,95 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(guard.includes('"unlock-then-fix.bat"'));
     assert.ok(app.includes("API fallback"));
     assert.ok(app.includes("scan-start"));
+  });
+
+  test("Master Elite builds account+market snapshot and never invents funding/OI", function () {
+    const elite = new root.MasterEliteEngine();
+    const bars = makeBars(48);
+    const snap = elite.evaluate({
+      paper: {
+        paper: true,
+        mode: "paper",
+        symbol: "BTC-PERP",
+        equity: 50000,
+        start_cash: 50500,
+        shares: 0,
+        trades: [],
+        breaker: { tripped: false, start_equity: 50500 },
+      },
+      market: { price: 94250, symbol: "BTC-PERP", bars: bars },
+      bars: bars,
+      fear: 45,
+      entropy: 0.5,
+      paperOn: true,
+      liveLocked: true,
+    });
+    assert.ok(snap.account_state);
+    assert.strictEqual(snap.account_state.equity_usd, 50000);
+    assert.ok(snap.account_state.daily_pnl_pct != null);
+    assert.ok(snap.market_data);
+    assert.ok(String(snap.market_data.asset).indexOf("BTC-USD") >= 0);
+    assert.strictEqual(snap.market_data.funding_rate_pct, null);
+    assert.strictEqual(snap.market_data.open_interest_change_4h_pct, null);
+    assert.strictEqual(snap.market_data.upcoming_macro_events_60m, null);
+    assert.ok(snap.elite);
+    assert.ok(snap.elite.ready);
+    assert.strictEqual(snap.paper_only, true);
+    assert.strictEqual(snap.not_a_forecast, true);
+  });
+
+  test("Master Elite blocks on daily soft stop and zeros risk scale", function () {
+    const elite = new root.MasterEliteEngine();
+    const bars = makeBars(40);
+    const snap = elite.evaluate({
+      paper: {
+        paper: true,
+        mode: "paper",
+        symbol: "BTC-USD",
+        equity: 48000,
+        shares: 0,
+        trades: [{ pnl: -100 }, { pnl: -50 }, { pnl: -25 }],
+        breaker: { tripped: false, start_equity: 50000 },
+      },
+      market: { price: 94000, bars: bars },
+      bars: bars,
+      paperOn: true,
+      liveLocked: true,
+    });
+    // daily ≈ -4% from 50k → 48k and 3 consecutive losses → BLOCK
+    assert.strictEqual(snap.elite.allowed, false);
+    assert.strictEqual(snap.elite.bias, "BLOCK");
+    assert.strictEqual(snap.elite.risk_scale, 0);
+  });
+
+  test("Quant guard respects Master Elite risk scale", function () {
+    const guard = new root.FutureProofQuantGuard();
+    const bars = makeBars(40);
+    const blocked = guard.sizePaperPosition({
+      equity: 50000,
+      price: 100,
+      bars: bars,
+      entropy: 0.4,
+      fear: 50,
+      paperOn: true,
+      liveLocked: true,
+      eliteRiskScale: 0,
+    });
+    assert.strictEqual(blocked.allowed, false);
+    assert.match(String(blocked.reason), /Master Elite BLOCK/i);
+    const cut = guard.sizePaperPosition({
+      equity: 50000,
+      price: 100,
+      bars: bars,
+      entropy: 0.4,
+      fear: 50,
+      paperOn: true,
+      liveLocked: true,
+      eliteRiskScale: 0.5,
+    });
+    assert.strictEqual(cut.allowed, true);
+    assert.ok(cut.sizeUnits > 0);
+    assert.ok(Number(cut.effectiveRiskPct) < 0.65);
   });
 
   await testAsync("Sticky activeTicker locks A, survives pressScan, switches only on select B", async function () {

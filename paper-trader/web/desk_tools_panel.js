@@ -72,6 +72,7 @@
       self.liveTelemetry.kalmanVelocity = fp.kalmanVelocity || 0;
       self.liveTelemetry.fpDetail = fp.detail;
     };
+    if (ctx.elite) this.liveTelemetry.elite = ctx.elite;
     const sizeInput = {
       equity: ctx.equity,
       price: ctx.price,
@@ -81,6 +82,10 @@
       paperOn: ctx.paperOn !== false,
       liveLocked: ctx.liveLocked !== false,
       breakerTripped: !!ctx.breakerTripped,
+      eliteRiskScale:
+        ctx.elite && ctx.elite.elite && Number.isFinite(Number(ctx.elite.elite.risk_scale))
+          ? Number(ctx.elite.elite.risk_scale)
+          : undefined,
     };
     const finish = function () {
       const engine = root.deskEngine;
@@ -297,6 +302,7 @@
           escapeHtml(books.forecaster || "Forecaster · Wired") +
           "</div>"
       ) +
+      masterElitePanelCard(this.liveTelemetry.elite) +
       "</div>" +
       '<div class="dtp-matrix-header">' +
       "<strong>20 TOOLS / PROCESSES · GREEN / RED</strong>" +
@@ -354,6 +360,50 @@
       subHtml +
       "</div>" +
       "</div>"
+    );
+  }
+  function masterElitePanelCard(snap) {
+    if (!snap || !snap.elite) {
+      return card(
+        "Master Elite Context",
+        'Waiting <span class="dtp-tag">fail closed</span>',
+        "Open a ticker · paper equity + closed bars · Live locked · Not a forecast"
+      );
+    }
+    const e = snap.elite;
+    const a = snap.account_state || {};
+    const m = snap.market_data || {};
+    const tone = e.allowed
+      ? e.bias === "LONG" || e.bias === "SHORT"
+        ? "dtp-green"
+        : "dtp-amber"
+      : "dtp-red";
+    return card(
+      "Master Elite Context",
+      escapeHtml(String(e.bias || "FLAT")) +
+        ' <span class="dtp-pill ' +
+        tone +
+        '">' +
+        escapeHtml(e.allowed ? "ARM · risk×" + e.risk_scale : "BLOCK") +
+        "</span>",
+      "Equity " +
+        escapeHtml(a.equity_usd != null ? String(a.equity_usd) : "—") +
+        " · Day " +
+        escapeHtml(a.daily_pnl_pct != null ? a.daily_pnl_pct + "%" : "—") +
+        " · Losses " +
+        escapeHtml(a.consecutive_losses != null ? String(a.consecutive_losses) : "—") +
+        '<div class="dtp-sub">' +
+        escapeHtml(String(m.asset || "—")) +
+        " · ADX " +
+        escapeHtml(m.adx_15m != null ? String(m.adx_15m) : "—") +
+        " · RVOL " +
+        escapeHtml(m.rvol != null ? String(m.rvol) : "—") +
+        " · " +
+        escapeHtml(String(m.htf_4h_structure || "structure unread")) +
+        "</div>" +
+        '<div class="dtp-sub">' +
+        escapeHtml(String(e.detail || "")) +
+        " · Funding/OI/macro stay No feed on spot paper</div>"
     );
   }
   function escapeHtml(value) {
