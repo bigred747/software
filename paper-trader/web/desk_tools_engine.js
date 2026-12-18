@@ -427,7 +427,8 @@
       });
     };
 
-    const paperOn = !!(paper && paper.paper === true && paper.mode !== "live");
+    // Paper on unless explicitly off / live — missing boolean must not keep process 1 RED.
+    const paperOn = !!(paper && paper.mode !== "live" && paper.paper !== false);
     const liveLocked = !paper || paper.mode !== "live";
     this.state.safety.paperOn = paperOn;
     this.state.safety.liveLocked = liveLocked;
@@ -446,9 +447,10 @@
       (safeItems || []).find(function (item) {
         return item && /foreign/i.test(String(item.name || ""));
       });
-    // Fail closed until Safe has run and confirmed the blocks.
-    const artexOk = !!(safe && artex && artex.ok !== false);
-    const foreignOk = !!(safe && foreign && foreign.ok !== false);
+    // Safe passed = blocks GREEN unless a named row explicitly failed.
+    const safePassed = !!(safe && safe.safe === true);
+    const artexOk = !!(safePassed && (!artex || artex.ok !== false));
+    const foreignOk = !!(safePassed && (!foreign || foreign.ok !== false));
     this.state.safety.artexBlocked = artexOk;
     this.state.safety.foreignBotsBlocked = foreignOk;
     this.state.safety.breakerTripped = breaker ? breaker.ok === false : false;

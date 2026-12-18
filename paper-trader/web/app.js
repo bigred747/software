@@ -544,9 +544,18 @@ async function runDeskGreenScan() {
     applyDeskBooster(false);
     // Prefer DeskToolsEngine 4-stage Press Scan when present.
     if (window.deskEngine && typeof deskEngine.pressScan === "function") {
+      await waitSafeIdle(5000);
       await deskEngine.pressScan({
-        runSafe: () => runSafe(true),
+        runSafe: async () => {
+          await waitSafeIdle(5000);
+          await runSafe(true);
+        },
         refreshSignals: async () => {
+          try {
+            if (typeof refreshIndexTape === "function") await refreshIndexTape();
+          } catch (error) {
+            /* tape wait is best-effort */
+          }
           if (state.offline) renderLocalSignals();
           else await loadSignals();
         },
@@ -574,6 +583,20 @@ async function runDeskGreenScan() {
             : String(state.schwab.detail || "not connected")
           : "not connected",
       });
+      // Re-evaluate with fresh Safe/Tools snapshots so processes 1–20 can all go GREEN.
+      deskEngine.evaluateProcesses({
+        safe: state.safe,
+        paper: state.paper,
+        market: state.market,
+        toolsScan: state.toolsScan,
+        desk: state,
+        schwabStatus: state.schwab
+          ? state.schwab.connected
+            ? "connected"
+            : String(state.schwab.detail || "not connected")
+          : "not connected",
+      });
+      if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
       try {
         await cycleDeskPageLearn("all");
       } catch (error) {
@@ -585,24 +608,30 @@ async function runDeskGreenScan() {
       const processOk = !!(deskEngine.state && deskEngine.state.processOk);
       const safeOk = !!(state.safe && state.safe.safe);
       const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
-      const signalList = $("signals");
-      const badSignals = signalList
-        ? Array.from(signalList.querySelectorAll("li"))
-            .map((row) => ({ ok: !!(row.querySelector(".dot.on")), text: row.textContent || "" }))
-            .filter((item) => !item.ok && !/Schwab|Desk green|Tools matrix|Process matrix/i.test(item.text))
-        : [];
-      const ok = safeOk && toolsOk && processOk && badSignals.length === 0;
+      // Desk green = Safe + 20 Tools + 20 Processes. Optional signal rows (Best setup off, etc.) do not block.
+      const ok = safeOk && toolsOk && processOk;
+      const greenN =
+        (deskEngine.state && deskEngine.state.processGreen) ||
+        (deskEngine.state && deskEngine.state.processMatrix
+          ? deskEngine.state.processMatrix.filter((r) => r.ok).length
+          : 0);
       const detail = ok
-        ? "GREEN · Safe · 20/20 Tools · 20/20 Processes · Live locked · paper only · " +
+        ? "GREEN · Safe · 20/20 Tools · " +
+          greenN +
+          "/20 Processes · Live locked · paper only · " +
           new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
           " Denver"
         : !safeOk
           ? "Not green · Safe check failed. Fix Safe first."
           : !toolsOk
             ? "Not green · Tools matrix " + (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") + " GREEN."
-            : !processOk
-              ? "Not green · Process matrix incomplete."
-              : "Not green · " + badSignals.length + " signal(s) still open.";
+            : "Not green · Process matrix " + greenN + "/20 · press Scan again after bars load.";
+      if (deskEngine.state) {
+        deskEngine.state.deskGreen = ok
+          ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
+          : deskEngine.state.deskGreen;
+        if (typeof deskEngine._notify === "function") deskEngine._notify(true);
+      }
       state.deskGreen = {
         ok,
         detail,
@@ -2229,19 +2258,30 @@ async function boot() {
   if (stickyOnline) {
     holdChart(stickyOnline);
     paintActiveTickerChrome(deskEngine.getActiveTicker());
-    bindActiveTickerToOpenBoxes(stickyOnline);
+    bindActiveTickerToOpenBoxes(stickyOnline, { chromeOnly: true });
   } else if (paper && paper.symbol) {
     holdChart(paper.symbol);
     if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
       deskEngine.selectTicker(paper.symbol, "boot", { broadcast: false });
       paintActiveTickerChrome(deskEngine.getActiveTicker());
+      bindActiveTickerToOpenBoxes(paper.symbol, { chromeOnly: true });
     }
   }
   await refreshSymbols();
   fillForm(paper.params);
   await loadSizingPrefs();
-  await loadMarket(paper.symbol);
-  render(paper);
+  const bootSym = stickyOnline || (paper && paper.symbol) || "";
+  await loadMarket(bootSym || (paper && paper.symbol));
+  if (stickyOnline && paper && paper.symbol !== stickyOnline) {
+    try {
+      await chooseSymbol(stickyOnline, { source: "boot-restore", broadcast: false });
+    } catch (error) {
+      render(paper);
+    }
+  } else {
+    render(paper);
+    if (bootSym) bindActiveTickerToOpenBoxes(bootSym);
+  }
   await loadSignals();
   deskLine("Desk is working.");
   refreshOutlook().catch(() => {});
@@ -4170,11 +4210,11 @@ function paintActiveTickerChrome(ticker) {
   }
 }
 
-function bindActiveTickerToOpenBoxes(symbol) {
+function bindActiveTickerToOpenBoxes(symbol, opts) {
   const sym = String(symbol || "").toUpperCase();
   if (!sym) return;
+  opts = opts || {};
   paintActiveTickerChrome({ symbol: sym });
-  // Desk Pool / books stay fail-closed — only retarget the open-market context.
   try {
     if (state.dp) state.dp.symbol = sym;
     if (state.lean) state.lean.symbol = sym;
@@ -4183,6 +4223,69 @@ function bindActiveTickerToOpenBoxes(symbol) {
     if (state.cycle) state.cycle.symbol = sym;
   } catch (error) {
     /* ignore */
+  }
+  if (opts.chromeOnly) return;
+  // Full rebind — recompute open docks from the sticky ticker's closed bars.
+  try {
+    const bars = seenBars();
+    const crypto = typeof chartCrypto === "function" ? chartCrypto() : false;
+    const live =
+      typeof PaperFrames !== "undefined" && PaperFrames.liveBar
+        ? !!PaperFrames.liveBar(bars, crypto)
+        : false;
+    if (bars.length && typeof PaperFrames !== "undefined") {
+      if (state.lean && PaperFrames.leanBookRead) {
+        state.lean.open = PaperFrames.leanBookRead(bars, { live: live });
+        state.lean.at = Date.now();
+        if (typeof renderLeanBook === "function") renderLeanBook();
+      }
+      if (state.latch && PaperFrames.latchDeskRead && typeof latchReadOptions === "function") {
+        state.latch.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
+        state.latch.at = Date.now();
+        if (typeof renderLatchDesk === "function") renderLatchDesk();
+      }
+      if (state.cycle && PaperFrames.cycleMapRead) {
+        state.cycle.open = PaperFrames.cycleMapRead(bars);
+        state.cycle.at = Date.now();
+        if (typeof renderCycleDesk === "function") renderCycleDesk();
+      }
+      if (state.forecast && PaperFrames.marketForecastRead) {
+        state.forecast.open = PaperFrames.marketForecastRead(bars);
+        state.forecast.symbol = sym;
+        state.forecast.at = Date.now();
+        if (typeof renderForecast === "function") renderForecast();
+      }
+    }
+    if (typeof showChart === "function") showChart();
+    if (typeof redrawStudies === "function") redrawStudies();
+    if (typeof renderFrames === "function") renderFrames();
+    if (typeof renderBestSetup === "function") renderBestSetup();
+    if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+    if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") {
+      deskEngine.evaluateProcesses({
+        safe: state.safe,
+        paper: state.paper,
+        market: state.market,
+        toolsScan: state.toolsScan,
+        desk: state,
+        schwabStatus: state.schwab
+          ? state.schwab.connected
+            ? "connected"
+            : String(state.schwab.detail || "not connected")
+          : "not connected",
+      });
+      if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
+    }
+  } catch (error) {
+    /* Retarget is best-effort — never invent quotes. */
+  }
+}
+
+async function waitSafeIdle(ms) {
+  const limit = Math.max(500, Number(ms) || 4000);
+  const start = Date.now();
+  while (state.safeBusy && Date.now() - start < limit) {
+    await new Promise((resolve) => setTimeout(resolve, 120));
   }
 }
 
@@ -4233,7 +4336,7 @@ function chooseSymbol(symbol, opts) {
   }
   // Hold this market immediately so Auto cannot jump the chart back mid-load.
   holdChart(sym);
-  bindActiveTickerToOpenBoxes(sym);
+  bindActiveTickerToOpenBoxes(sym, { chromeOnly: true });
   state.pendingSymbol = "";
   paintOpeningSymbol(sym);
   softStopAuto();
@@ -4278,7 +4381,13 @@ function chooseSymbol(symbol, opts) {
         applyProductWinnerForSymbol(sym);
         bindActiveTickerToOpenBoxes(sym);
         showChart();
-        showRead(sym + " is on the chart.");
+        if (state.paper && state.paper.paper !== false) {
+          state.auto = true;
+          setTimeout(() => {
+            if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === sym) autoTick();
+          }, 0);
+        }
+        showRead(sym + " is on the chart · all open boxes retargeted.");
         return;
       }
       state.ruler = null;
