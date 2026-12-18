@@ -497,9 +497,86 @@ async function runDeskGreenScan() {
     final.textContent = "Desk green · scanning…";
     final.className = "scorecard-bias";
   }
-  if (note) note.textContent = "Running Safe check · 20 Tools matrix · Signals refresh…";
+  if (note) note.textContent = "Running Safe · 20 Tools · 20 Processes · Signals refresh…";
   try {
     applyDeskBooster(false);
+    // Prefer DeskToolsEngine 4-stage Press Scan when present.
+    if (window.deskEngine && typeof deskEngine.pressScan === "function") {
+      await deskEngine.pressScan({
+        runSafe: () => runSafe(true),
+        refreshSignals: async () => {
+          if (state.offline) renderLocalSignals();
+          else await loadSignals();
+        },
+        fetchToolsScan: async () => {
+          const toolsScan = await fetchDeskToolsScan();
+          state.toolsScan = toolsScan;
+          paintToolsGreenMatrix(toolsScan);
+          return toolsScan;
+        },
+        get safe() {
+          return state.safe;
+        },
+        get paper() {
+          return state.paper;
+        },
+        get market() {
+          return state.market;
+        },
+        get desk() {
+          return state;
+        },
+      });
+      try {
+        await cycleDeskPageLearn("all");
+      } catch (error) {
+        /* Learn touch is best-effort. */
+      }
+      if (state.offline) renderLocalSignals();
+      else await loadSignals();
+      const toolsScan = state.toolsScan;
+      const processOk = !!(deskEngine.state && deskEngine.state.processOk);
+      const safeOk = !!(state.safe && state.safe.safe);
+      const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
+      const signalList = $("signals");
+      const badSignals = signalList
+        ? Array.from(signalList.querySelectorAll("li"))
+            .map((row) => ({ ok: !!(row.querySelector(".dot.on")), text: row.textContent || "" }))
+            .filter((item) => !item.ok && !/Schwab|Desk green|Tools matrix|Process matrix/i.test(item.text))
+        : [];
+      const ok = safeOk && toolsOk && processOk && badSignals.length === 0;
+      const detail = ok
+        ? "GREEN · Safe · 20/20 Tools · 20/20 Processes · Live locked · paper only · " +
+          new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
+          " Denver"
+        : !safeOk
+          ? "Not green · Safe check failed. Fix Safe first."
+          : !toolsOk
+            ? "Not green · Tools matrix " + (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") + " GREEN."
+            : !processOk
+              ? "Not green · Process matrix incomplete."
+              : "Not green · " + badSignals.length + " signal(s) still open.";
+      state.deskGreen = {
+        ok,
+        detail,
+        at: Date.now(),
+        tools: toolsScan,
+        processes: deskEngine.state && deskEngine.state.processMatrix,
+      };
+      if (final) {
+        final.textContent = detail;
+        final.className = "scorecard-bias " + (ok ? "up" : "down");
+      }
+      if (note) {
+        note.textContent = ok
+          ? "Entire desk scanned. All 20 Tools + 20 Processes GREEN. Booster still paces quotes and learn."
+          : "Desk scan finished with open checks. Press again after you fix them.";
+      }
+      if (state.offline) renderLocalSignals();
+      else await loadSignals();
+      return;
+    }
+
     await runSafe(true);
     let toolsScan = null;
     try {
@@ -537,7 +614,6 @@ async function runDeskGreenScan() {
     const badSignals = signalItems.filter(
       (item) => !item.ok && !/Schwab|Desk green|Tools matrix/i.test(item.text)
     );
-    // Schwab missing keys is expected on paper-only desks — not a desk-red.
     const ok = safeOk && toolsOk && badSignals.length === 0;
     const detail = ok
       ? "GREEN · Safe passed · All 20 Tools GREEN · Live locked · paper only · " +

@@ -78,7 +78,10 @@ def _ui_presence() -> None:
     assert html.count("data-dock-page=") >= 20
     assert "class=\"dock-page" in html
     assert 'id="tools-green-matrix"' in html
+    assert 'id="process-green-matrix"' in html
     assert 'id="desk-green-scan"' in html
+    assert "desk_tools_engine.js" in html
+    assert (ROOT / "web" / "desk_tools_engine.js").is_file()
     for dock in (
         "f401k",
         "optionsdesk",
