@@ -453,12 +453,12 @@
       (safeItems || []).find(function (item) {
         return item && /foreign/i.test(String(item.name || ""));
       });
-    // Safe passed = blocks GREEN unless a named row explicitly failed.
+    // Match All signals: Artex / Foreign GREEN from their own Safe rows.
     const safePassed = !!(safe && safe.safe === true);
-    const artexOk = !!(safePassed && (!artex || artex.ok !== false));
-    const foreignOk = !!(safePassed && (!foreign || foreign.ok !== false));
-    this.state.safety.artexBlocked = artexOk;
-    this.state.safety.foreignBotsBlocked = foreignOk;
+    const artexOk = artex ? artex.ok !== false : !!safePassed;
+    const foreignOk = foreign ? foreign.ok !== false : !!safePassed;
+    this.state.safety.artexBlocked = !!(safe && artexOk);
+    this.state.safety.foreignBotsBlocked = !!(safe && foreignOk);
     this.state.safety.breakerTripped = breaker ? breaker.ok === false : false;
 
     this._setProcess(1, paperOn && liveLocked, "Paper · On · Live · Locked");
@@ -469,7 +469,7 @@
     );
     this._setProcess(
       3,
-      artexOk,
+      !!(safe && artexOk),
       !safe
         ? "Press Safe check"
         : artexOk
@@ -478,7 +478,7 @@
     );
     this._setProcess(
       4,
-      foreignOk,
+      !!(safe && foreignOk),
       !safe
         ? "Press Safe check"
         : foreignOk

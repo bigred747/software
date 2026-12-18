@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.13";
+const VERSION = "2.1.14";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -882,9 +882,11 @@ function evaluateProcessesLocal(toolsScan) {
   const safePassed = !!(safe && safe.safe === true);
   const breaker = findSafe("Circuit breaker") || findSafe("breaker");
   const artex = findSafe("Artex") || findSafe("Artex blocked");
-  const foreign = findSafe("Foreign");
-  const artexOk = !!(safePassed && (!artex || artex.ok !== false));
-  const foreignOk = !!(safePassed && (!foreign || foreign.ok !== false));
+  const foreign =
+    findSafe("Foreign bots kept out") || findSafe("Foreign bots") || findSafe("Foreign");
+  // Match All signals: Artex / Foreign GREEN from their own Safe rows, not overall Safe.
+  const artexOk = artex ? artex.ok !== false : !!safePassed;
+  const foreignOk = foreign ? foreign.ok !== false : !!safePassed;
   const breakerOk = !breaker || breaker.ok !== false;
   const quoteOk = !!(market && market.price);
   const tape = $("index-tape");
@@ -918,12 +920,20 @@ function evaluateProcessesLocal(toolsScan) {
     [paperOn && liveLocked, "Paper · On · Live · Locked"],
     [breakerOk, breaker && breaker.detail ? String(breaker.detail) : "Armed at 5%/day"],
     [
-      artexOk,
-      !safe ? "Press Safe check" : artexOk ? "Artex blocked · GREEN" : "Safe check failed — press Safe check",
+      !!safe && artexOk,
+      !safe
+        ? "Press Safe check"
+        : artexOk
+          ? "Artex blocked · GREEN"
+          : "Safe check failed — press Safe check",
     ],
     [
-      foreignOk,
-      !safe ? "Press Safe check" : foreignOk ? "Foreign bots · GREEN" : "Safe check failed — press Safe check",
+      !!safe && foreignOk,
+      !safe
+        ? "Press Safe check"
+        : foreignOk
+          ? "Foreign bots · GREEN"
+          : "Safe check failed — press Safe check",
     ],
     [true, quoteOk ? "Market quote live · Auto refresh" : "Quote wait · Auto ready · never invents"],
     [
@@ -1177,6 +1187,12 @@ async function runDeskGreenScan() {
     const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
     // Never claim process GREEN when the matrix is still 0/20.
     const ok = safeOk && toolsOk && processOk;
+    const safeBad = (state.safe && Array.isArray(state.safe.items)
+      ? state.safe.items.filter((item) => item && item.kind === "safety" && !item.ok)
+      : []
+    )
+      .map((item) => item.name)
+      .slice(0, 4);
     const detail = ok
       ? "GREEN · Safe · 20/20 Tools · " +
         greenN +
@@ -1184,7 +1200,9 @@ async function runDeskGreenScan() {
         new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
         " Denver"
       : !safeOk
-        ? "Not green · Safe check failed. Fix Safe first."
+        ? "Not green · Safe check failed" +
+          (safeBad.length ? ": " + safeBad.join(", ") : "") +
+          ". Fix Safe first."
         : !toolsOk
           ? "Not green · Tools matrix " +
             (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") +

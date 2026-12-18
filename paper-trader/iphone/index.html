@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.13">
+  <meta name="paper-build" content="2.1.14">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2527,7 +2527,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.13</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.14</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -16283,12 +16283,12 @@ AddOrder(Sell, sellFire);</textarea>
       (safeItems || []).find(function (item) {
         return item && /foreign/i.test(String(item.name || ""));
       });
-    // Safe passed = blocks GREEN unless a named row explicitly failed.
+    // Match All signals: Artex / Foreign GREEN from their own Safe rows.
     const safePassed = !!(safe && safe.safe === true);
-    const artexOk = !!(safePassed && (!artex || artex.ok !== false));
-    const foreignOk = !!(safePassed && (!foreign || foreign.ok !== false));
-    this.state.safety.artexBlocked = artexOk;
-    this.state.safety.foreignBotsBlocked = foreignOk;
+    const artexOk = artex ? artex.ok !== false : !!safePassed;
+    const foreignOk = foreign ? foreign.ok !== false : !!safePassed;
+    this.state.safety.artexBlocked = !!(safe && artexOk);
+    this.state.safety.foreignBotsBlocked = !!(safe && foreignOk);
     this.state.safety.breakerTripped = breaker ? breaker.ok === false : false;
 
     this._setProcess(1, paperOn && liveLocked, "Paper · On · Live · Locked");
@@ -16299,7 +16299,7 @@ AddOrder(Sell, sellFire);</textarea>
     );
     this._setProcess(
       3,
-      artexOk,
+      !!(safe && artexOk),
       !safe
         ? "Press Safe check"
         : artexOk
@@ -16308,7 +16308,7 @@ AddOrder(Sell, sellFire);</textarea>
     );
     this._setProcess(
       4,
-      foreignOk,
+      !!(safe && foreignOk),
       !safe
         ? "Press Safe check"
         : foreignOk
@@ -17711,7 +17711,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.13";
+const VERSION = "2.1.14";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -18411,9 +18411,11 @@ function evaluateProcessesLocal(toolsScan) {
   const safePassed = !!(safe && safe.safe === true);
   const breaker = findSafe("Circuit breaker") || findSafe("breaker");
   const artex = findSafe("Artex") || findSafe("Artex blocked");
-  const foreign = findSafe("Foreign");
-  const artexOk = !!(safePassed && (!artex || artex.ok !== false));
-  const foreignOk = !!(safePassed && (!foreign || foreign.ok !== false));
+  const foreign =
+    findSafe("Foreign bots kept out") || findSafe("Foreign bots") || findSafe("Foreign");
+  // Match All signals: Artex / Foreign GREEN from their own Safe rows, not overall Safe.
+  const artexOk = artex ? artex.ok !== false : !!safePassed;
+  const foreignOk = foreign ? foreign.ok !== false : !!safePassed;
   const breakerOk = !breaker || breaker.ok !== false;
   const quoteOk = !!(market && market.price);
   const tape = $("index-tape");
@@ -18447,12 +18449,20 @@ function evaluateProcessesLocal(toolsScan) {
     [paperOn && liveLocked, "Paper · On · Live · Locked"],
     [breakerOk, breaker && breaker.detail ? String(breaker.detail) : "Armed at 5%/day"],
     [
-      artexOk,
-      !safe ? "Press Safe check" : artexOk ? "Artex blocked · GREEN" : "Safe check failed — press Safe check",
+      !!safe && artexOk,
+      !safe
+        ? "Press Safe check"
+        : artexOk
+          ? "Artex blocked · GREEN"
+          : "Safe check failed — press Safe check",
     ],
     [
-      foreignOk,
-      !safe ? "Press Safe check" : foreignOk ? "Foreign bots · GREEN" : "Safe check failed — press Safe check",
+      !!safe && foreignOk,
+      !safe
+        ? "Press Safe check"
+        : foreignOk
+          ? "Foreign bots · GREEN"
+          : "Safe check failed — press Safe check",
     ],
     [true, quoteOk ? "Market quote live · Auto refresh" : "Quote wait · Auto ready · never invents"],
     [
@@ -18706,6 +18716,12 @@ async function runDeskGreenScan() {
     const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
     // Never claim process GREEN when the matrix is still 0/20.
     const ok = safeOk && toolsOk && processOk;
+    const safeBad = (state.safe && Array.isArray(state.safe.items)
+      ? state.safe.items.filter((item) => item && item.kind === "safety" && !item.ok)
+      : []
+    )
+      .map((item) => item.name)
+      .slice(0, 4);
     const detail = ok
       ? "GREEN · Safe · 20/20 Tools · " +
         greenN +
@@ -18713,7 +18729,9 @@ async function runDeskGreenScan() {
         new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
         " Denver"
       : !safeOk
-        ? "Not green · Safe check failed. Fix Safe first."
+        ? "Not green · Safe check failed" +
+          (safeBad.length ? ": " + safeBad.join(", ") : "") +
+          ". Fix Safe first."
         : !toolsOk
           ? "Not green · Tools matrix " +
             (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") +
