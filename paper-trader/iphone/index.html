@@ -4164,6 +4164,7 @@ AddOrder(Sell, sellFire);</textarea>
           <ul id="tools-green-matrix" class="signals tools-green-matrix" aria-label="Tools green matrix"></ul>
           <h3 class="journal-check-head">20 Processes · GREEN / RED</h3>
           <ul id="process-green-matrix" class="signals tools-green-matrix" aria-label="Process green matrix"></ul>
+          <h3 id="desk-tools-panel-head" class="journal-check-head">Desk tools telemetry · Entropy · Walk-Forward · Paper sizer</h3>
           <div id="desk-tools-panel" class="desk-tools-panel" aria-label="Desk tools telemetry"></div>
         </section>
         <h3 class="journal-check-head">All signals</h3>
@@ -16307,7 +16308,31 @@ AddOrder(Sell, sellFire);</textarea>
   };
 
   DeskToolsEngine.prototype.paintProcessMatrix = function () {
-    const list = $("process-green-matrix");
+    let list = $("process-green-matrix");
+    if (!list && typeof document !== "undefined") {
+      const booster = document.querySelector(".booster-panel");
+      const toolsList = $("tools-green-matrix");
+      if (booster) {
+        if (!$("process-green-head")) {
+          const head = document.createElement("h3");
+          head.id = "process-green-head";
+          head.className = "journal-check-head";
+          head.textContent = "20 Processes · GREEN / RED";
+          if (toolsList && toolsList.parentNode === booster) {
+            booster.insertBefore(head, toolsList.nextSibling);
+          } else {
+            booster.appendChild(head);
+          }
+        }
+        list = document.createElement("ul");
+        list.id = "process-green-matrix";
+        list.className = "signals tools-green-matrix";
+        list.setAttribute("aria-label", "Process green matrix");
+        const head = $("process-green-head");
+        if (head && head.parentNode === booster) booster.insertBefore(list, head.nextSibling);
+        else booster.appendChild(list);
+      }
+    }
     if (!list) return;
     list.replaceChildren();
     this.state.processMatrix.forEach(function (row) {
@@ -17110,19 +17135,20 @@ AddOrder(Sell, sellFire);</textarea>
     const entropySafe = entropyReady && Number(entropy) <= 0.88;
     const entropyPct = entropyReady ? Math.min(100, Math.round(Number(entropy) * 100)) : 0;
 
-    const tools =
-      Array.isArray(state.toolsMatrix) && state.toolsMatrix.length
-        ? state.toolsMatrix
-        : Array.isArray(state.processMatrix)
-          ? state.processMatrix
-          : [];
+    // Prefer the numbered 20 Processes (phone parity). Fall back to Tools scan rows.
+    const processRows = Array.isArray(state.processMatrix) ? state.processMatrix : [];
+    const toolRows = Array.isArray(state.toolsMatrix) ? state.toolsMatrix : [];
+    const tools = processRows.length ? processRows : toolRows;
 
     const toolsHtml = tools
       .map(function (t) {
         const status = t.status || (t.ok ? "GREEN" : "WAITING");
         const tone =
           status === "GREEN" ? "dtp-green" : status === "RED" ? "dtp-red" : "dtp-amber";
-        const name = t.name || t.label || t.id || "Tool";
+        const name =
+          t.id != null && processRows.length
+            ? t.id + ". " + (t.name || t.label || "Process")
+            : t.name || t.label || t.id || "Tool";
         const detail = t.detail || "";
         return (
           '<div class="dtp-tool-row">' +
@@ -17256,7 +17282,11 @@ AddOrder(Sell, sellFire);</textarea>
       const row = rows[i];
       if (!row) return;
       const status = t.status || (t.ok ? "GREEN" : "WAITING");
-      row.querySelector(".dtp-tool-name").textContent = t.name || t.label || t.id || "Tool";
+      const name =
+        t.id != null && processRows.length
+          ? t.id + ". " + (t.name || t.label || "Process")
+          : t.name || t.label || t.id || "Tool";
+      row.querySelector(".dtp-tool-name").textContent = name;
       row.querySelector(".dtp-tool-detail").textContent = t.detail || "";
       row.querySelector(".dtp-pill").textContent = status;
     });
@@ -17750,7 +17780,116 @@ function setBoosterMode(mode) {
   else renderLocalSignals();
 }
 
+function ensureDeskToolsUiShell() {
+  // Computer installs can keep an older index.html while app.js is 2.1.6 —
+  // inject the Signals/Booster matrices + Desk Tools panel so Entropy / Walk-Forward show.
+  const page =
+    document.querySelector('.dock-page[data-dock-page="signals"]') ||
+    ($("signals") && $("signals").closest ? $("signals").closest(".dock-page") : null) ||
+    null;
+  const booster =
+    document.querySelector(".booster-panel") ||
+    (page && page.querySelector("section")) ||
+    page;
+  if (!booster) return null;
+
+  const ensureHead = (id, text, before) => {
+    let head = document.getElementById(id);
+    if (!head) {
+      head = document.createElement("h3");
+      head.id = id;
+      head.className = "journal-check-head";
+      head.textContent = text;
+      if (before && before.parentNode === booster) booster.insertBefore(head, before);
+      else booster.appendChild(head);
+    }
+    return head;
+  };
+  const ensureList = (id, label, before) => {
+    let list = $(id);
+    if (!list) {
+      list = document.createElement("ul");
+      list.id = id;
+      list.className = "signals tools-green-matrix";
+      list.setAttribute("aria-label", label);
+      if (before && before.parentNode === booster) booster.insertBefore(list, before);
+      else booster.appendChild(list);
+    }
+    return list;
+  };
+
+  let toolsList = $("tools-green-matrix");
+  if (!toolsList) {
+    ensureHead("tools-green-head", "20 Tools · GREEN / RED");
+    toolsList = ensureList("tools-green-matrix", "Tools green matrix");
+  }
+  let processList = $("process-green-matrix");
+  if (!processList) {
+    ensureHead("process-green-head", "20 Processes · GREEN / RED", null);
+    const afterTools = toolsList && toolsList.nextSibling;
+    processList = ensureList("process-green-matrix", "Process green matrix", afterTools);
+    if (!$("process-green-head")) {
+      /* head already added above */
+    }
+  }
+  if (!$("process-green-head") && processList) {
+    const head = document.createElement("h3");
+    head.id = "process-green-head";
+    head.className = "journal-check-head";
+    head.textContent = "20 Processes · GREEN / RED";
+    processList.parentNode.insertBefore(head, processList);
+  }
+
+  let panel = $("desk-tools-panel");
+  if (!panel) {
+    ensureHead(
+      "desk-tools-panel-head",
+      "Desk tools telemetry · Entropy · Walk-Forward · Paper sizer",
+      null
+    );
+    panel = document.createElement("div");
+    panel.id = "desk-tools-panel";
+    panel.className = "desk-tools-panel";
+    panel.setAttribute("aria-label", "Desk tools telemetry");
+    const signalsList = $("signals");
+    if (signalsList && signalsList.parentNode) {
+      signalsList.parentNode.insertBefore(panel, signalsList);
+      const head = $("desk-tools-panel-head");
+      if (head && head.parentNode !== panel.parentNode) {
+        panel.parentNode.insertBefore(head, panel);
+      }
+    } else {
+      booster.appendChild(panel);
+    }
+  } else if (!$("desk-tools-panel-head")) {
+    const head = document.createElement("h3");
+    head.id = "desk-tools-panel-head";
+    head.className = "journal-check-head";
+    head.textContent = "Desk tools telemetry · Entropy · Walk-Forward · Paper sizer";
+    if (panel.parentNode) panel.parentNode.insertBefore(head, panel);
+  }
+  return panel;
+}
+
+function mountDeskToolsPanel() {
+  ensureDeskToolsUiShell();
+  if (!window.DeskToolsPanel || !$("desk-tools-panel")) return null;
+  if (!window.deskToolsPanel) {
+    window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+      pageNumber: 1,
+      fpEngine: window.firstPrinciplesEngine || null,
+      quantGuard: window.futureProofQuantGuard || null,
+    });
+  }
+  refreshDeskToolsPanel();
+  if (window.deskEngine && typeof deskEngine.paintProcessMatrix === "function") {
+    deskEngine.paintProcessMatrix();
+  }
+  return window.deskToolsPanel;
+}
+
 function paintToolsGreenMatrix(scan) {
+  ensureDeskToolsUiShell();
   const list = $("tools-green-matrix");
   if (!list) return;
   list.replaceChildren();
@@ -17838,6 +17977,14 @@ async function fetchDeskToolsScan() {
 }
 
 function refreshDeskToolsPanel() {
+  ensureDeskToolsUiShell();
+  if (!window.deskToolsPanel && window.DeskToolsPanel && $("desk-tools-panel")) {
+    window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+      pageNumber: 1,
+      fpEngine: window.firstPrinciplesEngine || null,
+      quantGuard: window.futureProofQuantGuard || null,
+    });
+  }
   const panel = window.deskToolsPanel;
   if (!panel || typeof panel.refreshFromDesk !== "function") return;
   try {
@@ -30674,14 +30821,14 @@ document.querySelectorAll(".booster-mode").forEach((button) => {
 });
 if ($("booster-apply")) $("booster-apply").addEventListener("click", () => applyDeskBooster(true));
 if ($("desk-green-scan")) $("desk-green-scan").addEventListener("click", () => runDeskGreenScan());
-if (window.DeskToolsPanel && $("desk-tools-panel") && !window.deskToolsPanel) {
-  window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
-    pageNumber: 1,
-    fpEngine: window.firstPrinciplesEngine || null,
-    quantGuard: window.futureProofQuantGuard || null,
-  });
-  refreshDeskToolsPanel();
-}
+mountDeskToolsPanel();
+// Second pass after layout — catches late DOM / partial computer installs.
+requestAnimationFrame(() => {
+  mountDeskToolsPanel();
+});
+setTimeout(() => {
+  mountDeskToolsPanel();
+}, 800);
 if (window.deskEngine) {
   deskEngine.onRemoteTicker = function (ticker) {
     if (!ticker || !ticker.symbol) return;

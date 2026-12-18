@@ -401,7 +401,116 @@ function setBoosterMode(mode) {
   else renderLocalSignals();
 }
 
+function ensureDeskToolsUiShell() {
+  // Computer installs can keep an older index.html while app.js is 2.1.6 —
+  // inject the Signals/Booster matrices + Desk Tools panel so Entropy / Walk-Forward show.
+  const page =
+    document.querySelector('.dock-page[data-dock-page="signals"]') ||
+    ($("signals") && $("signals").closest ? $("signals").closest(".dock-page") : null) ||
+    null;
+  const booster =
+    document.querySelector(".booster-panel") ||
+    (page && page.querySelector("section")) ||
+    page;
+  if (!booster) return null;
+
+  const ensureHead = (id, text, before) => {
+    let head = document.getElementById(id);
+    if (!head) {
+      head = document.createElement("h3");
+      head.id = id;
+      head.className = "journal-check-head";
+      head.textContent = text;
+      if (before && before.parentNode === booster) booster.insertBefore(head, before);
+      else booster.appendChild(head);
+    }
+    return head;
+  };
+  const ensureList = (id, label, before) => {
+    let list = $(id);
+    if (!list) {
+      list = document.createElement("ul");
+      list.id = id;
+      list.className = "signals tools-green-matrix";
+      list.setAttribute("aria-label", label);
+      if (before && before.parentNode === booster) booster.insertBefore(list, before);
+      else booster.appendChild(list);
+    }
+    return list;
+  };
+
+  let toolsList = $("tools-green-matrix");
+  if (!toolsList) {
+    ensureHead("tools-green-head", "20 Tools · GREEN / RED");
+    toolsList = ensureList("tools-green-matrix", "Tools green matrix");
+  }
+  let processList = $("process-green-matrix");
+  if (!processList) {
+    ensureHead("process-green-head", "20 Processes · GREEN / RED", null);
+    const afterTools = toolsList && toolsList.nextSibling;
+    processList = ensureList("process-green-matrix", "Process green matrix", afterTools);
+    if (!$("process-green-head")) {
+      /* head already added above */
+    }
+  }
+  if (!$("process-green-head") && processList) {
+    const head = document.createElement("h3");
+    head.id = "process-green-head";
+    head.className = "journal-check-head";
+    head.textContent = "20 Processes · GREEN / RED";
+    processList.parentNode.insertBefore(head, processList);
+  }
+
+  let panel = $("desk-tools-panel");
+  if (!panel) {
+    ensureHead(
+      "desk-tools-panel-head",
+      "Desk tools telemetry · Entropy · Walk-Forward · Paper sizer",
+      null
+    );
+    panel = document.createElement("div");
+    panel.id = "desk-tools-panel";
+    panel.className = "desk-tools-panel";
+    panel.setAttribute("aria-label", "Desk tools telemetry");
+    const signalsList = $("signals");
+    if (signalsList && signalsList.parentNode) {
+      signalsList.parentNode.insertBefore(panel, signalsList);
+      const head = $("desk-tools-panel-head");
+      if (head && head.parentNode !== panel.parentNode) {
+        panel.parentNode.insertBefore(head, panel);
+      }
+    } else {
+      booster.appendChild(panel);
+    }
+  } else if (!$("desk-tools-panel-head")) {
+    const head = document.createElement("h3");
+    head.id = "desk-tools-panel-head";
+    head.className = "journal-check-head";
+    head.textContent = "Desk tools telemetry · Entropy · Walk-Forward · Paper sizer";
+    if (panel.parentNode) panel.parentNode.insertBefore(head, panel);
+  }
+  return panel;
+}
+
+function mountDeskToolsPanel() {
+  ensureDeskToolsUiShell();
+  if (!window.DeskToolsPanel || !$("desk-tools-panel")) return null;
+  if (!window.deskToolsPanel) {
+    window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+      pageNumber: 1,
+      fpEngine: window.firstPrinciplesEngine || null,
+      quantGuard: window.futureProofQuantGuard || null,
+    });
+  }
+  refreshDeskToolsPanel();
+  if (window.deskEngine && typeof deskEngine.paintProcessMatrix === "function") {
+    deskEngine.paintProcessMatrix();
+  }
+  return window.deskToolsPanel;
+}
+
 function paintToolsGreenMatrix(scan) {
+  ensureDeskToolsUiShell();
   const list = $("tools-green-matrix");
   if (!list) return;
   list.replaceChildren();
@@ -489,6 +598,14 @@ async function fetchDeskToolsScan() {
 }
 
 function refreshDeskToolsPanel() {
+  ensureDeskToolsUiShell();
+  if (!window.deskToolsPanel && window.DeskToolsPanel && $("desk-tools-panel")) {
+    window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+      pageNumber: 1,
+      fpEngine: window.firstPrinciplesEngine || null,
+      quantGuard: window.futureProofQuantGuard || null,
+    });
+  }
   const panel = window.deskToolsPanel;
   if (!panel || typeof panel.refreshFromDesk !== "function") return;
   try {
@@ -13325,14 +13442,14 @@ document.querySelectorAll(".booster-mode").forEach((button) => {
 });
 if ($("booster-apply")) $("booster-apply").addEventListener("click", () => applyDeskBooster(true));
 if ($("desk-green-scan")) $("desk-green-scan").addEventListener("click", () => runDeskGreenScan());
-if (window.DeskToolsPanel && $("desk-tools-panel") && !window.deskToolsPanel) {
-  window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
-    pageNumber: 1,
-    fpEngine: window.firstPrinciplesEngine || null,
-    quantGuard: window.futureProofQuantGuard || null,
-  });
-  refreshDeskToolsPanel();
-}
+mountDeskToolsPanel();
+// Second pass after layout — catches late DOM / partial computer installs.
+requestAnimationFrame(() => {
+  mountDeskToolsPanel();
+});
+setTimeout(() => {
+  mountDeskToolsPanel();
+}, 800);
 if (window.deskEngine) {
   deskEngine.onRemoteTicker = function (ticker) {
     if (!ticker || !ticker.symbol) return;

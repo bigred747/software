@@ -349,11 +349,26 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
   test("Index.html mounts DeskToolsPanel + quant bridge", function () {
     const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
     assert.ok(html.includes('id="desk-tools-panel"'));
+    assert.ok(html.includes('id="desk-tools-panel-head"'));
+    assert.ok(html.includes('id="process-green-matrix"'));
     assert.ok(html.includes("desk_tools_panel.js"));
     assert.ok(html.includes("quant_bridge.js"));
     assert.ok(html.includes("first_principles_engine.js"));
     assert.ok(html.includes("future_proof_quant_guard.js"));
     assert.ok(html.includes('id="active-ticker-pill"'));
+  });
+
+  test("Computer shell injects Desk Tools panel when markup missing", function () {
+    const app = fs.readFileSync(path.join(WEB, "app.js"), "utf8");
+    assert.ok(app.includes("function ensureDeskToolsUiShell"));
+    assert.ok(app.includes("function mountDeskToolsPanel"));
+    assert.ok(app.includes("Desk tools telemetry · Entropy · Walk-Forward"));
+  });
+
+  test("DeskToolsPanel prefers numbered process matrix over tools scan rows", function () {
+    const panel = fs.readFileSync(path.join(WEB, "desk_tools_panel.js"), "utf8");
+    assert.ok(panel.includes("Prefer the numbered 20 Processes"));
+    assert.ok(panel.includes("processRows.length ? processRows : toolRows"));
   });
 
   await testAsync("Sticky activeTicker locks A, survives pressScan, switches only on select B", async function () {

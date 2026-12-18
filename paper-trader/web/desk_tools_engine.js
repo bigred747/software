@@ -606,7 +606,31 @@
   };
 
   DeskToolsEngine.prototype.paintProcessMatrix = function () {
-    const list = $("process-green-matrix");
+    let list = $("process-green-matrix");
+    if (!list && typeof document !== "undefined") {
+      const booster = document.querySelector(".booster-panel");
+      const toolsList = $("tools-green-matrix");
+      if (booster) {
+        if (!$("process-green-head")) {
+          const head = document.createElement("h3");
+          head.id = "process-green-head";
+          head.className = "journal-check-head";
+          head.textContent = "20 Processes · GREEN / RED";
+          if (toolsList && toolsList.parentNode === booster) {
+            booster.insertBefore(head, toolsList.nextSibling);
+          } else {
+            booster.appendChild(head);
+          }
+        }
+        list = document.createElement("ul");
+        list.id = "process-green-matrix";
+        list.className = "signals tools-green-matrix";
+        list.setAttribute("aria-label", "Process green matrix");
+        const head = $("process-green-head");
+        if (head && head.parentNode === booster) booster.insertBefore(list, head.nextSibling);
+        else booster.appendChild(list);
+      }
+    }
     if (!list) return;
     list.replaceChildren();
     this.state.processMatrix.forEach(function (row) {
