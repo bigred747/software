@@ -7,15 +7,25 @@
 
   function closedCloses(bars) {
     if (!Array.isArray(bars) || bars.length < 3) return [];
-    // Drop the live forming bar when marked incomplete.
-    const list = bars.filter(function (b) {
+    // Prefer PaperFrames.closedBars (date-based live drop) then isConfirmed filter.
+    let list = bars;
+    if (root.PaperFrames && typeof root.PaperFrames.closedBars === "function") {
+      try {
+        list = root.PaperFrames.closedBars(bars) || bars;
+      } catch (error) {
+        list = bars;
+      }
+    }
+    list = list.filter(function (b) {
       return b && b.close != null && b.isConfirmed !== false;
     });
-    return list.map(function (b) {
-      return Number(b.close);
-    }).filter(function (n) {
-      return Number.isFinite(n);
-    });
+    return list
+      .map(function (b) {
+        return Number(b.close);
+      })
+      .filter(function (n) {
+        return Number.isFinite(n);
+      });
   }
 
   function returnsFromCloses(closes) {

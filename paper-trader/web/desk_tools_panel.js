@@ -58,27 +58,55 @@
   DeskToolsPanel.prototype.refreshFromDesk = function (ctx) {
     ctx = ctx || {};
     const bars = ctx.bars || [];
+    const self = this;
+    const applyFp = function (fp) {
+      if (!fp) return;
+      self.liveTelemetry.entropy = fp.entropy;
+      self.liveTelemetry.kalmanDirection = fp.kalmanDirection;
+      self.liveTelemetry.kalmanVelocity = fp.kalmanVelocity || 0;
+      self.liveTelemetry.fpDetail = fp.detail;
+    };
+    const sizeInput = {
+      equity: ctx.equity,
+      price: ctx.price,
+      bars: bars,
+      entropy: this.liveTelemetry.entropy,
+      fear: ctx.fear,
+      paperOn: ctx.paperOn !== false,
+      liveLocked: ctx.liveLocked !== false,
+      breakerTripped: !!ctx.breakerTripped,
+    };
+    const finish = function () {
+      const engine = root.deskEngine;
+      self.render((engine && engine.state) || {});
+    };
+    const bridge = root.quantBridge;
+    if (bridge && typeof bridge.evaluateClosedBars === "function") {
+      Promise.resolve(bridge.evaluateClosedBars(bars))
+        .then(function (fp) {
+          applyFp(fp);
+          sizeInput.entropy = self.liveTelemetry.entropy;
+          return bridge.sizePaperPosition
+            ? bridge.sizePaperPosition(sizeInput)
+            : self.quantGuard && self.quantGuard.sizePaperPosition(sizeInput);
+        })
+        .then(function (sizing) {
+          if (sizing) self.liveTelemetry.lastPositionSizing = sizing;
+          finish();
+        })
+        .catch(function () {
+          finish();
+        });
+      return;
+    }
     if (this.fpEngine && typeof this.fpEngine.evaluateClosedBars === "function") {
-      const fp = this.fpEngine.evaluateClosedBars(bars);
-      this.liveTelemetry.entropy = fp.entropy;
-      this.liveTelemetry.kalmanDirection = fp.kalmanDirection;
-      this.liveTelemetry.kalmanVelocity = fp.kalmanVelocity || 0;
-      this.liveTelemetry.fpDetail = fp.detail;
+      applyFp(this.fpEngine.evaluateClosedBars(bars));
+      sizeInput.entropy = this.liveTelemetry.entropy;
     }
     if (this.quantGuard && typeof this.quantGuard.sizePaperPosition === "function") {
-      this.liveTelemetry.lastPositionSizing = this.quantGuard.sizePaperPosition({
-        equity: ctx.equity,
-        price: ctx.price,
-        bars: bars,
-        entropy: this.liveTelemetry.entropy,
-        fear: ctx.fear,
-        paperOn: ctx.paperOn !== false,
-        liveLocked: ctx.liveLocked !== false,
-        breakerTripped: !!ctx.breakerTripped,
-      });
+      this.liveTelemetry.lastPositionSizing = this.quantGuard.sizePaperPosition(sizeInput);
     }
-    const engine = root.deskEngine;
-    this.render((engine && engine.state) || {});
+    finish();
   };
 
   DeskToolsPanel.prototype.render = function (state) {

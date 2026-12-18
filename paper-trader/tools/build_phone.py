@@ -34,6 +34,7 @@ def build() -> Path:
     desk_engine = (web / "desk_tools_engine.js").read_text(encoding="utf-8")
     first_principles = (web / "first_principles_engine.js").read_text(encoding="utf-8")
     quant_guard = (web / "future_proof_quant_guard.js").read_text(encoding="utf-8")
+    quant_bridge = (web / "quant_bridge.js").read_text(encoding="utf-8")
     desk_panel = (web / "desk_tools_panel.js").read_text(encoding="utf-8")
     app = (web / "app.js").read_text(encoding="utf-8")
 
@@ -65,6 +66,7 @@ def build() -> Path:
     html = inline(html, "desk_tools_engine.js", desk_engine)
     html = inline(html, "first_principles_engine.js", first_principles)
     html = inline(html, "future_proof_quant_guard.js", quant_guard)
+    html = inline(html, "quant_bridge.js", quant_bridge)
     html = inline(html, "desk_tools_panel.js", desk_panel)
     html = inline(html, "app.js", app)
     for name in (
@@ -79,6 +81,7 @@ def build() -> Path:
         "desk_tools_engine.js",
         "first_principles_engine.js",
         "future_proof_quant_guard.js",
+        "quant_bridge.js",
         "desk_tools_panel.js",
         "app.js",
         "app.css",

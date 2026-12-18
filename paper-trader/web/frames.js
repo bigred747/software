@@ -2062,13 +2062,14 @@
     const fast = cci(list, 5);
     const up = new Array(count).fill(false);
     const down = new Array(count).fill(false);
-    for (let index = 1; index < count; index += 1) {
-      if (slow[index] == null || slow[index - 1] == null) continue;
-      if (slow[index - 1] <= 100 && slow[index] > 100) up[index] = true;
-      if (slow[index - 1] >= -100 && slow[index] < -100) down[index] = true;
-      const snap = cciSnapState(fast, slow, index);
-      if (snap.fireUp) up[index] = true;
-      if (snap.fireDown) down[index] = true;
+    // Arrows lock on the prior closed bar only — forming bar never moves marks (same as TMO).
+    for (let index = 2; index < count; index += 1) {
+      if (slow[index - 1] == null || slow[index - 2] == null) continue;
+      if (slow[index - 2] <= 100 && slow[index - 1] > 100) up[index - 1] = true;
+      if (slow[index - 2] >= -100 && slow[index - 1] < -100) down[index - 1] = true;
+      const snap = cciSnapState(fast, slow, index - 1);
+      if (snap.fireUp) up[index - 1] = true;
+      if (snap.fireDown) down[index - 1] = true;
     }
     let hi = 100;
     let lo = -100;
@@ -3891,8 +3892,9 @@
     if (!(last21 > 0) || !(last50 > 0)) return null;
     const prior = closes[Math.max(0, closes.length - 6)];
     const ret5 = prior > 0 ? close / prior - 1 : 0;
-    const sq = squeezeRead(list, { live: !!opts.live });
-    const timing = edge(list, { live: !!opts.live, vixBars: opts.vixBars || [] });
+    // list is already closedBars — do not drop another bar via live.
+    const sq = squeezeRead(list, { live: false });
+    const timing = edge(list, { live: false, vixBars: opts.vixBars || [] });
     const edgeFire = !!(timing && timing.ready && timing.call === "BUY" && timing.stage === "fire");
     let score = 0;
     const parts = [];

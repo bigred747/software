@@ -1050,25 +1050,35 @@ function withHooks(items) {
   );
   const safe = state.safe;
   const safeOk = !!(safe && safe.safe);
+  const artexItem =
+    safe && Array.isArray(safe.items)
+      ? safe.items.find((item) => item && /artex/i.test(String(item.name || "")))
+      : null;
+  const foreignItem =
+    safe && Array.isArray(safe.items)
+      ? safe.items.find((item) => item && /foreign/i.test(String(item.name || "")))
+      : null;
+  const artexOk = artexItem ? artexItem.ok !== false : !!safeOk;
+  const foreignOk = foreignItem ? foreignItem.ok !== false : !!safeOk;
   setSignal(
     next,
     "Artex blocked",
-    safeOk || !safe,
-    safe
-      ? safeOk
+    !!safe && artexOk,
+    !safe
+      ? "Press Safe check"
+      : artexOk
         ? "GREEN · will not share files or place trades from Artex"
         : "Safe check failed — press Safe check"
-      : "Press Safe check"
   );
   setSignal(
     next,
     "Foreign bots",
-    safeOk || !safe,
-    safe
-      ? safeOk
+    !!safe && foreignOk,
+    !safe
+      ? "Press Safe check"
+      : foreignOk
         ? "GREEN · foreign bots kept out of this desk"
         : "Safe check failed — press Safe check"
-      : "Press Safe check"
   );
   deskHookHealthItems().forEach((item) => setSignal(next, item.name, item.ok, item.detail));
   const zoomOk = !!($("zoom-in") && $("zoom-out"));
@@ -5541,7 +5551,7 @@ function bestSetupStatus() {
 
   const desk =
     bars.length && typeof PaperFrames !== "undefined" && PaperFrames.deskInternals
-      ? PaperFrames.deskInternals(bars, { live: chartCrypto() })
+      ? PaperFrames.deskInternals(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) })
       : state.int && state.int.desk
         ? state.int.desk
         : null;
@@ -5604,7 +5614,7 @@ function bestSetupStatus() {
   // Seat Trail is Strategies Auto capable; Best setup stays Edge-gated. Show agree/wait without blocking.
   const trail =
     bars.length && typeof PaperFrames !== "undefined" && PaperFrames.seatTrailRead
-      ? PaperFrames.seatTrailRead(bars, { live: chartCrypto() })
+      ? PaperFrames.seatTrailRead(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) })
       : null;
   const trailArmed = !!(trail && trail.ready && trail.armed);
   gates.push({
@@ -5619,7 +5629,7 @@ function bestSetupStatus() {
 
   const lean =
     bars.length && typeof PaperFrames !== "undefined" && PaperFrames.leanBookRead
-      ? PaperFrames.leanBookRead(bars, { live: chartCrypto() })
+      ? PaperFrames.leanBookRead(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) })
       : null;
   const leanArmed = !!(lean && lean.ready && lean.armed);
   gates.push({
@@ -6647,6 +6657,7 @@ async function cycleDeskPageLearn(mode) {
     if (covered.indexOf(page) < 0) covered.push(page);
   });
   state.pageLearn.covered = covered.slice(-80);
+  persistDeskLearnCursor();
   const names = topScanLearnNames().slice(0, all ? 8 : 2);
   for (let index = 0; index < batchPages.length; index += 1) {
     await nudgeLearn(batchPages[index], names);
@@ -6702,7 +6713,35 @@ async function holdLearnAwake() {
   }
 }
 
+function hydrateDeskLearnCursor() {
+  try {
+    if (!window.deskEngine || !deskEngine.state || !deskEngine.state.learner) return;
+    const saved = deskEngine.state.learner;
+    if (!state.pageLearn) state.pageLearn = { cursor: 0, lastAt: 0, lastPage: "", covered: [] };
+    if (typeof saved.cursor === "number") state.pageLearn.cursor = saved.cursor;
+    if (Array.isArray(saved.hourlyCovered) && saved.hourlyCovered.length) {
+      state.pageLearn.covered = saved.hourlyCovered.slice();
+    }
+  } catch (error) {
+    /* ignore */
+  }
+}
+
+function persistDeskLearnCursor() {
+  try {
+    if (!window.deskEngine || typeof deskEngine.saveLearnCursor !== "function") return;
+    const page = state.pageLearn || {};
+    deskEngine.saveLearnCursor(page.cursor || 0, page.covered || []);
+  } catch (error) {
+    /* ignore */
+  }
+}
+
 function startScanLearnLoop() {
+  hydrateDeskLearnCursor();
+  if (window.quantBridge && typeof quantBridge.hydrateChampion === "function") {
+    quantBridge.hydrateChampion().catch(function () {});
+  }
   if (state.scanLearn && state.scanLearn.timer) return;
   if (!state.scanLearn) state.scanLearn = { cursor: 0, lastAt: 0, lastSymbol: "", scored: [], timer: 0, hourTimer: 0 };
   state.pageLearnOn = true;
@@ -9323,11 +9362,15 @@ async function runScorecard() {
       const sector = SQ_SECTOR[symbol];
       const indexSym = sqIndexOf(symbol);
       const sectorOn = !!(sector && bars[sector] && (() => {
-        const parent = PaperFrames.squeezeRead(bars[sector]);
+        const parentBars = bars[sector];
+        const parentLive = PaperFrames.liveBar(parentBars, phoneCrypto(sector, state.catalog.find((item) => item.symbol === sector)));
+        const parent = PaperFrames.squeezeRead(parentBars, { live: parentLive });
         return parent && parent.ready && parent.state === "ON";
       })());
       const indexOn = !!(indexSym && bars[indexSym] && (() => {
-        const parent = PaperFrames.squeezeRead(bars[indexSym]);
+        const parentBars = bars[indexSym];
+        const parentLive = PaperFrames.liveBar(parentBars, phoneCrypto(indexSym, state.catalog.find((item) => item.symbol === indexSym)));
+        const parent = PaperFrames.squeezeRead(parentBars, { live: parentLive });
         return parent && parent.ready && parent.state === "ON";
       })());
       const timing = PaperFrames.edge ? PaperFrames.edge(list, { live, vixBars: state.vixBars || [] }) : null;
@@ -9604,11 +9647,15 @@ async function runScoutSheet() {
       const sector = SQ_SECTOR[symbol];
       const indexSym = sqIndexOf(symbol);
       const sectorOn = !!(sector && bars[sector] && (() => {
-        const parent = PaperFrames.squeezeRead(bars[sector]);
+        const parentBars = bars[sector];
+        const parentLive = PaperFrames.liveBar(parentBars, phoneCrypto(sector, state.catalog.find((item) => item.symbol === sector)));
+        const parent = PaperFrames.squeezeRead(parentBars, { live: parentLive });
         return parent && parent.ready && parent.state === "ON";
       })());
       const indexOn = !!(indexSym && bars[indexSym] && (() => {
-        const parent = PaperFrames.squeezeRead(bars[indexSym]);
+        const parentBars = bars[indexSym];
+        const parentLive = PaperFrames.liveBar(parentBars, phoneCrypto(indexSym, state.catalog.find((item) => item.symbol === indexSym)));
+        const parent = PaperFrames.squeezeRead(parentBars, { live: parentLive });
         return parent && parent.ready && parent.state === "ON";
       })());
       const timing = PaperFrames.edge ? PaperFrames.edge(list, { live, vixBars: state.vixBars || [] }) : null;
@@ -10633,7 +10680,7 @@ function syncDeskInternals() {
     box.desk = null;
     return null;
   }
-  box.desk = PaperFrames.deskInternals(bars, { live: chartCrypto() });
+  box.desk = PaperFrames.deskInternals(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) });
   return box.desk;
 }
 
@@ -11870,13 +11917,13 @@ function paintDeskClear(history) {
   const seatKind = seat && seat.seat === "high" ? "bull" : seat && seat.seat === "low" ? "bear" : "mixed";
   const trail =
     history && history.length && typeof PaperFrames !== "undefined" && PaperFrames.seatTrailRead
-      ? PaperFrames.seatTrailRead(history, { live: chartCrypto() })
+      ? PaperFrames.seatTrailRead(history, { live: PaperFrames.liveBar(history, chartCrypto()) })
       : null;
   const trailLabel = !trail ? "—" : !trail.ready ? "—" : trail.armed ? "Armed" : trail.call === "WAIT" ? "Wait" : trail.call || "—";
   const trailKind = trail && trail.armed ? "bull" : trail && trail.ready ? "mixed" : "stage";
   const leanChip =
     history && history.length && typeof PaperFrames !== "undefined" && PaperFrames.leanBookRead
-      ? PaperFrames.leanBookRead(history, { live: chartCrypto() })
+      ? PaperFrames.leanBookRead(history, { live: PaperFrames.liveBar(history, chartCrypto()) })
       : null;
   const leanLabel = !leanChip ? "—" : !leanChip.ready ? "—" : leanChip.prime ? "Prime" : leanChip.armed ? "Armed" : "Wait";
   const leanKind = leanChip && leanChip.armed ? "bull" : leanChip && leanChip.ready ? "mixed" : "stage";
@@ -13583,7 +13630,81 @@ $("candles").addEventListener("pointerleave", () => {
 function showChartTip(event, map, index) {
   const history = seenBars();
   const view = PaperFrames.zoomBars(history, state.zoom);
-  const info = PaperFrames.describeBar(history, view.start + index, { format: formatPrice, crypto: chartCrypto(), title: (map.symbol || "Chart") + " · 1D" });
+  const absIndex = view.start + index;
+  const info = PaperFrames.describeBar(history, absIndex, {
+    format: formatPrice,
+    crypto: chartCrypto(),
+    title: (map.symbol || "Chart") + " · 1D",
+  });
+  // Closed-bar only readout extras: Hull ATR · TMO · CCI · Kalman · Entropy · Champion.
+  try {
+    const closed =
+      typeof PaperFrames.closedBars === "function"
+        ? PaperFrames.closedBars(history, chartCrypto())
+        : history;
+    const through = Math.min(absIndex + 1, closed.length);
+    const slice = closed.slice(0, through);
+    const extras = [];
+    if (slice.length >= 8 && PaperFrames.volumeWave) {
+      const waves = PaperFrames.volumeWave(slice, { n: 6, atrMult: 0.7, avgLen: 6, avgType: "sma" });
+      extras.push("Hull ATR 6·0.7 · " + (waves && waves.ready ? "ready" : "warming"));
+    }
+    if (slice.length >= 8 && PaperFrames.trueMomentum) {
+      const tmo = PaperFrames.trueMomentum(slice, 14, 5, 3);
+      const last = tmo && tmo.main ? tmo.main[tmo.main.length - 1] : null;
+      extras.push("TMO 14/5/3 · " + (last == null ? "—" : Number(last).toFixed(2)));
+    }
+    if (slice.length >= 8 && PaperFrames.cciPane) {
+      const cci = PaperFrames.cciPane(slice);
+      const last = cci && cci.slow ? cci.slow[cci.slow.length - 1] : null;
+      extras.push("CCI 50/14/5 · " + (last == null ? "—" : Number(last).toFixed(1)));
+    }
+    if (window.firstPrinciplesEngine && typeof firstPrinciplesEngine.evaluateClosedBars === "function") {
+      const fp = firstPrinciplesEngine.evaluateClosedBars(slice);
+      if (fp && fp.ok) {
+        extras.push(
+          "Kalman " +
+            fp.kalmanDirection +
+            " " +
+            Number(fp.kalmanVelocity || 0).toFixed(4) +
+            " · Entropy " +
+            Number(fp.entropy).toFixed(3)
+        );
+      } else {
+        extras.push("Kalman/Entropy · fail closed (need closed bars)");
+      }
+    }
+    const champ =
+      window.futureProofQuantGuard && futureProofQuantGuard.champion
+        ? futureProofQuantGuard.champion
+        : null;
+    if (champ) {
+      extras.push(
+        champ.ready
+          ? "Champion " + champ.strategyName + " · OOS " + champ.oosSharpe
+          : "Champion · fail closed (no walk-forward feed)"
+      );
+    }
+    if (extras.length && info && Array.isArray(info.rows)) {
+      extras.forEach(function (line) {
+        info.rows.push(["Closed-bar", line]);
+      });
+      const node = $("chart-read");
+      if (node) {
+        const ohcl = info.rows
+          .filter(function (row) {
+            return /Open|High|Low|Close|Volume/i.test(String(row[0] || ""));
+          })
+          .map(function (row) {
+            return row[0] + " " + row[1];
+          })
+          .join(" · ");
+        node.textContent = (ohcl || node.textContent) + " · " + extras.join(" · ");
+      }
+    }
+  } catch (error) {
+    /* Tip extras are best-effort. */
+  }
   PaperFrames.showTip(document, event.clientX, event.clientY, info);
 }
 
@@ -14148,7 +14269,7 @@ async function runLeanBook() {
   try {
     await ensureCatalog().catch(() => {});
     const openBars = seenBars();
-    box.open = openBars.length ? PaperFrames.leanBookRead(openBars, { live: chartCrypto() }) : null;
+    box.open = openBars.length ? PaperFrames.leanBookRead(openBars, { live: PaperFrames.liveBar(openBars, chartCrypto()) }) : null;
     const paper = state.paper || {};
     const equity =
       (Number(paper.cash) || 0) +
@@ -14353,10 +14474,19 @@ function paintLatchReadyNote() {
     "Pick a list, then Scan Latch Desk. Precision ranks which of our closed-bar latches fired. Large catalogs fill as bars return — Stop anytime.";
 }
 
-function latchReadOptions() {
+function latchReadOptions(bars) {
   const box = ensureLatchState();
+  const list = Array.isArray(bars) ? bars : seenBars();
+  const crypto =
+    typeof chartCrypto === "function"
+      ? chartCrypto()
+      : !!(state.paper && state.paper.crypto);
   return {
-    live: chartCrypto(),
+    // Closed bars only — drop the forming session when liveBar says it is open.
+    live:
+      typeof PaperFrames !== "undefined" && typeof PaperFrames.liveBar === "function"
+        ? !!PaperFrames.liveBar(list, crypto)
+        : false,
     vixBars: state.vixBars || [],
     modeIds: selectedLatchModes(),
     manageId: box.manageId || "trailone",
@@ -14517,7 +14647,7 @@ async function runLatchDesk() {
   try {
     await ensureCatalog().catch(() => {});
     const openBars = seenBars();
-    box.open = openBars.length ? PaperFrames.latchDeskRead(openBars, latchReadOptions()) : null;
+    box.open = openBars.length ? PaperFrames.latchDeskRead(openBars, latchReadOptions(openBars)) : null;
     const symbols = latchSymbols();
     if (!symbols.length) {
       paintLatchReadyNote();
@@ -14602,7 +14732,7 @@ async function latchAutoTrade() {
   if (confirmWait) return "Waiting for your answer on the open warning.";
   const bars = seenBars();
   if (!bars.length) return "";
-  const read = PaperFrames.latchDeskRead(bars, latchReadOptions());
+  const read = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
   box.open = read;
   box.latched = !!(read && read.latched);
   box.bestName = read && read.bestName ? read.bestName : "";
@@ -14657,7 +14787,7 @@ async function latchAutoTrade() {
     return box.note;
   }
   await whenIdle();
-  const again = PaperFrames.latchDeskRead(seenBars(), latchReadOptions());
+  const again = PaperFrames.latchDeskRead(seenBars(), latchReadOptions(seenBars()));
   if (!(again && again.ready && again.latched && !(state.paper && state.paper.shares > 0))) {
     box.note = "That Latch Desk buy was no longer on when you said Yes. Nothing was traded.";
     renderLatchDesk();
@@ -15080,7 +15210,7 @@ if ($("lean-refresh")) $("lean-refresh").addEventListener("click", () => {
   const box = ensureLeanState();
   const bars = seenBars();
   box.open = bars.length && typeof PaperFrames !== "undefined" && PaperFrames.leanBookRead
-    ? PaperFrames.leanBookRead(bars, { live: chartCrypto() })
+    ? PaperFrames.leanBookRead(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) })
     : null;
   const paper = state.paper || {};
   const equity =
@@ -15109,7 +15239,7 @@ if ($("latch-refresh")) {
     const bars = seenBars();
     box.open =
       bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead
-        ? PaperFrames.latchDeskRead(bars, latchReadOptions())
+        ? PaperFrames.latchDeskRead(bars, latchReadOptions(bars))
         : null;
     renderLatchDesk();
   });
@@ -15145,7 +15275,7 @@ if ($("latch-manage")) {
     saveLatchSettings();
     const bars = seenBars();
     if (bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead) {
-      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions());
+      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
     }
     renderLatchDesk();
   });
@@ -15160,7 +15290,7 @@ LATCH_MODE_IDS.forEach((id) => {
     saveLatchSettings();
     const bars = seenBars();
     if (bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead) {
-      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions());
+      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
     }
     renderLatchDesk();
   });

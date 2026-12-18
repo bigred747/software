@@ -8,6 +8,8 @@
 
   const VERSION = "2.1.6";
   const CHANNEL = "desk_tools_sync_v216";
+  const STORAGE_KEY = "paper_trader_desk_tools_v216";
+  const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
   const GAP_MS = 420;
   const LEARN_MS = 12000;
 
@@ -46,13 +48,8 @@
     return { ok: false, signal: "RED", detail: detail };
   }
 
-  function DeskToolsEngine() {
-    this.version = VERSION;
-    this.channel =
-      typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL) : null;
-    this.listeners = new Set();
-    this.isScanning = false;
-    this.state = {
+  function defaultState() {
+    return {
       version: VERSION,
       deskGreen: "Desk green · waiting",
       lastScanTs: null,
@@ -65,8 +62,8 @@
         liveLocked: true,
         breakerPct: 5,
         breakerTripped: false,
-        artexBlocked: true,
-        foreignBotsBlocked: true,
+        artexBlocked: false,
+        foreignBotsBlocked: false,
       },
       connections: {
         broker: "Not connected",
@@ -86,11 +83,42 @@
         newProcessStatus: "Waiting for a closed-bar process change",
         booster: { mode: "Auto → Safe", gapMs: GAP_MS, learnIntervalMs: LEARN_MS },
         note: "Closed bars only · background score · hourly all pages · Not a forecast",
+        cursor: null,
+        hourlyCovered: [],
       },
       books: {
         status: "Fail closed (No feed — never invent)",
       },
     };
+  }
+
+  function readStorage(key) {
+    try {
+      if (typeof localStorage === "undefined") return null;
+      return JSON.parse(localStorage.getItem(key) || "null");
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      if (typeof localStorage === "undefined") return false;
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function DeskToolsEngine() {
+    this.version = VERSION;
+    this.channel =
+      typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL) : null;
+    this.listeners = new Set();
+    this.isScanning = false;
+    this.state = defaultState();
+    this._hydrate();
 
     if (this.channel) {
       const self = this;
@@ -98,11 +126,99 @@
         if (!event || !event.data || event.data.type !== "STATE_SYNC") return;
         if (event.data.from === self._tabId) return;
         self.state = event.data.payload;
+        self._persist(false);
         self._notify(false);
       };
     }
     this._tabId = "tab_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      const self = this;
+      window.addEventListener("storage", function (event) {
+        if (!event || event.key !== STORAGE_KEY) return;
+        const saved = readStorage(STORAGE_KEY);
+        if (!saved || typeof saved !== "object") return;
+        self.state = Object.assign({}, self.state, saved, { version: VERSION });
+        self._notify(false);
+      });
+    }
   }
+
+  DeskToolsEngine.prototype._hydrate = function () {
+    const saved = readStorage(STORAGE_KEY);
+    if (!saved || typeof saved !== "object") return;
+    // Never restore unlocked live or paper-off across reloads.
+    const safety = Object.assign({}, this.state.safety, saved.safety || {});
+    safety.paperOn = true;
+    safety.liveLocked = true;
+    this.state = Object.assign({}, this.state, saved, {
+      version: VERSION,
+      safety: safety,
+    });
+    if (!Array.isArray(this.state.processMatrix) || this.state.processMatrix.length !== PROCESS_NAMES.length) {
+      this.state.processMatrix = defaultState().processMatrix;
+    }
+    const cursor = readStorage(LEARN_CURSOR_KEY);
+    if (cursor && this.state.learner) {
+      this.state.learner.cursor = cursor.cursor || null;
+      this.state.learner.hourlyCovered = Array.isArray(cursor.hourlyCovered) ? cursor.hourlyCovered : [];
+    }
+  };
+
+  DeskToolsEngine.prototype._persist = function (alsoIdb) {
+    const snap = {
+      version: VERSION,
+      deskGreen: this.state.deskGreen,
+      lastScanTs: this.state.lastScanTs,
+      processMatrix: this.state.processMatrix,
+      toolsMatrix: this.state.toolsMatrix,
+      safety: this.state.safety,
+      connections: this.state.connections,
+      feeds: this.state.feeds,
+      signals: this.state.signals,
+      learner: this.state.learner,
+      books: this.state.books,
+      processOk: this.state.processOk,
+      ok: this.state.ok,
+      at: Date.now(),
+    };
+    writeStorage(STORAGE_KEY, snap);
+    if (this.state.learner) {
+      writeStorage(LEARN_CURSOR_KEY, {
+        cursor: this.state.learner.cursor || null,
+        hourlyCovered: this.state.learner.hourlyCovered || [],
+        at: Date.now(),
+      });
+    }
+    if (alsoIdb === false || typeof indexedDB === "undefined") return;
+    try {
+      const req = indexedDB.open("paper_trader_desk_v216", 1);
+      req.onupgradeneeded = function () {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("desk")) db.createObjectStore("desk");
+        if (!db.objectStoreNames.contains("quant")) db.createObjectStore("quant");
+      };
+      const self = this;
+      req.onsuccess = function () {
+        try {
+          const db = req.result;
+          const tx = db.transaction("desk", "readwrite");
+          tx.objectStore("desk").put(snap, "engine");
+        } catch (error) {
+          /* ignore */
+        }
+      };
+    } catch (error) {
+      /* ignore */
+    }
+  };
+
+  DeskToolsEngine.prototype.saveLearnCursor = function (cursor, hourlyCovered) {
+    if (!this.state.learner) this.state.learner = {};
+    this.state.learner.cursor = cursor || null;
+    this.state.learner.hourlyCovered = Array.isArray(hourlyCovered) ? hourlyCovered : [];
+    this._persist(true);
+    this._notify(true);
+  };
 
   DeskToolsEngine.prototype.subscribe = function (fn) {
     this.listeners.add(fn);
@@ -118,6 +234,7 @@
   };
 
   DeskToolsEngine.prototype._notify = function (broadcast) {
+    if (broadcast !== false) this._persist(true);
     this.listeners.forEach(function (fn) {
       try {
         fn(this.state);
@@ -134,6 +251,16 @@
         });
       } catch (error) {
         /* quota / closed */
+      }
+    }
+    // Storage fallback for browsers without BroadcastChannel.
+    if (broadcast !== false) {
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(STORAGE_KEY + "_ping", String(Date.now()));
+        }
+      } catch (error) {
+        /* ignore */
       }
     }
   };
@@ -216,10 +343,21 @@
 
     const breaker = findSafe("Circuit breaker");
     const breakerOk = !breaker || breaker.ok !== false;
-    const artex = findSafe("Artex blocked");
-    const foreign = findSafe("Foreign bots kept out");
-    const artexOk = artex ? artex.ok !== false : true;
-    const foreignOk = foreign ? foreign.ok !== false : true;
+    const artex =
+      findSafe("Artex blocked") ||
+      findSafe("Artex File/Trade Block") ||
+      (safeItems || []).find(function (item) {
+        return item && /artex/i.test(String(item.name || ""));
+      });
+    const foreign =
+      findSafe("Foreign bots kept out") ||
+      findSafe("Foreign bots") ||
+      (safeItems || []).find(function (item) {
+        return item && /foreign/i.test(String(item.name || ""));
+      });
+    // Fail closed until Safe has run and confirmed the blocks.
+    const artexOk = !!(safe && artex && artex.ok !== false);
+    const foreignOk = !!(safe && foreign && foreign.ok !== false);
     this.state.safety.artexBlocked = artexOk;
     this.state.safety.foreignBotsBlocked = foreignOk;
     this.state.safety.breakerTripped = breaker ? breaker.ok === false : false;
@@ -230,11 +368,23 @@
       breakerOk,
       breaker && breaker.detail ? String(breaker.detail) : "Armed at 5%/day"
     );
-    this._setProcess(3, artexOk, artexOk ? "Artex blocked · GREEN" : "Safe check failed — press Safe check");
+    this._setProcess(
+      3,
+      artexOk,
+      !safe
+        ? "Press Safe check"
+        : artexOk
+          ? "Artex blocked · GREEN"
+          : "Safe check failed — press Safe check"
+    );
     this._setProcess(
       4,
       foreignOk,
-      foreignOk ? "Foreign bots · GREEN" : "Safe check failed — press Safe check"
+      !safe
+        ? "Press Safe check"
+        : foreignOk
+          ? "Foreign bots · GREEN"
+          : "Safe check failed — press Safe check"
     );
 
     const quoteOk = !!(market && market.price);
