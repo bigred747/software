@@ -351,11 +351,22 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(html.includes('id="desk-tools-panel"'));
     assert.ok(html.includes('id="desk-tools-panel-head"'));
     assert.ok(html.includes('id="process-green-matrix"'));
+    assert.ok(html.includes("Walk-Forward Champion"));
+    assert.ok(html.includes("First-Principles Noise"));
+    assert.ok(html.includes("Entropy: unread"));
+    assert.ok(html.includes("1. Paper Mode"));
     assert.ok(html.includes("desk_tools_panel.js"));
     assert.ok(html.includes("quant_bridge.js"));
     assert.ok(html.includes("first_principles_engine.js"));
     assert.ok(html.includes("future_proof_quant_guard.js"));
     assert.ok(html.includes('id="active-ticker-pill"'));
+  });
+
+  test("app.css ships Desk Tools panel styles for computer", function () {
+    const css = fs.readFileSync(path.join(WEB, "app.css"), "utf8");
+    assert.ok(css.includes(".dtp-shell"));
+    assert.ok(css.includes(".dtp-grid"));
+    assert.ok(css.includes("Desk Tools panel"));
   });
 
   test("Computer shell injects Desk Tools panel when markup missing", function () {

@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.7";
+const VERSION = "2.1.8";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -13616,13 +13616,23 @@ document.querySelectorAll(".booster-mode").forEach((button) => {
 if ($("booster-apply")) $("booster-apply").addEventListener("click", () => applyDeskBooster(true));
 if ($("desk-green-scan")) $("desk-green-scan").addEventListener("click", () => runDeskGreenScan());
 mountDeskToolsPanel();
+syncDeskMatricesNow(localDockToolsScan("boot"));
 // Second pass after layout — catches late DOM / partial computer installs.
 requestAnimationFrame(() => {
   mountDeskToolsPanel();
+  syncDeskMatricesNow(state.toolsScan || localDockToolsScan("boot-raf"));
 });
 setTimeout(() => {
   mountDeskToolsPanel();
+  syncDeskMatricesNow(state.toolsScan || localDockToolsScan("boot-late"));
 }, 800);
+// Wire static panel Scan button even before DeskToolsPanel class loads.
+document.addEventListener("click", (event) => {
+  const btn = event.target && event.target.closest ? event.target.closest("#dtp-press-scan-btn") : null;
+  if (!btn) return;
+  const deskScan = $("desk-green-scan");
+  if (deskScan) deskScan.click();
+});
 if (window.deskEngine) {
   deskEngine.onRemoteTicker = function (ticker) {
     if (!ticker || !ticker.symbol) return;

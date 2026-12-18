@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.7">
+  <meta name="paper-build" content="2.1.8">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.7</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.8</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1685,10 +1685,52 @@ AddOrder(Sell, sellFire);</textarea>
           </div>
           <p id="desk-green-note" class="muted">Press Scan · test entire desk for Safe check + Signals refresh + all 20 Tools GREEN/RED + one last Desk green.</p>
           <p id="desk-green-final" class="scorecard-bias" aria-live="polite">Desk green · waiting</p>
-          <h3 class="journal-check-head">20 Tools · GREEN / RED</h3>
-          <ul id="tools-green-matrix" class="signals tools-green-matrix" aria-label="Tools green matrix"></ul>
-          <h3 class="journal-check-head">20 Processes · GREEN / RED</h3>
-          <ul id="process-green-matrix" class="signals tools-green-matrix" aria-label="Process green matrix"></ul>
+          <h3 id="tools-green-head" class="journal-check-head">20 Tools · GREEN / RED</h3>
+          <ul id="tools-green-matrix" class="signals tools-green-matrix" aria-label="Tools green matrix">
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Master 401k · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Options · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Study · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Strategies · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Product Scan · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Squeeze scan · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Rank Board · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Scout Sheet · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Fibs · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Cycle Desk · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Forecaster · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Internals · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Timeframes · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>big4indicator · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Desk Pool · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Lean Book · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Latch Desk · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Journal · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Backtest · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Signals and Booster · WAITING · press Scan</span></li>
+          </ul>
+          <h3 id="process-green-head" class="journal-check-head">20 Processes · GREEN / RED</h3>
+          <ul id="process-green-matrix" class="signals tools-green-matrix" aria-label="Process green matrix">
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>1. Paper Mode &amp; Live Lock · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>2. 5% Daily Circuit Breaker · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>3. Artex File/Trade Block · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>4. Foreign Bots Firewall · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>5. Auto Quote Refresh · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>6. Index Tape (YM/RUT/NQ/ES) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>7. Fear &amp; Greed Feed · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>8. 10-Window Timeframe Sync · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>9. Volume Wave (Hull ATR 6 · 0.7) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>10. TMO Pane (14/5/3) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>11. CCI Pane (50/14/5) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>12. Squeeze Engine · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>13. Non-Repainting Closed-Bar Arrows · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>14. Edge 7/7 Stack &amp; Best Setup · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>15. Fire / Squeeze / Tide Scanners · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>16. Native Master 401k (/api/tools/master-401k) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>17. Native Options Finder (/api/tools/option-finder) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>18. Forecaster Price Call · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>19. Fail-Closed Pool/Iceberg/Blotter · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>20. 21-Strategy Learner &amp; Booster (420ms/12s) · WAITING · Pending scan</span></li>
+          </ul>
           <h3 id="desk-tools-panel-head" class="journal-check-head">Desk tools telemetry · Entropy · Walk-Forward · Paper sizer</h3>
           <div id="desk-tools-panel" class="desk-tools-panel" aria-label="Desk tools telemetry">
             <div class="dtp-shell">
@@ -1696,9 +1738,52 @@ AddOrder(Sell, sellFire);</textarea>
                 <div class="dtp-title-group">
                   <span class="dtp-badge dtp-amber">Desk green · waiting</span>
                   <span class="dtp-meta">v2.1.7 · Page 1/25 · Live locked · Paper only</span>
+                  <span class="dtp-pill dtp-green" id="dtp-active-static">ACTIVE: —</span>
+                </div>
+                <button type="button" id="dtp-press-scan-btn" class="dtp-scan-btn">Press Scan · Safe + Signals + 20 Tools</button>
+              </div>
+              <div class="dtp-strip">
+                <span class="dtp-pill dtp-green">Paper · On</span>
+                <span class="dtp-pill dtp-green">Live · Locked</span>
+                <span class="dtp-pill dtp-green">Breaker · Armed at 5%/day</span>
+                <span class="dtp-pill dtp-green">Artex blocked · GREEN</span>
+                <span class="dtp-pill dtp-green">Foreign bots · GREEN</span>
+                <span class="dtp-pill dtp-muted">Broker · waiting</span>
+                <span class="dtp-pill dtp-muted">Schwab · not connected</span>
+              </div>
+              <div class="dtp-grid">
+                <div class="dtp-card">
+                  <div class="dtp-card-title">Walk-Forward Champion (Closed Bars Only)</div>
+                  <div class="dtp-stat-main">Waiting <span class="dtp-tag">fail closed</span></div>
+                  <div class="dtp-sub">No walk-forward feed — fail closed · never invent OOS stats</div>
+                  <div class="dtp-sub">Process: 21 strategies · 420ms gap · 12s learn · Closed bars only</div>
+                </div>
+                <div class="dtp-card">
+                  <div class="dtp-card-title">First-Principles Noise &amp; Velocity Gate</div>
+                  <div class="dtp-stat-main">Entropy: unread <span class="dtp-pill dtp-amber">NO FEED</span></div>
+                  <div class="dtp-bar-bg"><div class="dtp-bar-fill" style="width:0%"></div></div>
+                  <div class="dtp-sub">Kalman Velocity: FLAT (0.0000) · Fear unread</div>
+                </div>
+                <div class="dtp-card">
+                  <div class="dtp-card-title">Volatility &amp; Fear Paper Sizer</div>
+                  <div class="dtp-stat-main">Risk: 0% <span class="dtp-tag">Units: 0</span></div>
+                  <div class="dtp-sub">No feed — never invent · need equity + price</div>
+                  <div class="dtp-sub">Setup: Armed · Fire / Squeeze / Tide</div>
+                </div>
+                <div class="dtp-card">
+                  <div class="dtp-card-title">Fail-Closed Books &amp; Native Endpoints</div>
+                  <div class="dtp-sub">Desk Pool / Iceberg / Blotter: <strong>Fail closed (No feed — never invent) · Live locked</strong></div>
+                  <div class="dtp-sub">Options: <code>/api/tools/option-finder</code> (Live locked)</div>
+                  <div class="dtp-sub">401k: <code>/api/tools/master-401k</code> · Forecaster: Wired</div>
                 </div>
               </div>
-              <div class="dtp-sub">Loading Desk Tools panel… Press Scan fills 20 Tools + 20 Processes.</div>
+              <div class="dtp-matrix-header">
+                <strong>20 TOOLS / PROCESSES · GREEN / RED</strong>
+                <span>Booster: Auto → Safe · gap 420ms · learn 12s</span>
+              </div>
+              <div class="dtp-matrix" id="dtp-matrix-rows">
+                <div class="dtp-sub">Press Scan · Safe + Signals + 20 Tools fills this matrix GREEN/RED.</div>
+              </div>
             </div>
           </div>
         </section>
@@ -1757,20 +1842,20 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=217"></script>
-  <script src="engine.js?v=217"></script>
-  <script src="study.js?v=217"></script>
-  <script src="frames.js?v=217"></script>
-  <script src="fibs.js?v=217"></script>
-  <script src="f401k.js?v=217"></script>
-  <script src="options_desk.js?v=217"></script>
-  <script src="master_finance_ui.js?v=217"></script>
-  <script src="booster.js?v=217"></script>
-  <script src="desk_tools_engine.js?v=217"></script>
-  <script src="first_principles_engine.js?v=217"></script>
-  <script src="future_proof_quant_guard.js?v=217"></script>
-  <script src="quant_bridge.js?v=217"></script>
-  <script src="desk_tools_panel.js?v=217"></script>
-  <script src="app.js?v=217"></script>
+  <script src="live.js?v=218"></script>
+  <script src="engine.js?v=218"></script>
+  <script src="study.js?v=218"></script>
+  <script src="frames.js?v=218"></script>
+  <script src="fibs.js?v=218"></script>
+  <script src="f401k.js?v=218"></script>
+  <script src="options_desk.js?v=218"></script>
+  <script src="master_finance_ui.js?v=218"></script>
+  <script src="booster.js?v=218"></script>
+  <script src="desk_tools_engine.js?v=218"></script>
+  <script src="first_principles_engine.js?v=218"></script>
+  <script src="future_proof_quant_guard.js?v=218"></script>
+  <script src="quant_bridge.js?v=218"></script>
+  <script src="desk_tools_panel.js?v=218"></script>
+  <script src="app.js?v=218"></script>
 </body>
 </html>
