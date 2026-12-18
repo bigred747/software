@@ -2082,19 +2082,31 @@ async function bootOffline() {
       : "";
   const saved = savedSymbol();
   const order = [];
+  const pushOrder = (symbol, { anyClass } = {}) => {
+    const sym = String(symbol || "").trim().toUpperCase();
+    if (!sym || order.includes(sym)) return;
+    const row = state.catalog.find((item) => item.symbol === sym);
+    // Sticky/saved must open even when not crypto — BTC fallback must not win first.
+    if (!anyClass) {
+      if (!row || !phoneCrypto(sym, row)) return;
+    }
+    order.push(sym);
+  };
   // Sticky active ticker first — never let boot default wipe a locked pick with BTC-USD.
-  [sticky, saved, "BTC-USD", "ETH-USD", "XRP-USD", "SOL-USD"].forEach((symbol) => {
-    if (!symbol || order.includes(symbol)) return;
-    const row = state.catalog.find((item) => item.symbol === symbol);
-    if (row && phoneCrypto(symbol, row)) order.push(symbol);
-  });
+  pushOrder(sticky, { anyClass: true });
+  pushOrder(saved, { anyClass: true });
+  ["BTC-USD", "ETH-USD", "XRP-USD", "SOL-USD"].forEach((symbol) => pushOrder(symbol, { anyClass: false }));
+  // If sticky/saved were unknown to catalog, still try them raw.
+  if (sticky && !order.includes(sticky)) order.unshift(sticky);
+  if (saved && !order.includes(saved)) order.splice(sticky ? 1 : 0, 0, saved);
+
   let found = null;
   let lastError = null;
   for (let index = 0; index < order.length; index += 1) {
     const symbol = order[index];
     const row = state.catalog.find((item) => item.symbol === symbol);
     try {
-      const bars = await PaperLive.daily(symbol, row ? row.category : "crypto");
+      const bars = await PaperLive.daily(symbol, row ? row.category : "");
       found = { symbol, bars };
       break;
     } catch (error) {
@@ -2105,23 +2117,34 @@ async function bootOffline() {
     if (state.scanOn) scanPhone();
     throw lastError || new Error("The quote feed did not answer. Check the connection.");
   }
+  // If sticky exists but we fell back (sticky quote failed), keep sticky locked and show it in chrome.
+  const openSymbol = sticky && found.symbol !== sticky ? sticky : found.symbol;
   const bars = found.bars;
   openOfflineSession(found.symbol, bars, { fee_bps: 5 }, false);
   state.paper = PaperEngine.view(state.session);
   if (found.symbol) {
-    holdChart(found.symbol);
+    holdChart(openSymbol);
     if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
-      if (!deskEngine.getActiveSymbol()) {
+      // Only lock a boot default when nothing was sticky yet — never overwrite a locked pick with BTC.
+      if (!sticky) {
         deskEngine.selectTicker(found.symbol, "boot", { broadcast: false });
       }
       paintActiveTickerChrome(deskEngine.getActiveTicker());
-      bindActiveTickerToOpenBoxes(found.symbol);
+      bindActiveTickerToOpenBoxes(openSymbol);
+    }
+  }
+  // Sticky won the lock but bars loaded for a fallback — immediately retarget the desk.
+  if (sticky && found.symbol !== sticky) {
+    try {
+      await chooseSymbol(sticky, { source: "boot-restore", broadcast: false });
+    } catch (error) {
+      deskLine("Sticky " + sticky + " quote wait · showing last good feed · never invents");
     }
   }
   await refreshSymbols();
   fillForm(state.paper.params);
   state.market = PaperEngine.market(state.session);
-  stampQuote(bars);
+  stampQuote((state.session && state.session.bars) || bars);
   // Phone Private path never called loadMarket — run Desk EMA Fire before first paint.
   rerunStudy();
   render(state.paper);
@@ -4334,7 +4357,13 @@ function renderQuote(paper) {
   const previous = bars.length > 1 ? bars[bars.length - 2] : null;
   const quote = $("quote");
   if (!quote) return;
-  $("quote-symbol").textContent = paper.symbol || "—";
+  // Sticky / held ticker wins the quote label — never leave a stale BTC-USD paint.
+  const shown =
+    chartHeld() ||
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (paper && paper.symbol) ||
+    "—";
+  $("quote-symbol").textContent = shown;
   if (!last) {
     $("quote-last").textContent = "—";
     $("quote-change").textContent = "—";

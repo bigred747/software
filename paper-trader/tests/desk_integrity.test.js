@@ -413,6 +413,19 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.strictEqual(again.state.activeTicker.locked, true);
   });
 
+  test("Boot must not prefer BTC when sticky is locked to another symbol", function () {
+    const engine = new root.DeskToolsEngine();
+    engine.selectTicker("ETH-USD", "boot-test", { broadcast: false });
+    assert.strictEqual(engine.peekStickySymbol("BTC-USD"), "ETH-USD");
+    engine.state.deskGreen = "scanning";
+    engine._persist(false);
+    assert.strictEqual(engine.getActiveSymbol(), "ETH-USD");
+    const app = fs.readFileSync(path.join(WEB, "app.js"), "utf8");
+    assert.ok(app.includes("pushOrder(sticky, { anyClass: true })"));
+    assert.ok(app.includes("boot-restore"));
+    assert.ok(app.includes("Sticky / held ticker wins the quote label"));
+  });
+
   console.log("");
   console.log(passed + " passed, " + failed + " failed");
   process.exit(failed ? 1 : 0);
