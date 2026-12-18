@@ -1868,6 +1868,7 @@ class DeskHandler(BaseHTTPRequestHandler):
                 "options-scanner",
                 "k401-scanner",
                 "desk-scan",
+                "crypto-follow",
             }:
                 root = Path(__file__).resolve().parents[1]
                 if str(root) not in sys.path:
@@ -1876,6 +1877,22 @@ class DeskHandler(BaseHTTPRequestHandler):
 
                 status = tool_status(slug)
                 self._json(status)
+                return
+            if slug == "crypto-follow":
+                from paper_trader.crypto_follow import fetch_markets
+
+                try:
+                    limit = int(query.get("limit") or 25)
+                except (TypeError, ValueError):
+                    limit = 25
+                root = Path(__file__).resolve().parents[1]
+                self._json(
+                    fetch_markets(
+                        limit=limit,
+                        folder=root,
+                        refresh=str(query.get("refresh") or "") in {"1", "true", "yes"},
+                    )
+                )
                 return
         if method == "POST" and path == "/api/tools/master-401k":
             root = Path(__file__).resolve().parents[1]

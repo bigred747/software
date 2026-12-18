@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.19";
+const VERSION = "2.1.20";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -9254,6 +9254,77 @@ function renderProductScanCard() {
     : "Open Product Scan to rank top 20 and score strategies.";
 }
 
+function paintCoinGeckoFollow(board) {
+  const note = $("cg-follow-note");
+  const pins = $("cg-follow-pins");
+  if (!note && !pins) return;
+  const data = board || state.cryptoFollow || {};
+  if (note) {
+    note.textContent = data.detail
+      ? String(data.detail) + (data.site ? " · " + data.site : "")
+      : "Press Refresh to load top market-cap crypto from CoinGecko.";
+  }
+  if (!pins) return;
+  pins.replaceChildren();
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  rows.slice(0, 25).forEach(function (row) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pin";
+    const change = row.change_24h_pct;
+    const changeTxt =
+      change == null || !Number.isFinite(Number(change))
+        ? ""
+        : " · " + (Number(change) >= 0 ? "+" : "") + Number(change).toFixed(2) + "%";
+    const rank = row.rank != null ? "#" + row.rank + " " : "";
+    btn.textContent = rank + (row.symbol || row.name || "") + changeTxt;
+    btn.title =
+      (row.name || "") +
+      " · CoinGecko follow · click opens paper chart · " +
+      (row.site_url || "https://www.coingecko.com/");
+    btn.addEventListener("click", function () {
+      const sym = String(row.symbol || "").trim();
+      if (!sym) return;
+      if (typeof chooseSymbol === "function") chooseSymbol(sym);
+      else if ($("status")) $("status").textContent = "Open " + sym + " on the chart (CoinGecko follow).";
+    });
+    pins.appendChild(btn);
+  });
+}
+
+async function loadCoinGeckoFollow(refresh) {
+  const note = $("cg-follow-note");
+  if (note) note.textContent = "Loading CoinGecko market-cap board…";
+  if (state.offline) {
+    state.cryptoFollow = {
+      ok: false,
+      detail: "Phone/offline desk — CoinGecko follow needs the computer API",
+      rows: [],
+      site: "https://www.coingecko.com/",
+    };
+    paintCoinGeckoFollow(state.cryptoFollow);
+    return state.cryptoFollow;
+  }
+  try {
+    const q = refresh ? "?limit=25&refresh=1" : "?limit=25";
+    const board = await getJSON("/api/tools/crypto-follow" + q);
+    state.cryptoFollow = board || { ok: false, rows: [], detail: "No CoinGecko board" };
+    paintCoinGeckoFollow(state.cryptoFollow);
+    return state.cryptoFollow;
+  } catch (error) {
+    state.cryptoFollow = {
+      ok: false,
+      rows: [],
+      site: "https://www.coingecko.com/",
+      detail:
+        "CoinGecko follow failed — fail closed · " +
+        (error && error.message ? error.message : "unknown"),
+    };
+    paintCoinGeckoFollow(state.cryptoFollow);
+    return state.cryptoFollow;
+  }
+}
+
 function renderProductScan() {
   hydrateProductScan();
   paintProductScanControls();
@@ -14576,6 +14647,11 @@ if ($("cycle-custom")) {
 }
 if ($("forecast-scan")) $("forecast-scan").addEventListener("click", () => runForecast());
 if ($("ps-scan")) $("ps-scan").addEventListener("click", () => runProductScan());
+if ($("cg-follow-refresh")) {
+  $("cg-follow-refresh").addEventListener("click", () => {
+    loadCoinGeckoFollow(true).catch(() => {});
+  });
+}
 if ($("ps-stop")) {
   $("ps-stop").addEventListener("click", () => {
     if (state.productScan) state.productScan.stop = true;
@@ -16314,6 +16390,7 @@ function showDock(name, opts) {
   if (name === "productscan") {
     ensureCatalog().catch(() => {});
     renderProductScan();
+    loadCoinGeckoFollow(false).catch(() => {});
     if (!(state.productScan && state.productScan.at) && !(state.productScan && state.productScan.busy)) {
       cycleProductScanLearn("all").catch(() => {});
     }

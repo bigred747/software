@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
-set "KEEP_SEAL=2.1.19"
+set "KEEP_SEAL=2.1.20"
 cd /d "%~dp0"
 title Paper Trader
 echo %~dp0 | findstr /I /C:"\Temp" | findstr /I /C:".zip." >nul
@@ -20,7 +20,7 @@ timeout /t 3 >nul
 
 call :PickPython
 if errorlevel 1 (
-  echo Python was not found. Right-click Paper-Trader-2.1.19.zip - Extract All - open UNLOCK-THEN-FIX.bat there.
+  echo Python was not found. Right-click Paper-Trader-2.1.20.zip - Extract All - open UNLOCK-THEN-FIX.bat there.
   pause
   exit /b 1
 )
@@ -68,7 +68,7 @@ rem Build a tiny picker in TEMP so we do not need tools\ from the incomplete zip
 >> "%TEMP%\paper-trader-pick-zip.py" echo     except Exception:
 >> "%TEMP%\paper-trader-pick-zip.py" echo         return False
 >> "%TEMP%\paper-trader-pick-zip.py" echo if not rows: print("NONE"); raise SystemExit(1)
->> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,1,19)
+>> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,1,20)
 >> "%TEMP%\paper-trader-pick-zip.py" echo best = max(rows, key=lambda p: (1 if ver(p)==keep else 0, 1 if finance(p) else 0, ver(p), 0 if "-slim" in p.name.lower() else 1, p.stat().st_mtime))
 >> "%TEMP%\paper-trader-pick-zip.py" echo print(best)
 >> "%TEMP%\paper-trader-pick-zip.py" echo v=ver(best)
@@ -89,14 +89,14 @@ if "!PICKERR!"=="1" goto NoZip
 if "!PICKERR!"=="2" (
   echo Newest zip found is too old ^(need seal 1.10.40+^):
   echo   !ZIP!
-  echo Delete old Paper-Trader.zip copies in Downloads, download Paper-Trader-2.1.19.zip, retry.
+  echo Delete old Paper-Trader.zip copies in Downloads, download Paper-Trader-2.1.20.zip, retry.
   pause
   exit /b 1
 )
 if "!PICKERR!"=="3" (
-  echo Newest zip is not seal 2.1.19 with Master 401k + Options:
+  echo Newest zip is not seal 2.1.20 with Master 401k + Options:
   echo   !ZIP!
-  echo Delete EVERY Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.19.zip only, retry.
+  echo Delete EVERY Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.20.zip only, retry.
   pause
   exit /b 1
 )
@@ -123,8 +123,8 @@ if not exist "!RUN!\Start-Paper-Trader.bat" goto BadZip
 set /p NEWSEAL=<"!RUN!\VERSION"
 echo Unpacked seal: !NEWSEAL!
 if /I not "!NEWSEAL!"=="!KEEP_SEAL!" (
-  echo REFUSING seal !NEWSEAL! - need 2.1.19 with Master 401k + Options.
-  echo Delete old Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.19.zip only.
+  echo REFUSING seal !NEWSEAL! - need 2.1.20 with Master 401k + Options.
+  echo Delete old Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.20.zip only.
   pause
   exit /b 1
 )
@@ -187,18 +187,18 @@ set "SEAL="
 if exist "%~dp0VERSION" set /p SEAL=<"%~dp0VERSION"
 echo Starting Paper Trader !SEAL! ...
 if not defined SEAL (
-  echo No VERSION file. Extract All Paper-Trader-2.1.19.zip and open 0 FIX Desk Now.bat.
+  echo No VERSION file. Extract All Paper-Trader-2.1.20.zip and open 0 FIX Desk Now.bat.
   pause
   exit /b 1
 )
 if /I not "!SEAL!"=="!KEEP_SEAL!" (
   echo.
-  echo STOP - this folder is still seal !SEAL! ^(need 2.1.19^).
+  echo STOP - this folder is still seal !SEAL! ^(need 2.1.20^).
   echo Your Desktop shortcut is pointing at the OLD Documents\Paper Trader.
   echo.
   echo Do this:
   echo   1. Delete EVERY Paper-Trader*.zip in Downloads
-  echo   2. Download Paper-Trader-2.1.19.zip from the chat
+  echo   2. Download Paper-Trader-2.1.20.zip from the chat
   echo   3. Extract All
   echo   4. Double-click 0 FIX Desk Now.bat in that new folder
   echo.
@@ -207,7 +207,7 @@ if /I not "!SEAL!"=="!KEEP_SEAL!" (
 )
 findstr /C:"data-dock=\"f401k\">Master 401k" "%~dp0web\index.html" >nul
 if errorlevel 1 (
-  echo STOP - seal says 2.1.19 but Master 401k tab is missing. Wrong zip. Use chat Paper-Trader-2.1.19.zip.
+  echo STOP - seal says 2.1.20 but Master 401k tab is missing. Wrong zip. Use chat Paper-Trader-2.1.20.zip.
   pause
   exit /b 1
 )

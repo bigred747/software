@@ -404,6 +404,11 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("Telemetry uses the full quote history"));
     assert.ok(app.includes("need 8+ closed bars"));
     assert.ok(app.includes("Closed-bar holdout walk-forward"));
+    assert.ok(app.includes("function loadCoinGeckoFollow"));
+    assert.ok(app.includes("/api/tools/crypto-follow"));
+    const cryptoFollow = fs.readFileSync(path.join(ROOT, "paper_trader", "crypto_follow.py"), "utf8");
+    assert.ok(cryptoFollow.includes("https://www.coingecko.com/"));
+    assert.ok(cryptoFollow.includes("api.coingecko.com"));
     assert.ok(app.includes("Never claim process GREEN when the matrix is still 0/20"));
     const guard = fs.readFileSync(path.join(ROOT, "paper_trader", "guard.py"), "utf8");
     assert.ok(guard.includes('"install.bat"'));
