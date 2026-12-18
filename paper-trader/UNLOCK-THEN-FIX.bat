@@ -16,8 +16,8 @@ if not errorlevel 1 (
   echo Do this instead:
   echo   1. Close this window
   echo   2. Close EVERY Edge tab on 127.0.0.1
-  echo   3. Right-click Paper-Trader-2.1.11.zip in Downloads
-  echo   4. Extract All to Downloads\Paper-Trader-2111
+  echo   3. Right-click Paper-Trader-2.1.12.zip in Downloads
+  echo   4. Extract All to Downloads\Paper-Trader-2112
   echo   5. Open that folder
   echo   6. Double-click UNLOCK-THEN-FIX.bat
   echo.

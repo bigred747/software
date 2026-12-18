@@ -389,6 +389,8 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("function syncDeskMatricesNow"));
     assert.ok(app.includes("function ensureDeskEngine"));
     assert.ok(app.includes("function paintProcessMatrixRows"));
+    assert.ok(app.includes("function evaluateProcessesLocal"));
+    assert.ok(app.includes("DESK_PROCESS_NAMES"));
     assert.ok(app.includes("Never claim process GREEN when the matrix is still 0/20"));
     assert.ok(app.includes("API fallback"));
     assert.ok(app.includes("scan-start"));

@@ -1,11 +1,11 @@
-Paper Trader 2.1.11 — computer desk
+Paper Trader 2.1.12 — computer desk
 
 Your Desktop "Paper Trader" shortcut still opens Documents\Paper Trader.
 If that folder is seal 2.1.4, Start will refuse and say so.
 
 1. Delete EVERY Paper-Trader*.zip and Paper_Trader*.zip in Downloads
-2. Download ONLY: Paper-Trader-2.1.11.zip from this chat
-3. Right-click → Extract All → Downloads\Paper-Trader-2111
+2. Download ONLY: Paper-Trader-2.1.12.zip from this chat
+3. Right-click → Extract All → Downloads\Paper-Trader-2112
 4. Open that folder — you must see 0 FIX Desk Now.bat and VERSION = 2.1.8
 5. Double-click 0 FIX Desk Now.bat
 6. Header must say PAPER 2.1.8 — Tools shows Master 401k + Options
