@@ -87,8 +87,8 @@ if /I not "!CHECK!"=="2.1.15" (
 )
 findstr /C:"install.bat" "!DEST!\paper_trader\guard.py" >nul
 if errorlevel 1 (
-  echo STOP - Documents VERSION is 2.1.14 but Safe allowlist is missing.
-  echo Wrong/partial copy. Delete Documents\Paper Trader, run INSTALL.bat again from the 2.1.14 extract.
+  echo STOP - Documents VERSION is 2.1.15 but Safe allowlist is missing.
+  echo Wrong/partial copy. Delete Documents\Paper Trader, run INSTALL.bat again from the 2.1.15 extract.
   pause
   exit /b 1
 )
