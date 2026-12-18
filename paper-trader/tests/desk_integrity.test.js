@@ -131,6 +131,8 @@ const root = loadBrowserScripts([
   "master_elite_engine.js",
   "aegis9_green_signals.js",
   "desk_tools_engine.js",
+  "daily_trade_ledger.js",
+  "about_to_fire_radar.js",
 ]);
 
 test("DeskToolsEngine rejects Artex payloads while blocked", function () {
@@ -721,6 +723,102 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("bar not confirmed") || app.includes("closed bars only"));
     assert.ok(app.includes("Entropy") && app.includes("0.85"));
     assert.ok(app.includes("desk_tools_sync_v216") || fs.readFileSync(path.join(WEB, "desk_tools_engine.js"), "utf8").includes("desk_tools_sync_v216"));
+  });
+
+  test("DailyTradeLedger records only real fills and exports CSV", function () {
+    const ledger = new root.DailyTradeLedger();
+    assert.strictEqual(ledger.recordFill({}), null, "empty fill must fail closed");
+    assert.strictEqual(ledger.recordFill({ ticker: "SPY", side: "buy" }), null, "no price → never invent");
+    const buy = ledger.recordFill({
+      ticker: "SPY",
+      side: "buy",
+      price: 100,
+      at: Date.now() / 1000,
+      positionUnits: 10,
+      strategy: "edge",
+      riskPctUsed: 1.0,
+      edgeScoreAtEntry: "7/7",
+      entropyAtEntry: 0.4,
+      stopLossATR: 97.5,
+    });
+    assert.ok(buy);
+    assert.strictEqual(buy.status, "OPEN");
+    assert.strictEqual(buy.side, "LONG");
+    assert.strictEqual(buy.lessonTag, "OPEN");
+    const sell = ledger.recordFill({
+      ticker: "SPY",
+      side: "sell",
+      price: 103,
+      at: Date.now() / 1000 + 1,
+      pnl: 30,
+      reason: "target",
+    });
+    assert.ok(sell);
+    assert.strictEqual(sell.status, "CLOSED");
+    assert.strictEqual(sell.lessonTag, "WIN");
+    const summary = ledger.daySummary(buy.date, { baseRiskPct: 1.0, riskMode: "NORMAL", startEquity: 10000, equity: 10030 });
+    assert.ok(summary.tradeCount >= 1);
+    assert.ok(summary.winRate != null);
+    assert.ok(summary.breakerHeadroomPct <= 5);
+    const csv = ledger.exportCsv(buy.date);
+    assert.ok(csv.csv.indexOf("tradeId") === 0 || csv.csv.indexOf("tradeId") >= 0);
+    assert.ok(csv.csv.indexOf("SPY") >= 0);
+    assert.ok(csv.rowCount >= 1);
+  });
+
+  test("AboutToFireRadar surfaces Edge 5–7 primed rows and selectTicker sticky", function () {
+    const radar = new root.AboutToFireRadar({ maxRows: 8 });
+    const empty = radar.scan({});
+    assert.ok(Array.isArray(empty.rows));
+    assert.strictEqual(empty.rows.length, 0, "no bars → fail closed empty");
+    const primed = radar.scan({
+      activeSymbol: "BTC-USD",
+      fires: [{ symbol: "ETH-USD" }],
+      edgeFor: function (symbol) {
+        if (symbol === "BTC-USD") {
+          return {
+            ready: true,
+            score: 6,
+            stage: "aim",
+            call: "WAIT",
+            parts: { tmoOs: true, tmo: true, dots: true, above: true, cci: true, wave: false, vix: true },
+          };
+        }
+        if (symbol === "ETH-USD") {
+          return {
+            ready: true,
+            score: 5,
+            stage: "ready",
+            call: "WAIT",
+            parts: { tmoOs: true, tmo: true, dots: false, above: false, cci: true, wave: true, vix: true },
+          };
+        }
+        return { ready: true, score: 3, stage: null, call: "WAIT", parts: {} };
+      },
+      entropyFor: function () {
+        return 0.5;
+      },
+    });
+    assert.ok(primed.rows.length >= 2);
+    assert.ok(primed.rows.every(function (r) {
+      return r.score >= 5 && r.missingTrigger;
+    }));
+    assert.ok(primed.rows.some(function (r) {
+      return /Hull ATR|TMO|Squeeze|VIX|CCI/i.test(r.missingTrigger);
+    }));
+    // Sticky select uses __DESK_ENGINE__
+    const engine = root.__DESK_ENGINE__ || root.deskEngine;
+    assert.ok(engine);
+    const picked = radar.selectTicker("NQ", "about-to-fire");
+    assert.ok(picked);
+    assert.strictEqual(engine.getActiveSymbol(), "NQ");
+    const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+    assert.ok(html.includes("daily_trade_ledger.js"));
+    assert.ok(html.includes("about_to_fire_radar.js"));
+    const panel = fs.readFileSync(path.join(WEB, "desk_tools_panel.js"), "utf8");
+    assert.ok(panel.includes("Daily Trade Record"));
+    assert.ok(panel.includes("About to Fire Radar"));
+    assert.ok(panel.includes("data-radar-symbol"));
   });
 
   console.log("");

@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.25";
+const VERSION = "2.1.26";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1800,6 +1800,12 @@ function refreshDeskToolsPanel() {
     }
     if (live.elite) panel.liveTelemetry.elite = live.elite;
     if (live.aegis9) panel.liveTelemetry.aegis9 = live.aegis9;
+    try {
+      refreshDailyLedgerPanel();
+      refreshAboutToFireRadar();
+    } catch (_ledgerRadar) {
+      /* ledger / radar are best-effort */
+    }
     panel.refreshFromDesk({
       bars: bars || [],
       equity: live.equity != null ? live.equity : deskToolsEquity(),
@@ -8228,7 +8234,141 @@ function learnFromPaperFill(paper) {
   learnTouchNote = timing.note;
   refreshLearnSignal();
   nudgeLearn("fills", [paper.symbol]);
+  recordDailyLedgerFromFill(paper, event, edge);
   return event;
+}
+
+/** Persist real paper fills into DailyTradeLedger (never invent). */
+function recordDailyLedgerFromFill(paper, event, edge) {
+  if (!(window.dailyTradeLedger && typeof dailyTradeLedger.recordFill === "function")) return null;
+  if (!paper || !event || !event.symbol || !(event.price > 0)) return null;
+  const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+  const fp = (live && live.fp) || {};
+  const sizing = (live && live.sizing) || {};
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : { baseRiskPct: 1.0, riskMode: "NORMAL" };
+  const breaker = typeof breakerState === "function" ? breakerState() : {};
+  const edgeScore =
+    edge && edge.score != null
+      ? edge.score + "/7"
+      : event.score != null
+        ? event.score + "/7"
+        : null;
+  return dailyTradeLedger.recordFill({
+    ticker: event.symbol,
+    side: event.side,
+    price: event.price,
+    at: event.at,
+    qty: Number(paper.shares) || Number(paper.fill && paper.fill.qty) || null,
+    positionUnits: Number(paper.shares) || null,
+    entryPrice: event.side === "sell" ? Number(paper.entry_price) || null : event.price,
+    exitPrice: event.side === "sell" ? event.price : null,
+    pnl: event.pnl,
+    strategy: event.strategy || "",
+    stopLossATR: sizing.stopPrice != null ? sizing.stopPrice : null,
+    riskPctUsed: Number(risk.baseRiskPct) || Number(sizing.effectiveRiskPct) || 1.0,
+    edgeScoreAtEntry: edgeScore,
+    entropyAtEntry: fp.entropy != null ? fp.entropy : null,
+    breakerTripped: !!breaker.tripped,
+    breakerWarning: risk.riskMode === "RECOVERY",
+    stopHit: /stop/i.test(String(event.reason || "")),
+    reason: event.reason || "",
+    lessonTag:
+      event.side === "buy"
+        ? breaker.tripped
+          ? "BREAKER_WARNING"
+          : "OPEN"
+        : undefined,
+  });
+}
+
+function refreshDailyLedgerPanel() {
+  if (!(window.dailyTradeLedger && window.deskEngine && deskEngine.state)) return;
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : {};
+  const paper = state.paper || {};
+  const breaker = typeof breakerState === "function" ? breakerState() : {};
+  const start =
+    Number(breaker.start_equity) ||
+    Number(paper.start_equity) ||
+    Number(paper.start_cash) ||
+    Number(paper.equity) ||
+    0;
+  deskEngine.state.dailyLedger = dailyTradeLedger.daySummary(undefined, {
+    riskMode: risk.riskMode,
+    baseRiskPct: risk.baseRiskPct,
+    equity: Number(paper.equity) || null,
+    startEquity: start > 0 ? start : null,
+    drawdownPct: breaker.tripped ? Number(breaker.drop_pct) || 5 : null,
+  });
+}
+
+function refreshAboutToFireRadar() {
+  if (!(window.aboutToFireRadar && typeof aboutToFireRadar.scan === "function")) return null;
+  const cryptoMap = {};
+  const crypto = [];
+  (state.catalog || []).forEach(function (row) {
+    if (!row || !row.symbol) return;
+    if (phoneCrypto(row.symbol, row)) {
+      crypto.push(row.symbol);
+      cryptoMap[row.symbol] = true;
+    }
+  });
+  const pins = typeof readPins === "function" ? readPins() : [];
+  const active =
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    "";
+  const scan = aboutToFireRadar.scan({
+    fires: state.fires || [],
+    picks: state.picks || [],
+    pins: pins,
+    activeSymbol: active,
+    crypto: crypto.slice(0, 73),
+    catalog: state.catalog || [],
+    cryptoMap: cryptoMap,
+    vixBars: state.vixBars || [],
+    barsFor: function (symbol) {
+      try {
+        if (state.paper && state.paper.symbol === symbol) return seenBars();
+        if (typeof phoneBarCache !== "undefined" && phoneBarCache.has(symbol)) {
+          return phoneBarCache.get(symbol);
+        }
+        if (state.market && state.market.symbol === symbol && Array.isArray(state.market.bars)) {
+          return state.market.bars;
+        }
+      } catch (e) {
+        return null;
+      }
+      return null; // fail closed — never invent quotes
+    },
+    entropyFor: function (symbol) {
+      try {
+        if (state.paper && state.paper.symbol === symbol) {
+          const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+          return live && live.fp ? live.fp.entropy : null;
+        }
+        const bars =
+          typeof phoneBarCache !== "undefined" && phoneBarCache.has(symbol)
+            ? phoneBarCache.get(symbol)
+            : null;
+        if (!bars || !window.firstPrinciplesEngine) return null;
+        const fp = firstPrinciplesEngine.evaluateClosedBars(bars);
+        return fp && fp.ok ? fp.entropy : null;
+      } catch (e) {
+        return null;
+      }
+    },
+    healthFor: function () {
+      return true; // Strat Health soft-hold applies on Auto entry, not radar listing
+    },
+  });
+  if (window.deskEngine && deskEngine.state) deskEngine.state.aboutToFire = scan;
+  return scan;
 }
 
 function deskLearnPages() {
@@ -15136,6 +15276,7 @@ document.addEventListener("click", (event) => {
   if (deskScan) deskScan.click();
 });
 if (window.deskEngine) {
+  window.chooseSymbol = chooseSymbol;
   deskEngine.onRemoteTicker = function (ticker) {
     if (!ticker || !ticker.symbol) return;
     if (chartHeld() === ticker.symbol) {

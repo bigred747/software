@@ -91,6 +91,8 @@
       },
       riskMemory: null,
       autoBlockReason: "",
+      dailyLedger: null,
+      aboutToFire: { at: 0, rows: [], detail: "Waiting for closed-bar scan · Live locked" },
       // Sticky global ticker — only deliberate selectTicker() may change it.
       activeTicker: null,
     };
@@ -238,6 +240,8 @@
       books: this.state.books,
       riskMemory: this.state.riskMemory || null,
       autoBlockReason: this.state.autoBlockReason || "",
+      dailyLedger: this.state.dailyLedger || null,
+      aboutToFire: this.state.aboutToFire || null,
       activeTicker: this.state.activeTicker,
       processOk: this.state.processOk,
       ok: this.state.ok,

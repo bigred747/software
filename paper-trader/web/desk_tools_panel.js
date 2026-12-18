@@ -335,6 +335,8 @@
           escapeHtml(books.forecaster || "Forecaster · Wired") +
           "</div>"
       ) +
+      this._dailyLedgerCardHtml(state) +
+      this._aboutToFireCardHtml(state) +
       masterElitePanelCard(this.liveTelemetry.elite) +
       aegis9PanelCard(this.liveTelemetry.aegis9) +
       "</div>" +
@@ -375,6 +377,194 @@
         else if (engine && typeof engine.pressScan === "function") engine.pressScan();
       };
     }
+    this._bindLedgerControls();
+    this._bindRadarClicks();
+  };
+
+  DeskToolsPanel.prototype._dailyLedgerCardHtml = function (state) {
+    const ledger = root.dailyTradeLedger;
+    const risk =
+      (state && state.riskMemory) ||
+      (this.quantGuard && this.quantGuard.getRiskMode && this.quantGuard.getRiskMode()) ||
+      {};
+    let summary =
+      (state && state.dailyLedger) ||
+      (ledger && ledger.daySummary
+        ? ledger.daySummary(this._ledgerDay || undefined, {
+            riskMode: risk.riskMode,
+            baseRiskPct: risk.baseRiskPct,
+            equity: this.liveTelemetry.equity,
+            startEquity: this.liveTelemetry.startEquity,
+            drawdownPct: this.liveTelemetry.drawdownPct,
+          })
+        : null);
+    if (!summary) {
+      return card(
+        "Daily Trade Record",
+        'Waiting <span class="dtp-tag">fail closed</span>',
+        "Only real paper fills are logged · never invent · Live locked"
+      );
+    }
+    const days = (ledger && ledger.availableDays && ledger.availableDays()) || [summary.date];
+    const options = days
+      .slice(0, 30)
+      .map(function (d) {
+        return (
+          '<option value="' +
+          escapeHtml(d) +
+          '"' +
+          (d === summary.date ? " selected" : "") +
+          ">" +
+          escapeHtml(d) +
+          "</option>"
+        );
+      })
+      .join("");
+    const tradeLines = (summary.trades || [])
+      .slice(0, 8)
+      .map(function (t) {
+        return (
+          '<div class="dtp-sub">' +
+          escapeHtml(t.time || "") +
+          " · " +
+          escapeHtml(t.ticker || "") +
+          " · " +
+          escapeHtml(t.lessonTag || t.status || "") +
+          (t.pnlDollars != null
+            ? " · " + (Number(t.pnlDollars) >= 0 ? "+" : "") + Number(t.pnlDollars).toFixed(2)
+            : t.entryPrice != null
+              ? " · entry " + Number(t.entryPrice).toFixed(4)
+              : "") +
+          "</div>"
+        );
+      })
+      .join("");
+    return (
+      '<div class="dtp-card dtp-ledger-card">' +
+      '<div class="dtp-card-title">Daily Trade Record &amp; Lesson Ledger</div>' +
+      '<div class="dtp-stat-main">' +
+      escapeHtml(String(summary.tradeCount || 0)) +
+      " trades · Win " +
+      escapeHtml(summary.winRate != null ? summary.winRate + "%" : "—") +
+      ' <span class="dtp-tag">Net ' +
+      escapeHtml(
+        summary.netPnlDollars != null
+          ? (summary.netPnlDollars >= 0 ? "+" : "") + summary.netPnlDollars
+          : "—"
+      ) +
+      (summary.netPnlPct != null ? " / " + summary.netPnlPct + "%" : "") +
+      "</span></div>" +
+      '<div class="dtp-sub">Risk Tier ' +
+      escapeHtml(summary.riskTier || "1.0%") +
+      " · " +
+      escapeHtml(summary.riskMode || "NORMAL") +
+      " · Breaker headroom " +
+      escapeHtml(String(summary.breakerHeadroomPct != null ? summary.breakerHeadroomPct : "—")) +
+      "%</div>" +
+      '<div class="dtp-ledger-controls">' +
+      '<label class="dtp-sub">Day <select id="dtp-ledger-day">' +
+      options +
+      "</select></label>" +
+      '<button type="button" id="dtp-ledger-export" class="dtp-scan-btn dtp-mini">Export CSV</button>' +
+      "</div>" +
+      (tradeLines ||
+        '<div class="dtp-sub">No real paper fills this day · never invent · Live locked</div>') +
+      "</div>"
+    );
+  };
+
+  DeskToolsPanel.prototype._aboutToFireCardHtml = function (state) {
+    const scan =
+      (state && state.aboutToFire) ||
+      (root.aboutToFireRadar && root.aboutToFireRadar.lastScan) ||
+      { rows: [], detail: "Waiting for closed-bar scan · Live locked" };
+    const rows = Array.isArray(scan.rows) ? scan.rows : [];
+    const lines = rows
+      .map(function (r) {
+        return (
+          '<button type="button" class="dtp-radar-row" data-radar-symbol="' +
+          escapeHtml(r.symbol) +
+          '">' +
+          "<strong>" +
+          escapeHtml(r.symbol) +
+          "</strong> · " +
+          escapeHtml(r.direction || "") +
+          " · " +
+          escapeHtml(r.readiness || "") +
+          '<span class="dtp-sub">' +
+          escapeHtml(r.missingTrigger || "") +
+          "</span></button>"
+        );
+      })
+      .join("");
+    return (
+      '<div class="dtp-card dtp-radar-card">' +
+      '<div class="dtp-card-title">About to Fire Radar</div>' +
+      '<div class="dtp-stat-main">' +
+      escapeHtml(String(rows.length)) +
+      ' primed <span class="dtp-tag">Edge 5–7 · closed bars</span></div>' +
+      '<div class="dtp-sub">' +
+      escapeHtml(scan.detail || "Closed bars only · Live locked · Not a forecast") +
+      "</div>" +
+      (lines ||
+        '<div class="dtp-sub">No primed Edge 5/7+ in scanned universe · fail closed</div>') +
+      "</div>"
+    );
+  };
+
+  DeskToolsPanel.prototype._bindLedgerControls = function () {
+    const self = this;
+    const daySel = this.container.querySelector("#dtp-ledger-day");
+    const exportBtn = this.container.querySelector("#dtp-ledger-export");
+    if (daySel) {
+      daySel.onchange = function () {
+        self._ledgerDay = daySel.value;
+        const engine = root.deskEngine || root.__DESK_ENGINE__;
+        if (root.dailyTradeLedger && engine && engine.state) {
+          const risk =
+            engine.state.riskMemory ||
+            (self.quantGuard && self.quantGuard.getRiskMode && self.quantGuard.getRiskMode()) ||
+            {};
+          engine.state.dailyLedger = root.dailyTradeLedger.daySummary(self._ledgerDay, {
+            riskMode: risk.riskMode,
+            baseRiskPct: risk.baseRiskPct,
+          });
+        }
+        self.render((engine && engine.state) || {});
+      };
+    }
+    if (exportBtn) {
+      exportBtn.onclick = function () {
+        if (root.dailyTradeLedger && typeof root.dailyTradeLedger.downloadCsv === "function") {
+          root.dailyTradeLedger.downloadCsv(self._ledgerDay);
+        }
+      };
+    }
+  };
+
+  DeskToolsPanel.prototype._bindRadarClicks = function () {
+    const self = this;
+    const rows = this.container.querySelectorAll("[data-radar-symbol]");
+    rows.forEach(function (btn) {
+      btn.onclick = function () {
+        const sym = btn.getAttribute("data-radar-symbol");
+        if (!sym) return;
+        if (root.aboutToFireRadar && typeof root.aboutToFireRadar.selectTicker === "function") {
+          root.aboutToFireRadar.selectTicker(sym, "about-to-fire");
+        } else if (root.__DESK_ENGINE__ && typeof root.__DESK_ENGINE__.selectTicker === "function") {
+          root.__DESK_ENGINE__.selectTicker(sym, "about-to-fire", { broadcast: true });
+        }
+        if (typeof root.chooseSymbol === "function") {
+          try {
+            root.chooseSymbol(sym, { source: "about-to-fire" });
+          } catch (e) {
+            /* chooseSymbol may be local to app closure */
+          }
+        }
+        const pick = document.querySelector('[data-symbol="' + sym + '"], [data-ticker="' + sym + '"]');
+        if (pick && typeof pick.click === "function") pick.click();
+      };
+    });
   };
 
   function pill(ok, text) {
@@ -518,6 +708,12 @@
       .dtp-tool-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--panel-ink); padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); font-size: 12px; }
       .dtp-tool-name { font-weight: 650; color: var(--text); }
       .dtp-tool-detail { color: var(--muted); font-size: 11px; flex: 1; text-align: right; }
+      .dtp-ledger-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; }
+      .dtp-mini { padding: 4px 8px; font-size: 11px; }
+      .dtp-radar-row { display: block; width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px 8px; margin: 4px 0; cursor: pointer; color: var(--text); font-size: 12px; }
+      .dtp-radar-row:hover { border-color: var(--up-mid); }
+      .dtp-radar-row .dtp-sub { display: block; margin-top: 2px; }
+      #dtp-ledger-day { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
       @media (max-width: 720px) {
         .dtp-tool-detail { display: none; }
         .dtp-scan-btn { width: 100%; }
