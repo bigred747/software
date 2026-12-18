@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.16">
+  <meta name="paper-build" content="2.1.17">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2527,7 +2527,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.16</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.17</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -17714,7 +17714,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.16";
+const VERSION = "2.1.17";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -18168,9 +18168,64 @@ async function ensureDeskToolScripts() {
   return !!(window.DeskToolsPanel && window.deskEngine);
 }
 
+function deskToolsClosedBars() {
+  // Telemetry uses the full quote history (closed bars only) — not the paper replay cursor.
+  // seenBars() can be empty/short when cursor is early, which left Entropy on NO FEED.
+  const marketBars = (state.market && state.market.bars) || [];
+  const raw = marketBars.length
+    ? marketBars
+    : typeof seenBars === "function"
+      ? seenBars()
+      : [];
+  if (typeof PaperFrames !== "undefined" && PaperFrames.closedBars) {
+    return PaperFrames.closedBars(raw, typeof chartCrypto === "function" ? chartCrypto() : false);
+  }
+  return Array.isArray(raw) ? raw.filter((b) => !b || b.isConfirmed !== false) : [];
+}
+
+function deskToolsLiveTelemetry() {
+  const bars = deskToolsClosedBars();
+  const fear = typeof currentMood === "function" ? currentMood(bars) : null;
+  const fearScore = fear && fear.score != null ? fear.score : null;
+  let fp = { entropy: null, kalmanDirection: "FLAT", kalmanVelocity: 0, ok: false, detail: "Need closed bars" };
+  if (window.firstPrinciplesEngine && typeof firstPrinciplesEngine.evaluateClosedBars === "function") {
+    fp = firstPrinciplesEngine.evaluateClosedBars(bars) || fp;
+  }
+  let sizing = {
+    allowed: false,
+    sizeUnits: 0,
+    effectiveRiskPct: 0,
+    reason: "No feed — never invent · need equity + price",
+  };
+  if (window.futureProofQuantGuard && typeof futureProofQuantGuard.sizePaperPosition === "function") {
+    sizing = futureProofQuantGuard.sizePaperPosition({
+      equity: state.paper && state.paper.equity,
+      price: state.market && state.market.price,
+      bars: bars,
+      entropy: fp.entropy,
+      fear: fearScore,
+      paperOn: !!(state.paper && state.paper.paper !== false),
+      liveLocked: !(state.paper && state.paper.mode === "live"),
+      breakerTripped: !!(typeof breakerState === "function" && breakerState().tripped),
+    });
+  }
+  const champ =
+    (window.futureProofQuantGuard && futureProofQuantGuard.champion) || {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "No walk-forward feed — fail closed · never invent OOS stats",
+    };
+  return { bars: bars, fp: fp, sizing: sizing, champ: champ, fearScore: fearScore };
+}
+
 function paintDeskToolsFallbackPanel() {
   const panel = $("desk-tools-panel");
   if (!panel) return;
+  // Prefer live DeskToolsPanel when scripts loaded — fallback only paints telemetry itself.
+  if (window.DeskToolsPanel && window.deskToolsPanel && typeof deskToolsPanel.refreshFromDesk === "function") {
+    refreshDeskToolsPanel();
+    return;
+  }
   const engine = window.deskEngine;
   const st = (engine && engine.state) || {};
   const tools =
@@ -18217,6 +18272,43 @@ function paintDeskToolsFallbackPanel() {
       );
     })
     .join("");
+  const live = deskToolsLiveTelemetry();
+  const fp = live.fp || {};
+  const sizing = live.sizing || {};
+  const champ = live.champ || {};
+  const entropyReady = fp.entropy != null && Number.isFinite(Number(fp.entropy));
+  const entropySafe = entropyReady && Number(fp.entropy) <= 0.88;
+  const entropyPill = entropyReady
+    ? entropySafe
+      ? '<span class="dtp-pill dtp-green">SIGNAL CLEAR (&lt;0.88)</span>'
+      : '<span class="dtp-pill dtp-red">CHOP BLOCK (&gt;0.88)</span>'
+    : '<span class="dtp-pill dtp-amber">NO FEED</span>';
+  const entropyMain = entropyReady
+    ? "Entropy: " + Number(fp.entropy).toFixed(3) + " " + entropyPill
+    : "Entropy: unread " + entropyPill;
+  const kalmanLine =
+    "Kalman Velocity: " +
+    String(fp.kalmanDirection || "FLAT") +
+    " (" +
+    Number(fp.kalmanVelocity || 0).toFixed(4) +
+    ")" +
+    (live.fearScore != null ? " · Fear " + live.fearScore : " · Fear unread");
+  const champMain = champ.ready
+    ? String(champ.strategyName || "Champion") +
+      (champ.oosSharpe != null ? ' <span class="dtp-tag">OOS Sharpe ' + champ.oosSharpe + "</span>" : "")
+    : 'Waiting <span class="dtp-tag">fail closed</span>';
+  const champSub = champ.ready
+    ? "Max OOS DD: " + champ.oosMaxDrawdownPct + "% · Not a forecast"
+    : champ.detail || "No walk-forward feed — fail closed · never invent OOS stats";
+  const boost = state.booster || {};
+  const boostLine =
+    (boost.auto ? "Auto → " : "") +
+    (boost.appliedLabel || boost.applied || "Safe") +
+    " · gap " +
+    (boost.quoteGap || 420) +
+    "ms · learn " +
+    Math.round((boost.learnGap || 12000) / 1000) +
+    "s";
   const badgeClass = /VERIFIED|All 20/i.test(deskGreen) ? "dtp-green" : "dtp-amber";
   panel.innerHTML =
     '<div class="dtp-shell">' +
@@ -18237,21 +18329,37 @@ function paintDeskToolsFallbackPanel() {
     "</div>" +
     '<div class="dtp-grid">' +
     '<div class="dtp-card"><div class="dtp-card-title">Walk-Forward Champion (Closed Bars Only)</div>' +
-    '<div class="dtp-stat-main">Waiting <span class="dtp-tag">fail closed</span></div>' +
-    '<div class="dtp-sub">No walk-forward feed — fail closed · never invent OOS stats</div></div>' +
+    '<div class="dtp-stat-main">' +
+    champMain +
+    "</div>" +
+    '<div class="dtp-sub">' +
+    champSub +
+    "</div></div>" +
     '<div class="dtp-card"><div class="dtp-card-title">First-Principles Noise & Velocity Gate</div>' +
-    '<div class="dtp-stat-main">Entropy: unread <span class="dtp-pill dtp-amber">NO FEED</span></div>' +
-    '<div class="dtp-sub">Kalman Velocity: FLAT (0.0000) · Fear unread</div></div>' +
+    '<div class="dtp-stat-main">' +
+    entropyMain +
+    "</div>" +
+    '<div class="dtp-sub">' +
+    kalmanLine +
+    "</div></div>" +
     '<div class="dtp-card"><div class="dtp-card-title">Volatility & Fear Paper Sizer</div>' +
-    '<div class="dtp-stat-main">Risk: 0% <span class="dtp-tag">Units: 0</span></div>' +
-    '<div class="dtp-sub">No feed — never invent · need equity + price</div></div>' +
+    '<div class="dtp-stat-main">Risk: ' +
+    String(sizing.effectiveRiskPct != null ? sizing.effectiveRiskPct : 0) +
+    '% <span class="dtp-tag">Units: ' +
+    String(sizing.sizeUnits != null ? sizing.sizeUnits : 0) +
+    "</span></div>" +
+    '<div class="dtp-sub">' +
+    String(sizing.reason || "Waiting") +
+    "</div></div>" +
     '<div class="dtp-card"><div class="dtp-card-title">Fail-Closed Books & Native Endpoints</div>' +
     '<div class="dtp-sub">Desk Pool / Iceberg / Blotter: <strong>Fail closed (No feed — never invent) · Live locked</strong></div>' +
     '<div class="dtp-sub">Options: <code>/api/tools/option-finder</code> (Live locked)</div>' +
     '<div class="dtp-sub">401k: <code>/api/tools/master-401k</code> · Forecaster: Wired</div></div>' +
     "</div>" +
     '<div class="dtp-matrix-header"><strong>20 TOOLS / PROCESSES · GREEN / RED</strong>' +
-    "<span>Booster: Auto → Safe · gap 420ms · learn 12s</span></div>" +
+    "<span>Booster: " +
+    boostLine +
+    "</span></div>" +
     '<div class="dtp-matrix">' +
     (htmlRows || '<div class="dtp-sub">Press Scan · test entire desk</div>') +
     "</div></div>";
@@ -18566,11 +18674,7 @@ function refreshDeskToolsPanel() {
     return;
   }
   try {
-    const raw = seenBars();
-    const bars =
-      typeof PaperFrames !== "undefined" && PaperFrames.closedBars
-        ? PaperFrames.closedBars(raw, chartCrypto())
-        : raw;
+    const bars = deskToolsClosedBars();
     const fear = currentMood(bars);
     if (window.deskEngine && typeof deskEngine.onClosedBar === "function" && bars && bars.length) {
       deskEngine.onClosedBar(bars[bars.length - 1], bars);
