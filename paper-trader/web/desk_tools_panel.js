@@ -277,8 +277,17 @@
         "Fail-Closed Books & Native Endpoints",
         "",
         "Desk Pool / Iceberg / Blotter: <strong>" +
-          escapeHtml(books.status || "Fail closed (No feed — never invent) · Live locked") +
+          escapeHtml(
+            books.status ||
+              "CORRECT · private books = No feed (never invent) · Live locked"
+          ) +
           "</strong>" +
+          '<div class="dtp-sub">' +
+          escapeHtml(
+            books.howTo ||
+              "Open Tools → Desk Pool for Form Prints · Civic · Big Prints. Pool/Iceberg/Blotter stay No feed on purpose."
+          ) +
+          "</div>" +
           '<div class="dtp-sub">Options: ' +
           escapeHtml(books.options || "/api/tools/option-finder · Live locked") +
           "</div>" +

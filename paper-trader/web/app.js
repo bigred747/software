@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.20";
+const VERSION = "2.1.21";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -901,8 +901,14 @@ function deskToolsBooksStatus() {
   const m401k = rowFind(/master.?401k/i);
   const forecast = rowFind(/forecast/i);
   const pool = rowFind(/desk.?pool/i);
+  const poolGreen = !pool || !!pool.ok;
+  // Private Pool / Iceberg / Blotter books stay No feed forever — that is correct, not a start button.
+  // Desk Pool tool itself is GREEN when Form Prints / Civic / Fund Seat / Big Prints are wired.
+  const status = poolGreen
+    ? "CORRECT · Pool/Iceberg/Blotter private books = No feed (never invent) · Desk Pool tool GREEN · Live locked"
+    : "Desk Pool tool RED · open Tools → Desk Pool · private books still stay No feed";
   return {
-    status: "Fail closed (No feed — never invent) · Live locked",
+    status: status,
     options:
       opt && opt.ok
         ? "/api/tools/option-finder · GREEN · Live locked"
@@ -912,7 +918,9 @@ function deskToolsBooksStatus() {
         ? "/api/tools/master-401k · GREEN · Live locked"
         : "/api/tools/master-401k · Live locked",
     forecaster: forecast && forecast.ok ? "Forecaster · Wired · GREEN" : "Forecaster · Wired",
-    poolOk: pool ? !!pool.ok : true,
+    poolOk: poolGreen,
+    howTo:
+      "Open Tools → Desk Pool for Form Prints · Civic Trades · Big Prints · Fund Seat. Pool Book / Iceberg / Blotter have no public feed — they stay fail closed on purpose.",
   };
 }
 
@@ -1184,8 +1192,14 @@ function paintDeskToolsFallbackPanel() {
     "</div></div>" +
     '<div class="dtp-card"><div class="dtp-card-title">Fail-Closed Books & Native Endpoints</div>' +
     '<div class="dtp-sub">Desk Pool / Iceberg / Blotter: <strong>' +
-    String((live.books && live.books.status) || "Fail closed (No feed — never invent) · Live locked") +
+    String((live.books && live.books.status) || "CORRECT · private books = No feed (never invent) · Live locked") +
     "</strong></div>" +
+    '<div class="dtp-sub">' +
+    String(
+      (live.books && live.books.howTo) ||
+        "Open Tools → Desk Pool for Form Prints · Civic · Big Prints. Pool/Iceberg/Blotter stay No feed on purpose."
+    ) +
+    "</div>" +
     '<div class="dtp-sub">Options: ' +
     String((live.books && live.books.options) || "/api/tools/option-finder · Live locked") +
     "</div>" +
