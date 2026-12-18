@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.15";
+const VERSION = "2.1.16";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1094,17 +1094,31 @@ async function runDeskGreenScan() {
     applyDeskBooster(false);
     await ensureDeskToolScripts();
     const runSafeStep = async () => {
+      // Always land a Safe report into state — Processes 3/4 and desk green need it.
+      // Do not race-timeout the in-flight runSafe (that left state.safe blank → Press Safe check).
       try {
-        await withTimeout(
-          (async () => {
-            await waitSafeIdle(2500);
-            await runSafe(true);
-          })(),
-          8000,
-          "Safe check"
-        );
+        await waitSafeIdle(4000);
+        state.safeBusy = false;
+        await withTimeout(runSafe(true), 20000, "Safe check");
       } catch (error) {
-        /* Safe may already be green from an earlier pass */
+        if (!state.safe) {
+          try {
+            state.safe = await withTimeout(fetchSafeReport(), 12000, "Safe retry");
+            paintSafeReport(state.safe, true);
+          } catch (retryError) {
+            state.safe = {
+              safe: false,
+              items: [
+                {
+                  name: "Safe check",
+                  ok: false,
+                  detail: String((retryError && retryError.message) || retryError || error),
+                  kind: "safety",
+                },
+              ],
+            };
+          }
+        }
       }
     };
     const refreshSignalsStep = async () => {
@@ -1165,6 +1179,16 @@ async function runDeskGreenScan() {
 
     await ensureDeskToolScripts();
     ensureDeskEngine();
+    // If Safe never landed (timeout race), one last direct fetch before process paint.
+    if (!state.safe || !Array.isArray(state.safe.items) || !state.safe.items.length) {
+      try {
+        state.safeBusy = false;
+        state.safe = await withTimeout(fetchSafeReport(), 15000, "Safe final");
+        paintSafeReport(state.safe, false);
+      } catch (error) {
+        /* fail-closed below */
+      }
+    }
     syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-finish"));
     try {
       await withTimeout(cycleDeskPageLearn("all"), 5000, "learn");
@@ -8304,48 +8328,131 @@ async function setWindows(key, input) {
   }
 }
 
-async function runSafe(manual) {
+function enrichSafeReport(report) {
+  const next = report && typeof report === "object" ? report : { safe: false, items: [] };
+  if (!Array.isArray(next.items)) next.items = [];
+  next.items.push({
+    name: "Internals",
+    ok: !!(state.int.result && state.int.result.ready),
+    detail: state.int.result ? internalsLine() : "Not read yet",
+    kind: "health",
+  });
+  if (!state.offline) deskHookHealthItems().forEach((item) => next.items.push(item));
+  const safety = next.items.filter((item) => item && item.kind === "safety");
+  next.safe = safety.length ? safety.every((item) => item.ok) : !!next.safe;
+  return next;
+}
+
+function paintSafeReport(report, manual) {
   const button = $("safe");
-  if (!button || state.safeBusy) return;
-  state.safeBusy = true;
-  if (!state.winLoaded && !state.offline) {
-    state.winLoaded = true;
-    loadWindows();
-  }
-  try {
-    const report = state.offline ? await phoneSafe() : await getJSON("/api/safe");
-    report.items.push({ name: "Internals", ok: !!(state.int.result && state.int.result.ready), detail: state.int.result ? internalsLine() : "Not read yet", kind: "health" });
-    if (!state.offline) deskHookHealthItems().forEach((item) => report.items.push(item));
-    const bad = report.items.filter((item) => item.kind === "safety" && !item.ok);
-    const warn = report.items.filter((item) => item.kind !== "safety" && !item.ok);
+  const note = $("safe-note");
+  const list = $("safe-list");
+  if (!report) return;
+  const bad = (report.items || []).filter((item) => item.kind === "safety" && !item.ok);
+  const warn = (report.items || []).filter((item) => item.kind !== "safety" && !item.ok);
+  if (button) {
     button.className = "safe-btn " + (bad.length ? "bad" : warn.length ? "warn" : "ok");
-    button.textContent = bad.length ? "Not safe" : warn.length ? "Safe · " + warn.length + " to check" : "Safe · green";
-    const stamp = new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" });
-    $("safe-note").textContent = bad.length
-      ? "Fix first: " + bad.map((item) => item.name).join(", ") + ". Auto stays on if you armed it — Safe does not flip Auto off."
+    button.textContent = bad.length
+      ? "Not safe"
+      : warn.length
+        ? "Safe · " + warn.length + " to check"
+        : "Safe · green";
+  }
+  const stamp = new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" });
+  if (note) {
+    note.textContent = bad.length
+      ? "Fix first: " +
+        bad.map((item) => item.name).join(", ") +
+        ". Auto stays on if you armed it — Safe does not flip Auto off."
       : "GREEN · all " +
-        report.items.filter((item) => item.kind === "safety").length +
+        (report.items || []).filter((item) => item.kind === "safety").length +
         " safety checks passed at " +
         stamp +
         " Denver (Artex blocked · strangers blocked · foreign bots out · Live locked · paper only)." +
         (warn.length ? " Check: " + warn.map((item) => item.name).join(", ") + "." : "");
-    const list = $("safe-list");
+  }
+  if (list) {
     list.replaceChildren();
-    report.items.forEach((item) => {
+    (report.items || []).forEach((item) => {
       const row = document.createElement("li");
       row.textContent = item.name + " · " + item.detail;
       if (!item.ok) row.className = item.kind === "safety" ? "bad" : "warn";
       else row.className = "ok";
       list.appendChild(row);
     });
+  }
+  if (manual && $("status")) {
+    $("status").textContent = bad.length
+      ? "Not safe: " + bad.map((item) => item.name).join(", ") + ". Auto stays as you left it."
+      : "Safe. Every safety check passed.";
+  }
+}
+
+async function fetchSafeReport() {
+  const raw = state.offline ? await phoneSafe() : await getJSON("/api/safe");
+  return enrichSafeReport(raw);
+}
+
+async function runSafe(manual) {
+  if (state.safeBusy) {
+    await waitSafeIdle(manual ? 8000 : 2500);
+    if (state.safeBusy) {
+      // Stuck busy — force a fresh pass so Press Scan / Processes are never blank.
+      state.safeBusy = false;
+    } else if (!manual && state.safe) {
+      return state.safe;
+    }
+  }
+  state.safeBusy = true;
+  if (!state.winLoaded && !state.offline) {
+    state.winLoaded = true;
+    loadWindows();
+  }
+  try {
+    const report = await fetchSafeReport();
     state.safe = report;
-    // Safe warns only — never flips Auto off. You click Auto on; it stays on until you click it off
-    // (or the circuit breaker trips). Tide can still pause Fire 5 buys without turning Auto off.
-    if (manual) $("status").textContent = bad.length ? "Not safe: " + bad.map((item) => item.name).join(", ") + ". Auto stays as you left it." : "Safe. Every safety check passed.";
+    paintSafeReport(report, !!manual);
+    return report;
   } catch (error) {
-    button.className = "safe-btn bad";
-    button.textContent = "Not safe";
-    $("safe-note").textContent = "The safety check could not run: " + error.message + ". Auto stays as you left it.";
+    const fail = {
+      safe: false,
+      items: [
+        {
+          name: "Safe check",
+          ok: false,
+          detail: "The safety check could not run: " + (error && error.message ? error.message : error),
+          kind: "safety",
+        },
+        {
+          name: "Artex blocked",
+          ok: false,
+          detail: "Safe API unreachable — press Safe check again",
+          kind: "safety",
+        },
+        {
+          name: "Foreign bots kept out",
+          ok: false,
+          detail: "Safe API unreachable — press Safe check again",
+          kind: "safety",
+        },
+      ],
+      error: String((error && error.message) || error || "safe failed"),
+    };
+    state.safe = fail;
+    paintSafeReport(fail, !!manual);
+    const button = $("safe");
+    if (button) {
+      button.className = "safe-btn bad";
+      button.textContent = "Not safe";
+    }
+    const note = $("safe-note");
+    if (note) {
+      note.textContent =
+        "The safety check could not run: " +
+        (error && error.message ? error.message : error) +
+        ". Auto stays as you left it.";
+    }
+    return fail;
   } finally {
     state.safeBusy = false;
   }

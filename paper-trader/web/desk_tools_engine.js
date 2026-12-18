@@ -686,15 +686,18 @@
       this.paintProcessMatrix();
       const toolsOk = !!(toolsScan && toolsScan.ok);
       const processOk = !!this.state.processOk;
-      const safeOk = !hooks.safe || hooks.safe.safe === true;
+      // Missing Safe report is NOT green — Processes 3/4 need the report.
+      const safeOk = !!(hooks.safe && hooks.safe.safe === true);
       const ok = safeOk && toolsOk && processOk;
       this.state.deskGreen = ok
         ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
-        : !safeOk
-          ? "DESK RED · Safe check failed"
-          : !toolsOk
-            ? "DESK RED · Tools matrix incomplete"
-            : "DESK RED · process matrix incomplete";
+        : !hooks.safe
+          ? "DESK RED · Safe report missing — press Scan again"
+          : !safeOk
+            ? "DESK RED · Safe check failed"
+            : !toolsOk
+              ? "DESK RED · Tools matrix incomplete"
+              : "DESK RED · process matrix incomplete";
       this.state.lastScanTs = new Date().toISOString();
       this.state.ok = ok;
       this._notify(true);

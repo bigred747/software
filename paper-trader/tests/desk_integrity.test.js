@@ -390,8 +390,11 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("function ensureDeskEngine"));
     assert.ok(app.includes("function paintProcessMatrixRows"));
     assert.ok(app.includes("function evaluateProcessesLocal"));
+    assert.ok(app.includes("function fetchSafeReport"));
+    assert.ok(app.includes("function enrichSafeReport"));
     assert.ok(app.includes("DESK_PROCESS_NAMES"));
     assert.ok(app.includes("Match All signals: Artex / Foreign GREEN from their own Safe rows"));
+    assert.ok(app.includes("Always land a Safe report into state"));
     assert.ok(app.includes("Never claim process GREEN when the matrix is still 0/20"));
     const guard = fs.readFileSync(path.join(ROOT, "paper_trader", "guard.py"), "utf8");
     assert.ok(guard.includes('"install.bat"'));
