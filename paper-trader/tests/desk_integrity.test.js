@@ -353,6 +353,64 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(html.includes("quant_bridge.js"));
     assert.ok(html.includes("first_principles_engine.js"));
     assert.ok(html.includes("future_proof_quant_guard.js"));
+    assert.ok(html.includes('id="active-ticker-pill"'));
+  });
+
+  await testAsync("Sticky activeTicker locks A, survives pressScan, switches only on select B", async function () {
+    const engine = new root.DeskToolsEngine();
+    const a = engine.selectTicker("AAPL", "test-box", { broadcast: false });
+    assert.strictEqual(a.symbol, "AAPL");
+    assert.strictEqual(a.locked, true);
+    assert.strictEqual(engine.getActiveSymbol(), "AAPL");
+    assert.strictEqual(engine.peekStickySymbol("BTC-USD"), "AAPL");
+
+    // Simulate scan / booster state mutations — must not wipe sticky ticker.
+    engine.state.deskGreen = "Desk green · scanning…";
+    engine.state.learner.booster.mode = "Auto → Safe";
+    engine._persist(false);
+    assert.strictEqual(engine.getActiveSymbol(), "AAPL");
+
+    await engine.pressScan({
+      runSafe: async function () {},
+      refreshSignals: async function () {},
+      fetchToolsScan: async function () {
+        return {
+          ok: true,
+          green: 20,
+          total: 20,
+          rows: Array.from({ length: 20 }, function (_, i) {
+            return { id: "t" + i, label: "Tool " + i, ok: true, status: "GREEN" };
+          }),
+        };
+      },
+      safe: {
+        safe: true,
+        items: [
+          { name: "Circuit breaker", ok: true },
+          { name: "Artex blocked", ok: true },
+          { name: "Foreign bots kept out", ok: true },
+        ],
+      },
+      paper: { paper: true, mode: "paper", symbol: "AAPL" },
+      market: { price: 190, symbol: "AAPL", bars: makeBars(40) },
+    });
+    assert.strictEqual(engine.getActiveSymbol(), "AAPL", "pressScan must not revert sticky ticker");
+    const b = engine.selectTicker("MSFT", "test-box-b", { broadcast: false });
+    assert.strictEqual(b.symbol, "MSFT");
+    assert.strictEqual(engine.getActiveSymbol(), "MSFT");
+    assert.strictEqual(engine.peekStickySymbol("AAPL"), "MSFT");
+  });
+
+  test("activeTicker hydrates from localStorage across reload", function () {
+    const engine = new root.DeskToolsEngine();
+    engine.selectTicker("NVDA", "persist-test", { broadcast: false });
+    const raw = root.localStorage.getItem("paper_trader_desk_tools_v216");
+    assert.ok(raw);
+    const parsed = JSON.parse(raw);
+    assert.strictEqual(parsed.activeTicker.symbol, "NVDA");
+    const again = new root.DeskToolsEngine();
+    assert.strictEqual(again.getActiveSymbol(), "NVDA");
+    assert.strictEqual(again.state.activeTicker.locked, true);
   });
 
   console.log("");

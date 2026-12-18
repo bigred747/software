@@ -89,7 +89,18 @@
       books: {
         status: "Fail closed (No feed — never invent)",
       },
+      // Sticky global ticker — only deliberate selectTicker() may change it.
+      activeTicker: null,
     };
+  }
+
+  function guessAssetClass(symbol) {
+    const sym = String(symbol || "").toUpperCase();
+    if (!sym) return "unknown";
+    if (/-USD$|-USDT$|-USDC$/i.test(sym) || /^(BTC|ETH|SOL|XRP|XLM|DOGE|ADA)/.test(sym)) return "crypto";
+    if (/^(ES|NQ|YM|RTY|GC|CL|ZN|MES|MNQ)$/i.test(sym)) return "future";
+    if (/^(SPY|QQQ|IWM|DIA|XL[A-Z]|SMH)$/i.test(sym)) return "etf";
+    return "stock";
   }
 
   function readStorage(key) {
@@ -123,9 +134,30 @@
     if (this.channel) {
       const self = this;
       this.channel.onmessage = function (event) {
-        if (!event || !event.data || event.data.type !== "STATE_SYNC") return;
+        if (!event || !event.data) return;
         if (event.data.from === self._tabId) return;
-        self.state = event.data.payload;
+        if (event.data.type === "TICKER_SELECT" && event.data.payload) {
+          self.state.activeTicker = event.data.payload;
+          self._persist(false);
+          self._notify(false);
+          if (typeof self.onRemoteTicker === "function") {
+            try {
+              self.onRemoteTicker(event.data.payload);
+            } catch (error) {
+              /* ignore */
+            }
+          }
+          return;
+        }
+        if (event.data.type !== "STATE_SYNC") return;
+        const incoming = event.data.payload || {};
+        // Never let a remote scan/sync wipe a locked local ticker with null/default.
+        const locked = self.state.activeTicker && self.state.activeTicker.locked && self.state.activeTicker.symbol;
+        const nextTicker = incoming.activeTicker;
+        if (locked && (!nextTicker || !nextTicker.symbol)) {
+          incoming.activeTicker = self.state.activeTicker;
+        }
+        self.state = incoming;
         self._persist(false);
         self._notify(false);
       };
@@ -150,9 +182,20 @@
     const safety = Object.assign({}, this.state.safety, saved.safety || {});
     safety.paperOn = true;
     safety.liveLocked = true;
+    const restoredTicker =
+      saved.activeTicker && saved.activeTicker.symbol
+        ? {
+            symbol: String(saved.activeTicker.symbol).toUpperCase(),
+            assetClass: saved.activeTicker.assetClass || guessAssetClass(saved.activeTicker.symbol),
+            selectedAt: saved.activeTicker.selectedAt || null,
+            sourceBox: saved.activeTicker.sourceBox || "restore",
+            locked: true,
+          }
+        : null;
     this.state = Object.assign({}, this.state, saved, {
       version: VERSION,
       safety: safety,
+      activeTicker: restoredTicker,
     });
     if (!Array.isArray(this.state.processMatrix) || this.state.processMatrix.length !== PROCESS_NAMES.length) {
       this.state.processMatrix = defaultState().processMatrix;
@@ -177,6 +220,7 @@
       signals: this.state.signals,
       learner: this.state.learner,
       books: this.state.books,
+      activeTicker: this.state.activeTicker,
       processOk: this.state.processOk,
       ok: this.state.ok,
       at: Date.now(),
@@ -218,6 +262,53 @@
     this.state.learner.hourlyCovered = Array.isArray(hourlyCovered) ? hourlyCovered : [];
     this._persist(true);
     this._notify(true);
+  };
+
+  /**
+   * Sticky ActiveTickerStore — only deliberate user/remote ticker picks change this.
+   * Auto quote, Press Scan, Booster, and hourly learn must never call this.
+   */
+  DeskToolsEngine.prototype.selectTicker = function (symbol, source, options) {
+    options = options || {};
+    const sym = String(symbol || "").trim().toUpperCase();
+    if (!sym) return this.state.activeTicker;
+    const prev = this.state.activeTicker && this.state.activeTicker.symbol;
+    this.state.activeTicker = {
+      symbol: sym,
+      assetClass: options.assetClass || guessAssetClass(sym),
+      selectedAt: new Date().toISOString(),
+      sourceBox: source || "user",
+      locked: true,
+    };
+    this._persist(true);
+    this._notify(options.broadcast === false ? false : true);
+    if (options.broadcast !== false && this.channel && prev !== sym) {
+      try {
+        this.channel.postMessage({
+          type: "TICKER_SELECT",
+          from: this._tabId,
+          payload: this.state.activeTicker,
+        });
+      } catch (error) {
+        /* ignore */
+      }
+    }
+    return this.state.activeTicker;
+  };
+
+  DeskToolsEngine.prototype.getActiveTicker = function () {
+    return this.state.activeTicker || null;
+  };
+
+  DeskToolsEngine.prototype.getActiveSymbol = function () {
+    return (this.state.activeTicker && this.state.activeTicker.symbol) || "";
+  };
+
+  /** Scan/Booster/learn must use this — never invent or reset the sticky ticker. */
+  DeskToolsEngine.prototype.peekStickySymbol = function (fallback) {
+    const sticky = this.getActiveSymbol();
+    if (sticky) return sticky;
+    return fallback || "";
   };
 
   DeskToolsEngine.prototype.subscribe = function (fn) {

@@ -209,6 +209,28 @@ body {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.active-ticker-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  margin: 0 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--up-mid);
+  background: var(--up-deep);
+  color: var(--up);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.active-ticker-row {
+  outline: 2px solid var(--fast);
+  outline-offset: 1px;
+}
+.dock-page-head .active-ticker-pill {
+  margin-left: auto;
+}
 .top-tools-btn:hover,
 .top-tools-btn:focus-visible {
   border-color: #9ec4ff;

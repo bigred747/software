@@ -226,6 +226,28 @@ body {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.active-ticker-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  margin: 0 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--up-mid);
+  background: var(--up-deep);
+  color: var(--up);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.active-ticker-row {
+  outline: 2px solid var(--fast);
+  outline-offset: 1px;
+}
+.dock-page-head .active-ticker-pill {
+  margin-left: auto;
+}
 .top-tools-btn:hover,
 .top-tools-btn:focus-visible {
   border-color: #9ec4ff;
@@ -2478,24 +2500,25 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <h1>Paper Trader</h1>
       </div>
     </div>
+    <span id="active-ticker-pill" class="active-ticker-pill" hidden aria-live="polite"></span>
     <button id="open-tools" type="button" class="top-tools-btn" aria-pressed="false">Tools</button>
     <nav id="index-tape" class="index-tape" aria-label="Index futures YM RUT NQ ES">
-      <button type="button" class="index-chip" data-index-symbol="YM" aria-label="YM">
+      <button type="button" class="index-chip" data-index-symbol="YM" data-ticker="YM" aria-label="YM">
         <span class="index-chip-sym">YM</span>
         <span class="index-chip-last">—</span>
         <span class="index-chip-chg">—</span>
       </button>
-      <button type="button" class="index-chip" data-index-symbol="RTY" aria-label="RUT">
+      <button type="button" class="index-chip" data-index-symbol="RTY" data-ticker="RTY" aria-label="RUT">
         <span class="index-chip-sym">RUT</span>
         <span class="index-chip-last">—</span>
         <span class="index-chip-chg">—</span>
       </button>
-      <button type="button" class="index-chip" data-index-symbol="NQ" aria-label="NQ">
+      <button type="button" class="index-chip" data-index-symbol="NQ" data-ticker="NQ" aria-label="NQ">
         <span class="index-chip-sym">NQ</span>
         <span class="index-chip-last">—</span>
         <span class="index-chip-chg">—</span>
       </button>
-      <button type="button" class="index-chip" data-index-symbol="ES" aria-label="ES">
+      <button type="button" class="index-chip" data-index-symbol="ES" data-ticker="ES" aria-label="ES">
         <span class="index-chip-sym">ES</span>
         <span class="index-chip-last">—</span>
         <span class="index-chip-chg">—</span>
@@ -4117,6 +4140,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
           <h2 class="signals-title">Signals and Booster</h2>
+          <span id="active-ticker-pill-dock" class="active-ticker-pill" hidden aria-live="polite"></span>
         </div>
         <p class="muted">All desk signals in one place, plus Booster pace control. Safe · Balanced · Boost · Max, or Auto (slows when Auto is on / soft / busy; speeds when the desk is calm). Never unlocks Live. Never invents quotes. Paper only.</p>
         <section class="booster-panel" aria-label="Desk booster">
@@ -15766,7 +15790,18 @@ AddOrder(Sell, sellFire);</textarea>
       books: {
         status: "Fail closed (No feed — never invent)",
       },
+      // Sticky global ticker — only deliberate selectTicker() may change it.
+      activeTicker: null,
     };
+  }
+
+  function guessAssetClass(symbol) {
+    const sym = String(symbol || "").toUpperCase();
+    if (!sym) return "unknown";
+    if (/-USD$|-USDT$|-USDC$/i.test(sym) || /^(BTC|ETH|SOL|XRP|XLM|DOGE|ADA)/.test(sym)) return "crypto";
+    if (/^(ES|NQ|YM|RTY|GC|CL|ZN|MES|MNQ)$/i.test(sym)) return "future";
+    if (/^(SPY|QQQ|IWM|DIA|XL[A-Z]|SMH)$/i.test(sym)) return "etf";
+    return "stock";
   }
 
   function readStorage(key) {
@@ -15800,9 +15835,30 @@ AddOrder(Sell, sellFire);</textarea>
     if (this.channel) {
       const self = this;
       this.channel.onmessage = function (event) {
-        if (!event || !event.data || event.data.type !== "STATE_SYNC") return;
+        if (!event || !event.data) return;
         if (event.data.from === self._tabId) return;
-        self.state = event.data.payload;
+        if (event.data.type === "TICKER_SELECT" && event.data.payload) {
+          self.state.activeTicker = event.data.payload;
+          self._persist(false);
+          self._notify(false);
+          if (typeof self.onRemoteTicker === "function") {
+            try {
+              self.onRemoteTicker(event.data.payload);
+            } catch (error) {
+              /* ignore */
+            }
+          }
+          return;
+        }
+        if (event.data.type !== "STATE_SYNC") return;
+        const incoming = event.data.payload || {};
+        // Never let a remote scan/sync wipe a locked local ticker with null/default.
+        const locked = self.state.activeTicker && self.state.activeTicker.locked && self.state.activeTicker.symbol;
+        const nextTicker = incoming.activeTicker;
+        if (locked && (!nextTicker || !nextTicker.symbol)) {
+          incoming.activeTicker = self.state.activeTicker;
+        }
+        self.state = incoming;
         self._persist(false);
         self._notify(false);
       };
@@ -15827,9 +15883,20 @@ AddOrder(Sell, sellFire);</textarea>
     const safety = Object.assign({}, this.state.safety, saved.safety || {});
     safety.paperOn = true;
     safety.liveLocked = true;
+    const restoredTicker =
+      saved.activeTicker && saved.activeTicker.symbol
+        ? {
+            symbol: String(saved.activeTicker.symbol).toUpperCase(),
+            assetClass: saved.activeTicker.assetClass || guessAssetClass(saved.activeTicker.symbol),
+            selectedAt: saved.activeTicker.selectedAt || null,
+            sourceBox: saved.activeTicker.sourceBox || "restore",
+            locked: true,
+          }
+        : null;
     this.state = Object.assign({}, this.state, saved, {
       version: VERSION,
       safety: safety,
+      activeTicker: restoredTicker,
     });
     if (!Array.isArray(this.state.processMatrix) || this.state.processMatrix.length !== PROCESS_NAMES.length) {
       this.state.processMatrix = defaultState().processMatrix;
@@ -15854,6 +15921,7 @@ AddOrder(Sell, sellFire);</textarea>
       signals: this.state.signals,
       learner: this.state.learner,
       books: this.state.books,
+      activeTicker: this.state.activeTicker,
       processOk: this.state.processOk,
       ok: this.state.ok,
       at: Date.now(),
@@ -15895,6 +15963,53 @@ AddOrder(Sell, sellFire);</textarea>
     this.state.learner.hourlyCovered = Array.isArray(hourlyCovered) ? hourlyCovered : [];
     this._persist(true);
     this._notify(true);
+  };
+
+  /**
+   * Sticky ActiveTickerStore — only deliberate user/remote ticker picks change this.
+   * Auto quote, Press Scan, Booster, and hourly learn must never call this.
+   */
+  DeskToolsEngine.prototype.selectTicker = function (symbol, source, options) {
+    options = options || {};
+    const sym = String(symbol || "").trim().toUpperCase();
+    if (!sym) return this.state.activeTicker;
+    const prev = this.state.activeTicker && this.state.activeTicker.symbol;
+    this.state.activeTicker = {
+      symbol: sym,
+      assetClass: options.assetClass || guessAssetClass(sym),
+      selectedAt: new Date().toISOString(),
+      sourceBox: source || "user",
+      locked: true,
+    };
+    this._persist(true);
+    this._notify(options.broadcast === false ? false : true);
+    if (options.broadcast !== false && this.channel && prev !== sym) {
+      try {
+        this.channel.postMessage({
+          type: "TICKER_SELECT",
+          from: this._tabId,
+          payload: this.state.activeTicker,
+        });
+      } catch (error) {
+        /* ignore */
+      }
+    }
+    return this.state.activeTicker;
+  };
+
+  DeskToolsEngine.prototype.getActiveTicker = function () {
+    return this.state.activeTicker || null;
+  };
+
+  DeskToolsEngine.prototype.getActiveSymbol = function () {
+    return (this.state.activeTicker && this.state.activeTicker.symbol) || "";
+  };
+
+  /** Scan/Booster/learn must use this — never invent or reset the sticky ticker. */
+  DeskToolsEngine.prototype.peekStickySymbol = function (fallback) {
+    const sticky = this.getActiveSymbol();
+    if (sticky) return sticky;
+    return fallback || "";
   };
 
   DeskToolsEngine.prototype.subscribe = function (fn) {
@@ -16883,6 +16998,12 @@ AddOrder(Sell, sellFire);</textarea>
     }
   }
 
+  DeskToolsPanel.prototype.setActiveTickerBadge = function (symbol) {
+    this.activeTickerSymbol = symbol ? String(symbol).toUpperCase() : "";
+    const engine = root.deskEngine;
+    this.render((engine && engine.state) || {});
+  };
+
   DeskToolsPanel.prototype.updateQuantTelemetry = function (payload) {
     payload = payload || {};
     if (payload.entropy !== undefined) this.liveTelemetry.entropy = payload.entropy;
@@ -16958,6 +17079,11 @@ AddOrder(Sell, sellFire);</textarea>
     state = state || {};
     const engine = root.deskEngine;
     const version = (engine && engine.version) || "2.1.6";
+    const activeSym =
+      this.activeTickerSymbol ||
+      (state.activeTicker && state.activeTicker.symbol) ||
+      (engine && engine.getActiveSymbol && engine.getActiveSymbol()) ||
+      "";
     const deskGreen = String(state.deskGreen || "Desk green · waiting");
     const isVerifiedGreen = /VERIFIED|All 20/i.test(deskGreen) && !/RED|Not green|waiting/i.test(deskGreen);
     const scanning = !!(engine && engine.isScanning);
@@ -17024,6 +17150,11 @@ AddOrder(Sell, sellFire);</textarea>
       " · Page " +
       this.pageNumber +
       "/25 · Live locked · Paper only</span>" +
+      (activeSym
+        ? '<span class="dtp-pill dtp-green" title="Sticky active ticker">ACTIVE: ' +
+          escapeHtml(activeSym) +
+          "</span>"
+        : "") +
       "</div>" +
       '<button type="button" id="dtp-press-scan-btn" class="dtp-scan-btn"' +
       (scanning ? " disabled" : "") +
@@ -19292,9 +19423,14 @@ async function bootOffline() {
   renderToday();
   await refreshSymbols();
   deskLine("Loading the live quote…");
+  const sticky =
+    window.deskEngine && typeof deskEngine.getActiveSymbol === "function"
+      ? deskEngine.getActiveSymbol()
+      : "";
   const saved = savedSymbol();
   const order = [];
-  [saved, "BTC-USD", "ETH-USD", "XRP-USD", "SOL-USD"].forEach((symbol) => {
+  // Sticky active ticker first — never let boot default wipe a locked pick with BTC-USD.
+  [sticky, saved, "BTC-USD", "ETH-USD", "XRP-USD", "SOL-USD"].forEach((symbol) => {
     if (!symbol || order.includes(symbol)) return;
     const row = state.catalog.find((item) => item.symbol === symbol);
     if (row && phoneCrypto(symbol, row)) order.push(symbol);
@@ -19319,7 +19455,16 @@ async function bootOffline() {
   const bars = found.bars;
   openOfflineSession(found.symbol, bars, { fee_bps: 5 }, false);
   state.paper = PaperEngine.view(state.session);
-  if (found.symbol) holdChart(found.symbol);
+  if (found.symbol) {
+    holdChart(found.symbol);
+    if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
+      if (!deskEngine.getActiveSymbol()) {
+        deskEngine.selectTicker(found.symbol, "boot", { broadcast: false });
+      }
+      paintActiveTickerChrome(deskEngine.getActiveTicker());
+      bindActiveTickerToOpenBoxes(found.symbol);
+    }
+  }
   await refreshSymbols();
   fillForm(state.paper.params);
   state.market = PaperEngine.market(state.session);
@@ -19391,9 +19536,31 @@ async function boot() {
   restoreType();
   // Online desk used to skip the catalog — Squeeze / Desk Pool "All stocks" then scanned an empty list.
   await ensureCatalog();
-  const paper = await getJSON("/api/paper");
+  const stickyOnline =
+    window.deskEngine && typeof deskEngine.getActiveSymbol === "function"
+      ? deskEngine.getActiveSymbol()
+      : "";
+  let paper = await getJSON("/api/paper");
+  // Sticky ticker wins — switch the paper session onto the locked symbol before first paint.
+  if (stickyOnline && paper && paper.symbol && paper.symbol !== stickyOnline) {
+    try {
+      paper = await paperCall("/api/paper/reset", { ...formParams(), symbol: stickyOnline, switch: true });
+    } catch (error) {
+      /* keep server paper; still hold sticky for chart */
+    }
+  }
   state.paper = paper;
-  if (paper && paper.symbol) holdChart(paper.symbol);
+  if (stickyOnline) {
+    holdChart(stickyOnline);
+    paintActiveTickerChrome(deskEngine.getActiveTicker());
+    bindActiveTickerToOpenBoxes(stickyOnline);
+  } else if (paper && paper.symbol) {
+    holdChart(paper.symbol);
+    if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
+      deskEngine.selectTicker(paper.symbol, "boot", { broadcast: false });
+      paintActiveTickerChrome(deskEngine.getActiveTicker());
+    }
+  }
   await refreshSymbols();
   fillForm(paper.params);
   await loadSizingPrefs();
@@ -19771,7 +19938,7 @@ function rerunStudy() {
   }
 }
 
-async function loadMarket(symbol) {
+async function loadMarket(symbol, fetchOpts) {
   if (state.offline) {
     state.market = PaperEngine.market(state.session);
     stampQuote(state.session.bars);
@@ -19780,9 +19947,23 @@ async function loadMarket(symbol) {
     return state.market;
   }
   const params = new URLSearchParams(formParams());
-  const chosen = symbol || (state.paper && state.paper.symbol) || params.get("symbol");
+  const sticky =
+    window.deskEngine && typeof deskEngine.peekStickySymbol === "function"
+      ? deskEngine.peekStickySymbol("")
+      : "";
+  const chosen =
+    symbol || sticky || (state.paper && state.paper.symbol) || params.get("symbol");
   if (chosen) params.set("symbol", chosen);
-  state.market = await getJSON("/api/market?" + params.toString());
+  state.market = await getJSON("/api/market?" + params.toString(), fetchOpts || undefined);
+  if (fetchOpts && fetchOpts.signal && fetchOpts.signal.aborted) {
+    const err = new Error("aborted");
+    err.name = "AbortError";
+    throw err;
+  }
+  // Stale response from a prior ticker must never overwrite the sticky active ticker.
+  if (sticky && state.market && state.market.symbol && state.market.symbol !== sticky) {
+    return state.market;
+  }
   if (chosen && state.market.symbol !== chosen) {
     throw new Error("The quote for " + chosen + " did not load");
   }
@@ -21258,7 +21439,75 @@ function holdChart(symbol) {
 }
 
 function chartHeld() {
+  const sticky =
+    window.deskEngine && typeof deskEngine.getActiveSymbol === "function"
+      ? deskEngine.getActiveSymbol()
+      : "";
+  // Sticky active ticker wins over a stale heldSymbol from Auto/learn.
+  if (sticky) {
+    if (state.heldSymbol !== sticky) state.heldSymbol = sticky;
+    return sticky;
+  }
   return state.heldSymbol || "";
+}
+
+function paintActiveTickerChrome(ticker) {
+  const active = ticker || (window.deskEngine && deskEngine.getActiveTicker && deskEngine.getActiveTicker());
+  const sym = active && active.symbol ? String(active.symbol) : "";
+  const pill = $("active-ticker-pill");
+  if (pill) {
+    if (sym) {
+      pill.hidden = false;
+      pill.textContent = "ACTIVE: " + sym;
+      pill.setAttribute("title", "Sticky ticker · locked until you click another");
+    } else {
+      pill.hidden = true;
+      pill.textContent = "";
+    }
+  }
+  const dockPill = $("active-ticker-pill-dock");
+  if (dockPill) {
+    if (sym) {
+      dockPill.hidden = false;
+      dockPill.textContent = "ACTIVE: " + sym;
+    } else {
+      dockPill.hidden = true;
+      dockPill.textContent = "";
+    }
+  }
+  document.querySelectorAll(".active-ticker-row").forEach((node) => node.classList.remove("active-ticker-row"));
+  if (!sym) return;
+  document.querySelectorAll("[data-ticker], [data-index-symbol], [data-symbol]").forEach((node) => {
+    const value = String(
+      node.getAttribute("data-ticker") ||
+        node.getAttribute("data-index-symbol") ||
+        node.getAttribute("data-symbol") ||
+        ""
+    ).toUpperCase();
+    if (value === sym) node.classList.add("active-ticker-row");
+  });
+  // Bind native Options / 401k inputs when present.
+  if ($("optf_ticker")) $("optf_ticker").value = sym;
+  if ($("opt-desk-symbol")) $("opt-desk-symbol").value = sym;
+  if (window.deskToolsPanel && typeof deskToolsPanel.setActiveTickerBadge === "function") {
+    deskToolsPanel.setActiveTickerBadge(sym);
+  }
+}
+
+function bindActiveTickerToOpenBoxes(symbol) {
+  const sym = String(symbol || "").toUpperCase();
+  if (!sym) return;
+  paintActiveTickerChrome({ symbol: sym });
+  // Desk Pool / books stay fail-closed — only retarget the open-market context.
+  try {
+    if (state.dp) state.dp.symbol = sym;
+    if (state.lean) state.lean.symbol = sym;
+    if (state.latch) state.latch.symbol = sym;
+    if (state.forecast) state.forecast.symbol = sym;
+    if (state.cycle) state.cycle.symbol = sym;
+  } catch (error) {
+    /* ignore */
+  }
 }
 
 function paperMatchesHold(paper) {
@@ -21293,98 +21542,132 @@ function statusLooksLikeOpen() {
   return /^(Opening |Opened )/i.test(current);
 }
 
-function chooseSymbol(symbol) {
+function chooseSymbol(symbol, opts) {
   if (!symbol) return;
+  opts = opts || {};
+  const sym = String(symbol).trim().toUpperCase();
+  if (!sym) return;
+  state._lastTickerPick = { symbol: sym, at: Date.now() };
+  // Sticky ActiveTickerStore — deliberate click/tap only (remote already wrote state).
+  if (!opts.fromRemote && window.deskEngine && typeof deskEngine.selectTicker === "function") {
+    deskEngine.selectTicker(sym, opts.source || "click", {
+      assetClass: opts.assetClass,
+      broadcast: opts.broadcast !== false,
+    });
+  }
   // Hold this market immediately so Auto cannot jump the chart back mid-load.
-  holdChart(symbol);
+  holdChart(sym);
+  bindActiveTickerToOpenBoxes(sym);
   state.pendingSymbol = "";
-  paintOpeningSymbol(symbol);
+  paintOpeningSymbol(sym);
   softStopAuto();
-  applyProductWinnerForSymbol(symbol);
+  applyProductWinnerForSymbol(sym);
+  // Cancel in-flight quote/paper work from a prior ticker so it cannot overwrite boxes.
+  if (state.tickerAbort && typeof state.tickerAbort.abort === "function") {
+    try {
+      state.tickerAbort.abort();
+    } catch (error) {
+      /* ignore */
+    }
+  }
+  const abort =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  state.tickerAbort = abort;
+  const signal = abort ? abort.signal : undefined;
   const token = state.switchToken + 1;
   state.switchToken = token;
   state.switching = true;
-  const same = state.paper && state.paper.symbol === symbol;
+  const same = state.paper && state.paper.symbol === sym;
   return (async () => {
     try {
       if (same) {
         if (state.offline && state.session) {
-          const row = state.catalog.find((item) => item.symbol === symbol);
-          const bars = await PaperLive.daily(symbol, row ? row.category : "");
-          if (state.switchToken !== token || chartHeld() !== symbol) return;
+          const row = state.catalog.find((item) => item.symbol === sym);
+          const bars = await PaperLive.daily(sym, row ? row.category : "");
+          if (signal && signal.aborted) return;
+          if (state.switchToken !== token || chartHeld() !== sym) return;
           PaperEngine.replaceBars(state.session, bars);
           state.market = PaperEngine.market(state.session);
           stampQuote(bars);
           render(PaperEngine.view(state.session));
           renderLocalSignals();
         } else if (!state.offline) {
-          await loadMarket(symbol);
-          if (state.switchToken !== token || chartHeld() !== symbol) return;
-          if (state.paper) state.paper = Object.assign({}, state.paper, { symbol });
+          await loadMarket(sym, signal ? { signal: signal } : undefined);
+          if (signal && signal.aborted) return;
+          if (state.switchToken !== token || chartHeld() !== sym) return;
+          if (state.paper) state.paper = Object.assign({}, state.paper, { symbol: sym });
           render(state.paper);
         }
-        if (state.switchToken !== token || chartHeld() !== symbol) return;
-        applyProductWinnerForSymbol(symbol);
+        if (state.switchToken !== token || chartHeld() !== sym) return;
+        applyProductWinnerForSymbol(sym);
+        bindActiveTickerToOpenBoxes(sym);
         showChart();
-        showRead(symbol + " is on the chart.");
+        showRead(sym + " is on the chart.");
         return;
       }
       state.ruler = null;
       if (state.offline) {
-        const row = state.catalog.find((item) => item.symbol === symbol);
-        const bars = await PaperLive.daily(symbol, row ? row.category : "");
-        if (state.switchToken !== token || chartHeld() !== symbol) return;
-        openOfflineSession(symbol, bars, formParams(), false);
+        const row = state.catalog.find((item) => item.symbol === sym);
+        const bars = await PaperLive.daily(sym, row ? row.category : "");
+        if (signal && signal.aborted) return;
+        if (state.switchToken !== token || chartHeld() !== sym) return;
+        openOfflineSession(sym, bars, formParams(), false);
         state.paper = PaperEngine.view(state.session);
         state.market = PaperEngine.market(state.session);
         stampQuote(bars);
         refreshSymbols().catch(() => {});
         rerunStudy();
-        applyProductWinnerForSymbol(symbol);
+        applyProductWinnerForSymbol(sym);
         render(state.paper);
         renderLocalSignals();
+        bindActiveTickerToOpenBoxes(sym);
         showChart();
         if (state.paper.paper === true) {
           state.auto = true;
           setTimeout(() => {
-            if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === symbol) autoTick();
+            if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === sym) autoTick();
           }, 0);
         }
-        showRead("Opened " + symbol + " on the chart.");
+        showRead("Opened " + sym + " on the chart.");
         return;
       }
       // Computer: snap the chart first, then bind the paper session — never wait on Auto/busy.
-      const paperPromise = paperCall("/api/paper/reset", { ...formParams(), symbol, switch: true });
-      await loadMarket(symbol);
-      if (state.switchToken !== token || chartHeld() !== symbol) return;
-      if (state.paper) state.paper = Object.assign({}, state.paper, { symbol });
-      paintOpeningSymbol(symbol);
-      applyProductWinnerForSymbol(symbol);
+      const paperPromise = paperCall("/api/paper/reset", { ...formParams(), symbol: sym, switch: true });
+      await loadMarket(sym, signal ? { signal: signal } : undefined);
+      if (signal && signal.aborted) return;
+      if (state.switchToken !== token || chartHeld() !== sym) return;
+      if (state.paper) state.paper = Object.assign({}, state.paper, { symbol: sym });
+      paintOpeningSymbol(sym);
+      applyProductWinnerForSymbol(sym);
       showChart();
       redrawStudies();
       const paper = await paperPromise;
-      if (state.switchToken !== token || chartHeld() !== symbol) return;
-      if (paper && paper.symbol && paper.symbol !== symbol) {
+      if (signal && signal.aborted) return;
+      if (state.switchToken !== token || chartHeld() !== sym) return;
+      if (paper && paper.symbol && paper.symbol !== sym) {
         // Server lagged — keep the held chart; snap desk back.
-        paperCall("/api/paper/reset", { ...formParams(), symbol, switch: true }).catch(() => {});
-        showRead(symbol + " is on the chart.");
+        paperCall("/api/paper/reset", { ...formParams(), symbol: sym, switch: true }).catch(() => {});
+        showRead(sym + " is on the chart.");
         return;
       }
       state.paper = paper;
       refreshSymbols().catch(() => {});
-      applyProductWinnerForSymbol(symbol);
+      applyProductWinnerForSymbol(sym);
       render(paper);
+      bindActiveTickerToOpenBoxes(sym);
       showChart();
       if (paper.paper === true) {
         state.auto = true;
         setTimeout(() => {
-          if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === symbol) autoTick();
+          if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === sym) autoTick();
         }, 0);
       }
-      showRead("Opened " + symbol + " on the chart.");
+      showRead("Opened " + sym + " on the chart.");
     } catch (error) {
+      if (signal && signal.aborted) return;
       if (state.switchToken !== token) return;
-      if ($("status")) $("status").textContent = error.message || "Could not open " + symbol;
+      if (error && error.name === "AbortError") return;
+      if ($("status")) $("status").textContent = error.message || "Could not open " + sym;
       if (state.paper && paperMatchesHold(state.paper)) render(state.paper);
     } finally {
       if (state.switchToken === token) state.switching = false;
@@ -30259,6 +30542,40 @@ if (window.DeskToolsPanel && $("desk-tools-panel") && !window.deskToolsPanel) {
   });
   refreshDeskToolsPanel();
 }
+if (window.deskEngine) {
+  deskEngine.onRemoteTicker = function (ticker) {
+    if (!ticker || !ticker.symbol) return;
+    if (chartHeld() === ticker.symbol) {
+      paintActiveTickerChrome(ticker);
+      return;
+    }
+    chooseSymbol(ticker.symbol, { fromRemote: true, source: "broadcast", broadcast: false });
+  };
+  paintActiveTickerChrome(deskEngine.getActiveTicker && deskEngine.getActiveTicker());
+}
+// Global ticker click delegation — covers data-ticker rows without local handlers.
+document.addEventListener(
+  "click",
+  (event) => {
+    const hit = event.target && event.target.closest
+      ? event.target.closest("[data-ticker], .ticker-item")
+      : null;
+    if (!hit) return;
+    const symbol = String(hit.getAttribute("data-ticker") || hit.dataset.ticker || "")
+      .trim()
+      .toUpperCase();
+    if (!symbol) return;
+    if (
+      state._lastTickerPick &&
+      state._lastTickerPick.symbol === symbol &&
+      Date.now() - state._lastTickerPick.at < 120
+    ) {
+      return;
+    }
+    chooseSymbol(symbol, { source: hit.getAttribute("data-ticker-source") || "delegate" });
+  },
+  false
+);
 $("win-startup").addEventListener("change", (event) => setWindows("startup", event.target));
 $("win-desktop").addEventListener("change", (event) => setWindows("desktop", event.target));
 $("int-refresh").addEventListener("click", () => loadInternals(true));

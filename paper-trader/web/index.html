@@ -25,24 +25,25 @@
         <h1>Paper Trader</h1>
       </div>
     </div>
+    <span id="active-ticker-pill" class="active-ticker-pill" hidden aria-live="polite"></span>
     <button id="open-tools" type="button" class="top-tools-btn" aria-pressed="false">Tools</button>
     <nav id="index-tape" class="index-tape" aria-label="Index futures YM RUT NQ ES">
-      <button type="button" class="index-chip" data-index-symbol="YM" aria-label="YM">
+      <button type="button" class="index-chip" data-index-symbol="YM" data-ticker="YM" aria-label="YM">
         <span class="index-chip-sym">YM</span>
         <span class="index-chip-last">—</span>
         <span class="index-chip-chg">—</span>
       </button>
-      <button type="button" class="index-chip" data-index-symbol="RTY" aria-label="RUT">
+      <button type="button" class="index-chip" data-index-symbol="RTY" data-ticker="RTY" aria-label="RUT">
         <span class="index-chip-sym">RUT</span>
         <span class="index-chip-last">—</span>
         <span class="index-chip-chg">—</span>
       </button>
-      <button type="button" class="index-chip" data-index-symbol="NQ" aria-label="NQ">
+      <button type="button" class="index-chip" data-index-symbol="NQ" data-ticker="NQ" aria-label="NQ">
         <span class="index-chip-sym">NQ</span>
         <span class="index-chip-last">—</span>
         <span class="index-chip-chg">—</span>
       </button>
-      <button type="button" class="index-chip" data-index-symbol="ES" aria-label="ES">
+      <button type="button" class="index-chip" data-index-symbol="ES" data-ticker="ES" aria-label="ES">
         <span class="index-chip-sym">ES</span>
         <span class="index-chip-last">—</span>
         <span class="index-chip-chg">—</span>
@@ -1664,6 +1665,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
           <h2 class="signals-title">Signals and Booster</h2>
+          <span id="active-ticker-pill-dock" class="active-ticker-pill" hidden aria-live="polite"></span>
         </div>
         <p class="muted">All desk signals in one place, plus Booster pace control. Safe · Balanced · Boost · Max, or Auto (slows when Auto is on / soft / busy; speeds when the desk is calm). Never unlocks Live. Never invents quotes. Paper only.</p>
         <section class="booster-panel" aria-label="Desk booster">

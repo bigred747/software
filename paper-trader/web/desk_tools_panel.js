@@ -39,6 +39,12 @@
     }
   }
 
+  DeskToolsPanel.prototype.setActiveTickerBadge = function (symbol) {
+    this.activeTickerSymbol = symbol ? String(symbol).toUpperCase() : "";
+    const engine = root.deskEngine;
+    this.render((engine && engine.state) || {});
+  };
+
   DeskToolsPanel.prototype.updateQuantTelemetry = function (payload) {
     payload = payload || {};
     if (payload.entropy !== undefined) this.liveTelemetry.entropy = payload.entropy;
@@ -114,6 +120,11 @@
     state = state || {};
     const engine = root.deskEngine;
     const version = (engine && engine.version) || "2.1.6";
+    const activeSym =
+      this.activeTickerSymbol ||
+      (state.activeTicker && state.activeTicker.symbol) ||
+      (engine && engine.getActiveSymbol && engine.getActiveSymbol()) ||
+      "";
     const deskGreen = String(state.deskGreen || "Desk green · waiting");
     const isVerifiedGreen = /VERIFIED|All 20/i.test(deskGreen) && !/RED|Not green|waiting/i.test(deskGreen);
     const scanning = !!(engine && engine.isScanning);
@@ -180,6 +191,11 @@
       " · Page " +
       this.pageNumber +
       "/25 · Live locked · Paper only</span>" +
+      (activeSym
+        ? '<span class="dtp-pill dtp-green" title="Sticky active ticker">ACTIVE: ' +
+          escapeHtml(activeSym) +
+          "</span>"
+        : "") +
       "</div>" +
       '<button type="button" id="dtp-press-scan-btn" class="dtp-scan-btn"' +
       (scanning ? " disabled" : "") +

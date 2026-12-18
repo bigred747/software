@@ -2076,9 +2076,14 @@ async function bootOffline() {
   renderToday();
   await refreshSymbols();
   deskLine("Loading the live quote…");
+  const sticky =
+    window.deskEngine && typeof deskEngine.getActiveSymbol === "function"
+      ? deskEngine.getActiveSymbol()
+      : "";
   const saved = savedSymbol();
   const order = [];
-  [saved, "BTC-USD", "ETH-USD", "XRP-USD", "SOL-USD"].forEach((symbol) => {
+  // Sticky active ticker first — never let boot default wipe a locked pick with BTC-USD.
+  [sticky, saved, "BTC-USD", "ETH-USD", "XRP-USD", "SOL-USD"].forEach((symbol) => {
     if (!symbol || order.includes(symbol)) return;
     const row = state.catalog.find((item) => item.symbol === symbol);
     if (row && phoneCrypto(symbol, row)) order.push(symbol);
@@ -2103,7 +2108,16 @@ async function bootOffline() {
   const bars = found.bars;
   openOfflineSession(found.symbol, bars, { fee_bps: 5 }, false);
   state.paper = PaperEngine.view(state.session);
-  if (found.symbol) holdChart(found.symbol);
+  if (found.symbol) {
+    holdChart(found.symbol);
+    if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
+      if (!deskEngine.getActiveSymbol()) {
+        deskEngine.selectTicker(found.symbol, "boot", { broadcast: false });
+      }
+      paintActiveTickerChrome(deskEngine.getActiveTicker());
+      bindActiveTickerToOpenBoxes(found.symbol);
+    }
+  }
   await refreshSymbols();
   fillForm(state.paper.params);
   state.market = PaperEngine.market(state.session);
@@ -2175,9 +2189,31 @@ async function boot() {
   restoreType();
   // Online desk used to skip the catalog — Squeeze / Desk Pool "All stocks" then scanned an empty list.
   await ensureCatalog();
-  const paper = await getJSON("/api/paper");
+  const stickyOnline =
+    window.deskEngine && typeof deskEngine.getActiveSymbol === "function"
+      ? deskEngine.getActiveSymbol()
+      : "";
+  let paper = await getJSON("/api/paper");
+  // Sticky ticker wins — switch the paper session onto the locked symbol before first paint.
+  if (stickyOnline && paper && paper.symbol && paper.symbol !== stickyOnline) {
+    try {
+      paper = await paperCall("/api/paper/reset", { ...formParams(), symbol: stickyOnline, switch: true });
+    } catch (error) {
+      /* keep server paper; still hold sticky for chart */
+    }
+  }
   state.paper = paper;
-  if (paper && paper.symbol) holdChart(paper.symbol);
+  if (stickyOnline) {
+    holdChart(stickyOnline);
+    paintActiveTickerChrome(deskEngine.getActiveTicker());
+    bindActiveTickerToOpenBoxes(stickyOnline);
+  } else if (paper && paper.symbol) {
+    holdChart(paper.symbol);
+    if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
+      deskEngine.selectTicker(paper.symbol, "boot", { broadcast: false });
+      paintActiveTickerChrome(deskEngine.getActiveTicker());
+    }
+  }
   await refreshSymbols();
   fillForm(paper.params);
   await loadSizingPrefs();
@@ -2555,7 +2591,7 @@ function rerunStudy() {
   }
 }
 
-async function loadMarket(symbol) {
+async function loadMarket(symbol, fetchOpts) {
   if (state.offline) {
     state.market = PaperEngine.market(state.session);
     stampQuote(state.session.bars);
@@ -2564,9 +2600,23 @@ async function loadMarket(symbol) {
     return state.market;
   }
   const params = new URLSearchParams(formParams());
-  const chosen = symbol || (state.paper && state.paper.symbol) || params.get("symbol");
+  const sticky =
+    window.deskEngine && typeof deskEngine.peekStickySymbol === "function"
+      ? deskEngine.peekStickySymbol("")
+      : "";
+  const chosen =
+    symbol || sticky || (state.paper && state.paper.symbol) || params.get("symbol");
   if (chosen) params.set("symbol", chosen);
-  state.market = await getJSON("/api/market?" + params.toString());
+  state.market = await getJSON("/api/market?" + params.toString(), fetchOpts || undefined);
+  if (fetchOpts && fetchOpts.signal && fetchOpts.signal.aborted) {
+    const err = new Error("aborted");
+    err.name = "AbortError";
+    throw err;
+  }
+  // Stale response from a prior ticker must never overwrite the sticky active ticker.
+  if (sticky && state.market && state.market.symbol && state.market.symbol !== sticky) {
+    return state.market;
+  }
   if (chosen && state.market.symbol !== chosen) {
     throw new Error("The quote for " + chosen + " did not load");
   }
@@ -4042,7 +4092,75 @@ function holdChart(symbol) {
 }
 
 function chartHeld() {
+  const sticky =
+    window.deskEngine && typeof deskEngine.getActiveSymbol === "function"
+      ? deskEngine.getActiveSymbol()
+      : "";
+  // Sticky active ticker wins over a stale heldSymbol from Auto/learn.
+  if (sticky) {
+    if (state.heldSymbol !== sticky) state.heldSymbol = sticky;
+    return sticky;
+  }
   return state.heldSymbol || "";
+}
+
+function paintActiveTickerChrome(ticker) {
+  const active = ticker || (window.deskEngine && deskEngine.getActiveTicker && deskEngine.getActiveTicker());
+  const sym = active && active.symbol ? String(active.symbol) : "";
+  const pill = $("active-ticker-pill");
+  if (pill) {
+    if (sym) {
+      pill.hidden = false;
+      pill.textContent = "ACTIVE: " + sym;
+      pill.setAttribute("title", "Sticky ticker · locked until you click another");
+    } else {
+      pill.hidden = true;
+      pill.textContent = "";
+    }
+  }
+  const dockPill = $("active-ticker-pill-dock");
+  if (dockPill) {
+    if (sym) {
+      dockPill.hidden = false;
+      dockPill.textContent = "ACTIVE: " + sym;
+    } else {
+      dockPill.hidden = true;
+      dockPill.textContent = "";
+    }
+  }
+  document.querySelectorAll(".active-ticker-row").forEach((node) => node.classList.remove("active-ticker-row"));
+  if (!sym) return;
+  document.querySelectorAll("[data-ticker], [data-index-symbol], [data-symbol]").forEach((node) => {
+    const value = String(
+      node.getAttribute("data-ticker") ||
+        node.getAttribute("data-index-symbol") ||
+        node.getAttribute("data-symbol") ||
+        ""
+    ).toUpperCase();
+    if (value === sym) node.classList.add("active-ticker-row");
+  });
+  // Bind native Options / 401k inputs when present.
+  if ($("optf_ticker")) $("optf_ticker").value = sym;
+  if ($("opt-desk-symbol")) $("opt-desk-symbol").value = sym;
+  if (window.deskToolsPanel && typeof deskToolsPanel.setActiveTickerBadge === "function") {
+    deskToolsPanel.setActiveTickerBadge(sym);
+  }
+}
+
+function bindActiveTickerToOpenBoxes(symbol) {
+  const sym = String(symbol || "").toUpperCase();
+  if (!sym) return;
+  paintActiveTickerChrome({ symbol: sym });
+  // Desk Pool / books stay fail-closed — only retarget the open-market context.
+  try {
+    if (state.dp) state.dp.symbol = sym;
+    if (state.lean) state.lean.symbol = sym;
+    if (state.latch) state.latch.symbol = sym;
+    if (state.forecast) state.forecast.symbol = sym;
+    if (state.cycle) state.cycle.symbol = sym;
+  } catch (error) {
+    /* ignore */
+  }
 }
 
 function paperMatchesHold(paper) {
@@ -4077,98 +4195,132 @@ function statusLooksLikeOpen() {
   return /^(Opening |Opened )/i.test(current);
 }
 
-function chooseSymbol(symbol) {
+function chooseSymbol(symbol, opts) {
   if (!symbol) return;
+  opts = opts || {};
+  const sym = String(symbol).trim().toUpperCase();
+  if (!sym) return;
+  state._lastTickerPick = { symbol: sym, at: Date.now() };
+  // Sticky ActiveTickerStore — deliberate click/tap only (remote already wrote state).
+  if (!opts.fromRemote && window.deskEngine && typeof deskEngine.selectTicker === "function") {
+    deskEngine.selectTicker(sym, opts.source || "click", {
+      assetClass: opts.assetClass,
+      broadcast: opts.broadcast !== false,
+    });
+  }
   // Hold this market immediately so Auto cannot jump the chart back mid-load.
-  holdChart(symbol);
+  holdChart(sym);
+  bindActiveTickerToOpenBoxes(sym);
   state.pendingSymbol = "";
-  paintOpeningSymbol(symbol);
+  paintOpeningSymbol(sym);
   softStopAuto();
-  applyProductWinnerForSymbol(symbol);
+  applyProductWinnerForSymbol(sym);
+  // Cancel in-flight quote/paper work from a prior ticker so it cannot overwrite boxes.
+  if (state.tickerAbort && typeof state.tickerAbort.abort === "function") {
+    try {
+      state.tickerAbort.abort();
+    } catch (error) {
+      /* ignore */
+    }
+  }
+  const abort =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  state.tickerAbort = abort;
+  const signal = abort ? abort.signal : undefined;
   const token = state.switchToken + 1;
   state.switchToken = token;
   state.switching = true;
-  const same = state.paper && state.paper.symbol === symbol;
+  const same = state.paper && state.paper.symbol === sym;
   return (async () => {
     try {
       if (same) {
         if (state.offline && state.session) {
-          const row = state.catalog.find((item) => item.symbol === symbol);
-          const bars = await PaperLive.daily(symbol, row ? row.category : "");
-          if (state.switchToken !== token || chartHeld() !== symbol) return;
+          const row = state.catalog.find((item) => item.symbol === sym);
+          const bars = await PaperLive.daily(sym, row ? row.category : "");
+          if (signal && signal.aborted) return;
+          if (state.switchToken !== token || chartHeld() !== sym) return;
           PaperEngine.replaceBars(state.session, bars);
           state.market = PaperEngine.market(state.session);
           stampQuote(bars);
           render(PaperEngine.view(state.session));
           renderLocalSignals();
         } else if (!state.offline) {
-          await loadMarket(symbol);
-          if (state.switchToken !== token || chartHeld() !== symbol) return;
-          if (state.paper) state.paper = Object.assign({}, state.paper, { symbol });
+          await loadMarket(sym, signal ? { signal: signal } : undefined);
+          if (signal && signal.aborted) return;
+          if (state.switchToken !== token || chartHeld() !== sym) return;
+          if (state.paper) state.paper = Object.assign({}, state.paper, { symbol: sym });
           render(state.paper);
         }
-        if (state.switchToken !== token || chartHeld() !== symbol) return;
-        applyProductWinnerForSymbol(symbol);
+        if (state.switchToken !== token || chartHeld() !== sym) return;
+        applyProductWinnerForSymbol(sym);
+        bindActiveTickerToOpenBoxes(sym);
         showChart();
-        showRead(symbol + " is on the chart.");
+        showRead(sym + " is on the chart.");
         return;
       }
       state.ruler = null;
       if (state.offline) {
-        const row = state.catalog.find((item) => item.symbol === symbol);
-        const bars = await PaperLive.daily(symbol, row ? row.category : "");
-        if (state.switchToken !== token || chartHeld() !== symbol) return;
-        openOfflineSession(symbol, bars, formParams(), false);
+        const row = state.catalog.find((item) => item.symbol === sym);
+        const bars = await PaperLive.daily(sym, row ? row.category : "");
+        if (signal && signal.aborted) return;
+        if (state.switchToken !== token || chartHeld() !== sym) return;
+        openOfflineSession(sym, bars, formParams(), false);
         state.paper = PaperEngine.view(state.session);
         state.market = PaperEngine.market(state.session);
         stampQuote(bars);
         refreshSymbols().catch(() => {});
         rerunStudy();
-        applyProductWinnerForSymbol(symbol);
+        applyProductWinnerForSymbol(sym);
         render(state.paper);
         renderLocalSignals();
+        bindActiveTickerToOpenBoxes(sym);
         showChart();
         if (state.paper.paper === true) {
           state.auto = true;
           setTimeout(() => {
-            if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === symbol) autoTick();
+            if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === sym) autoTick();
           }, 0);
         }
-        showRead("Opened " + symbol + " on the chart.");
+        showRead("Opened " + sym + " on the chart.");
         return;
       }
       // Computer: snap the chart first, then bind the paper session — never wait on Auto/busy.
-      const paperPromise = paperCall("/api/paper/reset", { ...formParams(), symbol, switch: true });
-      await loadMarket(symbol);
-      if (state.switchToken !== token || chartHeld() !== symbol) return;
-      if (state.paper) state.paper = Object.assign({}, state.paper, { symbol });
-      paintOpeningSymbol(symbol);
-      applyProductWinnerForSymbol(symbol);
+      const paperPromise = paperCall("/api/paper/reset", { ...formParams(), symbol: sym, switch: true });
+      await loadMarket(sym, signal ? { signal: signal } : undefined);
+      if (signal && signal.aborted) return;
+      if (state.switchToken !== token || chartHeld() !== sym) return;
+      if (state.paper) state.paper = Object.assign({}, state.paper, { symbol: sym });
+      paintOpeningSymbol(sym);
+      applyProductWinnerForSymbol(sym);
       showChart();
       redrawStudies();
       const paper = await paperPromise;
-      if (state.switchToken !== token || chartHeld() !== symbol) return;
-      if (paper && paper.symbol && paper.symbol !== symbol) {
+      if (signal && signal.aborted) return;
+      if (state.switchToken !== token || chartHeld() !== sym) return;
+      if (paper && paper.symbol && paper.symbol !== sym) {
         // Server lagged — keep the held chart; snap desk back.
-        paperCall("/api/paper/reset", { ...formParams(), symbol, switch: true }).catch(() => {});
-        showRead(symbol + " is on the chart.");
+        paperCall("/api/paper/reset", { ...formParams(), symbol: sym, switch: true }).catch(() => {});
+        showRead(sym + " is on the chart.");
         return;
       }
       state.paper = paper;
       refreshSymbols().catch(() => {});
-      applyProductWinnerForSymbol(symbol);
+      applyProductWinnerForSymbol(sym);
       render(paper);
+      bindActiveTickerToOpenBoxes(sym);
       showChart();
       if (paper.paper === true) {
         state.auto = true;
         setTimeout(() => {
-          if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === symbol) autoTick();
+          if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === sym) autoTick();
         }, 0);
       }
-      showRead("Opened " + symbol + " on the chart.");
+      showRead("Opened " + sym + " on the chart.");
     } catch (error) {
+      if (signal && signal.aborted) return;
       if (state.switchToken !== token) return;
-      if ($("status")) $("status").textContent = error.message || "Could not open " + symbol;
+      if (error && error.name === "AbortError") return;
+      if ($("status")) $("status").textContent = error.message || "Could not open " + sym;
       if (state.paper && paperMatchesHold(state.paper)) render(state.paper);
     } finally {
       if (state.switchToken === token) state.switching = false;
@@ -13043,6 +13195,40 @@ if (window.DeskToolsPanel && $("desk-tools-panel") && !window.deskToolsPanel) {
   });
   refreshDeskToolsPanel();
 }
+if (window.deskEngine) {
+  deskEngine.onRemoteTicker = function (ticker) {
+    if (!ticker || !ticker.symbol) return;
+    if (chartHeld() === ticker.symbol) {
+      paintActiveTickerChrome(ticker);
+      return;
+    }
+    chooseSymbol(ticker.symbol, { fromRemote: true, source: "broadcast", broadcast: false });
+  };
+  paintActiveTickerChrome(deskEngine.getActiveTicker && deskEngine.getActiveTicker());
+}
+// Global ticker click delegation — covers data-ticker rows without local handlers.
+document.addEventListener(
+  "click",
+  (event) => {
+    const hit = event.target && event.target.closest
+      ? event.target.closest("[data-ticker], .ticker-item")
+      : null;
+    if (!hit) return;
+    const symbol = String(hit.getAttribute("data-ticker") || hit.dataset.ticker || "")
+      .trim()
+      .toUpperCase();
+    if (!symbol) return;
+    if (
+      state._lastTickerPick &&
+      state._lastTickerPick.symbol === symbol &&
+      Date.now() - state._lastTickerPick.at < 120
+    ) {
+      return;
+    }
+    chooseSymbol(symbol, { source: hit.getAttribute("data-ticker-source") || "delegate" });
+  },
+  false
+);
 $("win-startup").addEventListener("change", (event) => setWindows("startup", event.target));
 $("win-desktop").addEventListener("change", (event) => setWindows("desktop", event.target));
 $("int-refresh").addEventListener("click", () => loadInternals(true));
