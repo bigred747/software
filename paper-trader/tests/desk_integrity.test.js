@@ -365,10 +365,19 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("Desk tools telemetry · Entropy · Walk-Forward"));
   });
 
-  test("DeskToolsPanel prefers numbered process matrix over tools scan rows", function () {
+  test("DeskToolsPanel prefers tools scan rows in panel matrix (phone parity)", function () {
     const panel = fs.readFileSync(path.join(WEB, "desk_tools_panel.js"), "utf8");
-    assert.ok(panel.includes("Prefer the numbered 20 Processes"));
-    assert.ok(panel.includes("processRows.length ? processRows : toolRows"));
+    assert.ok(panel.includes("Phone parity: panel matrix shows Tools scan rows"));
+    assert.ok(panel.includes("toolRows.length ? toolRows : processRows"));
+  });
+
+  test("Computer Press Scan falls back to local dock tools and paints panel", function () {
+    const app = fs.readFileSync(path.join(WEB, "app.js"), "utf8");
+    assert.ok(app.includes("function localDockToolsScan"));
+    assert.ok(app.includes("function paintDeskToolsFallbackPanel"));
+    assert.ok(app.includes("function syncDeskMatricesNow"));
+    assert.ok(app.includes("API fallback"));
+    assert.ok(app.includes("scan-start"));
   });
 
   await testAsync("Sticky activeTicker locks A, survives pressScan, switches only on select B", async function () {

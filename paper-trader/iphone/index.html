@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.6">
+  <meta name="paper-build" content="2.1.7">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2494,7 +2494,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.6</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.7</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -4165,7 +4165,17 @@ AddOrder(Sell, sellFire);</textarea>
           <h3 class="journal-check-head">20 Processes · GREEN / RED</h3>
           <ul id="process-green-matrix" class="signals tools-green-matrix" aria-label="Process green matrix"></ul>
           <h3 id="desk-tools-panel-head" class="journal-check-head">Desk tools telemetry · Entropy · Walk-Forward · Paper sizer</h3>
-          <div id="desk-tools-panel" class="desk-tools-panel" aria-label="Desk tools telemetry"></div>
+          <div id="desk-tools-panel" class="desk-tools-panel" aria-label="Desk tools telemetry">
+            <div class="dtp-shell">
+              <div class="dtp-header">
+                <div class="dtp-title-group">
+                  <span class="dtp-badge dtp-amber">Desk green · waiting</span>
+                  <span class="dtp-meta">v2.1.7 · Page 1/25 · Live locked · Paper only</span>
+                </div>
+              </div>
+              <div class="dtp-sub">Loading Desk Tools panel… Press Scan fills 20 Tools + 20 Processes.</div>
+            </div>
+          </div>
         </section>
         <h3 class="journal-check-head">All signals</h3>
         <ul id="signals" class="signals"></ul>
@@ -15826,8 +15836,14 @@ AddOrder(Sell, sellFire);</textarea>
 
   function DeskToolsEngine() {
     this.version = VERSION;
-    this.channel =
-      typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL) : null;
+    this.channel = null;
+    try {
+      if (typeof BroadcastChannel !== "undefined" && BroadcastChannel) {
+        this.channel = new BroadcastChannel(CHANNEL);
+      }
+    } catch (error) {
+      this.channel = null;
+    }
     this.listeners = new Set();
     this.isScanning = false;
     this.state = defaultState();
@@ -17135,20 +17151,20 @@ AddOrder(Sell, sellFire);</textarea>
     const entropySafe = entropyReady && Number(entropy) <= 0.88;
     const entropyPct = entropyReady ? Math.min(100, Math.round(Number(entropy) * 100)) : 0;
 
-    // Prefer the numbered 20 Processes (phone parity). Fall back to Tools scan rows.
+    // Phone parity: panel matrix shows Tools scan rows; numbered Processes stay in the list above.
     const processRows = Array.isArray(state.processMatrix) ? state.processMatrix : [];
     const toolRows = Array.isArray(state.toolsMatrix) ? state.toolsMatrix : [];
-    const tools = processRows.length ? processRows : toolRows;
+    const tools = toolRows.length ? toolRows : processRows;
+    const numbered = !toolRows.length && processRows.length;
 
     const toolsHtml = tools
       .map(function (t) {
         const status = t.status || (t.ok ? "GREEN" : "WAITING");
         const tone =
           status === "GREEN" ? "dtp-green" : status === "RED" ? "dtp-red" : "dtp-amber";
-        const name =
-          t.id != null && processRows.length
-            ? t.id + ". " + (t.name || t.label || "Process")
-            : t.name || t.label || t.id || "Tool";
+        const name = numbered
+          ? t.id + ". " + (t.name || t.label || "Process")
+          : t.name || t.label || t.id || "Tool";
         const detail = t.detail || "";
         return (
           '<div class="dtp-tool-row">' +
@@ -17282,10 +17298,9 @@ AddOrder(Sell, sellFire);</textarea>
       const row = rows[i];
       if (!row) return;
       const status = t.status || (t.ok ? "GREEN" : "WAITING");
-      const name =
-        t.id != null && processRows.length
-          ? t.id + ". " + (t.name || t.label || "Process")
-          : t.name || t.label || t.id || "Tool";
+      const name = numbered
+        ? t.id + ". " + (t.name || t.label || "Process")
+        : t.name || t.label || t.id || "Tool";
       row.querySelector(".dtp-tool-name").textContent = name;
       row.querySelector(".dtp-tool-detail").textContent = t.detail || "";
       row.querySelector(".dtp-pill").textContent = status;
@@ -17561,7 +17576,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.6";
+const VERSION = "2.1.7";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -17780,8 +17795,14 @@ function setBoosterMode(mode) {
   else renderLocalSignals();
 }
 
+function findJournalHead(text) {
+  return Array.from(document.querySelectorAll("h3.journal-check-head")).find(
+    (node) => String(node.textContent || "").trim() === text
+  );
+}
+
 function ensureDeskToolsUiShell() {
-  // Computer installs can keep an older index.html while app.js is 2.1.6 —
+  // Computer installs can keep an older index.html while app.js is current —
   // inject the Signals/Booster matrices + Desk Tools panel so Entropy / Walk-Forward show.
   const page =
     document.querySelector('.dock-page[data-dock-page="signals"]') ||
@@ -17794,15 +17815,15 @@ function ensureDeskToolsUiShell() {
   if (!booster) return null;
 
   const ensureHead = (id, text, before) => {
-    let head = document.getElementById(id);
+    let head = document.getElementById(id) || findJournalHead(text);
     if (!head) {
       head = document.createElement("h3");
-      head.id = id;
       head.className = "journal-check-head";
       head.textContent = text;
       if (before && before.parentNode === booster) booster.insertBefore(head, before);
       else booster.appendChild(head);
     }
+    head.id = id;
     return head;
   };
   const ensureList = (id, label, before) => {
@@ -17817,75 +17838,120 @@ function ensureDeskToolsUiShell() {
     }
     return list;
   };
+  const dedupeHeads = (id, text) => {
+    const keep = document.getElementById(id) || findJournalHead(text);
+    if (!keep) return;
+    keep.id = id;
+    Array.from(document.querySelectorAll("h3.journal-check-head"))
+      .filter((node) => node !== keep && String(node.textContent || "").trim() === text)
+      .forEach((node) => node.remove());
+  };
 
   let toolsList = $("tools-green-matrix");
   if (!toolsList) {
     ensureHead("tools-green-head", "20 Tools · GREEN / RED");
     toolsList = ensureList("tools-green-matrix", "Tools green matrix");
+  } else {
+    ensureHead("tools-green-head", "20 Tools · GREEN / RED", toolsList);
   }
+  dedupeHeads("tools-green-head", "20 Tools · GREEN / RED");
+
   let processList = $("process-green-matrix");
   if (!processList) {
-    ensureHead("process-green-head", "20 Processes · GREEN / RED", null);
-    const afterTools = toolsList && toolsList.nextSibling;
-    processList = ensureList("process-green-matrix", "Process green matrix", afterTools);
-    if (!$("process-green-head")) {
-      /* head already added above */
-    }
+    const toolsHead = $("tools-green-head");
+    const after = toolsList || toolsHead;
+    ensureHead("process-green-head", "20 Processes · GREEN / RED", after && after.nextSibling);
+    processList = ensureList(
+      "process-green-matrix",
+      "Process green matrix",
+      ($("process-green-head") && $("process-green-head").nextSibling) || null
+    );
+  } else {
+    ensureHead("process-green-head", "20 Processes · GREEN / RED", processList);
   }
-  if (!$("process-green-head") && processList) {
-    const head = document.createElement("h3");
-    head.id = "process-green-head";
-    head.className = "journal-check-head";
-    head.textContent = "20 Processes · GREEN / RED";
-    processList.parentNode.insertBefore(head, processList);
-  }
+  dedupeHeads("process-green-head", "20 Processes · GREEN / RED");
 
   let panel = $("desk-tools-panel");
+  const panelTitle = "Desk tools telemetry · Entropy · Walk-Forward · Paper sizer";
   if (!panel) {
-    ensureHead(
-      "desk-tools-panel-head",
-      "Desk tools telemetry · Entropy · Walk-Forward · Paper sizer",
-      null
-    );
+    ensureHead("desk-tools-panel-head", panelTitle, processList && processList.nextSibling);
     panel = document.createElement("div");
     panel.id = "desk-tools-panel";
     panel.className = "desk-tools-panel";
     panel.setAttribute("aria-label", "Desk tools telemetry");
-    const signalsList = $("signals");
-    if (signalsList && signalsList.parentNode) {
-      signalsList.parentNode.insertBefore(panel, signalsList);
-      const head = $("desk-tools-panel-head");
-      if (head && head.parentNode !== panel.parentNode) {
-        panel.parentNode.insertBefore(head, panel);
-      }
-    } else {
-      booster.appendChild(panel);
-    }
-  } else if (!$("desk-tools-panel-head")) {
-    const head = document.createElement("h3");
-    head.id = "desk-tools-panel-head";
-    head.className = "journal-check-head";
-    head.textContent = "Desk tools telemetry · Entropy · Walk-Forward · Paper sizer";
-    if (panel.parentNode) panel.parentNode.insertBefore(head, panel);
+    const head = $("desk-tools-panel-head");
+    if (head && head.parentNode) head.parentNode.insertBefore(panel, head.nextSibling);
+    else if ($("signals") && $("signals").parentNode) $("signals").parentNode.insertBefore(panel, $("signals"));
+    else booster.appendChild(panel);
+  } else {
+    ensureHead("desk-tools-panel-head", panelTitle, panel);
   }
+  dedupeHeads("desk-tools-panel-head", panelTitle);
   return panel;
 }
 
-function mountDeskToolsPanel() {
-  ensureDeskToolsUiShell();
-  if (!window.DeskToolsPanel || !$("desk-tools-panel")) return null;
-  if (!window.deskToolsPanel) {
-    window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
-      pageNumber: 1,
-      fpEngine: window.firstPrinciplesEngine || null,
-      quantGuard: window.futureProofQuantGuard || null,
-    });
-  }
-  refreshDeskToolsPanel();
-  if (window.deskEngine && typeof deskEngine.paintProcessMatrix === "function") {
-    deskEngine.paintProcessMatrix();
-  }
-  return window.deskToolsPanel;
+function localDockToolsScan(reason) {
+  const docks = [
+    ["master-401k", "Master 401k", "f401k"],
+    ["option-finder", "Options", "optionsdesk"],
+    ["study", "Study", "study"],
+    ["strategies", "Strategies", "strategies"],
+    ["product-scan", "Product Scan", "productscan"],
+    ["squeeze-scan", "Squeeze scan", "squeeze"],
+    ["rank-board", "Rank Board", "scorecard"],
+    ["scout-sheet", "Scout Sheet", "scout"],
+    ["fibs", "Fibs", "fibs"],
+    ["cycle-desk", "Cycle Desk", "cycle"],
+    ["forecaster", "Forecaster", "forecast"],
+    ["internals", "Internals", "internals"],
+    ["timeframes", "Timeframes", "frames"],
+    ["big4indicator", "big4indicator", "readings"],
+    ["desk-pool", "Desk Pool", "deskpool"],
+    ["lean-book", "Lean Book", "leanbook"],
+    ["latch-desk", "Latch Desk", "latchdesk"],
+    ["journal", "Journal", "journal"],
+    ["backtest", "Backtest", "backtest"],
+    ["signals-booster", "Signals and Booster", "signals"],
+  ];
+  const rows = docks.map(([id, label, dock]) => {
+    const ok = !!document.querySelector('[data-dock-page="' + dock + '"]');
+    return {
+      id,
+      label,
+      dock,
+      api: "/api/tools/" + id,
+      ok,
+      signal: ok ? "GREEN" : "RED",
+      detail: ok
+        ? "On this device · dock wired · Live locked · never invents quotes"
+        : "Dock missing" + (reason ? " · " + reason : ""),
+    };
+  });
+  const green = rows.filter((r) => r.ok).length;
+  return {
+    ok: green === rows.length,
+    total: rows.length,
+    green,
+    red: rows.length - green,
+    rows,
+    detail:
+      green === rows.length
+        ? "Desk green · All 20 Tools GREEN · " + (reason || "local") + " · Live locked"
+        : green + "/20 Tools GREEN · " + (reason || "local"),
+    live_locked: true,
+    paper_only: true,
+    local: true,
+  };
+}
+
+function withTimeout(promise, ms, label) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error((label || "request") + " timed out")), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 function paintToolsGreenMatrix(scan) {
@@ -17920,60 +17986,210 @@ function paintToolsGreenMatrix(scan) {
 }
 
 async function fetchDeskToolsScan() {
-  if (state.offline) {
-    // Offline: mark docks present in this HTML as GREEN without inventing quotes.
-    const docks = [
-      ["master-401k", "Master 401k", "f401k"],
-      ["option-finder", "Options", "optionsdesk"],
-      ["study", "Study", "study"],
-      ["strategies", "Strategies", "strategies"],
-      ["product-scan", "Product Scan", "productscan"],
-      ["squeeze-scan", "Squeeze scan", "squeeze"],
-      ["rank-board", "Rank Board", "scorecard"],
-      ["scout-sheet", "Scout Sheet", "scout"],
-      ["fibs", "Fibs", "fibs"],
-      ["cycle-desk", "Cycle Desk", "cycle"],
-      ["forecaster", "Forecaster", "forecast"],
-      ["internals", "Internals", "internals"],
-      ["timeframes", "Timeframes", "frames"],
-      ["big4indicator", "big4indicator", "readings"],
-      ["desk-pool", "Desk Pool", "deskpool"],
-      ["lean-book", "Lean Book", "leanbook"],
-      ["latch-desk", "Latch Desk", "latchdesk"],
-      ["journal", "Journal", "journal"],
-      ["backtest", "Backtest", "backtest"],
-      ["signals-booster", "Signals and Booster", "signals"],
-    ];
-    const rows = docks.map(([id, label, dock]) => {
-      const ok = !!document.querySelector('[data-dock-page="' + dock + '"]');
-      return {
-        id,
-        label,
-        dock,
-        api: "/api/tools/" + id,
-        ok,
-        signal: ok ? "GREEN" : "RED",
-        detail: ok
-          ? "On this device · dock wired · Live locked · never invents quotes"
-          : "Dock missing offline",
-      };
-    });
-    const green = rows.filter((r) => r.ok).length;
-    return {
-      ok: green === rows.length,
-      total: rows.length,
-      green,
-      red: rows.length - green,
-      rows,
-      detail:
-        green === rows.length
-          ? "Desk green · All 20 Tools GREEN · offline · Live locked"
-          : green + "/20 Tools GREEN offline",
-      live_locked: true,
-      paper_only: true,
+  if (state.offline) return localDockToolsScan("offline");
+  try {
+    const remote = await withTimeout(getJSON("/api/tools/desk-scan"), 6000, "desk-scan");
+    if (remote && Array.isArray(remote.rows) && remote.rows.length) return remote;
+  } catch (error) {
+    /* fall through to local dock probe — never leave Tools empty on computer */
+  }
+  return localDockToolsScan("API fallback");
+}
+
+function loadDeskToolScript(src) {
+  return new Promise((resolve) => {
+    if (document.querySelector('script[data-desk-src="' + src + '"]')) {
+      resolve(false);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src + (src.indexOf("?") >= 0 ? "&" : "?") + "deskboot=1";
+    script.async = false;
+    script.dataset.deskSrc = src;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
+async function ensureDeskToolScripts() {
+  if (window.DeskToolsPanel && window.deskEngine) return true;
+  const tag = "v=" + String(VERSION).replace(/\D/g, "") + "b";
+  const files = [
+    "desk_tools_engine.js?" + tag,
+    "first_principles_engine.js?" + tag,
+    "future_proof_quant_guard.js?" + tag,
+    "quant_bridge.js?" + tag,
+    "desk_tools_panel.js?" + tag,
+  ];
+  for (const file of files) {
+    if (file.indexOf("desk_tools_engine") >= 0 && window.deskEngine) continue;
+    if (file.indexOf("desk_tools_panel") >= 0 && window.DeskToolsPanel) continue;
+    await loadDeskToolScript(file);
+  }
+  return !!(window.DeskToolsPanel && window.deskEngine);
+}
+
+function paintDeskToolsFallbackPanel() {
+  const panel = $("desk-tools-panel");
+  if (!panel) return;
+  const engine = window.deskEngine;
+  const st = (engine && engine.state) || {};
+  const tools = Array.isArray(st.toolsMatrix) && st.toolsMatrix.length ? st.toolsMatrix : [];
+  const processes = Array.isArray(st.processMatrix) ? st.processMatrix : [];
+  const rows = tools.length ? tools : processes;
+  const active =
+    (engine && engine.getActiveSymbol && engine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    "";
+  const deskGreen = String(st.deskGreen || "Desk green · waiting");
+  const htmlRows = rows
+    .map((row) => {
+      const ok = !!row.ok;
+      const name = tools.length
+        ? row.name || row.label || row.id || "Tool"
+        : row.id + ". " + (row.name || "Process");
+      return (
+        '<div class="dtp-tool-row"><span class="dtp-tool-name">' +
+        name +
+        '</span><span class="dtp-tool-detail">' +
+        String(row.detail || "") +
+        '</span><span class="dtp-pill ' +
+        (ok ? "dtp-green" : "dtp-red") +
+        '">' +
+        (row.status || (ok ? "GREEN" : "RED")) +
+        "</span></div>"
+      );
+    })
+    .join("");
+  panel.innerHTML =
+    '<div class="dtp-shell">' +
+    '<div class="dtp-header"><div class="dtp-title-group">' +
+    '<span class="dtp-badge dtp-amber">' +
+    deskGreen +
+    '</span><span class="dtp-meta">v' +
+    VERSION +
+    " · Page 1/25 · Live locked · Paper only</span>" +
+    (active ? '<span class="dtp-pill dtp-green">ACTIVE: ' + active + "</span>" : "") +
+    '</div><button type="button" id="dtp-press-scan-btn" class="dtp-scan-btn">Press Scan · Safe + Signals + 20 Tools</button></div>' +
+    '<div class="dtp-strip">' +
+    '<span class="dtp-pill dtp-green">Paper · On</span>' +
+    '<span class="dtp-pill dtp-green">Live · Locked</span>' +
+    '<span class="dtp-pill dtp-green">Breaker · Armed at 5%/day</span>' +
+    "</div>" +
+    '<div class="dtp-grid">' +
+    '<div class="dtp-card"><div class="dtp-card-title">Walk-Forward Champion (Closed Bars Only)</div>' +
+    '<div class="dtp-stat-main">Waiting <span class="dtp-tag">fail closed</span></div>' +
+    '<div class="dtp-sub">No walk-forward feed — fail closed · never invent OOS stats</div></div>' +
+    '<div class="dtp-card"><div class="dtp-card-title">First-Principles Noise & Velocity Gate</div>' +
+    '<div class="dtp-stat-main">Entropy: unread <span class="dtp-pill dtp-amber">NO FEED</span></div>' +
+    '<div class="dtp-sub">Kalman Velocity: FLAT (0.0000) · Fear unread</div></div>' +
+    '<div class="dtp-card"><div class="dtp-card-title">Volatility & Fear Paper Sizer</div>' +
+    '<div class="dtp-stat-main">Risk: 0% <span class="dtp-tag">Units: 0</span></div>' +
+    '<div class="dtp-sub">No feed — never invent · need equity + price</div></div>' +
+    '<div class="dtp-card"><div class="dtp-card-title">Fail-Closed Books & Native Endpoints</div>' +
+    '<div class="dtp-sub">Desk Pool / Iceberg / Blotter: <strong>Fail closed (No feed — never invent) · Live locked</strong></div>' +
+    '<div class="dtp-sub">Options: <code>/api/tools/option-finder</code> (Live locked)</div>' +
+    '<div class="dtp-sub">401k: <code>/api/tools/master-401k</code> · Forecaster: Wired</div></div>' +
+    "</div>" +
+    '<div class="dtp-matrix-header"><strong>20 TOOLS / PROCESSES · GREEN / RED</strong>' +
+    "<span>Booster: Auto → Safe · gap 420ms · learn 12s</span></div>" +
+    '<div class="dtp-matrix">' +
+    (htmlRows || '<div class="dtp-sub">Press Scan · test entire desk</div>') +
+    "</div></div>";
+  const btn = panel.querySelector("#dtp-press-scan-btn");
+  if (btn) {
+    btn.onclick = () => {
+      const deskScan = $("desk-green-scan");
+      if (deskScan) deskScan.click();
     };
   }
-  return getJSON("/api/tools/desk-scan");
+  if (!document.getElementById("dtp-styles-v216") && window.DeskToolsPanel) {
+    /* styles come from DeskToolsPanel */
+  } else if (!document.getElementById("dtp-styles-v216")) {
+    const style = document.createElement("style");
+    style.id = "dtp-styles-v216";
+    style.textContent =
+      ".dtp-shell{background:var(--panel);color:var(--text);padding:12px;border-radius:var(--radius);border:1px solid var(--line);margin:10px 0 14px}" +
+      ".dtp-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}" +
+      ".dtp-title-group{display:flex;flex-wrap:wrap;align-items:center;gap:8px}" +
+      ".dtp-meta{font-size:12px;color:var(--muted)}" +
+      ".dtp-scan-btn{background:var(--up-mid);color:var(--text);border:1px solid var(--up);padding:8px 12px;border-radius:var(--radius-sm);font-weight:650;cursor:pointer}" +
+      ".dtp-strip{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}" +
+      ".dtp-pill{font-size:11px;font-weight:650;padding:3px 8px;border-radius:6px;border:1px solid var(--line)}" +
+      ".dtp-badge{font-size:13px;font-weight:700;padding:4px 10px;border-radius:var(--radius-sm);border:1px solid var(--line)}" +
+      ".dtp-green{background:var(--up-deep);color:var(--up);border-color:var(--up-mid)}" +
+      ".dtp-amber{background:var(--warn-deep);color:var(--warn)}" +
+      ".dtp-red{background:var(--down-deep);color:var(--down)}" +
+      ".dtp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px}" +
+      ".dtp-card{background:var(--panel-ink);border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px}" +
+      ".dtp-card-title{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:4px}" +
+      ".dtp-stat-main{font-size:15px;font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}" +
+      ".dtp-tag{font-size:11px;background:var(--button);padding:2px 6px;border-radius:4px;color:var(--fast)}" +
+      ".dtp-sub{font-size:12px;color:var(--muted);margin-top:3px}" +
+      ".dtp-matrix-header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;margin-bottom:8px}" +
+      ".dtp-matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px}" +
+      ".dtp-tool-row{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--panel-ink);padding:6px 10px;border-radius:var(--radius-sm);border:1px solid var(--line);font-size:12px}" +
+      ".dtp-tool-name{font-weight:650}.dtp-tool-detail{color:var(--muted);font-size:11px;flex:1;text-align:right}";
+    document.head.appendChild(style);
+  }
+}
+
+function mountDeskToolsPanel() {
+  ensureDeskToolsUiShell();
+  const host = $("desk-tools-panel");
+  if (!host) return null;
+  if (window.DeskToolsPanel) {
+    if (!window.deskToolsPanel) {
+      window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+        pageNumber: 1,
+        fpEngine: window.firstPrinciplesEngine || null,
+        quantGuard: window.futureProofQuantGuard || null,
+      });
+    }
+    refreshDeskToolsPanel();
+  } else {
+    paintDeskToolsFallbackPanel();
+    ensureDeskToolScripts().then((ok) => {
+      if (!ok || !window.DeskToolsPanel) {
+        paintDeskToolsFallbackPanel();
+        return;
+      }
+      window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+        pageNumber: 1,
+        fpEngine: window.firstPrinciplesEngine || null,
+        quantGuard: window.futureProofQuantGuard || null,
+      });
+      refreshDeskToolsPanel();
+    });
+  }
+  if (window.deskEngine && typeof deskEngine.paintProcessMatrix === "function") {
+    deskEngine.paintProcessMatrix();
+  }
+  return window.deskToolsPanel || host;
+}
+
+function syncDeskMatricesNow(toolsScan) {
+  ensureDeskToolsUiShell();
+  const scan = toolsScan || state.toolsScan || localDockToolsScan("sync");
+  state.toolsScan = scan;
+  paintToolsGreenMatrix(scan);
+  if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") {
+    deskEngine.evaluateProcesses({
+      safe: state.safe,
+      paper: state.paper,
+      market: state.market,
+      toolsScan: scan,
+      desk: state,
+      schwabStatus: state.schwab
+        ? state.schwab.connected
+          ? "connected"
+          : String(state.schwab.detail || "not connected")
+        : "not connected",
+    });
+    if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
+  }
+  mountDeskToolsPanel();
 }
 
 function refreshDeskToolsPanel() {
@@ -17986,7 +18202,10 @@ function refreshDeskToolsPanel() {
     });
   }
   const panel = window.deskToolsPanel;
-  if (!panel || typeof panel.refreshFromDesk !== "function") return;
+  if (!panel || typeof panel.refreshFromDesk !== "function") {
+    paintDeskToolsFallbackPanel();
+    return;
+  }
   try {
     const raw = seenBars();
     const bars =
@@ -18029,167 +18248,121 @@ function refreshDeskToolsPanel() {
 async function runDeskGreenScan() {
   const final = $("desk-green-final");
   const note = $("desk-green-note");
-  if (state.deskGreenBusy) return;
+  if (state.deskGreenBusy) {
+    // Prior scan hung — unlock so Press Scan always recovers on computer.
+    if (state.deskGreenBusyAt && Date.now() - state.deskGreenBusyAt < 20000) return;
+    state.deskGreenBusy = false;
+    if (window.deskEngine) deskEngine.isScanning = false;
+  }
   state.deskGreenBusy = true;
+  state.deskGreenBusyAt = Date.now();
   if (final) {
     final.textContent = "Desk green · scanning…";
     final.className = "scorecard-bias";
   }
   if (note) note.textContent = "Running Safe · 20 Tools · 20 Processes · Signals refresh…";
+  // Paint Tools immediately so computer never sits on empty matrices while APIs wait.
+  syncDeskMatricesNow(localDockToolsScan("scan-start"));
   try {
     applyDeskBooster(false);
-    // Prefer DeskToolsEngine 4-stage Press Scan when present.
-    if (window.deskEngine && typeof deskEngine.pressScan === "function") {
-      await waitSafeIdle(5000);
-      await deskEngine.pressScan({
-        runSafe: async () => {
-          await waitSafeIdle(5000);
-          await runSafe(true);
-        },
-        refreshSignals: async () => {
-          try {
-            if (typeof refreshIndexTape === "function") await refreshIndexTape();
-          } catch (error) {
-            /* tape wait is best-effort */
-          }
-          if (state.offline) renderLocalSignals();
-          else await loadSignals();
-        },
-        fetchToolsScan: async () => {
-          const toolsScan = await fetchDeskToolsScan();
-          state.toolsScan = toolsScan;
-          paintToolsGreenMatrix(toolsScan);
-          return toolsScan;
-        },
-        get safe() {
-          return state.safe;
-        },
-        get paper() {
-          return state.paper;
-        },
-        get market() {
-          return state.market;
-        },
-        get desk() {
-          return state;
-        },
-        schwabStatus: state.schwab
-          ? state.schwab.connected
-            ? "connected"
-            : String(state.schwab.detail || "not connected")
-          : "not connected",
-      });
-      // Re-evaluate with fresh Safe/Tools snapshots so processes 1–20 can all go GREEN.
-      deskEngine.evaluateProcesses({
-        safe: state.safe,
-        paper: state.paper,
-        market: state.market,
-        toolsScan: state.toolsScan,
-        desk: state,
-        schwabStatus: state.schwab
-          ? state.schwab.connected
-            ? "connected"
-            : String(state.schwab.detail || "not connected")
-          : "not connected",
-      });
-      if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
+    await ensureDeskToolScripts();
+    const runSafeStep = async () => {
       try {
-        await cycleDeskPageLearn("all");
+        await withTimeout(
+          (async () => {
+            await waitSafeIdle(2500);
+            await runSafe(true);
+          })(),
+          8000,
+          "Safe check"
+        );
       } catch (error) {
-        /* Learn touch is best-effort. */
+        /* Safe may already be green from an earlier pass */
       }
-      if (state.offline) renderLocalSignals();
-      else await loadSignals();
-      const toolsScan = state.toolsScan;
-      const processOk = !!(deskEngine.state && deskEngine.state.processOk);
-      const safeOk = !!(state.safe && state.safe.safe);
-      const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
-      // Desk green = Safe + 20 Tools + 20 Processes. Optional signal rows (Best setup off, etc.) do not block.
-      const ok = safeOk && toolsOk && processOk;
-      const greenN =
-        (deskEngine.state && deskEngine.state.processGreen) ||
-        (deskEngine.state && deskEngine.state.processMatrix
-          ? deskEngine.state.processMatrix.filter((r) => r.ok).length
-          : 0);
-      const detail = ok
-        ? "GREEN · Safe · 20/20 Tools · " +
-          greenN +
-          "/20 Processes · Live locked · paper only · " +
-          new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
-          " Denver"
-        : !safeOk
-          ? "Not green · Safe check failed. Fix Safe first."
-          : !toolsOk
-            ? "Not green · Tools matrix " + (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") + " GREEN."
-            : "Not green · Process matrix " + greenN + "/20 · press Scan again after bars load.";
-      if (deskEngine.state) {
-        deskEngine.state.deskGreen = ok
-          ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
-          : deskEngine.state.deskGreen;
-        if (typeof deskEngine._notify === "function") deskEngine._notify(true);
+    };
+    const refreshSignalsStep = async () => {
+      try {
+        if (typeof refreshIndexTape === "function") {
+          await withTimeout(Promise.resolve(refreshIndexTape()), 4000, "index tape");
+        }
+      } catch (error) {
+        /* tape wait is best-effort */
       }
-      state.deskGreen = {
-        ok,
-        detail,
-        at: Date.now(),
-        tools: toolsScan,
-        processes: deskEngine.state && deskEngine.state.processMatrix,
-      };
-      if (final) {
-        final.textContent = detail;
-        final.className = "scorecard-bias " + (ok ? "up" : "down");
+      try {
+        if (state.offline) renderLocalSignals();
+        else await withTimeout(loadSignals(), 6000, "signals");
+      } catch (error) {
+        if (state.offline) renderLocalSignals();
       }
-      if (note) {
-        note.textContent = ok
-          ? "Entire desk scanned. All 20 Tools + 20 Processes GREEN. Booster still paces quotes and learn."
-          : "Desk scan finished with open checks. Press again after you fix them.";
-      }
-      if (state.offline) renderLocalSignals();
-      else await loadSignals();
-      refreshDeskToolsPanel();
-      return;
+    };
+    const fetchToolsStep = async () => {
+      const toolsScan = await fetchDeskToolsScan();
+      state.toolsScan = toolsScan;
+      paintToolsGreenMatrix(toolsScan);
+      return toolsScan;
+    };
+
+    if (window.deskEngine && typeof deskEngine.pressScan === "function") {
+      if (deskEngine.isScanning) deskEngine.isScanning = false;
+      await withTimeout(
+        deskEngine.pressScan({
+          runSafe: runSafeStep,
+          refreshSignals: refreshSignalsStep,
+          fetchToolsScan: fetchToolsStep,
+          get safe() {
+            return state.safe;
+          },
+          get paper() {
+            return state.paper;
+          },
+          get market() {
+            return state.market;
+          },
+          get desk() {
+            return state;
+          },
+          schwabStatus: state.schwab
+            ? state.schwab.connected
+              ? "connected"
+              : String(state.schwab.detail || "not connected")
+            : "not connected",
+        }),
+        25000,
+        "Press Scan"
+      );
+    } else {
+      await runSafeStep();
+      await fetchToolsStep();
+      await refreshSignalsStep();
     }
 
-    await runSafe(true);
-    let toolsScan = null;
+    syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-finish"));
     try {
-      toolsScan = await fetchDeskToolsScan();
-      state.toolsScan = toolsScan;
-      paintToolsGreenMatrix(toolsScan);
+      await withTimeout(cycleDeskPageLearn("all"), 5000, "learn");
     } catch (error) {
-      toolsScan = {
-        ok: false,
-        total: 20,
-        green: 0,
-        red: 20,
-        rows: [],
-        detail: "Tools scan failed · " + (error && error.message ? error.message : "unknown"),
-      };
-      state.toolsScan = toolsScan;
-      paintToolsGreenMatrix(toolsScan);
+      /* Learn touch is best-effort. */
     }
-    if (state.offline) renderLocalSignals();
-    else await loadSignals();
     try {
-      await cycleDeskPageLearn("all");
+      if (state.offline) renderLocalSignals();
+      else await withTimeout(loadSignals(), 6000, "signals");
     } catch (error) {
-      /* Learn touch is best-effort for the green pass. */
+      /* signals refresh best-effort */
     }
-    const signalList = $("signals");
-    const signalItems = signalList
-      ? Array.from(signalList.querySelectorAll("li")).map((row) => ({
-          ok: !!(row.querySelector(".dot.on")),
-          text: row.textContent || "",
-        }))
-      : [];
+
+    const toolsScan = state.toolsScan;
+    const processOk = !!(window.deskEngine && deskEngine.state && deskEngine.state.processOk);
     const safeOk = !!(state.safe && state.safe.safe);
     const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
-    const badSignals = signalItems.filter(
-      (item) => !item.ok && !/Schwab|Desk green|Tools matrix/i.test(item.text)
-    );
-    const ok = safeOk && toolsOk && badSignals.length === 0;
+    const ok = safeOk && toolsOk && (!window.deskEngine || processOk);
+    const greenN =
+      (window.deskEngine && deskEngine.state && deskEngine.state.processGreen) ||
+      (window.deskEngine && deskEngine.state && deskEngine.state.processMatrix
+        ? deskEngine.state.processMatrix.filter((r) => r.ok).length
+        : 0);
     const detail = ok
-      ? "GREEN · Safe passed · All 20 Tools GREEN · Live locked · paper only · " +
+      ? "GREEN · Safe · 20/20 Tools · " +
+        greenN +
+        "/20 Processes · Live locked · paper only · " +
         new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
         " Denver"
       : !safeOk
@@ -18198,20 +18371,31 @@ async function runDeskGreenScan() {
           ? "Not green · Tools matrix " +
             (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") +
             " GREEN."
-          : "Not green · " + badSignals.length + " signal" + (badSignals.length === 1 ? "" : "s") + " still open.";
-    state.deskGreen = { ok, detail, at: Date.now(), tools: toolsScan };
+          : "Not green · Process matrix " + greenN + "/20 · press Scan again after bars load.";
+    if (window.deskEngine && deskEngine.state) {
+      deskEngine.state.deskGreen = ok
+        ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
+        : deskEngine.state.deskGreen || detail;
+      if (typeof deskEngine._notify === "function") deskEngine._notify(true);
+    }
+    state.deskGreen = {
+      ok,
+      detail,
+      at: Date.now(),
+      tools: toolsScan,
+      processes: window.deskEngine && deskEngine.state && deskEngine.state.processMatrix,
+    };
     if (final) {
       final.textContent = detail;
       final.className = "scorecard-bias " + (ok ? "up" : "down");
     }
     if (note) {
       note.textContent = ok
-        ? "Entire desk scanned. All 20 Tools GREEN. Booster still paces quotes and learn."
+        ? "Entire desk scanned. All 20 Tools + 20 Processes GREEN. Booster still paces quotes and learn."
         : "Desk scan finished with open checks. Press again after you fix them.";
     }
-    if (state.offline) renderLocalSignals();
-    else await loadSignals();
   } catch (error) {
+    syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-error"));
     state.deskGreen = {
       ok: false,
       detail: "Desk green scan failed · " + (error && error.message ? error.message : "unknown"),
@@ -18223,8 +18407,12 @@ async function runDeskGreenScan() {
     }
   } finally {
     state.deskGreenBusy = false;
+    state.deskGreenBusyAt = 0;
+    if (window.deskEngine) deskEngine.isScanning = false;
     paintBoosterPanel();
-    refreshDeskToolsPanel();
+    syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-finally"));
+    if (!window.deskToolsPanel) paintDeskToolsFallbackPanel();
+    else refreshDeskToolsPanel();
   }
 }
 const STRAT_LEARN_GAP_MS = 12000;

@@ -124,8 +124,14 @@
 
   function DeskToolsEngine() {
     this.version = VERSION;
-    this.channel =
-      typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL) : null;
+    this.channel = null;
+    try {
+      if (typeof BroadcastChannel !== "undefined" && BroadcastChannel) {
+        this.channel = new BroadcastChannel(CHANNEL);
+      }
+    } catch (error) {
+      this.channel = null;
+    }
     this.listeners = new Set();
     this.isScanning = false;
     this.state = defaultState();

@@ -149,20 +149,20 @@
     const entropySafe = entropyReady && Number(entropy) <= 0.88;
     const entropyPct = entropyReady ? Math.min(100, Math.round(Number(entropy) * 100)) : 0;
 
-    // Prefer the numbered 20 Processes (phone parity). Fall back to Tools scan rows.
+    // Phone parity: panel matrix shows Tools scan rows; numbered Processes stay in the list above.
     const processRows = Array.isArray(state.processMatrix) ? state.processMatrix : [];
     const toolRows = Array.isArray(state.toolsMatrix) ? state.toolsMatrix : [];
-    const tools = processRows.length ? processRows : toolRows;
+    const tools = toolRows.length ? toolRows : processRows;
+    const numbered = !toolRows.length && processRows.length;
 
     const toolsHtml = tools
       .map(function (t) {
         const status = t.status || (t.ok ? "GREEN" : "WAITING");
         const tone =
           status === "GREEN" ? "dtp-green" : status === "RED" ? "dtp-red" : "dtp-amber";
-        const name =
-          t.id != null && processRows.length
-            ? t.id + ". " + (t.name || t.label || "Process")
-            : t.name || t.label || t.id || "Tool";
+        const name = numbered
+          ? t.id + ". " + (t.name || t.label || "Process")
+          : t.name || t.label || t.id || "Tool";
         const detail = t.detail || "";
         return (
           '<div class="dtp-tool-row">' +
@@ -296,10 +296,9 @@
       const row = rows[i];
       if (!row) return;
       const status = t.status || (t.ok ? "GREEN" : "WAITING");
-      const name =
-        t.id != null && processRows.length
-          ? t.id + ". " + (t.name || t.label || "Process")
-          : t.name || t.label || t.id || "Tool";
+      const name = numbered
+        ? t.id + ". " + (t.name || t.label || "Process")
+        : t.name || t.label || t.id || "Tool";
       row.querySelector(".dtp-tool-name").textContent = name;
       row.querySelector(".dtp-tool-detail").textContent = t.detail || "";
       row.querySelector(".dtp-pill").textContent = status;
