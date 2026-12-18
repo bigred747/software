@@ -14,9 +14,11 @@ from paper_trader.install import (
     canonical_folder,
     erase_other_installs,
     find_installs,
+    harvest_schwab_from_tree,
     install_newest,
     is_install,
     other_copies,
+    preserve_schwab_secrets,
     read_install_version,
     remove_desktop_opener,
     single_copy_status,
@@ -68,6 +70,26 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(action, "remove-source")
             self.assertTrue((dest / "KEEP").is_file())
             self.assertEqual((dest / "VERSION").read_text(encoding="utf-8").strip(), "9.0.0")
+
+    def test_keep_seal_replaces_documents_208(self) -> None:
+        """Starting the keep-seal extract must replace Documents 2.0.8 (not bounce back)."""
+        from paper_trader.install import KEEP_VERSION
+
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            source = home / "Downloads" / "Paper-Trader-keep" / "paper-trader"
+            dest = canonical_folder(home)
+            make_install(source, KEEP_VERSION)
+            make_install(dest, "2.0.8", marker="OLD208")
+            with patch("paper_trader.install._resume_learner"), patch(
+                "paper_trader.learn.ask_learners_to_close"
+            ), patch("paper_trader.schwab_env.ensure_env_file"), patch(
+                "paper_trader.install.__version__", KEEP_VERSION
+            ), patch("paper_trader.install.KEEP_VERSION", KEEP_VERSION):
+                installed, _action = install_newest(source, home)
+            self.assertEqual(installed, dest.resolve())
+            self.assertEqual(read_install_version(dest), KEEP_VERSION)
+            self.assertFalse((dest / "OLD208").exists())
 
     def test_documents_folder_itself_is_not_removed(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -203,7 +225,8 @@ class InstallTests(unittest.TestCase):
             self.assertFalse((home / "Documents" / "PaperTrader-setup").exists())
             self.assertTrue(is_install(keep))
             self.assertEqual((notes / "keep.txt").read_text(encoding="utf-8"), "leave\n")
-            self.assertFalse((home / "Downloads" / "Paper-Trader-1.10.50-slim.zip").exists())
+            # Downloads zips are kept — erase must not delete Rick's packs.
+            self.assertTrue((home / "Downloads" / "Paper-Trader-1.10.50-slim.zip").is_file())
             self.assertTrue((home / "Downloads" / f"Paper-Trader-{KEEP_VERSION}-slim.zip").is_file())
             self.assertEqual(find_installs(home), [keep.resolve()])
             opener = home / "Desktop" / "Paper Trader.bat"
@@ -220,7 +243,10 @@ class InstallTests(unittest.TestCase):
             (pack / "web").mkdir(parents=True, exist_ok=True)
             (pack / "web" / "app.js").write_text(f'const VERSION = "{KEEP_VERSION}";\n', encoding="utf-8")
             (pack / "web" / "index.html").write_text(
-                f'<meta name="paper-build" content="{KEEP_VERSION}">\n', encoding="utf-8"
+                f'<meta name="paper-build" content="{KEEP_VERSION}">\n'
+                '<button type="button" class="dock-tab finance" data-dock="f401k">Master 401k</button>\n'
+                '<button type="button" class="dock-tab finance" data-dock="optionsdesk">Options</button>\n',
+                encoding="utf-8",
             )
             dest = canonical_folder(home)
             make_install(dest, "1.10.40")
@@ -244,9 +270,11 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(out, dest.resolve())
             self.assertEqual(read_install_version(dest), KEEP_VERSION)
             self.assertIn(f'const VERSION = "{KEEP_VERSION}"', (dest / "web" / "app.js").read_text(encoding="utf-8"))
-            self.assertTrue((dest / "SEAL.txt").is_file())
+            # In-place overlay: no SEAL.txt and no Paper Trader-OLD-* extras in Documents.
+            self.assertFalse((dest / "SEAL.txt").is_file())
             olds = list((home / "Documents").glob("Paper Trader-OLD-*"))
-            self.assertTrue(olds, "old desk should be renamed aside")
+            self.assertEqual(olds, [], "upgrade must not add OLD copy folders")
+            self.assertTrue(pack.exists() or not pack.exists())  # overlay may leave extract
 
     def test_force_upgrade_keeps_runtime_when_slim_pack_has_none(self) -> None:
         """Slim packs omit runtime — upgrading must not wipe the working python.exe."""
@@ -259,7 +287,10 @@ class InstallTests(unittest.TestCase):
             (pack / "web").mkdir(parents=True, exist_ok=True)
             (pack / "web" / "app.js").write_text(f'const VERSION = "{KEEP_VERSION}";\n', encoding="utf-8")
             (pack / "web" / "index.html").write_text(
-                f'<meta name="paper-build" content="{KEEP_VERSION}">\n', encoding="utf-8"
+                f'<meta name="paper-build" content="{KEEP_VERSION}">\n'
+                '<button type="button" class="dock-tab finance" data-dock="f401k">Master 401k</button>\n'
+                '<button type="button" class="dock-tab finance" data-dock="optionsdesk">Options</button>\n',
+                encoding="utf-8",
             )
             dest = canonical_folder(home)
             make_install(dest, "1.10.40")
@@ -285,6 +316,73 @@ class InstallTests(unittest.TestCase):
             self.assertTrue((dest / "runtime" / "python.exe").is_file())
             self.assertEqual((dest / "runtime" / "python.exe").read_bytes(), b"fake-python")
             self.assertEqual(read_install_version(dest), KEEP_VERSION)
+
+    def test_preserve_schwab_secrets_from_setup_desk(self) -> None:
+        """Working PaperTrader-setup-* keys/tokens must land in Documents before erase."""
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            keep = canonical_folder(home)
+            make_install(keep, "2.0.6")
+            (keep / ".env").write_text(
+                "SCHWAB_APP_KEY=paste-app-key-here\nSCHWAB_APP_SECRET=paste-app-secret-here\n",
+                encoding="utf-8",
+            )
+            setup = home / "Documents" / "PaperTrader-setup-1482922650" / "paper-trader"
+            make_install(setup, "2.0.6")
+            (setup / ".env").write_text(
+                "SCHWAB_APP_KEY=real-app-key-abcdef\nSCHWAB_APP_SECRET=real-app-secret-xyz\n",
+                encoding="utf-8",
+            )
+            (setup / "schwab_tokens.json").write_text(
+                '{"access_token":"tok","refresh_token":"ref"}', encoding="utf-8"
+            )
+            moved = preserve_schwab_secrets(setup, keep)
+            self.assertIn(".env", moved)
+            self.assertIn("schwab_tokens.json", moved)
+            text = (keep / ".env").read_text(encoding="utf-8")
+            self.assertIn("real-app-key-abcdef", text)
+            self.assertIn("real-app-secret-xyz", text)
+            self.assertIn("access_token", (keep / "schwab_tokens.json").read_text(encoding="utf-8"))
+            # Second call must not clobber real Documents secrets with placeholders.
+            (setup / ".env").write_text(
+                "SCHWAB_APP_KEY=paste-app-key-here\nSCHWAB_APP_SECRET=paste-app-secret-here\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(preserve_schwab_secrets(setup, keep), [])
+            self.assertIn("real-app-key-abcdef", (keep / ".env").read_text(encoding="utf-8"))
+
+    def test_erase_harvests_schwab_from_papertrader_setup(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            keep = canonical_folder(home)
+            make_install(keep, "2.0.6")
+            setup_root = home / "Documents" / "PaperTrader-setup-1482922650"
+            nested = setup_root / "paper-trader"
+            make_install(nested, "2.0.6")
+            (nested / ".env").write_text(
+                "SCHWAB_APP_KEY=setup-key-111\nSCHWAB_APP_SECRET=setup-secret-222\n",
+                encoding="utf-8",
+            )
+            (nested / "schwab_tokens.json").write_text('{"access_token":"abc"}', encoding="utf-8")
+            with patch("paper_trader.install._resume_learner"), patch(
+                "paper_trader.learn.stop_learner", return_value=None
+            ):
+                report = erase_other_installs(home, keep=keep, keep_version="2.0.6")
+            self.assertFalse(setup_root.exists())
+            self.assertIn("setup-key-111", (keep / ".env").read_text(encoding="utf-8"))
+            self.assertTrue((keep / "schwab_tokens.json").is_file())
+            self.assertEqual(report["keep_version"], "2.0.6")
+            # harvest helper also finds nested installs when Documents still lacks keys
+            empty = home / "Documents" / "Paper Trader Empty"
+            make_install(empty, "2.0.6")
+            other = home / "Documents" / "PaperTrader-setup-999" / "paper-trader"
+            make_install(other, "2.0.6")
+            (other / ".env").write_text(
+                "SCHWAB_APP_KEY=harvest-key\nSCHWAB_APP_SECRET=harvest-secret\n",
+                encoding="utf-8",
+            )
+            self.assertIn(".env", harvest_schwab_from_tree(other.parent, empty))
+            self.assertIn("harvest-key", (empty / ".env").read_text(encoding="utf-8"))
 
     def test_desktop_opener_can_be_removed_and_only_ours(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

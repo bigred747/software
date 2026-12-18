@@ -1,18 +1,13 @@
-Paper Trader 1.10.53 — computer open + Connect
+Paper Trader 2.1.6 — computer desk
 
-Phone: https://paper-trader.apps.grok.bot
-Computer FULL zip (has runtime):
-  https://github.com/bigred747/software/raw/main/Paper-Trader.zip
+Your Desktop "Paper Trader" shortcut still opens Documents\Paper Trader.
+If that folder is seal 2.1.4, Start will refuse and say so.
 
-OPEN
-1. Close every Paper Trader window, black cmd, Edge 127.0.0.1
-2. Save FULL Paper-Trader.zip in Downloads
-3. Right-click → Extract All → Downloads\Paper-Trader
-4. Open Downloads\Paper-Trader\paper-trader
-5. FORCE-UPGRADE.bat once
-6. OPEN-COMPUTER.bat — leave black window open; Edge shows desk seal 1.10.53
+1. Delete EVERY Paper-Trader*.zip and Paper_Trader*.zip in Downloads
+2. Download ONLY: Paper-Trader-2.1.6.zip from this chat
+3. Right-click → Extract All → Downloads\Paper-Trader-216
+4. Open that folder — you must see 0 FIX Desk Now.bat and VERSION = 2.1.6
+5. Double-click 0 FIX Desk Now.bat
+6. Header must say PAPER 2.1.6 — Tools shows Master 401k + Options
 
-CONNECT
-1. Desk open (black window running)
-2. Connect-Schwab.bat in Documents\Paper Trader (or notepad .env)
-3. Desk Connect, then Test
+Do NOT use Desktop "Paper Trader" until FIX succeeds.
