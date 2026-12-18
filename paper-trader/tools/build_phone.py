@@ -31,6 +31,7 @@ def build() -> Path:
     study = (web / "study.js").read_text(encoding="utf-8")
     frames = (web / "frames.js").read_text(encoding="utf-8")
     booster = (web / "booster.js").read_text(encoding="utf-8")
+    desk_engine = (web / "desk_tools_engine.js").read_text(encoding="utf-8")
     app = (web / "app.js").read_text(encoding="utf-8")
 
     import re as _re
@@ -58,6 +59,7 @@ def build() -> Path:
     html = inline(html, "options_desk.js", options_desk)
     html = inline(html, "master_finance_ui.js", master_finance)
     html = inline(html, "booster.js", booster)
+    html = inline(html, "desk_tools_engine.js", desk_engine)
     html = inline(html, "app.js", app)
     for name in (
         "live.js",
@@ -68,6 +70,7 @@ def build() -> Path:
         "options_desk.js",
         "master_finance_ui.js",
         "booster.js",
+        "desk_tools_engine.js",
         "app.js",
         "app.css",
     ):
