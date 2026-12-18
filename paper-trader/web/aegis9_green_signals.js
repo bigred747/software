@@ -27,7 +27,7 @@
   function regimeOf(market, elite) {
     var structure = String((market && market.htf_4h_structure) || "");
     var entropy = num(elite && elite.entropy);
-    if (entropy != null && entropy > 0.88) return "TOXIC_CHOP";
+    if (entropy != null && entropy > 0.85) return "TOXIC_CHOP";
     if (structure === "BULLISH_HIGHER_HIGHS" || structure === "BEARISH_LOWER_LOWS") return "EXPANSION_TREND";
     if (structure === "CONTRACTING_RANGE") return "COMPRESSION_BREAKOUT";
     if (structure === "EXPANDING_RANGE") return "MEAN_REVERSION";

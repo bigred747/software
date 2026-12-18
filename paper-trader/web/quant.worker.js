@@ -60,10 +60,10 @@ function shannonEntropy(returns, bins) {
   return {
     ok: true,
     entropy: Math.round(norm * 1000) / 1000,
-    chopBlock: norm > 0.88,
+    chopBlock: norm > 0.85,
     detail:
-      norm > 0.88
-        ? "CHOP BLOCK · entropy " + norm.toFixed(3) + " (>0.88) · closed bars only"
+      norm > 0.85
+        ? "CHOP BLOCK · entropy " + norm.toFixed(3) + " (>0.85) · closed bars only"
         : "SIGNAL CLEAR · entropy " + norm.toFixed(3) + " · closed bars only",
   };
 }
@@ -173,13 +173,14 @@ function sizePaperPosition(input) {
   if (entropy == null || !Number.isFinite(Number(entropy))) {
     return { allowed: false, sizeUnits: 0, effectiveRiskPct: 0, reason: "Waiting for closed-bar entropy · fail closed" };
   }
-  if (Number(entropy) > 0.88) {
-    return { allowed: false, sizeUnits: 0, effectiveRiskPct: 0, reason: "CHOP BLOCK · entropy > 0.88 · no new paper size" };
+  if (Number(entropy) > 0.85) {
+    return { allowed: false, sizeUnits: 0, effectiveRiskPct: 0, reason: "CHOP BLOCK · entropy > 0.85 · no new paper size" };
   }
   if (fear == null || !Number.isFinite(Number(fear))) {
     return { allowed: false, sizeUnits: 0, effectiveRiskPct: 0, reason: "Fear gauge unread · fail closed · never invent" };
   }
-  let riskPct = 0.65;
+  const baseRisk = Number(input.baseRiskPct);
+  let riskPct = Number.isFinite(baseRisk) && baseRisk > 0 ? Math.min(1.0, baseRisk) : 1.0;
   const fearN = Number(fear);
   if (fearN <= 25) riskPct *= 0.7;
   else if (fearN >= 75) riskPct *= 0.85;
@@ -192,15 +193,24 @@ function sizePaperPosition(input) {
     riskPct *= Math.max(0.15, Math.min(1, eliteScale));
   }
   riskPct = Math.max(0.15, Math.min(1.0, riskPct));
+  const stopMult = Number(input.atrStopMult) > 0 ? Number(input.atrStopMult) : 1.5;
   const riskCash = equity * (riskPct / 100);
-  const stopDist = atr * 1.5;
-  const units = stopDist > 0 ? Math.floor((riskCash / stopDist) * 1000) / 1000 : 0;
+  const stopDist = atr * stopMult;
+  let units = stopDist > 0 ? Math.floor((riskCash / stopDist) * 1000) / 1000 : 0;
+  const maxNotional = equity * 0.18;
+  const maxUnits = price > 0 ? Math.floor((maxNotional / price) * 1000) / 1000 : 0;
+  if (maxUnits > 0) units = Math.min(units, maxUnits);
+  const stopPrice = Math.round((price - stopDist) * 10000) / 10000;
+  const takeProfitPrice = Math.round((price + atr * 3) * 10000) / 10000;
   if (!(units > 0)) {
     return {
       allowed: false,
       sizeUnits: 0,
       effectiveRiskPct: Math.round(riskPct * 100) / 100,
       reason: "Size rounds to 0 · ATR stop too wide for cash",
+      cashAllIn: false,
+      stopPrice: stopPrice,
+      takeProfitPrice: takeProfitPrice,
     };
   }
   return {
@@ -208,14 +218,18 @@ function sizePaperPosition(input) {
     sizeUnits: units,
     effectiveRiskPct: Math.round(riskPct * 100) / 100,
     atr: atr,
+    stopPrice: stopPrice,
+    takeProfitPrice: takeProfitPrice,
+    notionalPct: Math.round(((units * price) / equity) * 10000) / 100,
+    maxNotionalPct: 18,
+    cashAllIn: false,
     eliteRiskScale: Number.isFinite(eliteScale) ? eliteScale : null,
     reason:
-      "Paper size · risk " +
+      "Safe paper size · risk " +
       riskPct.toFixed(2) +
-      "% · ATR stop · Fear " +
-      fearN +
-      (Number.isFinite(eliteScale) ? " · Elite×" + eliteScale : "") +
-      " · Live locked · Not a forecast",
+      "% · ATR×" +
+      stopMult +
+      " · ≤18% notional · Live locked · Not a forecast",
   };
 }
 

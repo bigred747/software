@@ -152,8 +152,22 @@
     const pos = this.liveTelemetry.lastPositionSizing || {};
     const entropy = this.liveTelemetry.entropy;
     const entropyReady = entropy != null && Number.isFinite(Number(entropy));
-    const entropySafe = entropyReady && Number(entropy) <= 0.88;
+    const entropySafe = entropyReady && Number(entropy) <= 0.85;
     const entropyPct = entropyReady ? Math.min(100, Math.round(Number(entropy) * 100)) : 0;
+    const riskMem =
+      (state.riskMemory && state.riskMemory.riskMode && state.riskMemory) ||
+      (this.quantGuard && this.quantGuard.getRiskMode && this.quantGuard.getRiskMode()) ||
+      { riskMode: "NORMAL", baseRiskPct: 1.0, detail: "Risk Mode NORMAL · 1.0% base · Live locked" };
+    const riskMode = String(riskMem.riskMode || "NORMAL");
+    const riskTone =
+      riskMode === "BREAKER_LOCKED" ? "dtp-red" : riskMode === "RECOVERY" ? "dtp-amber" : "dtp-green";
+    const riskLabel =
+      riskMode === "BREAKER_LOCKED"
+        ? "BREAKER LOCKED"
+        : riskMode === "RECOVERY"
+          ? "RECOVERY " + Number(riskMem.baseRiskPct || 0.5).toFixed(2) + "%"
+          : "NORMAL 1.0%";
+    const autoBlock = state.autoBlockReason || this.liveTelemetry.autoBlockReason || "";
 
     // Phone parity: panel matrix shows Tools scan rows; numbered Processes stay in the list above.
     const processRows = Array.isArray(state.processMatrix) ? state.processMatrix : [];
@@ -214,12 +228,30 @@
       pill(true, "Paper · " + (safety.paperOn !== false ? "On" : "Off")) +
       pill(true, "Live · " + (safety.liveLocked !== false ? "Locked" : "UNLOCKED")) +
       pill(!safety.breakerTripped, "Breaker · Armed at " + (safety.breakerPct || 5) + "%/day") +
+      '<span class="dtp-pill ' +
+      riskTone +
+      '">Risk Mode · ' +
+      escapeHtml(riskLabel) +
+      "</span>" +
       pill(!!safety.artexBlocked || safety.artexBlocked == null, "Artex blocked · GREEN") +
       pill(!!safety.foreignBotsBlocked || safety.foreignBotsBlocked == null, "Foreign bots · GREEN") +
       mutedPill("Broker · " + (connections.broker || "Not connected")) +
       mutedPill("Schwab · " + (connections.schwab || "not connected")) +
       "</div>" +
+      (autoBlock
+        ? '<div class="dtp-sub dtp-autoblock">' + escapeHtml(autoBlock) + "</div>"
+        : "") +
       '<div class="dtp-grid">' +
+      card(
+        "Risk Mode & Breaker Lessons",
+        '<span class="dtp-pill ' +
+          riskTone +
+          '">' +
+          escapeHtml(riskLabel) +
+          "</span>",
+        escapeHtml(riskMem.detail || "Risk memory · Live locked") +
+          '<div class="dtp-sub">ATR / ≤1% risk · ≤18% notional · cash all-in banned · closed-bar lessons</div>'
+      ) +
       card(
         "Walk-Forward Champion (Closed Bars Only)",
         escapeHtml(champ.strategyName || "Waiting") +
@@ -244,8 +276,8 @@
           '">' +
           (entropyReady
             ? entropySafe
-              ? "SIGNAL CLEAR (&lt;0.88)"
-              : "CHOP BLOCK (&gt;0.88)"
+              ? "SIGNAL CLEAR (&lt;0.85)"
+              : "CHOP BLOCK (&gt;0.85)"
             : "NO FEED") +
           "</span>",
         (!entropyReady

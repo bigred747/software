@@ -409,7 +409,7 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("function loadCoinGeckoFollow"));
     assert.ok(app.includes("/api/tools/crypto-follow"));
     assert.ok(app.includes("function masterEliteCardHtml"));
-    assert.ok(app.includes("Master Elite blocked Auto buy"));
+    assert.ok(app.includes("Auto Blocked: Master Elite"));
     assert.ok(fs.existsSync(path.join(WEB, "master_elite_engine.js")));
     const eliteSrc = fs.readFileSync(path.join(WEB, "master_elite_engine.js"), "utf8");
     assert.ok(eliteSrc.includes("account_state"));
@@ -519,7 +519,7 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(indexHtml.includes("aegis9_green_signals.js"));
     const app = fs.readFileSync(path.join(WEB, "app.js"), "utf8");
     assert.ok(app.includes("function aegis9CardHtml"));
-    assert.ok(app.includes("AEGIS-9 blocked Auto buy"));
+    assert.ok(app.includes("Auto Blocked: AEGIS-9"));
   });
 
   test("Quant guard respects Master Elite risk scale", function () {
@@ -620,6 +620,107 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("pushOrder(sticky, { anyClass: true })"));
     assert.ok(app.includes("boot-restore"));
     assert.ok(app.includes("Sticky / held ticker wins the quote label"));
+  });
+
+  test("Cash all-in sizing is impossible · risk ≤1% and notional ≤18%", function () {
+    const bars = makeBars(40);
+    const fp = root.firstPrinciplesEngine.evaluateClosedBars(bars);
+    const guard = root.futureProofQuantGuard;
+    guard.breakerLesson = {
+      version: 1,
+      baseRiskPct: 1.0,
+      riskMode: "NORMAL",
+      recoveryWinsNeeded: 5,
+      recoveryWins: 0,
+      consecutiveLosses: 0,
+      autoLockedUtcDay: null,
+      lessons: [],
+      lastTrip: null,
+      detail: "Risk Mode NORMAL · 1.0% base · Live locked",
+    };
+    const size = guard.calculateSafePaperSize({
+      equity: 100000,
+      price: 10,
+      bars: bars,
+      entropy: Math.min(0.5, Number(fp.entropy) || 0.5),
+      fear: 50,
+      paperOn: true,
+      liveLocked: true,
+      breakerTripped: false,
+      atrStopMult: 1.5,
+    });
+    assert.strictEqual(size.cashAllIn, false);
+    assert.ok(size.allowed, size.reason);
+    assert.ok(Number(size.effectiveRiskPct) <= 1.0 + 1e-9, "risk must be ≤1%: " + size.effectiveRiskPct);
+    assert.ok(Number(size.notionalPct) <= 18 + 1e-6, "notional must be ≤18%: " + size.notionalPct);
+    assert.ok(size.sizeUnits * 10 <= 100000 * 0.18 + 1e-6);
+    const tinyAtrBars = makeBars(40).map(function (b, i) {
+      const c = 100 + i * 0.0001;
+      return Object.assign({}, b, { open: c, high: c + 0.0002, low: c - 0.0002, close: c, isConfirmed: true });
+    });
+    const tiny = guard.calculateSafePaperSize({
+      equity: 100000,
+      price: 100,
+      bars: tinyAtrBars,
+      entropy: 0.4,
+      fear: 50,
+      paperOn: true,
+      liveLocked: true,
+      breakerTripped: false,
+    });
+    assert.ok(Number(tiny.notionalPct) <= 18 + 1e-6, "tiny ATR must still cap notional: " + tiny.notionalPct);
+    const app = fs.readFileSync(path.join(WEB, "app.js"), "utf8");
+    assert.ok(app.includes("Cash all-in banned") || app.includes("cash all-in banned"));
+    assert.ok(app.includes("autoEntryChecklist"));
+  });
+
+  test("5% breaker trip locks Auto and drops recovery risk to 0.50%", function () {
+    const guard = new root.FutureProofQuantGuard({ maxDailyLossPct: 5 });
+    const lesson = guard.recordBreakerLesson({
+      kind: "BREAKER_5",
+      drawdownPct: 5.2,
+      breakerTripped: true,
+      activeTicker: "SPY",
+      strategy: "edge",
+      atrAtEntry: 1.2,
+      entropyAtEntry: 0.4,
+      positionNotionalPct: 12,
+    });
+    assert.strictEqual(lesson.riskMode, "BREAKER_LOCKED");
+    assert.strictEqual(Number(lesson.baseRiskPct), 0);
+    assert.ok(lesson.autoLockedUtcDay);
+    // Simulate next UTC day unlock → recovery half-risk.
+    lesson.autoLockedUtcDay = "2000-01-01";
+    guard.breakerLesson = lesson;
+    const next = guard.getRiskMode();
+    assert.strictEqual(next.riskMode, "RECOVERY");
+    assert.ok(Math.abs(Number(next.baseRiskPct) - 0.5) < 1e-9, "recovery must be 0.50%");
+    const bars = makeBars(40);
+    const blocked = guard.calculateSafePaperSize({
+      equity: 100000,
+      price: 100,
+      bars: bars,
+      entropy: 0.4,
+      fear: 50,
+      paperOn: true,
+      liveLocked: true,
+      breakerTripped: true,
+    });
+    assert.strictEqual(blocked.allowed, false);
+    assert.strictEqual(blocked.sizeUnits, 0);
+  });
+
+  test("Auto-entry checklist source enforces 6 closed-bar gates", function () {
+    const app = fs.readFileSync(path.join(WEB, "app.js"), "utf8");
+    assert.ok(app.includes("function autoEntryChecklist"));
+    assert.ok(app.includes("Auto Blocked: Edge "));
+    assert.ok(app.includes("Auto Blocked: Entropy "));
+    assert.ok(app.includes("Auto Blocked: Timeframes "));
+    assert.ok(app.includes("Auto Blocked: Strat Health "));
+    assert.ok(app.includes("Auto Blocked: Kalman "));
+    assert.ok(app.includes("bar not confirmed") || app.includes("closed bars only"));
+    assert.ok(app.includes("Entropy") && app.includes("0.85"));
+    assert.ok(app.includes("desk_tools_sync_v216") || fs.readFileSync(path.join(WEB, "desk_tools_engine.js"), "utf8").includes("desk_tools_sync_v216"));
   });
 
   console.log("");

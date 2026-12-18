@@ -89,6 +89,8 @@
       books: {
         status: "Fail closed (No feed — never invent)",
       },
+      riskMemory: null,
+      autoBlockReason: "",
       // Sticky global ticker — only deliberate selectTicker() may change it.
       activeTicker: null,
     };
@@ -214,6 +216,14 @@
   };
 
   DeskToolsEngine.prototype._persist = function (alsoIdb) {
+    // Keep risk memory aligned with QuantGuard before every sync.
+    try {
+      if (root.futureProofQuantGuard && typeof root.futureProofQuantGuard.getRiskMode === "function") {
+        this.state.riskMemory = root.futureProofQuantGuard.getRiskMode();
+      }
+    } catch (error) {
+      /* ignore */
+    }
     const snap = {
       version: VERSION,
       deskGreen: this.state.deskGreen,
@@ -226,6 +236,8 @@
       signals: this.state.signals,
       learner: this.state.learner,
       books: this.state.books,
+      riskMemory: this.state.riskMemory || null,
+      autoBlockReason: this.state.autoBlockReason || "",
       activeTicker: this.state.activeTicker,
       processOk: this.state.processOk,
       ok: this.state.ok,

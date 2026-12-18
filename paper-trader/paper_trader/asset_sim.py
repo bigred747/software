@@ -348,31 +348,40 @@ def simulate_fill(
         }
 
     pay = price * (1 + fee)
-    if sizing in {"risk_1pct", "risk_pct"} or sizing == "risk":
-        risk_pct = 0.01 if "1" in sizing or sizing in {"risk_pct", "risk"} else risk_pct
-        stop = max(price * 0.01, float(atr or 0) * float(stop_atr_mult or 2.5))
-        risk_dollars = equity * float(risk_pct or 0.01)
+    max_notional_pct = 0.18
+    # Cash all-in is banned — coerce legacy cash to atr_vol.
+    if sizing in {"cash", "all_in", "all-in"}:
+        sizing = "atr_vol"
+        detail_parts.append("cash all-in banned→atr_vol")
+    # Hard max base risk 1.0%.
+    use_risk = min(0.01, max(0.0015, float(risk_pct or 0.01)))
+    stop_mult = float(stop_atr_mult or 1.5)
+    if sizing in {"risk_1pct", "risk_pct", "risk", "risk_2pct"}:
+        stop = max(price * 0.01, float(atr or 0) * stop_mult)
+        risk_dollars = equity * use_risk
         shares = risk_dollars / stop if stop > 0 else 0.0
         shares = min(shares, equity / pay) if pay > 0 else 0.0
-        detail_parts.append(f"{float(risk_pct)*100:.0f}% equity risk")
-    elif sizing in {"risk_2pct"}:
-        stop = max(price * 0.01, float(atr or 0) * float(stop_atr_mult or 2.5))
-        risk_dollars = equity * 0.02
-        shares = risk_dollars / stop if stop > 0 else 0.0
-        shares = min(shares, equity / pay) if pay > 0 else 0.0
-        detail_parts.append("2% equity risk")
+        detail_parts.append(f"{use_risk*100:.2f}% equity risk (capped ≤1%)")
     elif sizing in {"atr", "atr_vol"}:
-        stop = max(1e-9, float(atr or 0) * float(stop_atr_mult or 2.5))
-        risk_dollars = equity * float(risk_pct or 0.01)
+        stop = max(1e-9, float(atr or 0) * stop_mult if float(atr or 0) > 0 else price * 0.01)
+        risk_dollars = equity * use_risk
         shares = risk_dollars / stop if stop > 0 else 0.0
         shares = min(shares, equity / pay) if pay > 0 else 0.0
-        detail_parts.append(f"ATR×{stop_atr_mult:g} stop")
+        detail_parts.append(f"ATR×{stop_mult:g} stop")
     else:
-        # cash = all-in (legacy desk default)
-        shares = equity / pay if pay > 0 else 0.0
-        if qty and float(qty) > 0:
-            shares = min(shares, float(qty))
-        detail_parts.append("cash all-in")
+        # Unknown mode → atr_vol fail-closed, never all-in.
+        stop = max(1e-9, float(atr or 0) * stop_mult if float(atr or 0) > 0 else price * 0.01)
+        shares = (equity * use_risk) / stop if stop > 0 else 0.0
+        shares = min(shares, equity / pay) if pay > 0 else 0.0
+        detail_parts.append("unknown sizing→atr_vol")
+
+    # Prefer a pre-capped qty from shares_for_buy when present.
+    if qty and float(qty) > 0:
+        shares = min(shares, float(qty)) if shares > 0 else float(qty)
+
+    # Hard notional cap — never cash all-in even on tiny ATR.
+    if pay > 0 and equity > 0:
+        shares = min(shares, (equity * max_notional_pct) / pay)
 
     shares = max(0.0, float(shares))
     return {
@@ -380,9 +389,11 @@ def simulate_fill(
         "qty": shares,
         "notional": shares * price,
         "kind": kind.kind,
-        "detail": " · ".join(detail_parts),
+        "detail": " · ".join(detail_parts + [f"≤{int(max_notional_pct*100)}% notional"]),
         "live_locked": True,
         "paper_only": True,
+        "cash_all_in": False,
+        "max_notional_pct": max_notional_pct * 100,
     }
 
 

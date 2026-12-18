@@ -451,8 +451,8 @@
     }
 
     var entropy = num(input.entropy);
-    gates.entropy = entropy == null || entropy <= 0.88;
-    if (entropy != null && entropy > 0.88) {
+    gates.entropy = entropy == null || entropy <= 0.85;
+    if (entropy != null && entropy > 0.85) {
       allowed = false;
       reasons.push("CHOP BLOCK · entropy " + round(entropy, 3));
     }

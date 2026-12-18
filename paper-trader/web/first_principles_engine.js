@@ -68,10 +68,10 @@
     return {
       ok: true,
       entropy: Math.round(norm * 1000) / 1000,
-      chopBlock: norm > 0.88,
+      chopBlock: norm > 0.85,
       detail:
-        norm > 0.88
-          ? "CHOP BLOCK · entropy " + norm.toFixed(3) + " (>0.88) · closed bars only"
+        norm > 0.85
+          ? "CHOP BLOCK · entropy " + norm.toFixed(3) + " (>0.85) · closed bars only"
           : "SIGNAL CLEAR · entropy " + norm.toFixed(3) + " · closed bars only",
     };
   }

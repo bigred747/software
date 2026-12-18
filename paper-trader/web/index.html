@@ -395,7 +395,7 @@
           <label id="stop-field">Stop price <input id="stop-price" type="number" min="0" step="any" inputmode="decimal"></label>
           <label id="limit-field">Limit price <input id="limit-price" type="number" min="0" step="any" inputmode="decimal"></label>
         </div>
-        <p id="ticket-note" class="muted tiny">A buy uses all paper cash. A sell closes the whole paper position. Fills use the latest real trade, the 5 bps slippage, and the fee. Nothing goes to a broker.</p>
+        <p id="ticket-note" class="muted tiny">Buys use ATR / ≤1% risk with an ≤18% notional cap — cash all-in is banned. A sell closes the whole paper position. Fills use the latest real trade, the 5 bps slippage, and the fee. Nothing goes to a broker.</p>
         <p id="ticket-preview" class="ticket-preview muted tiny">Pick a side and order type. The preview shows size and cost before you send.</p>
         <label class="confirm"><input id="confirm" type="checkbox"> Confirm and Send</label>
         <button id="send" type="button" class="send">Send paper order</button>
@@ -434,13 +434,12 @@
             <p class="breaker-note"><strong>Paper sizing</strong> · Phase C · Live locked</p>
             <label>Mode
               <select id="sizing-mode">
-                <option value="cash">Cash all-in (default)</option>
-                <option value="risk_1pct">1% equity risk</option>
-                <option value="risk_2pct">2% equity risk</option>
-                <option value="atr_vol">ATR volatility (1% vs ATR stop)</option>
+                <option value="atr_vol" selected>ATR×1.5 · ≤1% risk · ≤18% notional · default</option>
+                <option value="risk_1pct">1% equity risk vs ATR stop</option>
+                <option value="risk_2pct" disabled>2% (capped to 1% max · cash all-in banned)</option>
               </select>
             </label>
-            <p id="sizing-note" class="breaker-note">Cash all-in keeps the classic paper fill. Risk modes size from equity vs stop — never a broker order.</p>
+            <p id="sizing-note" class="breaker-note">ATR / ≤1% risk · ≤18% notional · cash all-in banned. Protective ATR stop + TP attach on every paper buy. Never a broker order.</p>
           </div>
           <div class="precision-panel" id="precision-panel" aria-label="Precision gate">
             <p class="breaker-note"><strong>Precision gate</strong> · Phase D · Auto-paper needs 95–100</p>
@@ -1857,22 +1856,22 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2124"></script>
-  <script src="engine.js?v=2124"></script>
-  <script src="study.js?v=2124"></script>
-  <script src="frames.js?v=2124"></script>
-  <script src="fibs.js?v=2124"></script>
-  <script src="f401k.js?v=2124"></script>
-  <script src="options_desk.js?v=2124"></script>
-  <script src="master_finance_ui.js?v=2124"></script>
-  <script src="booster.js?v=2124"></script>
-  <script src="desk_tools_engine.js?v=2124"></script>
-  <script src="first_principles_engine.js?v=2124"></script>
-  <script src="future_proof_quant_guard.js?v=2124"></script>
-  <script src="master_elite_engine.js?v=2124"></script>
-  <script src="aegis9_green_signals.js?v=2124"></script>
-  <script src="quant_bridge.js?v=2124"></script>
-  <script src="desk_tools_panel.js?v=2124"></script>
-  <script src="app.js?v=2124"></script>
+  <script src="live.js?v=2125"></script>
+  <script src="engine.js?v=2125"></script>
+  <script src="study.js?v=2125"></script>
+  <script src="frames.js?v=2125"></script>
+  <script src="fibs.js?v=2125"></script>
+  <script src="f401k.js?v=2125"></script>
+  <script src="options_desk.js?v=2125"></script>
+  <script src="master_finance_ui.js?v=2125"></script>
+  <script src="booster.js?v=2125"></script>
+  <script src="desk_tools_engine.js?v=2125"></script>
+  <script src="first_principles_engine.js?v=2125"></script>
+  <script src="future_proof_quant_guard.js?v=2125"></script>
+  <script src="master_elite_engine.js?v=2125"></script>
+  <script src="aegis9_green_signals.js?v=2125"></script>
+  <script src="quant_bridge.js?v=2125"></script>
+  <script src="desk_tools_panel.js?v=2125"></script>
+  <script src="app.js?v=2125"></script>
 </body>
 </html>

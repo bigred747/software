@@ -56,7 +56,7 @@ const state = {
   vixBars: [],
   schwab: null,
   schwabShadow: null,
-  sizing: { mode: "cash", stop_atr_mult: 2.5, live_locked: true },
+  sizing: { mode: "atr_vol", stop_atr_mult: 1.5, live_locked: true },
   precision: null,
   cycle: {
     busy: false,
@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.24";
+const VERSION = "2.1.25";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -728,11 +728,11 @@ function ensureFirstPrinciplesEngine() {
       return {
         ok: true,
         entropy: entropy,
-        chopBlock: entropy > 0.88,
+        chopBlock: entropy > 0.85,
         kalmanDirection: direction,
         kalmanVelocity: Math.round(v * 1e6) / 1e6,
         detail:
-          (entropy > 0.88 ? "CHOP BLOCK" : "SIGNAL CLEAR") +
+          (entropy > 0.85 ? "CHOP BLOCK" : "SIGNAL CLEAR") +
           " · entropy " +
           Number(entropy).toFixed(3) +
           " · Kalman " +
@@ -1188,7 +1188,7 @@ function deskToolsLiveTelemetry() {
         return a + b;
       }, 0) / slice.length;
     }
-    if (atr && atr > 0 && Number(fp.entropy) <= 0.88) {
+    if (atr && atr > 0 && Number(fp.entropy) <= 0.85) {
       let riskPct = 0.65;
       if (fearScore <= 25) riskPct *= 0.7;
       else if (fearScore >= 75) riskPct *= 0.85;
@@ -1207,16 +1207,21 @@ function deskToolsLiveTelemetry() {
       }
       if (sizing.reason !== "Master Elite BLOCK · no new paper size") {
         riskPct = Math.max(0.15, Math.min(1.0, riskPct));
-        const units = Math.floor(((equity * (riskPct / 100)) / (atr * 1.5)) * 1000) / 1000;
+        const stopDist = atr * 1.5;
+        let units = stopDist > 0 ? Math.floor(((equity * (riskPct / 100)) / stopDist) * 1000) / 1000 : 0;
+        const maxUnits = price > 0 ? Math.floor(((equity * 0.18) / price) * 1000) / 1000 : 0;
+        if (maxUnits > 0) units = Math.min(units, maxUnits);
         sizing = {
           allowed: units > 0,
           sizeUnits: units > 0 ? units : 0,
           effectiveRiskPct: Math.round(riskPct * 100) / 100,
+          notionalPct: price > 0 && equity > 0 ? Math.round(((units * price) / equity) * 10000) / 100 : 0,
+          cashAllIn: false,
           reason:
             units > 0
-              ? "Paper size · risk " +
+              ? "Safe paper size · risk " +
                 riskPct.toFixed(2) +
-                "% · ATR stop · Fear " +
+                "% · ATR×1.5 · ≤18% notional · Fear " +
                 fearScore +
                 (eliteScale != null ? " · Elite×" + eliteScale : "") +
                 " · Live locked"
@@ -1338,11 +1343,11 @@ function paintDeskToolsFallbackPanel() {
   const sizing = live.sizing || {};
   const champ = live.champ || {};
   const entropyReady = fp.entropy != null && Number.isFinite(Number(fp.entropy));
-  const entropySafe = entropyReady && Number(fp.entropy) <= 0.88;
+  const entropySafe = entropyReady && Number(fp.entropy) <= 0.85;
   const entropyPill = entropyReady
     ? entropySafe
-      ? '<span class="dtp-pill dtp-green">SIGNAL CLEAR (&lt;0.88)</span>'
-      : '<span class="dtp-pill dtp-red">CHOP BLOCK (&gt;0.88)</span>'
+      ? '<span class="dtp-pill dtp-green">SIGNAL CLEAR (&lt;0.85)</span>'
+      : '<span class="dtp-pill dtp-red">CHOP BLOCK (&gt;0.85)</span>'
     : '<span class="dtp-pill dtp-amber">NO FEED</span>';
   const entropyMain = entropyReady
     ? "Entropy: " + Number(fp.entropy).toFixed(3) + " " + entropyPill
@@ -3022,6 +3027,39 @@ function breakerState() {
   return { tripped, reason: tripped ? String(data.reason || "") : "", at: tripped ? Number(data.at) || 0 : 0, drop_pct: BREAKER_DROP * 100 };
 }
 
+function recordDeskBreakerLesson(kind, drawdownPct) {
+  if (!(window.futureProofQuantGuard && typeof futureProofQuantGuard.recordBreakerLesson === "function")) {
+    return null;
+  }
+  const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+  const fp = (live && live.fp) || {};
+  const pos = (live && live.sizing) || {};
+  const lesson = futureProofQuantGuard.recordBreakerLesson({
+    kind: kind,
+    drawdownPct: drawdownPct,
+    breakerTripped: kind === "BREAKER_5",
+    activeTicker: (state.paper && state.paper.symbol) || "",
+    strategy: (state.strat && state.strat.pick) || (state.best && state.best.on ? "edge" : ""),
+    atrAtEntry: pos.atr != null ? pos.atr : deskToolsAtr14(),
+    entropyAtEntry: fp.entropy,
+    positionNotionalPct: pos.notionalPct != null ? pos.notionalPct : null,
+  });
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.riskMemory = lesson;
+    deskEngine.state.autoBlockReason =
+      kind === "BREAKER_5"
+        ? "Auto Blocked: Daily breaker 5% · Risk Mode BREAKER LOCKED"
+        : "Risk Mode RECOVERY · warn ≥3% DD";
+    if (typeof deskEngine._persist === "function") deskEngine._persist(true);
+  }
+  try {
+    paintSizingNote();
+  } catch (_e) {
+    /* ignore */
+  }
+  return lesson;
+}
+
 function haltPhone(reason) {
   const session = state.session;
   let paper = session ? PaperEngine.view(session) : state.paper;
@@ -3035,6 +3073,9 @@ function haltPhone(reason) {
   data.at = Math.floor(Date.now() / 1000);
   writeBreaker(data);
   if (paper) paper.last_action = held ? "sell" : "";
+  const fellMatch = String(reason || "").match(/([\d.]+)%/);
+  const fell = fellMatch ? Number(fellMatch[1]) : 5;
+  recordDeskBreakerLesson("BREAKER_5", Number.isFinite(fell) ? fell : 5);
   return paper;
 }
 
@@ -3051,6 +3092,12 @@ function guardPhone(paper, fresh) {
     }
     return paper;
   }
+  const ddPct = start > 0 ? (1 - paper.equity / start) * 100 : 0;
+  if (ddPct >= 3 && ddPct < BREAKER_DROP * 100 && !data.warn3Logged) {
+    data.warn3Logged = true;
+    writeBreaker(data);
+    recordDeskBreakerLesson("WARN_3", ddPct);
+  }
   if (data.day !== day && paper.equity <= start * (1 - BREAKER_DROP)) {
     const fell = (1 - paper.equity / start) * 100;
     const halted = haltPhone("Paper equity fell " + fell.toFixed(1) + "% today");
@@ -3066,10 +3113,22 @@ function renderBreaker() {
   if (!box || !note) return;
   const breaker = breakerState();
   const drop = Number(breaker.drop_pct || BREAKER_DROP * 100);
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : null;
   box.classList.toggle("tripped", !!breaker.tripped);
-  const text = breaker.tripped
+  let text = breaker.tripped
     ? "Breaker tripped" + (breaker.at ? " at " + denverClock(breaker.at) : "") + ". " + (breaker.reason || "Sell all pressed") + ". The paper position is cash. Buys stop until tomorrow."
     : "Breaker armed. A " + drop + "% paper drop in one day sells everything and stops buys until tomorrow.";
+  if (risk) {
+    text +=
+      " Risk Mode " +
+      (risk.riskMode || "NORMAL") +
+      " · " +
+      Number(risk.baseRiskPct || 0).toFixed(2) +
+      "% base.";
+  }
   if (note.textContent !== text) note.textContent = text;
 }
 
@@ -3997,11 +4056,21 @@ function render(paper) {
   state.paper = paper;
   if (paper && paper.symbol && !chartHeld()) holdChart(paper.symbol);
   writeBook();
-  if (breakerState().tripped && state.auto) {
-    state.auto = false;
-    if (state.autoTimer) clearTimeout(state.autoTimer);
-    state.autoTimer = 0;
-    $("status").textContent = "The circuit breaker tripped. Auto is off and buys stop until tomorrow.";
+  if (breakerState().tripped) {
+    const risk =
+      window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+        ? futureProofQuantGuard.getRiskMode()
+        : null;
+    if (!(risk && risk.riskMode === "BREAKER_LOCKED")) {
+      recordDeskBreakerLesson("BREAKER_5", Number(breakerState().drop_pct) || 5);
+    }
+    if (state.auto) {
+      state.auto = false;
+      if (state.autoTimer) clearTimeout(state.autoTimer);
+      state.autoTimer = 0;
+      $("status").textContent =
+        "The circuit breaker tripped. Auto is off · Risk Mode BREAKER LOCKED · buys stop until tomorrow.";
+    }
   }
   const signal = paper.signal || "HOLD";
   const signalNode = $("signal");
@@ -5237,31 +5306,34 @@ function paintTicketPreview() {
   const slip = SLIP_BPS / 10000;
   if (side === "buy") {
     const cash = Number(paper.cash) || 0;
+    const equity = Number(paper.equity) > 0 ? Number(paper.equity) : cash;
     const pay = ref * (1 + slip + fee);
-    let shares = pay > 0 ? cash / pay : 0;
-    const mode = (state.sizing && state.sizing.mode) || "cash";
-    const atr = Number((paper.params && paper.params.atr) || 0);
-    const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 2.5);
-    if (mode === "risk_1pct") {
-      const stopPx = Math.max(ref * 0.01, atr * stopMult || ref * 0.01);
-      shares = Math.min(shares, (cash * 0.01) / stopPx);
-    } else if (mode === "risk_2pct") {
-      const stopPx = Math.max(ref * 0.01, atr * stopMult || ref * 0.01);
-      shares = Math.min(shares, (cash * 0.02) / stopPx);
-    } else if (mode === "atr_vol") {
-      const stopPx = Math.max(1e-9, atr * stopMult || ref * 0.01);
-      shares = Math.min(shares, (cash * 0.01) / stopPx);
-    }
+    let mode = (state.sizing && state.sizing.mode) || "atr_vol";
+    if (mode === "cash") mode = "atr_vol";
+    const atr = Number((paper.params && paper.params.atr) || deskToolsAtr14() || 0);
+    const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 1.5);
+    const riskPct =
+      window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+        ? Math.min(1.0, Number(futureProofQuantGuard.getRiskMode().baseRiskPct) || 1.0) / 100
+        : 0.01;
+    const stopPx = Math.max(1e-9, atr * stopMult || ref * 0.01);
+    let shares = stopPx > 0 ? (equity * riskPct) / stopPx : 0;
+    shares = Math.min(shares, cash / pay);
+    // Hard notional cap 18% — cash all-in is impossible in the preview.
+    if (pay > 0) shares = Math.min(shares, (equity * 0.18) / pay);
+    const notional = shares * ref;
     node.textContent =
-      "Buy preview · " +
-      mode +
-      " · ~" +
+      "Buy preview · ATR/" +
+      (riskPct * 100).toFixed(2) +
+      "% risk · ≤18% notional · ~" +
       shares.toLocaleString(undefined, { maximumFractionDigits: 4 }) +
-      " shares for up to " +
-      moneyText(cash) +
-      " at about " +
+      " shares (~" +
+      moneyText(notional) +
+      ") at about " +
       formatPrice(ref) +
-      " (includes 5 bps slip + fee). Nothing goes to a broker.";
+      " · stop ATR×" +
+      stopMult +
+      ". Cash all-in banned. Nothing goes to a broker.";
     return;
   }
   const shares = Number(paper.shares) || 0;
@@ -7066,7 +7138,7 @@ function saveStrat() {
 }
 
 const BEST_KEY = "paper_trader_best_v1";
-const BEST_MAX_BUYS = 3;
+const BEST_MAX_BUYS = 2;
 
 function loadBest() {
   try {
@@ -8532,9 +8604,143 @@ function renderAutoNote() {
   renderBestSetup();
 }
 
+/** 6-point Auto-entry checklist — all must pass on a confirmed closed bar. */
+function autoEntryChecklist(bars, row) {
+  const reasons = [];
+  const list = Array.isArray(bars) ? bars : [];
+  const last = list.length ? list[list.length - 1] : null;
+  const confirmed = !!(last && last.isConfirmed !== false);
+  if (!confirmed) reasons.push("Auto Blocked: bar not confirmed · closed bars only");
+
+  const edge = list.length ? currentEdge(list) : null;
+  const edgeFire =
+    !!(edge && edge.ready && edge.call === "BUY" && edge.stage === "fire") &&
+    !!(edge.parts && Object.values(edge.parts).every(Boolean));
+  const fillOk = !preferFireFromFills() || edgeFire;
+  if (!edgeFire || !fillOk) {
+    const n = edge && edge.parts ? Object.values(edge.parts).filter(Boolean).length : 0;
+    reasons.push("Auto Blocked: Edge " + n + "/7 — waiting for 7/7 Fire" + (preferFireFromFills() ? " · Fill learn" : ""));
+  }
+
+  const frames = typeof edgeFramesSummary === "function" ? edgeFramesSummary() : { long: 0, short: 0, total: 0 };
+  const mtfOk = frames.total >= 10 && frames.long >= 10;
+  const internals = (state.int && state.int.result) || {};
+  const goodParts = internals.parts ? internals.parts.filter((part) => part.says === "good").length : 0;
+  const badParts = internals.parts ? internals.parts.filter((part) => part.says === "bad").length : 0;
+  const internalsOk = !!(
+    internals.ready &&
+    (internals.label === "Supportive" ||
+      (internals.label === "Mixed" && Number(internals.score) >= 55 && goodParts > badParts))
+  );
+  if (!mtfOk) {
+    reasons.push(
+      "Auto Blocked: Timeframes " + (frames.long || 0) + "/" + (frames.total || 10) + " — need 10/10"
+    );
+  }
+  if (!internalsOk) reasons.push("Auto Blocked: Internals not ready");
+
+  const health = stratHealth(row);
+  // Strat Health must be Desk/HEALTHY (autoOk) — soft-hold / incubate fail closed.
+  const stratOk = !!(health && health.autoOk && health.lane !== "soft" && health.lane !== "incubate");
+  if (!stratOk) {
+    reasons.push("Auto Blocked: Strat Health " + (health && health.label ? health.label : "soft-hold"));
+  }
+  const champ =
+    (window.futureProofQuantGuard && futureProofQuantGuard.champion) ||
+    (typeof publishWalkForwardChampionFromBars === "function" ? publishWalkForwardChampionFromBars(list) : null);
+  const wfOk = !!(champ && champ.ready);
+  if (!wfOk) reasons.push("Auto Blocked: Walk-Forward sample thin · fail closed");
+
+  const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+  const fp = (live && live.fp) || {};
+  const entropy = fp.entropy;
+  const entropyOk = entropy != null && Number.isFinite(Number(entropy)) && Number(entropy) <= 0.85;
+  if (!entropyOk) {
+    reasons.push(
+      "Auto Blocked: Entropy " +
+        (entropy != null ? Number(entropy).toFixed(3) : "unread") +
+        " > 0.85"
+    );
+  }
+  const kalman = String(fp.kalmanDirection || "FLAT").toUpperCase();
+  let waveUp = null;
+  try {
+    if (typeof PaperFrames !== "undefined" && PaperFrames.volumeWave && list.length) {
+      const wave = PaperFrames.volumeWave(list);
+      const tone = wave && wave.tone;
+      if (Array.isArray(tone) && tone.length) {
+        const lastTone = tone[tone.length - 1];
+        waveUp = typeof lastTone === "string" ? /up|green|bull/i.test(lastTone) : !!lastTone;
+      } else if (wave && wave.last != null) waveUp = Number(wave.last) >= 0;
+    }
+  } catch (_e) {
+    waveUp = null;
+  }
+  const kalmanUp = kalman === "UP" || kalman === "LONG" || kalman === "RISING";
+  const kalmanDown = kalman === "DOWN" || kalman === "SHORT" || kalman === "FALLING";
+  const kalmanAlign =
+    waveUp == null ? kalmanUp || kalman === "FLAT" : (waveUp && kalmanUp) || (!waveUp && kalmanDown);
+  if (!kalmanAlign) reasons.push("Auto Blocked: Kalman " + kalman + " disagrees with Volume Wave");
+
+  const breaker = breakerState();
+  const paperOn = !!(state.paper && state.paper.paper !== false && state.paper.mode !== "live");
+  const liveLocked = !(state.paper && state.paper.mode === "live");
+  const riskMem =
+    (window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode && futureProofQuantGuard.getRiskMode()) ||
+    null;
+  const ddOk = !breaker.tripped && !(riskMem && riskMem.riskMode === "BREAKER_LOCKED");
+  if (!ddOk) reasons.push("Auto Blocked: Daily breaker / risk lock");
+  if (!paperOn || !liveLocked) reasons.push("Auto Blocked: Paper · On + Live · Locked required");
+
+  const ok =
+    confirmed &&
+    edgeFire &&
+    fillOk &&
+    mtfOk &&
+    internalsOk &&
+    stratOk &&
+    wfOk &&
+    entropyOk &&
+    kalmanAlign &&
+    ddOk &&
+    paperOn &&
+    liveLocked;
+
+  return {
+    ok: ok,
+    reasons: reasons,
+    detail: ok ? "Auto entry GREEN · 6/6 closed-bar gates · Live locked" : reasons[0] || "Auto Blocked",
+    health: health,
+    edge: edge,
+    entropy: entropy,
+    riskMode: riskMem && riskMem.riskMode,
+  };
+}
+
+function noteAutoBlock(detail) {
+  state.strat.note = detail;
+  state.autoBlockReason = detail;
+  if ($("status")) $("status").textContent = detail;
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.autoBlockReason = detail;
+    if (typeof deskEngine._persist === "function") deskEngine._persist(true);
+  }
+  renderAutoNote();
+  return detail;
+}
+
 async function autoTrade() {
   if (!state.strat.on || !state.paper || state.paper.paper !== true) return "";
-  if (breakerState().tripped) return "";
+  if (breakerState().tripped) {
+    return noteAutoBlock("Auto Blocked: Breaker tripped · buys held until tomorrow");
+  }
+  const riskMem =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : null;
+  if (riskMem && riskMem.riskMode === "BREAKER_LOCKED") {
+    return noteAutoBlock("Auto Blocked: Risk Mode BREAKER LOCKED · rest of UTC day");
+  }
   const bars = seenBars();
   const board = currentBoard(bars);
   const pickId = state.best && state.best.on ? "edge" : state.strat.pick;
@@ -8545,13 +8751,11 @@ async function autoTrade() {
   if (!want) return "";
   // Strat Health: Incubate / Soft hold Auto buys; sells still exit. Paper only.
   if (want === "buy") {
-    const health = stratHealth(row);
-    if (!health.autoOk) {
-      state.strat.note = "Strat Health " + health.label + ": " + health.note;
-      renderAutoNote();
-      return state.strat.note;
-    }
-    // Master Elite soft gate — paper buys only; never unlocks Live.
+    applySizingToSession();
+    const gate = autoEntryChecklist(bars, row);
+    state.lastAutoGate = gate;
+    if (!gate.ok) return noteAutoBlock(gate.detail);
+    // Master Elite + AEGIS remain hard soft-gates on top of the 6-point list.
     if (window.masterEliteEngine && typeof masterEliteEngine.evaluate === "function") {
       const liveTel = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
       const eliteSnap =
@@ -8570,12 +8774,14 @@ async function autoTrade() {
         });
       state.masterElite = eliteSnap;
       if (eliteSnap && eliteSnap.elite && !eliteSnap.elite.allowed) {
-        state.strat.note =
-          "Master Elite blocked Auto buy · " +
-          (eliteSnap.elite.detail || "BLOCK") +
-          " · Live locked · paper only";
-        renderAutoNote();
-        return state.strat.note;
+        return noteAutoBlock(
+          "Auto Blocked: Master Elite · " + (eliteSnap.elite.detail || "BLOCK")
+        );
+      }
+      if (eliteSnap && eliteSnap.elite && eliteSnap.elite.bias !== "LONG") {
+        return noteAutoBlock(
+          "Auto Blocked: Master Elite bias " + (eliteSnap.elite.bias || "FLAT") + " · need LONG"
+        );
       }
       const aegisSnap = aegis9FromElite(eliteSnap);
       if (
@@ -8585,12 +8791,10 @@ async function autoTrade() {
         !aegisSnap.process_1_execution.master_execution.ok &&
         !aegisSnap.process_1_execution.master_execution.paper_router_armed
       ) {
-        state.strat.note =
-          "AEGIS-9 blocked Auto buy · " +
-          (aegisSnap.process_1_execution.master_execution.detail || "RED VETO") +
-          " · Live locked · paper only";
-        renderAutoNote();
-        return state.strat.note;
+        return noteAutoBlock(
+          "Auto Blocked: AEGIS-9 · " +
+            (aegisSnap.process_1_execution.master_execution.detail || "RED VETO")
+        );
       }
     }
   }
@@ -8682,11 +8886,92 @@ async function answerAuto(row, want, symbol, closed) {
     return;
   }
   try {
+    applySizingToSession();
     const paper = await paperCall("/api/paper/trade", { source: "auto", confirmed: true });
     render(paper);
+    if (want === "buy" && paper && paper.shares > 0) {
+      await attachProtectiveOrders(paper);
+    }
+    if (want === "sell" && window.futureProofQuantGuard && futureProofQuantGuard.recordClosedTradeLesson) {
+      const fill = paper && paper.last_fill;
+      const pnl = fill && Number.isFinite(Number(fill.pnl)) ? Number(fill.pnl) : null;
+      if (pnl != null) {
+        futureProofQuantGuard.recordClosedTradeLesson({
+          pnl: pnl,
+          symbol: paper.symbol,
+          strategy: row && row.id,
+        });
+        paintSizingNote();
+      }
+    }
     say(row.name + ": paper " + want + ". " + (fillText(paper) || ""));
   } catch (error) {
     say(row.name + " wanted a " + want + ". Skipped: " + error.message);
+  }
+}
+
+/** Attach hard ATR stop + take-profit on every paper buy fill. */
+async function attachProtectiveOrders(paper) {
+  if (!paper || !(paper.shares > 0)) return;
+  const entry = Number(paper.entry_price) || Number(paper.last_fill && paper.last_fill.price) || 0;
+  const atr = Number(paper.params && paper.params.atr) || deskToolsAtr14() || 0;
+  const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 1.5);
+  let stopPrice = null;
+  let tpPrice = null;
+  if (window.futureProofQuantGuard && typeof futureProofQuantGuard.calculateSafePaperSize === "function") {
+    const sized = futureProofQuantGuard.calculateSafePaperSize({
+      equity: Number(paper.equity) || Number(paper.cash) || 0,
+      price: entry,
+      bars: seenBars(),
+      entropy: (typeof deskToolsLiveTelemetry === "function" && deskToolsLiveTelemetry().fp
+        ? deskToolsLiveTelemetry().fp.entropy
+        : 0.5),
+      fear: typeof deskToolsFearScore === "function" ? deskToolsFearScore(seenBars()) : 50,
+      paperOn: true,
+      liveLocked: true,
+      breakerTripped: breakerState().tripped,
+      atrStopMult: stopMult,
+    });
+    stopPrice = sized && sized.stopPrice;
+    tpPrice = sized && sized.takeProfitPrice;
+  }
+  if (!(stopPrice > 0) && entry > 0 && atr > 0) {
+    stopPrice = Math.round((entry - atr * stopMult) * 10000) / 10000;
+    tpPrice = Math.round((entry + atr * 3) * 10000) / 10000;
+  }
+  if (!(stopPrice > 0)) return;
+  try {
+    await paperCall("/api/paper/ticket", {
+      side: "sell",
+      kind: "stop",
+      stop: stopPrice,
+      limit: 0,
+      tif: "GTC",
+      source: "protective",
+      confirmed: true,
+    });
+    if (tpPrice > 0) {
+      await paperCall("/api/paper/ticket", {
+        side: "sell",
+        kind: "limit",
+        stop: 0,
+        limit: tpPrice,
+        tif: "GTC",
+        source: "protective",
+        confirmed: true,
+      });
+    }
+    if ($("status")) {
+      $("status").textContent =
+        "Protective ATR stop " +
+        formatPrice(stopPrice) +
+        (tpPrice > 0 ? " · TP " + formatPrice(tpPrice) : "") +
+        " attached · Live locked.";
+    }
+  } catch (error) {
+    if ($("status")) {
+      $("status").textContent = "Protective stop attach skipped: " + (error.message || error);
+    }
   }
 }
 
@@ -15247,17 +15532,38 @@ if ($("schwab-shadow-refresh")) {
   }));
 }
 
+function deskToolsAtr14(bars) {
+  const list = (Array.isArray(bars) ? bars : deskToolsClosedBars() || []).filter(function (b) {
+    return b && b.high != null && b.low != null && b.close != null;
+  });
+  if (list.length < 15) return null;
+  const trs = [];
+  for (let i = 1; i < list.length; i += 1) {
+    const h = Number(list[i].high);
+    const l = Number(list[i].low);
+    const pc = Number(list[i - 1].close);
+    trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+  }
+  const slice = trs.slice(-14);
+  if (!slice.length) return null;
+  return slice.reduce(function (a, b) {
+    return a + b;
+  }, 0) / slice.length;
+}
+
 async function loadSizingPrefs() {
   try {
     const prefs = await getJSON("/api/sizing");
-    state.sizing = prefs || { mode: "cash", stop_atr_mult: 2.5 };
+    state.sizing = prefs || { mode: "atr_vol", stop_atr_mult: 1.5 };
+    if (state.sizing.mode === "cash") state.sizing.mode = "atr_vol";
+    if (!(Number(state.sizing.stop_atr_mult) > 0)) state.sizing.stop_atr_mult = 1.5;
     const sel = $("sizing-mode");
     if (sel && state.sizing.mode) sel.value = state.sizing.mode;
     paintSizingNote();
     applySizingToSession();
     return state.sizing;
   } catch (_err) {
-    state.sizing = { mode: "cash", stop_atr_mult: 2.5 };
+    state.sizing = { mode: "atr_vol", stop_atr_mult: 1.5 };
     paintSizingNote();
     return state.sizing;
   }
@@ -15266,24 +15572,38 @@ async function loadSizingPrefs() {
 function paintSizingNote() {
   const note = $("sizing-note");
   if (!note) return;
-  const mode = (state.sizing && state.sizing.mode) || "cash";
+  let mode = (state.sizing && state.sizing.mode) || "atr_vol";
+  if (mode === "cash") mode = "atr_vol";
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : { riskMode: "NORMAL", baseRiskPct: 1.0 };
   const labels = {
-    cash: "Cash all-in keeps the classic paper fill.",
-    risk_1pct: "1% equity risk vs stop — paper only.",
-    risk_2pct: "2% equity risk vs stop — paper only.",
-    atr_vol: "ATR volatility sizing (1% vs ATR×stop) — paper only.",
+    risk_1pct: "1% equity risk vs ATR stop · cash all-in banned · paper only.",
+    risk_2pct: "Capped at 1% max base risk · cash all-in banned · paper only.",
+    atr_vol: "ATR×1.5 stop · ≤1% risk · ≤18% notional · cash all-in banned.",
   };
-  note.textContent = (labels[mode] || labels.cash) + " Live locked · never a broker order.";
+  note.textContent =
+    (labels[mode] || labels.atr_vol) +
+    " Risk Mode " +
+    (risk.riskMode || "NORMAL") +
+    " · " +
+    Number(risk.baseRiskPct || 1).toFixed(2) +
+    "% · Live locked · never a broker order.";
 }
 
 function applySizingToSession() {
   if (!state.session || !state.session.params) return;
-  const mode = (state.sizing && state.sizing.mode) || "cash";
+  let mode = (state.sizing && state.sizing.mode) || "atr_vol";
+  if (mode === "cash") mode = "atr_vol";
   state.session.params.sizing_mode = mode;
-  state.session.params.stop_atr_mult = (state.sizing && state.sizing.stop_atr_mult) || 2.5;
+  state.session.params.stop_atr_mult = (state.sizing && state.sizing.stop_atr_mult) || 1.5;
+  const atr = deskToolsAtr14();
+  if (atr != null) state.session.params.atr = atr;
   if (state.paper && state.paper.params) {
     state.paper.params.sizing_mode = mode;
     state.paper.params.stop_atr_mult = state.session.params.stop_atr_mult;
+    if (atr != null) state.paper.params.atr = atr;
   }
 }
 
@@ -15328,20 +15648,31 @@ async function runPrecisionGate(extra) {
   try {
     return await postJSON("/api/precision/score", body);
   } catch (_err) {
-    // Fail open to prior desk behavior only if API missing; still mark live locked note.
-    return { score: 100, reject: false, detail: "Precision API unavailable · fail-open once", live_locked: true };
+    // Fail closed for Auto entry quality — never invent a perfect score.
+    return {
+      score: 0,
+      reject: true,
+      detail: "Precision API unavailable · fail closed · Auto-paper blocked · Live locked",
+      live_locked: true,
+    };
   }
 }
 
 if ($("sizing-mode")) {
   $("sizing-mode").addEventListener("change", () => withBusy(async () => {
-    const mode = $("sizing-mode").value || "cash";
+    let mode = $("sizing-mode").value || "atr_vol";
+    if (mode === "cash") {
+      mode = "atr_vol";
+      $("sizing-mode").value = "atr_vol";
+    }
     try {
-      state.sizing = await postJSON("/api/sizing", { mode });
+      state.sizing = await postJSON("/api/sizing", { mode, stop_atr_mult: 1.5 });
+      if (state.sizing.mode === "cash") state.sizing.mode = "atr_vol";
       paintSizingNote();
       applySizingToSession();
       paintTicketPreview();
-      $("status").textContent = "Paper sizing → " + mode + " · Live locked.";
+      $("status").textContent =
+        "Paper sizing → ATR / ≤1% risk · ≤18% notional · cash all-in banned · Live locked.";
     } catch (error) {
       $("status").textContent = "Sizing save failed: " + error.message;
     }
