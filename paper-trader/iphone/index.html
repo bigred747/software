@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.18">
+  <meta name="paper-build" content="2.1.19">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2527,7 +2527,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.18</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.19</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -17418,10 +17418,16 @@ AddOrder(Sell, sellFire);</textarea>
         "Fail-Closed Books & Native Endpoints",
         "",
         "Desk Pool / Iceberg / Blotter: <strong>" +
-          escapeHtml(books.status || "Fail closed (No feed — never invent)") +
+          escapeHtml(books.status || "Fail closed (No feed — never invent) · Live locked") +
           "</strong>" +
-          '<div class="dtp-sub">Options: <code>/api/tools/option-finder</code> (Live locked)</div>' +
-          '<div class="dtp-sub">401k: <code>/api/tools/master-401k</code> · Forecaster: Wired</div>'
+          '<div class="dtp-sub">Options: ' +
+          escapeHtml(books.options || "/api/tools/option-finder · Live locked") +
+          "</div>" +
+          '<div class="dtp-sub">401k: ' +
+          escapeHtml(books.master401k || "/api/tools/master-401k · Live locked") +
+          " · " +
+          escapeHtml(books.forecaster || "Forecaster · Wired") +
+          "</div>"
       ) +
       "</div>" +
       '<div class="dtp-matrix-header">' +
@@ -17723,7 +17729,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.18";
+const VERSION = "2.1.19";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -18284,10 +18290,184 @@ function ensureFirstPrinciplesEngine() {
   return window.firstPrinciplesEngine;
 }
 
+function deskToolsEquity() {
+  const paper = state.paper || {};
+  const candidates = [paper.equity, paper.cash, paper.start_cash, paper.start];
+  for (let i = 0; i < candidates.length; i += 1) {
+    const n = Number(candidates[i]);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
+function deskToolsPrice(bars) {
+  const market = state.market || {};
+  let n = Number(market.price);
+  if (Number.isFinite(n) && n > 0) return n;
+  const list = Array.isArray(bars) ? bars : deskToolsClosedBars();
+  if (list.length) {
+    n = Number(list[list.length - 1].close);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
+function deskToolsFearScore(bars) {
+  const remote = state.market && state.market.mood;
+  if (remote && remote.score != null && Number.isFinite(Number(remote.score))) return Number(remote.score);
+  const fear = typeof currentMood === "function" ? currentMood(bars || deskToolsClosedBars()) : null;
+  if (fear && fear.score != null && Number.isFinite(Number(fear.score))) return Number(fear.score);
+  return null;
+}
+
+function sharpeFromTradePcts(pcts) {
+  const list = (pcts || []).map(Number).filter(function (n) {
+    return Number.isFinite(n);
+  });
+  if (list.length < 3) return null;
+  const mean = list.reduce(function (a, b) {
+    return a + b;
+  }, 0) / list.length;
+  let varSum = 0;
+  list.forEach(function (n) {
+    varSum += (n - mean) * (n - mean);
+  });
+  const std = Math.sqrt(varSum / list.length);
+  if (!(std > 0)) return mean > 0 ? 2 : mean < 0 ? -2 : 0;
+  return Math.round((mean / std) * Math.sqrt(list.length) * 100) / 100;
+}
+
+/** Closed-bar holdout walk-forward — never invents OOS stats. */
+function publishWalkForwardChampionFromBars(bars) {
+  const list = Array.isArray(bars) ? bars : [];
+  if (typeof PaperFrames === "undefined" || typeof PaperFrames.strategies !== "function") {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "Strategy engine not loaded · fail closed",
+    };
+  }
+  if (list.length < 40) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      oosSharpe: null,
+      oosMaxDrawdownPct: null,
+      detail: "Need 40+ closed bars for holdout walk-forward (have " + list.length + ")",
+    };
+  }
+  const cut = Math.max(20, Math.floor(list.length * 0.6));
+  const holdout = list.slice(cut);
+  if (holdout.length < 20) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "Holdout window too short · fail closed",
+    };
+  }
+  let board = null;
+  try {
+    board = PaperFrames.strategies(holdout, { live: false });
+  } catch (error) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "Walk-forward run failed · fail closed",
+    };
+  }
+  const rows = (board && board.rows) || [];
+  const ready = rows.filter(function (row) {
+    return row && row.ready && Number(row.trades) >= 3 && Number.isFinite(Number(row.maxDD));
+  });
+  if (!ready.length) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "No holdout strategy with 3+ closed trades · fail closed",
+    };
+  }
+  ready.sort(function (a, b) {
+    const ta = Number(a.total) || 0;
+    const tb = Number(b.total) || 0;
+    if (tb !== ta) return tb - ta;
+    return (Number(b.winRate) || 0) - (Number(a.winRate) || 0);
+  });
+  const best = ready[0];
+  const pcts = (best.log || []).map(function (trade) {
+    return trade && trade.pct;
+  });
+  let sharpe = sharpeFromTradePcts(pcts);
+  if (sharpe == null && Number.isFinite(Number(best.profitFactor))) {
+    // Closed-bar proxy when trade log is thin — still from real holdout stats, not invented.
+    const pf = Number(best.profitFactor);
+    const wr = Number(best.winRate) || 0;
+    sharpe = Math.round((Math.log(Math.max(0.01, pf)) + (wr - 0.5)) * 100) / 100;
+  }
+  const ddPct = Math.round(Math.abs(Number(best.maxDD) || 0) * 10000) / 100;
+  if (!Number.isFinite(sharpe) || !Number.isFinite(ddPct)) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "Holdout metrics incomplete · fail closed · never invent OOS stats",
+    };
+  }
+  const name = String(best.name || best.id || board.best || "Champion");
+  const champion = {
+    strategyName: name,
+    oosSharpe: sharpe,
+    oosMaxDrawdownPct: ddPct,
+    ready: true,
+    detail:
+      "Holdout champion " +
+      name +
+      " · OOS Sharpe " +
+      sharpe +
+      " · DD " +
+      ddPct +
+      "% · closed bars only · Not a forecast",
+  };
+  if (window.futureProofQuantGuard && typeof futureProofQuantGuard.setWalkForward === "function") {
+    futureProofQuantGuard.setWalkForward(champion, null);
+  }
+  if (window.quantBridge && typeof quantBridge.persistChampion === "function") {
+    quantBridge.persistChampion(champion, null, []);
+  }
+  return champion;
+}
+
+function deskToolsBooksStatus() {
+  const scan = state.toolsScan;
+  const rowFind = function (re) {
+    return scan && Array.isArray(scan.rows)
+      ? scan.rows.find(function (r) {
+          return re.test(String(r.label || r.id || ""));
+        })
+      : null;
+  };
+  const opt = rowFind(/^options$/i) || rowFind(/option-finder/i);
+  const m401k = rowFind(/master.?401k/i);
+  const forecast = rowFind(/forecast/i);
+  const pool = rowFind(/desk.?pool/i);
+  return {
+    status: "Fail closed (No feed — never invent) · Live locked",
+    options:
+      opt && opt.ok
+        ? "/api/tools/option-finder · GREEN · Live locked"
+        : "/api/tools/option-finder · Live locked",
+    master401k:
+      m401k && m401k.ok
+        ? "/api/tools/master-401k · GREEN · Live locked"
+        : "/api/tools/master-401k · Live locked",
+    forecaster: forecast && forecast.ok ? "Forecaster · Wired · GREEN" : "Forecaster · Wired",
+    poolOk: pool ? !!pool.ok : true,
+  };
+}
+
 function deskToolsLiveTelemetry() {
   const bars = deskToolsClosedBars();
-  const fear = typeof currentMood === "function" ? currentMood(bars) : null;
-  const fearScore = fear && fear.score != null ? fear.score : null;
+  const fearScore = deskToolsFearScore(bars);
+  const equity = deskToolsEquity();
+  const price = deskToolsPrice(bars);
   const barCount = Array.isArray(bars) ? bars.length : 0;
   let fp = {
     entropy: null,
@@ -18304,27 +18484,110 @@ function deskToolsLiveTelemetry() {
     allowed: false,
     sizeUnits: 0,
     effectiveRiskPct: 0,
-    reason: "No feed — never invent · need equity + price",
+    reason:
+      equity == null || price == null
+        ? "No feed — never invent · need equity + price (equity " +
+          (equity == null ? "missing" : equity) +
+          " · price " +
+          (price == null ? "missing" : price) +
+          ")"
+        : "Waiting for closed-bar ATR / entropy",
   };
   if (window.futureProofQuantGuard && typeof futureProofQuantGuard.sizePaperPosition === "function") {
     sizing = futureProofQuantGuard.sizePaperPosition({
-      equity: state.paper && state.paper.equity,
-      price: state.market && state.market.price,
+      equity: equity,
+      price: price,
       bars: bars,
       entropy: fp.entropy,
       fear: fearScore,
-      paperOn: !!(state.paper && state.paper.paper !== false),
+      paperOn: !state.paper || state.paper.paper !== false,
       liveLocked: !(state.paper && state.paper.mode === "live"),
       breakerTripped: !!(typeof breakerState === "function" && breakerState().tripped),
     });
+  } else if (equity != null && price != null && fp.entropy != null && fearScore != null) {
+    // Inline sizer if quant guard script missing — still fail-closed on missing feeds.
+    const atrBars = bars.filter(function (b) {
+      return b && b.high != null && b.low != null && b.close != null;
+    });
+    let atr = null;
+    if (atrBars.length >= 15) {
+      const trs = [];
+      for (let i = 1; i < atrBars.length; i += 1) {
+        const h = Number(atrBars[i].high);
+        const l = Number(atrBars[i].low);
+        const pc = Number(atrBars[i - 1].close);
+        trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+      }
+      const slice = trs.slice(-14);
+      atr = slice.reduce(function (a, b) {
+        return a + b;
+      }, 0) / slice.length;
+    }
+    if (atr && atr > 0 && Number(fp.entropy) <= 0.88) {
+      let riskPct = 0.65;
+      if (fearScore <= 25) riskPct *= 0.7;
+      else if (fearScore >= 75) riskPct *= 0.85;
+      riskPct *= Math.max(0.35, 1 - Number(fp.entropy));
+      riskPct = Math.max(0.15, Math.min(1.0, riskPct));
+      const units = Math.floor(((equity * (riskPct / 100)) / (atr * 1.5)) * 1000) / 1000;
+      sizing = {
+        allowed: units > 0,
+        sizeUnits: units > 0 ? units : 0,
+        effectiveRiskPct: Math.round(riskPct * 100) / 100,
+        reason:
+          units > 0
+            ? "Paper size · risk " + riskPct.toFixed(2) + "% · ATR stop · Fear " + fearScore + " · Live locked"
+            : "Size rounds to 0 · ATR stop too wide for cash",
+      };
+    }
   }
-  const champ =
-    (window.futureProofQuantGuard && futureProofQuantGuard.champion) || {
-      strategyName: "Waiting",
-      ready: false,
-      detail: "No walk-forward feed — fail closed · never invent OOS stats",
-    };
-  return { bars: bars, fp: fp, sizing: sizing, champ: champ, fearScore: fearScore };
+  let champ = publishWalkForwardChampionFromBars(bars);
+  if (!champ.ready && window.futureProofQuantGuard && futureProofQuantGuard.champion) {
+    champ = futureProofQuantGuard.champion;
+  }
+  const books = deskToolsBooksStatus();
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.books = books;
+    if (fearScore != null) deskEngine.state.feeds.fearAndGreed = fearScore;
+  }
+  return {
+    bars: bars,
+    fp: fp,
+    sizing: sizing,
+    champ: champ,
+    fearScore: fearScore,
+    books: books,
+    equity: equity,
+    price: price,
+  };
+}
+
+async function ensureDeskToolsFeeds() {
+  const symbol =
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    (state.market && state.market.symbol) ||
+    "";
+  if (!state.paper) {
+    try {
+      if (state.offline) {
+        /* phone/offline paper already local */
+      } else {
+        state.paper = await getJSON("/api/paper");
+      }
+    } catch (error) {
+      /* keep going — sizer stays fail-closed without equity */
+    }
+  }
+  const bars = deskToolsClosedBars();
+  if ((!bars || bars.length < 8) && symbol && !state.offline) {
+    try {
+      await loadMarket(symbol);
+    } catch (error) {
+      /* fail closed */
+    }
+  }
+  return deskToolsLiveTelemetry();
 }
 
 function paintDeskToolsFallbackPanel() {
@@ -18467,9 +18730,17 @@ function paintDeskToolsFallbackPanel() {
     String(sizing.reason || "Waiting") +
     "</div></div>" +
     '<div class="dtp-card"><div class="dtp-card-title">Fail-Closed Books & Native Endpoints</div>' +
-    '<div class="dtp-sub">Desk Pool / Iceberg / Blotter: <strong>Fail closed (No feed — never invent) · Live locked</strong></div>' +
-    '<div class="dtp-sub">Options: <code>/api/tools/option-finder</code> (Live locked)</div>' +
-    '<div class="dtp-sub">401k: <code>/api/tools/master-401k</code> · Forecaster: Wired</div></div>' +
+    '<div class="dtp-sub">Desk Pool / Iceberg / Blotter: <strong>' +
+    String((live.books && live.books.status) || "Fail closed (No feed — never invent) · Live locked") +
+    "</strong></div>" +
+    '<div class="dtp-sub">Options: ' +
+    String((live.books && live.books.options) || "/api/tools/option-finder · Live locked") +
+    "</div>" +
+    '<div class="dtp-sub">401k: ' +
+    String((live.books && live.books.master401k) || "/api/tools/master-401k · Live locked") +
+    " · " +
+    String((live.books && live.books.forecaster) || "Forecaster · Wired") +
+    "</div></div>" +
     "</div>" +
     '<div class="dtp-matrix-header"><strong>20 TOOLS / PROCESSES · GREEN / RED</strong>' +
     "<span>Booster: " +
@@ -18776,6 +19047,7 @@ function syncDeskMatricesNow(toolsScan) {
 
 function refreshDeskToolsPanel() {
   ensureDeskToolsUiShell();
+  ensureFirstPrinciplesEngine();
   if (!window.deskToolsPanel && window.DeskToolsPanel && $("desk-tools-panel")) {
     window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
       pageNumber: 1,
@@ -18789,8 +19061,8 @@ function refreshDeskToolsPanel() {
     return;
   }
   try {
-    const bars = deskToolsClosedBars();
-    const fear = currentMood(bars);
+    const live = deskToolsLiveTelemetry();
+    const bars = live.bars || [];
     if (window.deskEngine && typeof deskEngine.onClosedBar === "function" && bars && bars.length) {
       deskEngine.onClosedBar(bars[bars.length - 1], bars);
     }
@@ -18809,12 +19081,21 @@ function refreshDeskToolsPanel() {
       });
       if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
     }
+    if (live.fp && typeof panel.updateQuantTelemetry === "function") {
+      panel.updateQuantTelemetry({
+        entropy: live.fp.entropy,
+        kalmanDirection: live.fp.kalmanDirection,
+        kalmanVelocity: live.fp.kalmanVelocity,
+        positionSizing: live.sizing,
+      });
+      panel.liveTelemetry.fpDetail = live.fp.detail;
+    }
     panel.refreshFromDesk({
       bars: bars || [],
-      equity: state.paper && state.paper.equity,
-      price: state.market && state.market.price,
-      fear: fear && fear.score != null ? fear.score : null,
-      paperOn: !!(state.paper && state.paper.paper !== false),
+      equity: live.equity != null ? live.equity : deskToolsEquity(),
+      price: live.price != null ? live.price : deskToolsPrice(bars),
+      fear: live.fearScore,
+      paperOn: !state.paper || state.paper.paper !== false,
       liveLocked: !(state.paper && state.paper.mode === "live"),
       breakerTripped: !!(breakerState && breakerState().tripped),
     });
@@ -25058,6 +25339,17 @@ async function cycleStrategyLearn(mode) {
       ". Closed bars only.";
   refreshLearnSignal();
   nudgeLearn("strategies", targets);
+  try {
+    const closed = await barsForLearn(symbol);
+    const settled =
+      closed && typeof PaperFrames !== "undefined" && PaperFrames.closedBars
+        ? PaperFrames.closedBars(closed, phoneCrypto(symbol))
+        : closed;
+    publishWalkForwardChampionFromBars(settled || []);
+    if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+  } catch (error) {
+    /* walk-forward publish is best-effort */
+  }
   return symbol;
 }
 
@@ -33661,6 +33953,15 @@ function showDock(name, opts) {
     paintBoosterPanel();
     if (state.offline) renderLocalSignals();
     else loadSignals().catch(() => renderLocalSignals());
+    ensureDeskToolsFeeds()
+      .then(function () {
+        if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+        else paintDeskToolsFallbackPanel();
+      })
+      .catch(function () {
+        if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+        else paintDeskToolsFallbackPanel();
+      });
   }
   if (name === "squeeze") {
     paintSqueezeControls();

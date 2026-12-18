@@ -277,10 +277,16 @@
         "Fail-Closed Books & Native Endpoints",
         "",
         "Desk Pool / Iceberg / Blotter: <strong>" +
-          escapeHtml(books.status || "Fail closed (No feed — never invent)") +
+          escapeHtml(books.status || "Fail closed (No feed — never invent) · Live locked") +
           "</strong>" +
-          '<div class="dtp-sub">Options: <code>/api/tools/option-finder</code> (Live locked)</div>' +
-          '<div class="dtp-sub">401k: <code>/api/tools/master-401k</code> · Forecaster: Wired</div>'
+          '<div class="dtp-sub">Options: ' +
+          escapeHtml(books.options || "/api/tools/option-finder · Live locked") +
+          "</div>" +
+          '<div class="dtp-sub">401k: ' +
+          escapeHtml(books.master401k || "/api/tools/master-401k · Live locked") +
+          " · " +
+          escapeHtml(books.forecaster || "Forecaster · Wired") +
+          "</div>"
       ) +
       "</div>" +
       '<div class="dtp-matrix-header">' +
