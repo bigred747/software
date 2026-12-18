@@ -11,18 +11,9 @@ echo.
 
 echo %~dp0 | findstr /I /C:"\Temp" | findstr /I /C:".zip." >nul
 if not errorlevel 1 (
-  echo STOP — you opened this from the zip Temp folder.
-  echo.
-  echo Do this instead:
-  echo   1. Close this window
-  echo   2. Close EVERY Edge tab on 127.0.0.1
-  echo   3. Right-click Paper-Trader-2.1.12.zip in Downloads
-  echo   4. Extract All to Downloads\Paper-Trader-2112
-  echo   5. Open that folder
-  echo   6. Double-click UNLOCK-THEN-FIX.bat
-  echo.
-  pause
-  exit /b 1
+  echo Zip Temp preview detected — handing off to auto-install...
+  call "%~dp0Start-Paper-Trader.bat"
+  exit /b %ERRORLEVEL%
 )
 
 echo Closing desk locks (port 8765, python, Paper Trader)...

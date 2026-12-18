@@ -4,25 +4,16 @@ cd /d "%~dp0"
 title Paper Trader FIX Desk Now
 echo.
 echo ============================================================
-echo  Paper Trader 2.1.12 — FIX desk now
+echo  Paper Trader 2.1.13 — FIX desk now
 echo  Updates Documents\Paper Trader only. No OLD folders.
 echo ============================================================
 echo.
 
 echo %~dp0 | findstr /I /C:"\Temp" | findstr /I /C:".zip." >nul
 if not errorlevel 1 (
-  echo STOP — you opened this from inside the zip Temp preview.
-  echo That always fails on Windows.
-  echo.
-  echo Do this instead:
-  echo   1. Close this window
-  echo   2. Right-click Paper-Trader-2.1.12.zip
-  echo   3. Extract All to Downloads\Paper-Trader-2112
-  echo   4. Open that folder
-  echo   5. Double-click 0 FIX Desk Now.bat
-  echo.
-  pause
-  exit /b 1
+  echo Zip Temp preview detected — handing off to auto-install...
+  call "%~dp0Start-Paper-Trader.bat"
+  exit /b %ERRORLEVEL%
 )
 
 echo Closing old desk locks...
@@ -81,8 +72,8 @@ set "CHECK="
 if exist "!DEST!\VERSION" set /p CHECK=<"!DEST!\VERSION"
 echo.
 echo Documents\Paper Trader VERSION: !CHECK!
-if /I not "!CHECK!"=="2.1.12" (
-  echo Still not 2.1.12. Close locks and run 0 FIX Desk Now.bat again.
+if /I not "!CHECK!"=="2.1.13" (
+  echo Still not 2.1.13. Close locks and run 0 FIX Desk Now.bat again.
   pause
   exit /b 1
 )
@@ -91,7 +82,7 @@ findstr /C:"data-dock=\"f401k\">Master 401k" "!DEST!\web\index.html" >nul
 if errorlevel 1 (
   echo STOP — web\index.html still has no Master 401k tab.
   echo You upgraded from an OLD zip in Downloads.
-  echo Delete every Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.12.zip,
+  echo Delete every Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.13.zip,
   echo Extract All, then run this bat from THAT new folder.
   pause
   exit /b 1
@@ -111,7 +102,7 @@ echo Tools tabs verified: Master 401k + Options are in web\index.html
   echo call "Start-Paper-Trader.bat"
 )
 
-echo SUCCESS — starting 2.1.12 from Documents only...
+echo SUCCESS — starting 2.1.13 from Documents only...
 echo Close EVERY old Edge tab on 127.0.0.1 first so you are not looking at a cached page.
 start "" "!DEST!\Start-Paper-Trader.bat"
 exit /b 0

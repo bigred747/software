@@ -19,22 +19,9 @@ if not exist "%~dp0web\app.js" goto MissingLaunch
 goto Ready
 
 :FromTempZip
-echo STOP — you opened FORCE-UPGRADE from inside the zip Temp folder.
-echo Windows path looks like:
-echo   AppData\Local\Temp\..._Paper-Trader....zip...\paper-trader
-echo That Temp extract does not have a full working copy.
-echo.
-echo Do this exactly:
-echo   1. Close this window
-echo   2. Open Downloads
-echo   3. Right-click Paper-Trader.zip  (not Paper-Trader ^(1^).zip if you can avoid it)
-echo   4. Choose Extract All
-echo   5. Extract to: Downloads\Paper-Trader
-echo   6. Open Downloads\Paper-Trader\paper-trader
-echo   7. Double-click FORCE-UPGRADE.bat in THAT folder
-echo.
-pause
-exit /b 1
+echo Zip Temp preview detected — handing off to auto-install...
+call "%~dp0Start-Paper-Trader.bat"
+exit /b %ERRORLEVEL%
 
 :MissingLaunch
 echo STOP — this folder is incomplete (launch.py / VERSION / web missing).
@@ -135,7 +122,7 @@ if errorlevel 1 (
 findstr /C:"data-dock=\"f401k\">Master 401k" "!DEST!\web\index.html" >nul
 if errorlevel 1 (
   echo STOP — Tools still missing Master 401k. You used an OLD zip from Downloads.
-  echo Delete Paper-Trader*.zip in Downloads, use Paper-Trader-2.1.12.zip, retry.
+  echo Delete Paper-Trader*.zip in Downloads, use Paper-Trader-2.1.13.zip, retry.
   pause
   exit /b 1
 )

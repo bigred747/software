@@ -178,6 +178,7 @@ def stamp(version: str) -> None:
         "FORCE-UPGRADE.bat",
         "EXTRACT-THEN-UPGRADE.txt",
         "UNLOCK-THEN-FIX.bat",
+        "INSTALL.bat",
     ):
         bat = ROOT / bat_name
         if not bat.is_file():
@@ -187,6 +188,8 @@ def stamp(version: str) -> None:
         bat_text = re.sub(r"Paper-Trader-\d+\.\d+\.\d+\.zip", f"Paper-Trader-{version}.zip", bat_text)
         bat_text = re.sub(r"Paper-Trader-\d+(?=\\b|/|\"|\s|$)", f"Paper-Trader-{version.replace('.', '')}", bat_text)
         bat_text = re.sub(r'if /I not "!CHECK!"=="\d+\.\d+\.\d+"', f'if /I not "!CHECK!"=="{version}"', bat_text)
+        bat_text = re.sub(r'if /I "!HERESEAL!"=="\d+\.\d+\.\d+"', f'if /I "!HERESEAL!"=="{version}"', bat_text)
+        bat_text = re.sub(r"\(need \d+\.\d+\.\d+\^\)", f"(need {version}^)", bat_text)
         bat_text = re.sub(r"Still not \d+\.\d+\.\d+\.", f"Still not {version}.", bat_text)
         bat_text = re.sub(r"starting \d+\.\d+\.\d+ from Documents", f"starting {version} from Documents", bat_text)
         bat.write_text(bat_text, encoding="utf-8")
