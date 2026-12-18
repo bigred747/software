@@ -433,8 +433,8 @@
       });
     };
 
-    // Paper on unless explicitly off / live — missing boolean must not keep process 1 RED.
-    const paperOn = !!(paper && paper.mode !== "live" && paper.paper !== false);
+    // Desk defaults to paper + live locked when paper view has not hydrated yet.
+    const paperOn = !paper || (paper.mode !== "live" && paper.paper !== false);
     const liveLocked = !paper || paper.mode !== "live";
     this.state.safety.paperOn = paperOn;
     this.state.safety.liveLocked = liveLocked;

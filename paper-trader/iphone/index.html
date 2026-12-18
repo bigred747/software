@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.21">
+  <meta name="paper-build" content="2.1.22">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2527,7 +2527,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.21</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.22</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -16278,8 +16278,8 @@ AddOrder(Sell, sellFire);</textarea>
       });
     };
 
-    // Paper on unless explicitly off / live — missing boolean must not keep process 1 RED.
-    const paperOn = !!(paper && paper.mode !== "live" && paper.paper !== false);
+    // Desk defaults to paper + live locked when paper view has not hydrated yet.
+    const paperOn = !paper || (paper.mode !== "live" && paper.paper !== false);
     const liveLocked = !paper || paper.mode !== "live";
     this.state.safety.paperOn = paperOn;
     this.state.safety.liveLocked = liveLocked;
@@ -17753,7 +17753,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.21";
+const VERSION = "2.1.22";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -18941,7 +18941,8 @@ function evaluateProcessesLocal(toolsScan) {
   const findSafe = (name) =>
     safeItems.find((item) => item && String(item.name || "") === name) ||
     safeItems.find((item) => item && new RegExp(name, "i").test(String(item.name || "")));
-  const paperOn = !!(paper && paper.mode !== "live" && paper.paper !== false);
+  // Desk defaults to paper + live locked when paper view has not hydrated yet.
+  const paperOn = !paper || (paper.mode !== "live" && paper.paper !== false);
   const liveLocked = !paper || paper.mode !== "live";
   const safePassed = !!(safe && safe.safe === true);
   const breaker = findSafe("Circuit breaker") || findSafe("breaker");
@@ -18959,7 +18960,12 @@ function evaluateProcessesLocal(toolsScan) {
     const last = chip.querySelector(".index-chip-last");
     return last && last.textContent && last.textContent !== "—";
   }).length;
-  const fearOk = !!(market && market.bars && market.bars.length >= 20) || quoteOk;
+  const fearScore =
+    typeof deskToolsFearScore === "function" ? deskToolsFearScore((market && market.bars) || []) : null;
+  const fearOk =
+    fearScore != null ||
+    !!(market && market.bars && market.bars.length >= 20) ||
+    quoteOk;
   const frameCount =
     frames && Array.isArray(frames.FRAMES)
       ? frames.FRAMES.length

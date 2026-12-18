@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.21";
+const VERSION = "2.1.22";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1370,7 +1370,8 @@ function evaluateProcessesLocal(toolsScan) {
   const findSafe = (name) =>
     safeItems.find((item) => item && String(item.name || "") === name) ||
     safeItems.find((item) => item && new RegExp(name, "i").test(String(item.name || "")));
-  const paperOn = !!(paper && paper.mode !== "live" && paper.paper !== false);
+  // Desk defaults to paper + live locked when paper view has not hydrated yet.
+  const paperOn = !paper || (paper.mode !== "live" && paper.paper !== false);
   const liveLocked = !paper || paper.mode !== "live";
   const safePassed = !!(safe && safe.safe === true);
   const breaker = findSafe("Circuit breaker") || findSafe("breaker");
@@ -1388,7 +1389,12 @@ function evaluateProcessesLocal(toolsScan) {
     const last = chip.querySelector(".index-chip-last");
     return last && last.textContent && last.textContent !== "—";
   }).length;
-  const fearOk = !!(market && market.bars && market.bars.length >= 20) || quoteOk;
+  const fearScore =
+    typeof deskToolsFearScore === "function" ? deskToolsFearScore((market && market.bars) || []) : null;
+  const fearOk =
+    fearScore != null ||
+    !!(market && market.bars && market.bars.length >= 20) ||
+    quoteOk;
   const frameCount =
     frames && Array.isArray(frames.FRAMES)
       ? frames.FRAMES.length
