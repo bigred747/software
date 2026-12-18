@@ -705,7 +705,24 @@
     }
   };
 
-  const deskEngine = new DeskToolsEngine();
   root.DeskToolsEngine = DeskToolsEngine;
+  let deskEngine = null;
+  try {
+    deskEngine = new DeskToolsEngine();
+  } catch (error) {
+    try {
+      if (typeof console !== "undefined" && console.warn) {
+        console.warn("DeskToolsEngine init failed — retrying without channel", error);
+      }
+    } catch (ignore) {
+      /* ignore */
+    }
+    try {
+      deskEngine = new DeskToolsEngine();
+    } catch (retryError) {
+      deskEngine = null;
+    }
+  }
   root.deskEngine = deskEngine;
+  root.__DESK_ENGINE__ = deskEngine;
 })(typeof window !== "undefined" ? window : globalThis);

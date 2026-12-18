@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.9";
+const VERSION = "2.1.10";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -743,6 +743,7 @@ function paintDeskToolsFallbackPanel() {
 
 function mountDeskToolsPanel() {
   ensureDeskToolsUiShell();
+  ensureDeskEngine();
   const host = $("desk-tools-panel");
   if (!host) return null;
   if (window.DeskToolsPanel) {
@@ -754,6 +755,9 @@ function mountDeskToolsPanel() {
       });
     }
     refreshDeskToolsPanel();
+    if (window.deskEngine && typeof deskToolsPanel.render === "function") {
+      deskToolsPanel.render(deskEngine.state);
+    }
   } else {
     paintDeskToolsFallbackPanel();
     ensureDeskToolScripts().then((ok) => {
@@ -775,13 +779,65 @@ function mountDeskToolsPanel() {
   return window.deskToolsPanel || host;
 }
 
+function ensureDeskEngine() {
+  if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") return window.deskEngine;
+  if (window.__DESK_ENGINE__ && typeof window.__DESK_ENGINE__.evaluateProcesses === "function") {
+    window.deskEngine = window.__DESK_ENGINE__;
+    return window.deskEngine;
+  }
+  if (typeof window.DeskToolsEngine === "function") {
+    try {
+      window.deskEngine = new DeskToolsEngine();
+      window.__DESK_ENGINE__ = window.deskEngine;
+      return window.deskEngine;
+    } catch (error) {
+      /* constructor failed — leave null */
+    }
+  }
+  return null;
+}
+
+function paintProcessMatrixRows(rows) {
+  ensureDeskToolsUiShell();
+  const list = $("process-green-matrix");
+  if (!list) return;
+  const matrix = Array.isArray(rows) ? rows : [];
+  list.replaceChildren();
+  if (!matrix.length) {
+    const empty = document.createElement("li");
+    empty.className = "tool-red";
+    empty.textContent = "Process matrix empty · press Scan · test entire desk";
+    list.appendChild(empty);
+    return;
+  }
+  matrix.forEach((row) => {
+    const item = document.createElement("li");
+    const ok = !!row.ok;
+    item.className = ok ? "tool-green" : "tool-red";
+    const dot = document.createElement("span");
+    dot.className = "dot " + (ok ? "on" : "off");
+    dot.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent =
+      (row.id != null ? row.id + ". " : "") +
+      (row.name || "Process") +
+      " · " +
+      (row.status || (ok ? "GREEN" : "WAITING")) +
+      " · " +
+      String(row.detail || "");
+    item.append(dot, text);
+    list.appendChild(item);
+  });
+}
+
 function syncDeskMatricesNow(toolsScan) {
   ensureDeskToolsUiShell();
   const scan = toolsScan || state.toolsScan || localDockToolsScan("sync");
   state.toolsScan = scan;
   paintToolsGreenMatrix(scan);
-  if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") {
-    deskEngine.evaluateProcesses({
+  const engine = ensureDeskEngine();
+  if (engine && typeof engine.evaluateProcesses === "function") {
+    const rows = engine.evaluateProcesses({
       safe: state.safe,
       paper: state.paper,
       market: state.market,
@@ -793,7 +849,20 @@ function syncDeskMatricesNow(toolsScan) {
           : String(state.schwab.detail || "not connected")
         : "not connected",
     });
-    if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
+    if (typeof engine.paintProcessMatrix === "function") engine.paintProcessMatrix();
+    else paintProcessMatrixRows(rows || (engine.state && engine.state.processMatrix));
+    if (engine.state && scan && Array.isArray(scan.rows)) {
+      engine.state.toolsMatrix = scan.rows.map((row) => ({
+        id: row.id,
+        name: row.label || row.name || row.id,
+        label: row.label || row.name || row.id,
+        status: row.status || (row.ok ? "GREEN" : "RED"),
+        detail: row.detail || "",
+        ok: !!row.ok,
+      }));
+    }
+  } else {
+    paintProcessMatrixRows([]);
   }
   mountDeskToolsPanel();
 }
@@ -942,6 +1011,8 @@ async function runDeskGreenScan() {
       await refreshSignalsStep();
     }
 
+    await ensureDeskToolScripts();
+    ensureDeskEngine();
     syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-finish"));
     try {
       await withTimeout(cycleDeskPageLearn("all"), 5000, "learn");
@@ -956,15 +1027,18 @@ async function runDeskGreenScan() {
     }
 
     const toolsScan = state.toolsScan;
-    const processOk = !!(window.deskEngine && deskEngine.state && deskEngine.state.processOk);
+    const engine = ensureDeskEngine();
+    if (engine) syncDeskMatricesNow(toolsScan);
+    const greenN =
+      (engine && engine.state && Number(engine.state.processGreen)) ||
+      (engine && engine.state && Array.isArray(engine.state.processMatrix)
+        ? engine.state.processMatrix.filter((r) => r.ok).length
+        : 0);
+    const processOk = greenN >= 20;
     const safeOk = !!(state.safe && state.safe.safe);
     const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
-    const ok = safeOk && toolsOk && (!window.deskEngine || processOk);
-    const greenN =
-      (window.deskEngine && deskEngine.state && deskEngine.state.processGreen) ||
-      (window.deskEngine && deskEngine.state && deskEngine.state.processMatrix
-        ? deskEngine.state.processMatrix.filter((r) => r.ok).length
-        : 0);
+    // Never claim process GREEN when the matrix is still 0/20.
+    const ok = safeOk && toolsOk && processOk;
     const detail = ok
       ? "GREEN · Safe · 20/20 Tools · " +
         greenN +
@@ -977,19 +1051,23 @@ async function runDeskGreenScan() {
           ? "Not green · Tools matrix " +
             (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") +
             " GREEN."
-          : "Not green · Process matrix " + greenN + "/20 · press Scan again after bars load.";
-    if (window.deskEngine && deskEngine.state) {
-      deskEngine.state.deskGreen = ok
+          : !engine
+            ? "Not green · DeskToolsEngine missing · close Edge tabs, FORCE-UPGRADE, retry Scan."
+            : "Not green · Process matrix " + greenN + "/20 · press Scan again after Safe + bars load.";
+    if (engine && engine.state) {
+      engine.state.deskGreen = ok
         ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
-        : deskEngine.state.deskGreen || detail;
-      if (typeof deskEngine._notify === "function") deskEngine._notify(true);
+        : detail.indexOf("Not green") === 0
+          ? "DESK RED · " + detail.replace(/^Not green · /, "")
+          : engine.state.deskGreen || detail;
+      if (typeof engine._notify === "function") engine._notify(true);
     }
     state.deskGreen = {
       ok,
       detail,
       at: Date.now(),
       tools: toolsScan,
-      processes: window.deskEngine && deskEngine.state && deskEngine.state.processMatrix,
+      processes: engine && engine.state && engine.state.processMatrix,
     };
     if (final) {
       final.textContent = detail;
@@ -999,6 +1077,12 @@ async function runDeskGreenScan() {
       note.textContent = ok
         ? "Entire desk scanned. All 20 Tools + 20 Processes GREEN. Booster still paces quotes and learn."
         : "Desk scan finished with open checks. Press again after you fix them.";
+    }
+    mountDeskToolsPanel();
+    if (window.deskToolsPanel && typeof deskToolsPanel.render === "function" && engine) {
+      deskToolsPanel.render(engine.state);
+    } else {
+      paintDeskToolsFallbackPanel();
     }
   } catch (error) {
     syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-error"));
