@@ -1,0 +1,341 @@
+/**
+ * DeskToolsPanel v2.1.6 — Tools dock telemetry UI.
+ * Binds DeskToolsEngine + FirstPrinciples + QuantGuard. Desk CSS vars only.
+ * Paper only · Live locked · Never invents quotes · Fail closed.
+ */
+(function (root) {
+  "use strict";
+
+  function DeskToolsPanel(containerSelector, options) {
+    options = options || {};
+    this.container =
+      typeof containerSelector === "string"
+        ? document.querySelector(containerSelector)
+        : containerSelector;
+    this.pageNumber = options.pageNumber != null ? options.pageNumber : 1;
+    this.fpEngine = options.fpEngine || root.firstPrinciplesEngine || null;
+    this.quantGuard =
+      options.quantGuard || root.futureProofQuantGuard || null;
+    this.liveTelemetry = {
+      entropy: null,
+      kalmanDirection: "FLAT",
+      kalmanVelocity: 0,
+      lastPositionSizing: {
+        allowed: false,
+        sizeUnits: 0,
+        effectiveRiskPct: 0,
+        reason: "Waiting for confirmed closed-bar arrow",
+      },
+    };
+    this._unsubscribe = null;
+    if (this.container) {
+      this._injectStyles();
+      const engine = root.deskEngine;
+      if (engine && typeof engine.subscribe === "function") {
+        this._unsubscribe = engine.subscribe((state) => this.render(state));
+      } else {
+        this.render({});
+      }
+    }
+  }
+
+  DeskToolsPanel.prototype.updateQuantTelemetry = function (payload) {
+    payload = payload || {};
+    if (payload.entropy !== undefined) this.liveTelemetry.entropy = payload.entropy;
+    if (payload.kalmanDirection !== undefined) {
+      this.liveTelemetry.kalmanDirection = payload.kalmanDirection;
+    }
+    if (payload.kalmanVelocity !== undefined) {
+      this.liveTelemetry.kalmanVelocity = payload.kalmanVelocity;
+    }
+    if (payload.positionSizing !== undefined) {
+      this.liveTelemetry.lastPositionSizing = payload.positionSizing;
+    }
+    const engine = root.deskEngine;
+    this.render((engine && engine.state) || {});
+  };
+
+  DeskToolsPanel.prototype.refreshFromDesk = function (ctx) {
+    ctx = ctx || {};
+    const bars = ctx.bars || [];
+    if (this.fpEngine && typeof this.fpEngine.evaluateClosedBars === "function") {
+      const fp = this.fpEngine.evaluateClosedBars(bars);
+      this.liveTelemetry.entropy = fp.entropy;
+      this.liveTelemetry.kalmanDirection = fp.kalmanDirection;
+      this.liveTelemetry.kalmanVelocity = fp.kalmanVelocity || 0;
+      this.liveTelemetry.fpDetail = fp.detail;
+    }
+    if (this.quantGuard && typeof this.quantGuard.sizePaperPosition === "function") {
+      this.liveTelemetry.lastPositionSizing = this.quantGuard.sizePaperPosition({
+        equity: ctx.equity,
+        price: ctx.price,
+        bars: bars,
+        entropy: this.liveTelemetry.entropy,
+        fear: ctx.fear,
+        paperOn: ctx.paperOn !== false,
+        liveLocked: ctx.liveLocked !== false,
+        breakerTripped: !!ctx.breakerTripped,
+      });
+    }
+    const engine = root.deskEngine;
+    this.render((engine && engine.state) || {});
+  };
+
+  DeskToolsPanel.prototype.render = function (state) {
+    if (!this.container) return;
+    state = state || {};
+    const engine = root.deskEngine;
+    const version = (engine && engine.version) || "2.1.6";
+    const deskGreen = String(state.deskGreen || "Desk green · waiting");
+    const isVerifiedGreen = /VERIFIED|All 20/i.test(deskGreen) && !/RED|Not green|waiting/i.test(deskGreen);
+    const scanning = !!(engine && engine.isScanning);
+    const safety = state.safety || {};
+    const learner = state.learner || {};
+    const booster = learner.booster || { mode: "Auto → Safe", gapMs: 420, learnIntervalMs: 12000 };
+    const books = state.books || { status: "Fail closed (No feed — never invent)" };
+    const connections = state.connections || { broker: "Not connected", schwab: "not connected" };
+    const feeds = state.feeds || {};
+    const signals = state.signals || {};
+    const champ =
+      (this.quantGuard && this.quantGuard.champion) || {
+        strategyName: "Waiting",
+        oosSharpe: null,
+        oosMaxDrawdownPct: null,
+        ready: false,
+        detail: "No walk-forward feed — fail closed",
+      };
+    const pos = this.liveTelemetry.lastPositionSizing || {};
+    const entropy = this.liveTelemetry.entropy;
+    const entropyReady = entropy != null && Number.isFinite(Number(entropy));
+    const entropySafe = entropyReady && Number(entropy) <= 0.88;
+    const entropyPct = entropyReady ? Math.min(100, Math.round(Number(entropy) * 100)) : 0;
+
+    const tools =
+      Array.isArray(state.toolsMatrix) && state.toolsMatrix.length
+        ? state.toolsMatrix
+        : Array.isArray(state.processMatrix)
+          ? state.processMatrix
+          : [];
+
+    const toolsHtml = tools
+      .map(function (t) {
+        const status = t.status || (t.ok ? "GREEN" : "WAITING");
+        const tone =
+          status === "GREEN" ? "dtp-green" : status === "RED" ? "dtp-red" : "dtp-amber";
+        const name = t.name || t.label || t.id || "Tool";
+        const detail = t.detail || "";
+        return (
+          '<div class="dtp-tool-row">' +
+          '<span class="dtp-tool-name"></span>' +
+          '<span class="dtp-tool-detail"></span>' +
+          '<span class="dtp-pill ' +
+          tone +
+          '"></span>' +
+          "</div>"
+        );
+      })
+      .join("");
+
+    this.container.innerHTML =
+      '<div class="dtp-shell" data-page="' +
+      this.pageNumber +
+      '">' +
+      '<div class="dtp-header">' +
+      '<div class="dtp-title-group">' +
+      '<span class="dtp-badge ' +
+      (isVerifiedGreen ? "dtp-green" : "dtp-amber") +
+      '">' +
+      escapeHtml(deskGreen) +
+      "</span>" +
+      '<span class="dtp-meta">v' +
+      escapeHtml(version) +
+      " · Page " +
+      this.pageNumber +
+      "/25 · Live locked · Paper only</span>" +
+      "</div>" +
+      '<button type="button" id="dtp-press-scan-btn" class="dtp-scan-btn"' +
+      (scanning ? " disabled" : "") +
+      ">" +
+      (scanning ? "Scanning 20 Tools…" : "Press Scan · Safe + Signals + 20 Tools") +
+      "</button>" +
+      "</div>" +
+      '<div class="dtp-strip">' +
+      pill(true, "Paper · " + (safety.paperOn !== false ? "On" : "Off")) +
+      pill(true, "Live · " + (safety.liveLocked !== false ? "Locked" : "UNLOCKED")) +
+      pill(!safety.breakerTripped, "Breaker · Armed at " + (safety.breakerPct || 5) + "%/day") +
+      pill(!!safety.artexBlocked || safety.artexBlocked == null, "Artex blocked · GREEN") +
+      pill(!!safety.foreignBotsBlocked || safety.foreignBotsBlocked == null, "Foreign bots · GREEN") +
+      mutedPill("Broker · " + (connections.broker || "Not connected")) +
+      mutedPill("Schwab · " + (connections.schwab || "not connected")) +
+      "</div>" +
+      '<div class="dtp-grid">' +
+      card(
+        "Walk-Forward Champion (Closed Bars Only)",
+        escapeHtml(champ.strategyName || "Waiting") +
+          (champ.ready && champ.oosSharpe != null
+            ? ' <span class="dtp-tag">OOS Sharpe ' + escapeHtml(String(champ.oosSharpe)) + "</span>"
+            : ' <span class="dtp-tag">fail closed</span>'),
+        escapeHtml(
+          champ.ready
+            ? "Max OOS DD: " + champ.oosMaxDrawdownPct + "% · Not a forecast"
+            : champ.detail || "No walk-forward feed — never invent OOS stats"
+        ) +
+          "<div class=\"dtp-sub\">Process: " +
+          escapeHtml(learner.newProcessStatus || "Waiting for a closed-bar process change") +
+          "</div>"
+      ) +
+      card(
+        "First-Principles Noise & Velocity Gate",
+        (entropyReady ? "Entropy: " + Number(entropy).toFixed(3) : "Entropy: unread") +
+          " " +
+          '<span class="dtp-pill ' +
+          (entropyReady ? (entropySafe ? "dtp-green" : "dtp-red") : "dtp-amber") +
+          '">' +
+          (entropyReady
+            ? entropySafe
+              ? "SIGNAL CLEAR (&lt;0.88)"
+              : "CHOP BLOCK (&gt;0.88)"
+            : "NO FEED") +
+          "</span>",
+        '<div class="dtp-bar-bg"><div class="dtp-bar-fill" style="width:' +
+          entropyPct +
+          '%"></div></div>' +
+          '<div class="dtp-sub">Kalman Velocity: ' +
+          escapeHtml(String(this.liveTelemetry.kalmanDirection || "FLAT")) +
+          " (" +
+          Number(this.liveTelemetry.kalmanVelocity || 0).toFixed(4) +
+          ")" +
+          (feeds.fearAndGreed != null ? " · Fear " + escapeHtml(String(feeds.fearAndGreed)) : " · Fear unread") +
+          "</div>"
+      ) +
+      card(
+        "Volatility & Fear Paper Sizer",
+        "Risk: " +
+          escapeHtml(String(pos.effectiveRiskPct != null ? pos.effectiveRiskPct : 0)) +
+          '% <span class="dtp-tag">Units: ' +
+          escapeHtml(String(pos.sizeUnits != null ? pos.sizeUnits : 0)) +
+          "</span>",
+        escapeHtml(pos.reason || "Waiting for confirmed closed-bar arrow") +
+          '<div class="dtp-sub">Setup: ' +
+          escapeHtml(signals.bestSetup || "Armed · waiting") +
+          "</div>"
+      ) +
+      card(
+        "Fail-Closed Books & Native Endpoints",
+        "",
+        "Desk Pool / Iceberg / Blotter: <strong>" +
+          escapeHtml(books.status || "Fail closed (No feed — never invent)") +
+          "</strong>" +
+          '<div class="dtp-sub">Options: <code>/api/tools/option-finder</code> (Live locked)</div>' +
+          '<div class="dtp-sub">401k: <code>/api/tools/master-401k</code> · Forecaster: Wired</div>'
+      ) +
+      "</div>" +
+      '<div class="dtp-matrix-header">' +
+      "<strong>20 TOOLS / PROCESSES · GREEN / RED</strong>" +
+      "<span>Booster: " +
+      escapeHtml(booster.mode || "Auto → Safe") +
+      " · gap " +
+      escapeHtml(String(booster.gapMs || 420)) +
+      "ms · learn " +
+      escapeHtml(String((booster.learnIntervalMs || 12000) / 1000)) +
+      "s</span>" +
+      "</div>" +
+      '<div class="dtp-matrix" id="dtp-matrix-rows">' +
+      toolsHtml +
+      "</div>" +
+      "</div>";
+
+    // Fill text safely after HTML shell (avoid XSS from strategy names).
+    const rows = this.container.querySelectorAll(".dtp-tool-row");
+    tools.forEach(function (t, i) {
+      const row = rows[i];
+      if (!row) return;
+      const status = t.status || (t.ok ? "GREEN" : "WAITING");
+      row.querySelector(".dtp-tool-name").textContent = t.name || t.label || t.id || "Tool";
+      row.querySelector(".dtp-tool-detail").textContent = t.detail || "";
+      row.querySelector(".dtp-pill").textContent = status;
+    });
+
+    const scanBtn = this.container.querySelector("#dtp-press-scan-btn");
+    if (scanBtn) {
+      scanBtn.onclick = function () {
+        const deskScan = document.getElementById("desk-green-scan");
+        if (deskScan) deskScan.click();
+        else if (engine && typeof engine.pressScan === "function") engine.pressScan();
+      };
+    }
+  };
+
+  function pill(ok, text) {
+    return '<span class="dtp-pill ' + (ok ? "dtp-green" : "dtp-red") + '">' + escapeHtml(text) + "</span>";
+  }
+  function mutedPill(text) {
+    return '<span class="dtp-pill dtp-muted">' + escapeHtml(text) + "</span>";
+  }
+  function card(title, main, subHtml) {
+    return (
+      '<div class="dtp-card">' +
+      '<div class="dtp-card-title">' +
+      escapeHtml(title) +
+      "</div>" +
+      (main ? '<div class="dtp-stat-main">' + main + "</div>" : "") +
+      '<div class="dtp-sub">' +
+      subHtml +
+      "</div>" +
+      "</div>"
+    );
+  }
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  DeskToolsPanel.prototype._injectStyles = function () {
+    if (document.getElementById("dtp-styles-v216")) return;
+    const style = document.createElement("style");
+    style.id = "dtp-styles-v216";
+    style.textContent = `
+      .dtp-shell { background: var(--panel); color: var(--text); padding: 12px; border-radius: var(--radius); border: 1px solid var(--line); margin: 10px 0 14px; }
+      .dtp-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+      .dtp-title-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .dtp-meta { font-size: 12px; color: var(--muted); }
+      .dtp-scan-btn { background: var(--up-mid); color: var(--text); border: 1px solid var(--up); padding: 8px 12px; border-radius: var(--radius-sm); font-weight: 650; cursor: pointer; }
+      .dtp-scan-btn:disabled { opacity: 0.55; cursor: wait; }
+      .dtp-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+      .dtp-pill { font-size: 11px; font-weight: 650; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); }
+      .dtp-badge { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); }
+      .dtp-green { background: var(--up-deep); color: var(--up); border-color: var(--up-mid); }
+      .dtp-amber { background: var(--warn-deep); color: var(--warn); }
+      .dtp-red { background: var(--down-deep); color: var(--down); }
+      .dtp-muted { background: var(--panel-ink); color: var(--muted); }
+      .dtp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 12px; }
+      .dtp-card { background: var(--panel-ink); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px; }
+      .dtp-card-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 4px; }
+      .dtp-stat-main { font-size: 15px; font-weight: 700; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .dtp-tag { font-size: 11px; background: var(--button); padding: 2px 6px; border-radius: 4px; color: var(--fast); }
+      .dtp-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+      .dtp-bar-bg { height: 5px; background: var(--button); border-radius: 4px; overflow: hidden; margin: 6px 0; }
+      .dtp-bar-fill { height: 100%; background: var(--fast); }
+      .dtp-matrix-header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 12px; margin-bottom: 8px; color: var(--text); }
+      .dtp-matrix { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px; }
+      .dtp-tool-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--panel-ink); padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); font-size: 12px; }
+      .dtp-tool-name { font-weight: 650; color: var(--text); }
+      .dtp-tool-detail { color: var(--muted); font-size: 11px; flex: 1; text-align: right; }
+      @media (max-width: 720px) {
+        .dtp-tool-detail { display: none; }
+        .dtp-scan-btn { width: 100%; }
+      }
+    `;
+    document.head.appendChild(style);
+  };
+
+  DeskToolsPanel.prototype.destroy = function () {
+    if (this._unsubscribe) this._unsubscribe();
+    this._unsubscribe = null;
+  };
+
+  root.DeskToolsPanel = DeskToolsPanel;
+})(typeof window !== "undefined" ? window : globalThis);

@@ -68,8 +68,22 @@
         artexBlocked: true,
         foreignBotsBlocked: true,
       },
+      connections: {
+        broker: "Not connected",
+        schwab: "not connected",
+      },
+      feeds: {
+        fearAndGreed: null,
+        indexTapeActive: 0,
+        timeframesCount: 10,
+      },
+      signals: {
+        bestSetup: "Armed · waiting",
+        squeeze: "Ready",
+      },
       learner: {
         active: true,
+        newProcessStatus: "Waiting for a closed-bar process change",
         booster: { mode: "Auto → Safe", gapMs: GAP_MS, learnIntervalMs: LEARN_MS },
         note: "Closed bars only · background score · hourly all pages · Not a forecast",
       },
@@ -225,6 +239,10 @@
 
     const quoteOk = !!(market && market.price);
     this._setProcess(5, true, quoteOk ? "Market quote live · Auto refresh" : "Quote wait · Auto ready · never invents");
+    this.state.connections.broker = quoteOk ? "Quote live · Auto refresh" : "Quote wait · Auto ready · never invents";
+    this.state.connections.schwab =
+      (ctx.schwabStatus && String(ctx.schwabStatus)) ||
+      (desk.schwabConnected ? "connected" : "not connected");
 
     const tape = $("index-tape");
     const chips = tape ? tape.querySelectorAll(".index-chip[data-index-symbol]") : [];
@@ -239,18 +257,23 @@
         ? "YM · RUT · NQ · ES · " + tapeLive + "/4 showing last ±%"
         : "Index tape chips missing"
     );
+    this.state.feeds.indexTapeActive = tapeLive;
 
     const fearOk = !!(market && market.bars && market.bars.length >= 20) || quoteOk;
     this._setProcess(7, fearOk, fearOk ? "Fear & Greed from closed bars · Not a forecast" : "Waiting on bars");
+    this.state.feeds.fearAndGreed = fearOk ? "Closed bars · Not a forecast" : null;
 
     const frameCount =
       frames && Array.isArray(frames.FRAMES) ? frames.FRAMES.length : document.querySelectorAll("#frame-bar button").length;
     this._setProcess(8, frameCount === 10, frameCount + " windows synced");
+    this.state.feeds.timeframesCount = frameCount;
 
     this._setProcess(9, !!(frames && frames.volumeWave), "Hull ATR 6 · 0.7 · closed-bar ready");
     this._setProcess(10, !!(frames && frames.trueMomentum), "True momentum 14/5/3 ready");
     this._setProcess(11, !!(frames && frames.cciPane), "CCI 50/14/5 (ccizoom) ready");
-    this._setProcess(12, !!(frames && (frames.squeezeRead || frames.edge)), "Squeeze · Ready");
+    const squeezeReady = !!(frames && (frames.squeezeRead || frames.edge));
+    this._setProcess(12, squeezeReady, "Squeeze · Ready");
+    this.state.signals.squeeze = squeezeReady ? "Ready" : "Waiting";
     this._setProcess(13, !!(frames && frames.edge), "Arrows · Closed bars only · no repaint of history");
     this._setProcess(
       14,
@@ -259,11 +282,9 @@
         ? "Edge " + frames.EDGE_SCORE + "/7 stack wired"
         : "Edge stack missing"
     );
-    this._setProcess(
-      15,
-      !!(frames && (frames.squeezeRead || frames.bestFades || frames.edge)),
-      "Fire / Squeeze / Tide scanners wired"
-    );
+    const scannersOk = !!(frames && (frames.squeezeRead || frames.bestFades || frames.edge));
+    this._setProcess(15, scannersOk, "Fire / Squeeze / Tide scanners wired");
+    this.state.signals.bestSetup = scannersOk ? "Armed · Fire / Squeeze / Tide" : "Armed · waiting";
 
     const m401k =
       (toolsScan &&
@@ -308,6 +329,29 @@
     this._setProcess(18, !!forecastOk, "Forecaster price call wired · Not a forecast");
     this._setProcess(19, !!poolOk, "Fail closed (No feed — never invent) · Live locked");
     this._setProcess(20, true, "21 strategies · 420ms gap · 12s learn · Closed bars only · Not a forecast");
+
+    this.state.books.status = poolOk
+      ? "Fail closed (No feed — never invent) · Live locked"
+      : "Desk pool RED — fail closed";
+    this.state.learner.active = true;
+    this.state.learner.newProcessStatus = "21 strategies · 420ms gap · 12s learn · Closed bars only";
+    this.state.learner.booster = this.state.learner.booster || {};
+    this.state.learner.booster.mode = "Auto → Safe";
+    this.state.learner.booster.gapMs = GAP_MS;
+    this.state.learner.booster.learnIntervalMs = LEARN_MS;
+
+    if (toolsScan && Array.isArray(toolsScan.rows)) {
+      this.state.toolsMatrix = toolsScan.rows.map(function (row) {
+        return {
+          id: row.id,
+          name: row.label || row.name || row.id,
+          label: row.label || row.name || row.id,
+          status: row.status || (row.ok ? "GREEN" : "RED"),
+          detail: row.detail || "",
+          ok: !!row.ok,
+        };
+      });
+    }
 
     const greenN = this.state.processMatrix.filter(function (r) {
       return r.ok;
@@ -357,7 +401,6 @@
       await sleep(GAP_MS);
       let toolsScan = null;
       if (typeof hooks.fetchToolsScan === "function") toolsScan = await hooks.fetchToolsScan();
-      this.state.toolsMatrix = (toolsScan && toolsScan.rows) || [];
       await sleep(GAP_MS);
       this.evaluateProcesses({
         safe: hooks.safe || null,
@@ -365,6 +408,7 @@
         market: hooks.market || null,
         toolsScan: toolsScan,
         desk: hooks.desk || null,
+        schwabStatus: hooks.schwabStatus || null,
       });
       this.paintProcessMatrix();
       const toolsOk = !!(toolsScan && toolsScan.ok);

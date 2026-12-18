@@ -488,6 +488,48 @@ async function fetchDeskToolsScan() {
   return getJSON("/api/tools/desk-scan");
 }
 
+function refreshDeskToolsPanel() {
+  const panel = window.deskToolsPanel;
+  if (!panel || typeof panel.refreshFromDesk !== "function") return;
+  try {
+    const raw = seenBars();
+    const bars =
+      typeof PaperFrames !== "undefined" && PaperFrames.closedBars
+        ? PaperFrames.closedBars(raw, chartCrypto())
+        : raw;
+    const fear = currentMood(bars);
+    if (window.deskEngine && typeof deskEngine.onClosedBar === "function" && bars && bars.length) {
+      deskEngine.onClosedBar(bars[bars.length - 1], bars);
+    }
+    if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") {
+      deskEngine.evaluateProcesses({
+        safe: state.safe,
+        paper: state.paper,
+        market: state.market,
+        toolsScan: state.toolsScan,
+        desk: state,
+        schwabStatus: state.schwab
+          ? state.schwab.connected
+            ? "connected"
+            : String(state.schwab.detail || "not connected")
+          : "not connected",
+      });
+      if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
+    }
+    panel.refreshFromDesk({
+      bars: bars || [],
+      equity: state.paper && state.paper.equity,
+      price: state.market && state.market.price,
+      fear: fear && fear.score != null ? fear.score : null,
+      paperOn: !!(state.paper && state.paper.paper !== false),
+      liveLocked: !(state.paper && state.paper.mode === "live"),
+      breakerTripped: !!(breakerState && breakerState().tripped),
+    });
+  } catch (error) {
+    /* Panel refresh is best-effort telemetry. */
+  }
+}
+
 async function runDeskGreenScan() {
   const final = $("desk-green-final");
   const note = $("desk-green-note");
@@ -526,6 +568,11 @@ async function runDeskGreenScan() {
         get desk() {
           return state;
         },
+        schwabStatus: state.schwab
+          ? state.schwab.connected
+            ? "connected"
+            : String(state.schwab.detail || "not connected")
+          : "not connected",
       });
       try {
         await cycleDeskPageLearn("all");
@@ -574,6 +621,7 @@ async function runDeskGreenScan() {
       }
       if (state.offline) renderLocalSignals();
       else await loadSignals();
+      refreshDeskToolsPanel();
       return;
     }
 
@@ -651,6 +699,7 @@ async function runDeskGreenScan() {
   } finally {
     state.deskGreenBusy = false;
     paintBoosterPanel();
+    refreshDeskToolsPanel();
   }
 }
 const STRAT_LEARN_GAP_MS = 12000;
@@ -2501,6 +2550,7 @@ async function loadMarket(symbol) {
     state.market = PaperEngine.market(state.session);
     stampQuote(state.session.bars);
     rerunStudy();
+    refreshDeskToolsPanel();
     return state.market;
   }
   const params = new URLSearchParams(formParams());
@@ -2511,6 +2561,7 @@ async function loadMarket(symbol) {
     throw new Error("The quote for " + chosen + " did not load");
   }
   rerunStudy();
+  refreshDeskToolsPanel();
   return state.market;
 }
 
@@ -12937,6 +12988,14 @@ document.querySelectorAll(".booster-mode").forEach((button) => {
 });
 if ($("booster-apply")) $("booster-apply").addEventListener("click", () => applyDeskBooster(true));
 if ($("desk-green-scan")) $("desk-green-scan").addEventListener("click", () => runDeskGreenScan());
+if (window.DeskToolsPanel && $("desk-tools-panel") && !window.deskToolsPanel) {
+  window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+    pageNumber: 1,
+    fpEngine: window.firstPrinciplesEngine || null,
+    quantGuard: window.futureProofQuantGuard || null,
+  });
+  refreshDeskToolsPanel();
+}
 $("win-startup").addEventListener("change", (event) => setWindows("startup", event.target));
 $("win-desktop").addEventListener("change", (event) => setWindows("desktop", event.target));
 $("int-refresh").addEventListener("click", () => loadInternals(true));

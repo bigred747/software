@@ -32,6 +32,9 @@ def build() -> Path:
     frames = (web / "frames.js").read_text(encoding="utf-8")
     booster = (web / "booster.js").read_text(encoding="utf-8")
     desk_engine = (web / "desk_tools_engine.js").read_text(encoding="utf-8")
+    first_principles = (web / "first_principles_engine.js").read_text(encoding="utf-8")
+    quant_guard = (web / "future_proof_quant_guard.js").read_text(encoding="utf-8")
+    desk_panel = (web / "desk_tools_panel.js").read_text(encoding="utf-8")
     app = (web / "app.js").read_text(encoding="utf-8")
 
     import re as _re
@@ -60,6 +63,9 @@ def build() -> Path:
     html = inline(html, "master_finance_ui.js", master_finance)
     html = inline(html, "booster.js", booster)
     html = inline(html, "desk_tools_engine.js", desk_engine)
+    html = inline(html, "first_principles_engine.js", first_principles)
+    html = inline(html, "future_proof_quant_guard.js", quant_guard)
+    html = inline(html, "desk_tools_panel.js", desk_panel)
     html = inline(html, "app.js", app)
     for name in (
         "live.js",
@@ -71,6 +77,9 @@ def build() -> Path:
         "master_finance_ui.js",
         "booster.js",
         "desk_tools_engine.js",
+        "first_principles_engine.js",
+        "future_proof_quant_guard.js",
+        "desk_tools_panel.js",
         "app.js",
         "app.css",
     ):
