@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title Paper Trader INSTALL
 echo.
 echo ============================================================
-echo  INSTALL Paper Trader 2.1.14 into Documents\Paper Trader
+echo  INSTALL Paper Trader 2.1.15 into Documents\Paper Trader
 echo ============================================================
 echo.
 
@@ -28,10 +28,10 @@ rem If this folder is a full extracted pack, upgrade from here.
 if exist "%~dp0launch.py" if exist "%~dp0VERSION" if exist "%~dp0web\app.js" (
   set /p HERESEAL=<"%~dp0VERSION"
   echo This folder seal: !HERESEAL!
-  if /I "!HERESEAL!"=="2.1.14" goto UpgradeHere
+  if /I "!HERESEAL!"=="2.1.15" goto UpgradeHere
 )
 
-echo Looking for Paper-Trader-2.1.14.zip in Downloads / Desktop...
+echo Looking for Paper-Trader-2.1.15.zip in Downloads / Desktop...
 call "%~dp0Start-Paper-Trader.bat"
 exit /b %ERRORLEVEL%
 
@@ -79,11 +79,29 @@ set "CHECK="
 if exist "!DEST!\VERSION" set /p CHECK=<"!DEST!\VERSION"
 echo.
 echo Documents\Paper Trader VERSION: !CHECK!
-if /I not "!CHECK!"=="2.1.14" (
-  echo STOP - Documents still shows !CHECK! ^(need 2.1.14^).
+if /I not "!CHECK!"=="2.1.15" (
+  echo STOP - Documents still shows !CHECK! ^(need 2.1.15^).
+  echo The upgrade did not land. Close Edge completely, End python.exe, run INSTALL.bat again.
   pause
   exit /b 1
 )
-echo SUCCESS — starting Documents\Paper Trader...
+findstr /C:"install.bat" "!DEST!\paper_trader\guard.py" >nul
+if errorlevel 1 (
+  echo STOP - Documents VERSION is 2.1.14 but Safe allowlist is missing.
+  echo Wrong/partial copy. Delete Documents\Paper Trader, run INSTALL.bat again from the 2.1.14 extract.
+  pause
+  exit /b 1
+)
+findstr /C:"Match All signals: Artex" "!DEST!\web\app.js" >nul
+if errorlevel 1 (
+  echo STOP - Documents web\app.js is still the old Safe/process paint.
+  echo Close Edge, End python.exe, run INSTALL.bat again.
+  pause
+  exit /b 1
+)
+> "%USERPROFILE%\Desktop\Paper-Trader-SEAL.txt" echo Paper Trader seal !CHECK! installed into Documents\Paper Trader
+echo.
+echo SUCCESS — seal !CHECK! in Documents. Close EVERY Edge tab on 127.0.0.1, then starting...
+timeout /t 2 >nul
 start "" "!DEST!\Start-Paper-Trader.bat"
 exit /b 0
