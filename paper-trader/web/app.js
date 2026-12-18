@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.10";
+const VERSION = "2.1.11";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";

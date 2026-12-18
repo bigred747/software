@@ -372,22 +372,26 @@ def free_desk_locks(dest: Path, port: int = 8765) -> None:
     if os.name != "nt":
         return
     dest_text = str(dest).replace("/", "\\").lower()
+    # Broad kill: Paper Trader path, launch.py, and our bundled runtime python.
+    ps = (
+        "Get-CimInstance Win32_Process | Where-Object { "
+        "($_.ExecutablePath -and ("
+        "$_.ExecutablePath -like '*Paper Trader*' -or "
+        "$_.ExecutablePath -like '*PaperTrader*' -or "
+        "$_.ExecutablePath -like '*\\runtime\\python.exe'"
+        ")) -or "
+        "($_.CommandLine -and ("
+        "$_.CommandLine -like '*Paper Trader*' -or "
+        "$_.CommandLine -like '*Paper*Trader*launch.py*' -or "
+        "$_.CommandLine -like '*Documents*Paper*Trader*' -or "
+        "$_.CommandLine -like '*paper_trader*' -or "
+        "$_.CommandLine -like '*8765*'"
+        ")) "
+        "} | Select-Object -ExpandProperty ProcessId"
+    )
     try:
         raw = subprocess.check_output(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                "Get-CimInstance Win32_Process | "
-                "Where-Object { ("
-                "($_.ExecutablePath -and $_.ExecutablePath -like '*Paper Trader*') -or "
-                "($_.CommandLine -and ("
-                "$_.CommandLine -like '*Paper Trader*' -or "
-                "$_.CommandLine -like '*Paper*Trader*launch.py*' -or "
-                "$_.CommandLine -like '*Documents*Paper*Trader*'"
-                "))"
-                ") } | Select-Object -ExpandProperty ProcessId",
-            ],
+            ["powershell", "-NoProfile", "-Command", ps],
             text=True,
             errors="ignore",
             stderr=subprocess.DEVNULL,
@@ -428,8 +432,8 @@ def free_desk_locks(dest: Path, port: int = 8765) -> None:
                 )
     except (OSError, subprocess.CalledProcessError):
         pass
-    _ = dest_text  # reserved for future path-scoped kills
-    time.sleep(1.5)
+    _ = dest_text
+    time.sleep(2.5)
 
 
 def _overlay_install(source: Path, dest: Path) -> list[str]:
@@ -460,7 +464,22 @@ def _overlay_install(source: Path, dest: Path) -> list[str]:
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
             shutil.copy2(path, target)
-        except OSError:
+        except OSError as exc:
+            # WinError 1224 / 32: mapped or locked file — write beside then replace.
+            win = getattr(exc, "winerror", None)
+            if win in {5, 32, 1224} or isinstance(exc, PermissionError):
+                try:
+                    staging = target.with_name(target.name + ".ptnew")
+                    shutil.copy2(path, staging)
+                    try:
+                        if target.is_file():
+                            target.unlink()
+                    except OSError:
+                        pass
+                    staging.replace(target)
+                    continue
+                except OSError:
+                    pass
             # Keep an already-installed Windows runtime if a DLL is locked.
             if rel.parts and rel.parts[0] == "runtime" and rel not in required:
                 skipped.append(rel.as_posix())
@@ -470,6 +489,32 @@ def _overlay_install(source: Path, dest: Path) -> list[str]:
         if not (dest / req).is_file():
             raise OSError(f"overlay missing required file: {req.as_posix()}")
     return skipped
+
+
+def _swap_locked_install(source: Path, dest: Path, saved: dict[str, bytes]) -> Path:
+    """When overlay cannot unlock files, move dest aside and install a fresh copy."""
+    import time
+
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    aside = dest.parent / f"Paper Trader.lockbak-{stamp}"
+    n = 1
+    while aside.exists():
+        aside = dest.parent / f"Paper Trader.lockbak-{stamp}-{n}"
+        n += 1
+    free_desk_locks(dest)
+    time.sleep(1.0)
+    dest.rename(aside)
+    how = _promote_pack(source, dest)
+    print(f"install-mode: swap-aside ({how})")
+    print(f"locked-desk-moved-aside: {aside}")
+    for name, payload in saved.items():
+        try:
+            (dest / name).write_bytes(payload)
+        except OSError:
+            continue
+    # Prefer secrets from the locked aside folder if source had none.
+    preserve_schwab_secrets(aside, dest)
+    return aside
 
 
 def force_upgrade(source: Path, home: Path) -> Path:
@@ -539,10 +584,11 @@ def force_upgrade(source: Path, home: Path) -> Path:
         if how == "copied":
             _cleanup_disposable_source(source, dest)
     else:
-        # In-place overlay only — never create Documents\\Paper Trader-OLD-* extras.
-        for _attempt in range(4):
+        # In-place overlay — if Windows keeps a mapped lock (WinError 1224), swap aside.
+        for _attempt in range(6):
             try:
                 free_desk_locks(dest)
+                time.sleep(0.8 + _attempt * 0.4)
                 skipped = _overlay_install(source, dest)
                 print("install-mode: overlay")
                 if skipped:
@@ -551,14 +597,26 @@ def force_upgrade(source: Path, home: Path) -> Path:
                 break
             except OSError as exc:
                 last_exc = exc
-                time.sleep(1.0)
+                time.sleep(1.2)
         if last_exc is not None:
-            raise ValueError(
-                "Could not update Documents\\Paper Trader (a file is still locked). "
-                "Close EVERY Paper Trader window, Edge tab on 127.0.0.1, and black cmd window. "
-                "In Task Manager End task on python.exe / Paper Trader, then run FORCE-UPGRADE again. "
-                f"({last_exc})"
-            ) from last_exc
+            win = getattr(last_exc, "winerror", None)
+            if win in {5, 32, 1224} or isinstance(last_exc, PermissionError):
+                try:
+                    free_desk_locks(dest)
+                    time.sleep(2.0)
+                    _swap_locked_install(source, dest, saved)
+                    last_exc = None
+                    skipped = []
+                except OSError as swap_exc:
+                    last_exc = swap_exc
+            if last_exc is not None:
+                raise ValueError(
+                    "Could not update Documents\\Paper Trader (a file is still locked). "
+                    "Close EVERY Paper Trader window, Edge tab on 127.0.0.1, and black cmd window. "
+                    "In Task Manager End task on python.exe / Paper Trader, then run "
+                    "0 FIX Desk Now.bat from the Extract All folder (not the zip Temp). "
+                    f"({last_exc})"
+                ) from last_exc
         if source.exists():
             _cleanup_disposable_source(source, dest)
 
@@ -590,7 +648,7 @@ def force_upgrade(source: Path, home: Path) -> Path:
     if 'data-dock="f401k">Master 401k</button>' not in html or 'data-dock="optionsdesk">Options</button>' not in html:
         raise ValueError(
             "Upgrade finished but Tools is missing Master 401k / Options tabs. "
-            "Delete EVERY old Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.10.zip from the chat, "
+            "Delete EVERY old Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.11.zip from the chat, "
             "Extract All, then run 0 FIX Desk Now.bat from that new folder."
         )
     init = (dest / "paper_trader" / "__init__.py").read_text(encoding="utf-8", errors="ignore")
@@ -719,7 +777,7 @@ def _copy_label(folder: Path) -> str:
 
 
 def single_copy_status(home: Path) -> dict[str, str | bool]:
-    """Accurate install count. Guides keep Documents\\Paper Trader 2.1.10 only."""
+    """Accurate install count. Guides keep Documents\\Paper Trader 2.1.11 only."""
     copies = sorted(find_installs(home), key=_installed_version, reverse=True)
     if not copies:
         return {"name": "Install", "ok": True, "detail": "No extra copies"}
@@ -730,7 +788,7 @@ def single_copy_status(home: Path) -> dict[str, str | bool]:
     shown = ", ".join(_copy_label(path) for path in extras[:4])
     more = f" +{len(extras) - 4} more" if len(extras) > 4 else ""
     detail = (
-        f"{len(copies)} copies · keep Documents\\Paper Trader (2.1.10) · newest {_copy_label(newest)} · also {shown}{more}. "
+        f"{len(copies)} copies · keep Documents\\Paper Trader (2.1.11) · newest {_copy_label(newest)} · also {shown}{more}. "
         "Double-click Erase-Other-Paper-Traders.bat in Documents\\Paper Trader to erase the extras."
     )
     return {"name": "Install", "ok": False, "detail": detail}
@@ -814,7 +872,7 @@ def remove_desktop_opener(home: Path) -> list[Path]:
     return removed
 
 
-KEEP_VERSION = "2.1.10"
+KEEP_VERSION = "2.1.11"
 
 
 def read_install_version(folder: Path) -> str:
@@ -847,7 +905,7 @@ def erase_other_installs(
     keep_version: str = KEEP_VERSION,
     killer=None,
 ) -> dict[str, object]:
-    """Keep only Paper Trader keep_version (default 2.1.10). Erase other installs, zips, and extra Bots."""
+    """Keep only Paper Trader keep_version (default 2.1.11). Erase other installs, zips, and extra Bots."""
     from paper_trader.learn import end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid
