@@ -152,6 +152,46 @@ def stamp(version: str) -> None:
             text, _ = re.subn(pattern, repl, text)
         path.write_text(text, encoding="utf-8")
 
+
+    # Windows launchers — never leave a hard-locked old seal that refuses the new zip.
+    start_bat = ROOT / "Start-Paper-Trader.bat"
+    if start_bat.is_file():
+        start_text = start_bat.read_text(encoding="utf-8", errors="ignore")
+        if 'set "KEEP_SEAL=' in start_text:
+            start_text = re.sub(r'set "KEEP_SEAL=[^"]*"', f'set "KEEP_SEAL={version}"', start_text)
+        else:
+            start_text = start_text.replace(
+                "setlocal EnableExtensions EnableDelayedExpansion\n",
+                "setlocal EnableExtensions EnableDelayedExpansion\n"
+                f'set "KEEP_SEAL={version}"\n',
+                1,
+            )
+        start_text = re.sub(r"Paper-Trader-\d+\.\d+\.\d+\.zip", f"Paper-Trader-{version}.zip", start_text)
+        start_text = re.sub(r"need \d+\.\d+\.\d+ with Master 401k", f"need {version} with Master 401k", start_text)
+        start_text = re.sub(r"seal \d+\.\d+\.\d+ with Master 401k", f"seal {version} with Master 401k", start_text)
+        start_text = re.sub(r"seal says \d+\.\d+\.\d+ but Master", f"seal says {version} but Master", start_text)
+        start_text = re.sub(r"\(need \d+\.\d+\.\d+\^\)", f"(need {version}^)", start_text)
+        start_bat.write_text(start_text, encoding="utf-8")
+
+    for bat_name in ("0 FIX Desk Now.bat", "FORCE-UPGRADE.bat", "EXTRACT-THEN-UPGRADE.txt"):
+        bat = ROOT / bat_name
+        if not bat.is_file():
+            continue
+        bat_text = bat.read_text(encoding="utf-8", errors="ignore")
+        bat_text = re.sub(r"Paper Trader \d+\.\d+\.\d+", f"Paper Trader {version}", bat_text)
+        bat_text = re.sub(r"Paper-Trader-\d+\.\d+\.\d+\.zip", f"Paper-Trader-{version}.zip", bat_text)
+        bat_text = re.sub(r'if /I not "!CHECK!"=="\d+\.\d+\.\d+"', f'if /I not "!CHECK!"=="{version}"', bat_text)
+        bat_text = re.sub(r"Still not \d+\.\d+\.\d+\.", f"Still not {version}.", bat_text)
+        bat_text = re.sub(r"starting \d+\.\d+\.\d+ from Documents", f"starting {version} from Documents", bat_text)
+        bat.write_text(bat_text, encoding="utf-8")
+
+    replace_file(
+        ROOT / "paper_trader" / "install.py",
+        r"download Paper-Trader-\d+\.\d+\.\d+\.zip from the chat",
+        f"download Paper-Trader-{version}.zip from the chat",
+        required=False,
+    )
+
     note = ROOT / f"Paper-Trader-{version}-slim.txt"
     note.write_text(
         f"Paper Trader {version} — computer zip + iPhone single-file desk. Seal must read {version}.\n",

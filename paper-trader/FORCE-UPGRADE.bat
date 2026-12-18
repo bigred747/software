@@ -135,7 +135,7 @@ if errorlevel 1 (
 findstr /C:"data-dock=\"f401k\">Master 401k" "!DEST!\web\index.html" >nul
 if errorlevel 1 (
   echo STOP — Tools still missing Master 401k. You used an OLD zip from Downloads.
-  echo Delete Paper-Trader*.zip in Downloads, use Paper-Trader-2.1.6.zip, retry.
+  echo Delete Paper-Trader*.zip in Downloads, use Paper-Trader-2.1.9.zip, retry.
   pause
   exit /b 1
 )
