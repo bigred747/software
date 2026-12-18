@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.23";
+const VERSION = "2.1.24";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -888,6 +888,141 @@ function publishWalkForwardChampionFromBars(bars) {
   return champion;
 }
 
+function aegis9FromElite(elite) {
+  if (!window.aegis9GreenSignals || typeof aegis9GreenSignals.evaluate !== "function") return null;
+  const snap = elite || state.masterElite;
+  if (!snap) return null;
+  const trades = (state.paper && state.paper.trades) || [];
+  let paperTrades = trades.length;
+  let regimes = 0;
+  const regimeSet = {};
+  trades.forEach(function (t) {
+    const r = (t && (t.regime || t.htf_structure || t.session)) || "";
+    if (r) regimeSet[String(r)] = true;
+  });
+  regimes = Object.keys(regimeSet).length;
+  const pnls = trades
+    .map(function (t) {
+      return Number(t && t.pnl);
+    })
+    .filter(function (n) {
+      return Number.isFinite(n);
+    });
+  let pf = null;
+  let wr = null;
+  let dd = null;
+  let sharpe = null;
+  if (pnls.length) {
+    const wins = pnls.filter(function (p) {
+      return p > 0;
+    });
+    const losses = pnls.filter(function (p) {
+      return p < 0;
+    });
+    wr = Math.round((1000 * wins.length) / pnls.length) / 10;
+    const gw = wins.reduce(function (a, b) {
+      return a + b;
+    }, 0);
+    const gl = Math.abs(
+      losses.reduce(function (a, b) {
+        return a + b;
+      }, 0)
+    );
+    pf = gl > 0 ? Math.round((gw / gl) * 10000) / 10000 : gw > 0 ? 99 : 0;
+    let eq = 0;
+    let peak = 0;
+    let maxDd = 0;
+    pnls.forEach(function (p) {
+      eq += p;
+      peak = Math.max(peak, eq);
+      if (peak > 0) maxDd = Math.max(maxDd, ((peak - eq) / peak) * 100);
+    });
+    dd = Math.round(maxDd * 100) / 100;
+    if (pnls.length >= 3) {
+      const mean = pnls.reduce(function (a, b) {
+        return a + b;
+      }, 0) / pnls.length;
+      let v = 0;
+      pnls.forEach(function (p) {
+        v += (p - mean) * (p - mean);
+      });
+      const std = Math.sqrt(v / pnls.length);
+      sharpe = std > 0 ? Math.round((mean / std) * Math.sqrt(pnls.length) * 10000) / 10000 : null;
+    }
+  }
+  const aegis = aegis9GreenSignals.evaluate({
+    account_state: snap.account_state,
+    market_data: snap.market_data,
+    elite: Object.assign({}, snap.elite || {}, {
+      entropy: snap.elite && snap.elite.entropy,
+      allowed: snap.elite && snap.elite.allowed,
+      bias: snap.elite && snap.elite.bias,
+    }),
+    graduation_progress: {
+      paper_trades: paperTrades,
+      distinct_regimes_traded: regimes,
+      profit_factor: pf,
+      sharpe_ratio: sharpe,
+      paper_max_drawdown: dd,
+      win_rate: wr,
+    },
+    trade_lessons: state.aegisLessons || [],
+    autopsy: state.aegisAutopsy || {},
+    paper_on: !state.paper || state.paper.paper !== false,
+    live_locked: true,
+    kill_switch: !!(typeof breakerState === "function" && breakerState().tripped),
+  });
+  state.aegis9 = aegis;
+  return aegis;
+}
+
+function aegis9CardHtml(aegis) {
+  const snap = aegis || state.aegis9;
+  if (!snap) {
+    return (
+      '<div class="dtp-card"><div class="dtp-card-title">AEGIS-9 Green Signals</div>' +
+      '<div class="dtp-stat-main">Waiting <span class="dtp-tag">fail closed</span></div>' +
+      '<div class="dtp-sub">Open a ticker · Master Elite first · Live locked · Not a forecast</div></div>'
+    );
+  }
+  const p1 = (snap.process_1_execution && snap.process_1_execution.signals) || [];
+  const master = snap.process_1_execution && snap.process_1_execution.master_execution;
+  const lines = p1
+    .slice(0, 6)
+    .map(function (s) {
+      return (
+        '<div class="dtp-sub">' +
+        String(s.badge || "") +
+        " [" +
+        String(s.code || "") +
+        "] " +
+        String(s.detail || "") +
+        "</div>"
+      );
+    })
+    .join("");
+  const p4 = snap.process_4_live_canary && snap.process_4_live_canary.detail;
+  return (
+    '<div class="dtp-card"><div class="dtp-card-title">AEGIS-9 Green Signals</div>' +
+    '<div class="dtp-stat-main">' +
+    String(snap.master_badge || "🔴") +
+    " " +
+    (master && master.ok
+      ? "EXECUTION GREEN"
+      : master && master.paper_router_armed
+        ? "PAPER ROUTER"
+        : "EXECUTION RED") +
+    ' <span class="dtp-pill dtp-green">Live locked</span></div>' +
+    lines +
+    '<div class="dtp-sub">🟢 SHIELD · Canary/Production ' +
+    String(p4 || "RED VETO · LIVE_LOCKED") +
+    "</div>" +
+    '<div class="dtp-sub">' +
+    String(snap.detail || "AEGIS-9 · paper only · Not a forecast") +
+    "</div></div>"
+  );
+}
+
 function masterEliteCardHtml(elite) {
   const snap = elite || state.masterElite;
   if (!snap || !snap.elite) {
@@ -1101,6 +1236,7 @@ function deskToolsLiveTelemetry() {
     if (elite) deskEngine.state.masterElite = elite;
   }
   state.masterElite = elite;
+  const aegis = aegis9FromElite(elite);
   return {
     bars: bars,
     fp: fp,
@@ -1111,6 +1247,7 @@ function deskToolsLiveTelemetry() {
     equity: equity,
     price: price,
     elite: elite,
+    aegis9: aegis,
   };
 }
 
@@ -1300,6 +1437,7 @@ function paintDeskToolsFallbackPanel() {
     String((live.books && live.books.forecaster) || "Forecaster · Wired") +
     "</div></div>" +
     masterEliteCardHtml(live.elite) +
+    aegis9CardHtml(live.aegis9) +
     "</div>" +
     '<div class="dtp-matrix-header"><strong>20 TOOLS / PROCESSES · GREEN / RED</strong>' +
     "<span>Booster: " +
@@ -1656,12 +1794,14 @@ function refreshDeskToolsPanel() {
       panel.liveTelemetry.fpDetail = live.fp.detail;
     }
     if (live.elite) panel.liveTelemetry.elite = live.elite;
+    if (live.aegis9) panel.liveTelemetry.aegis9 = live.aegis9;
     panel.refreshFromDesk({
       bars: bars || [],
       equity: live.equity != null ? live.equity : deskToolsEquity(),
       price: live.price != null ? live.price : deskToolsPrice(bars),
       fear: live.fearScore,
       elite: live.elite || null,
+      aegis9: live.aegis9 || null,
       paperOn: !state.paper || state.paper.paper !== false,
       liveLocked: !(state.paper && state.paper.mode === "live"),
       breakerTripped: !!(breakerState && breakerState().tripped),
@@ -8433,6 +8573,21 @@ async function autoTrade() {
         state.strat.note =
           "Master Elite blocked Auto buy · " +
           (eliteSnap.elite.detail || "BLOCK") +
+          " · Live locked · paper only";
+        renderAutoNote();
+        return state.strat.note;
+      }
+      const aegisSnap = aegis9FromElite(eliteSnap);
+      if (
+        aegisSnap &&
+        aegisSnap.process_1_execution &&
+        aegisSnap.process_1_execution.master_execution &&
+        !aegisSnap.process_1_execution.master_execution.ok &&
+        !aegisSnap.process_1_execution.master_execution.paper_router_armed
+      ) {
+        state.strat.note =
+          "AEGIS-9 blocked Auto buy · " +
+          (aegisSnap.process_1_execution.master_execution.detail || "RED VETO") +
           " · Live locked · paper only";
         renderAutoNote();
         return state.strat.note;

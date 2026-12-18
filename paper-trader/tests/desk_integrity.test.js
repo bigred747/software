@@ -129,6 +129,7 @@ const root = loadBrowserScripts([
   "first_principles_engine.js",
   "future_proof_quant_guard.js",
   "master_elite_engine.js",
+  "aegis9_green_signals.js",
   "desk_tools_engine.js",
 ]);
 
@@ -484,6 +485,41 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.strictEqual(snap.elite.allowed, false);
     assert.strictEqual(snap.elite.bias, "BLOCK");
     assert.strictEqual(snap.elite.risk_scale, 0);
+  });
+
+  test("AEGIS-9 keeps Live Canary/Production RED and Live locked", function () {
+    assert.ok(root.aegis9GreenSignals);
+    const snap = root.aegis9GreenSignals.evaluate({
+      account_state: {
+        daily_pnl_pct: -0.4,
+        weekly_pnl_pct: 1.8,
+        consecutive_losses: 0,
+      },
+      market_data: {
+        rvol: 1.45,
+        htf_4h_structure: "BULLISH_HIGHER_HIGHS",
+        upcoming_macro_events_60m: null,
+        key_levels: { recent_liquidity_sweep: "reclaim VWAP" },
+      },
+      elite: { bias: "LONG", allowed: true, entropy: 0.5 },
+      trap_probability: 0.2,
+      risk_reward: 2.5,
+      paper_on: true,
+      live_locked: true,
+    });
+    assert.strictEqual(snap.live_locked, true);
+    assert.strictEqual(snap.state, "STATE_0_PAPER");
+    assert.strictEqual(snap.process_4_live_canary.auto_promote, false);
+    assert.strictEqual(snap.process_5_live_production.auto_promote, false);
+    assert.ok(snap.process_4_live_canary.signals.every(function (s) {
+      return s.ok === false;
+    }));
+    assert.ok(fs.existsSync(path.join(WEB, "aegis9_green_signals.js")));
+    const indexHtml = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+    assert.ok(indexHtml.includes("aegis9_green_signals.js"));
+    const app = fs.readFileSync(path.join(WEB, "app.js"), "utf8");
+    assert.ok(app.includes("function aegis9CardHtml"));
+    assert.ok(app.includes("AEGIS-9 blocked Auto buy"));
   });
 
   test("Quant guard respects Master Elite risk scale", function () {

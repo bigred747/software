@@ -73,6 +73,7 @@
       self.liveTelemetry.fpDetail = fp.detail;
     };
     if (ctx.elite) this.liveTelemetry.elite = ctx.elite;
+    if (ctx.aegis9) this.liveTelemetry.aegis9 = ctx.aegis9;
     const sizeInput = {
       equity: ctx.equity,
       price: ctx.price,
@@ -303,6 +304,7 @@
           "</div>"
       ) +
       masterElitePanelCard(this.liveTelemetry.elite) +
+      aegis9PanelCard(this.liveTelemetry.aegis9) +
       "</div>" +
       '<div class="dtp-matrix-header">' +
       "<strong>20 TOOLS / PROCESSES · GREEN / RED</strong>" +
@@ -360,6 +362,45 @@
       subHtml +
       "</div>" +
       "</div>"
+    );
+  }
+  function aegis9PanelCard(snap) {
+    if (!snap) {
+      return card(
+        "AEGIS-9 Green Signals",
+        'Waiting <span class="dtp-tag">fail closed</span>',
+        "Open a ticker · Master Elite first · Live locked · Not a forecast"
+      );
+    }
+    const master =
+      (snap.process_1_execution && snap.process_1_execution.master_execution) || {};
+    const signals = (snap.process_1_execution && snap.process_1_execution.signals) || [];
+    const lines = signals
+      .slice(0, 6)
+      .map(function (s) {
+        return (
+          '<div class="dtp-sub">' +
+          escapeHtml(String(s.badge || "")) +
+          " [" +
+          escapeHtml(String(s.code || "")) +
+          "] " +
+          escapeHtml(String(s.detail || "")) +
+          "</div>"
+        );
+      })
+      .join("");
+    return card(
+      "AEGIS-9 Green Signals",
+      escapeHtml(String(snap.master_badge || "🔴")) +
+        " " +
+        escapeHtml(
+          master.ok ? "EXECUTION GREEN" : master.paper_router_armed ? "PAPER ROUTER" : "EXECUTION RED"
+        ) +
+        ' <span class="dtp-pill dtp-green">Live locked</span>',
+      lines +
+        '<div class="dtp-sub">' +
+        escapeHtml(String(snap.detail || "AEGIS-9 · paper only · Not a forecast")) +
+        "</div>"
     );
   }
   function masterElitePanelCard(snap) {

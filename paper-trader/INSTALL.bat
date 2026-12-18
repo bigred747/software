@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title Paper Trader INSTALL
 echo.
 echo ============================================================
-echo  INSTALL Paper Trader 2.1.23 into Documents\Paper Trader
+echo  INSTALL Paper Trader 2.1.24 into Documents\Paper Trader
 echo ============================================================
 echo.
 
@@ -28,10 +28,10 @@ rem If this folder is a full extracted pack, upgrade from here.
 if exist "%~dp0launch.py" if exist "%~dp0VERSION" if exist "%~dp0web\app.js" (
   set /p HERESEAL=<"%~dp0VERSION"
   echo This folder seal: !HERESEAL!
-  if /I "!HERESEAL!"=="2.1.23" goto UpgradeHere
+  if /I "!HERESEAL!"=="2.1.24" goto UpgradeHere
 )
 
-echo Looking for Paper-Trader-2.1.23.zip in Downloads / Desktop...
+echo Looking for Paper-Trader-2.1.24.zip in Downloads / Desktop...
 call "%~dp0Start-Paper-Trader.bat"
 exit /b %ERRORLEVEL%
 
@@ -79,8 +79,8 @@ set "CHECK="
 if exist "!DEST!\VERSION" set /p CHECK=<"!DEST!\VERSION"
 echo.
 echo Documents\Paper Trader VERSION: !CHECK!
-if /I not "!CHECK!"=="2.1.23" (
-  echo STOP - Documents still shows !CHECK! ^(need 2.1.23^).
+if /I not "!CHECK!"=="2.1.24" (
+  echo STOP - Documents still shows !CHECK! ^(need 2.1.24^).
   echo The upgrade did not land. Close Edge completely, End python.exe, run INSTALL.bat again.
   pause
   exit /b 1

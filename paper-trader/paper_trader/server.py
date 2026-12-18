@@ -1869,6 +1869,7 @@ class DeskHandler(BaseHTTPRequestHandler):
                 "k401-scanner",
                 "desk-scan",
                 "crypto-follow",
+                "aegis9",
             }:
                 root = Path(__file__).resolve().parents[1]
                 if str(root) not in sys.path:
@@ -1894,6 +1895,37 @@ class DeskHandler(BaseHTTPRequestHandler):
                     )
                 )
                 return
+            if slug == "aegis9":
+                from paper_trader.aegis9 import evaluate_aegis9, evaluate_strategist
+
+                root = Path(__file__).resolve().parents[1]
+                # Status probe — empty ctx stays fail-closed / Live locked.
+                self._json(
+                    evaluate_aegis9(
+                        {
+                            "folder": root,
+                            "paper_on": True,
+                            "live_locked": True,
+                            "kill_switch": False,
+                        }
+                    )
+                )
+                return
+        if method == "POST" and path == "/api/tools/aegis9":
+            from paper_trader.aegis9 import evaluate_aegis9, evaluate_strategist
+
+            root = Path(__file__).resolve().parents[1]
+            payload = body if isinstance(body, dict) else {}
+            payload = dict(payload)
+            payload.setdefault("folder", root)
+            payload["live_locked"] = True  # never honor a client unlock
+            payload["paper_on"] = payload.get("paper_on", True) is not False
+            mode = str(payload.pop("mode", "monitor") or "monitor").lower()
+            if mode in {"strategist", "decide", "decision"}:
+                self._json(evaluate_strategist(payload))
+            else:
+                self._json(evaluate_aegis9(payload))
+            return
         if method == "POST" and path == "/api/tools/master-401k":
             root = Path(__file__).resolve().parents[1]
             if str(root) not in sys.path:
