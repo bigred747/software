@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.17";
+const VERSION = "2.1.18";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -651,13 +651,113 @@ function deskToolsClosedBars() {
   return Array.isArray(raw) ? raw.filter((b) => !b || b.isConfirmed !== false) : [];
 }
 
+function ensureFirstPrinciplesEngine() {
+  if (window.firstPrinciplesEngine && typeof firstPrinciplesEngine.evaluateClosedBars === "function") {
+    return window.firstPrinciplesEngine;
+  }
+  // Minimal inline gate so Entropy/Kalman still run if the script tag failed to load.
+  const closesOf = function (bars) {
+    const list = Array.isArray(bars) ? bars : [];
+    return list
+      .filter(function (b) {
+        return b && b.close != null && b.isConfirmed !== false;
+      })
+      .map(function (b) {
+        return Number(b.close);
+      })
+      .filter(function (n) {
+        return Number.isFinite(n);
+      });
+  };
+  window.firstPrinciplesEngine = {
+    evaluateClosedBars: function (bars) {
+      const closes = closesOf(bars);
+      if (closes.length < 8) {
+        return {
+          entropy: null,
+          chopBlock: false,
+          kalmanDirection: "FLAT",
+          kalmanVelocity: 0,
+          ok: false,
+          detail:
+            "Open a ticker on the chart · need 8+ closed bars (have " + closes.length + ")",
+        };
+      }
+      const rets = [];
+      for (let i = 1; i < closes.length; i += 1) {
+        if (!closes[i - 1]) continue;
+        rets.push((closes[i] - closes[i - 1]) / closes[i - 1]);
+      }
+      let min = rets[0];
+      let max = rets[0];
+      rets.forEach(function (r) {
+        if (r < min) min = r;
+        if (r > max) max = r;
+      });
+      let entropy = 0;
+      if (max !== min && rets.length) {
+        const n = 10;
+        const counts = new Array(n).fill(0);
+        rets.forEach(function (r) {
+          let idx = Math.floor(((r - min) / (max - min)) * n);
+          if (idx >= n) idx = n - 1;
+          if (idx < 0) idx = 0;
+          counts[idx] += 1;
+        });
+        let h = 0;
+        counts.forEach(function (c) {
+          if (!c) return;
+          const p = c / rets.length;
+          h -= p * Math.log2(p);
+        });
+        entropy = Math.round((h / Math.log2(n)) * 1000) / 1000;
+      }
+      let x = closes[0];
+      let v = 0;
+      let p = 1;
+      for (let i = 1; i < closes.length; i += 1) {
+        const pred = x + v;
+        p = p + 1e-5;
+        const k = p / (p + 1e-3);
+        const innov = closes[i] - pred;
+        x = pred + k * innov;
+        v = v + k * innov * 0.35;
+        p = (1 - k) * p;
+      }
+      const direction = v > 1e-6 ? "UP" : v < -1e-6 ? "DOWN" : "FLAT";
+      return {
+        ok: true,
+        entropy: entropy,
+        chopBlock: entropy > 0.88,
+        kalmanDirection: direction,
+        kalmanVelocity: Math.round(v * 1e6) / 1e6,
+        detail:
+          (entropy > 0.88 ? "CHOP BLOCK" : "SIGNAL CLEAR") +
+          " · entropy " +
+          Number(entropy).toFixed(3) +
+          " · Kalman " +
+          direction,
+      };
+    },
+  };
+  return window.firstPrinciplesEngine;
+}
+
 function deskToolsLiveTelemetry() {
   const bars = deskToolsClosedBars();
   const fear = typeof currentMood === "function" ? currentMood(bars) : null;
   const fearScore = fear && fear.score != null ? fear.score : null;
-  let fp = { entropy: null, kalmanDirection: "FLAT", kalmanVelocity: 0, ok: false, detail: "Need closed bars" };
-  if (window.firstPrinciplesEngine && typeof firstPrinciplesEngine.evaluateClosedBars === "function") {
-    fp = firstPrinciplesEngine.evaluateClosedBars(bars) || fp;
+  const barCount = Array.isArray(bars) ? bars.length : 0;
+  let fp = {
+    entropy: null,
+    kalmanDirection: "FLAT",
+    kalmanVelocity: 0,
+    ok: false,
+    detail: "Open a ticker on the chart · need 8+ closed bars (have " + barCount + ")",
+  };
+  const fpEngine = ensureFirstPrinciplesEngine();
+  if (fpEngine && typeof fpEngine.evaluateClosedBars === "function") {
+    fp = fpEngine.evaluateClosedBars(bars) || fp;
   }
   let sizing = {
     allowed: false,
@@ -754,6 +854,11 @@ function paintDeskToolsFallbackPanel() {
   const entropyMain = entropyReady
     ? "Entropy: " + Number(fp.entropy).toFixed(3) + " " + entropyPill
     : "Entropy: unread " + entropyPill;
+  const entropyHint = !entropyReady
+    ? '<div class="dtp-sub">' +
+      String(fp.detail || "Open ES (or any ticker) on the chart — Entropy starts after 8 closed bars") +
+      "</div>"
+    : "";
   const kalmanLine =
     "Kalman Velocity: " +
     String(fp.kalmanDirection || "FLAT") +
@@ -807,6 +912,7 @@ function paintDeskToolsFallbackPanel() {
     '<div class="dtp-stat-main">' +
     entropyMain +
     "</div>" +
+    entropyHint +
     '<div class="dtp-sub">' +
     kalmanLine +
     "</div></div>" +
@@ -1471,6 +1577,14 @@ function stampQuote(bars) {
   if (state.market.price > 0) state.decimals = digitsFor(state.market.price);
   state.market.note = "Market quote. Paper orders stay on this device.";
   if (bars && bars.tape) state.market.tape = Object.assign({}, state.market.tape || {}, bars.tape);
+  // Entropy / Kalman read closed bars — refresh Desk Tools when the quote lands.
+  if (typeof refreshDeskToolsPanel === "function") {
+    try {
+      refreshDeskToolsPanel();
+    } catch (error) {
+      /* telemetry best-effort */
+    }
+  }
 }
 
 const BOOK_KEY = "paper_trader_book_v1";

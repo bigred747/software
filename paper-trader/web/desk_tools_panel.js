@@ -242,7 +242,15 @@
               : "CHOP BLOCK (&gt;0.88)"
             : "NO FEED") +
           "</span>",
-        '<div class="dtp-bar-bg"><div class="dtp-bar-fill" style="width:' +
+        (!entropyReady
+          ? '<div class="dtp-sub">' +
+            escapeHtml(
+              this.liveTelemetry.fpDetail ||
+                "Open a ticker on the chart — Entropy starts after 8 closed bars"
+            ) +
+            "</div>"
+          : "") +
+          '<div class="dtp-bar-bg"><div class="dtp-bar-fill" style="width:' +
           entropyPct +
           '%"></div></div>' +
           '<div class="dtp-sub">Kalman Velocity: ' +

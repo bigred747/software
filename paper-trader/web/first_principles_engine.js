@@ -124,7 +124,8 @@
         chopBlock: false,
         kalmanDirection: "FLAT",
         kalmanVelocity: 0,
-        detail: "No feed — never invent · need closed bars",
+        detail:
+          "Open a ticker on the chart · need 8+ closed bars (have " + closes.length + ")",
         ok: false,
       };
       return this.last;

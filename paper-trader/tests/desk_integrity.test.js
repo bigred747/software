@@ -397,7 +397,9 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("Always land a Safe report into state"));
     assert.ok(app.includes("function deskToolsLiveTelemetry"));
     assert.ok(app.includes("function deskToolsClosedBars"));
+    assert.ok(app.includes("function ensureFirstPrinciplesEngine"));
     assert.ok(app.includes("Telemetry uses the full quote history"));
+    assert.ok(app.includes("need 8+ closed bars"));
     assert.ok(app.includes("Never claim process GREEN when the matrix is still 0/20"));
     const guard = fs.readFileSync(path.join(ROOT, "paper_trader", "guard.py"), "utf8");
     assert.ok(guard.includes('"install.bat"'));
