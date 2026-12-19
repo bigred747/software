@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Avenir Next", "Segoe UI", sans-serif;
+  --color-sage-50: #f4f7f2;
+  --color-sage-100: #e4eee0;
+  --color-sage-700: #3f6b4a;
+  --color-sage-800: #2f5338;
+  --color-sage-900: #1f3a28;
+  --color-cream: #f7f4ee;
+  --color-ink: #243028;
+}
+
+html {
+  background: var(--color-cream);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+  color: var(--color-ink);
+  background:
+    radial-gradient(circle at top left, #eef5ea 0, transparent 32rem),
+    var(--color-cream);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid #3f6b4a;
+  outline-offset: 2px;
+}
