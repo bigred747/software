@@ -6,7 +6,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.6";
+  const VERSION = "2.1.27";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -93,6 +93,14 @@
       autoBlockReason: "",
       dailyLedger: null,
       aboutToFire: { at: 0, rows: [], detail: "Waiting for closed-bar scan · Live locked" },
+      chartSync: {
+        fibOk: false,
+        fibDetail: "Waiting for 10 closed-bar Fib windows",
+        pillars: { trend: "flat", momentum: "flat", squeeze: "flat", volume: "flat" },
+        big4: "CHOP / NO TRADE",
+        stickyLocked: false,
+        stickySymbol: "",
+      },
       // Sticky global ticker — only deliberate selectTicker() may change it.
       activeTicker: null,
     };

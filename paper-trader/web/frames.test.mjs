@@ -7,7 +7,7 @@ const context = {};
 context.globalThis = context;
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(new URL("./frames.js", import.meta.url), "utf8"), context);
-const { FRAMES, barsFor, analyze, brief, intradayDay, averages, stackAverages, compression, candlePlace, squeezeName, trendPivots, trueMomentum, cci, cciPane, volumeWave, hull, wma, deskClearRead, big4Indicator, zoomBars, zoomStep, mood, lesson, edge, pro, liveBar, closedBars, barIndexAt, hiddenTape, volatility, volumeProfile, rollingVwap, bollinger, macd, strategies, openingRange, squeezeRead, squeezeScore, internals, deskInternals, INTERNAL_SYMBOLS, describeBar, edgeLine, strengthRead, isAPlusSqueeze, dayBias, tideRead, fadeRead, bestFades, marketScorecard, averagePinRead, scoutSheetRead, SCOUT_PIN_SYMBOLS, marketOutlook, cycleMapRead, marketTankRead, defensiveShieldScan, riskReboundScan, marketForecastRead, forecastBoard, seatTrailRead, seatTrailMult, rangeSeat, leanBookRead, leanBookCashGuard, latchDeskRead, latchDeskModes, latchDeskPlans, latchManagePlan, insideBarAt, SCORECARD_INDEXES, SCORECARD_SECTORS, gatePrint, edgeDeskCall, firePrecision, fireFreshFlip, confirmLock, resolveDeskCard, DESK_CARDS, EDGE_SCORE, momentumBars } = context.PaperFrames;
+const { FRAMES, barsFor, analyze, brief, intradayDay, averages, stackAverages, compression, candlePlace, squeezeName, trendPivots, trueMomentum, cci, cciPane, volumeWave, hull, wma, deskClearRead, big4Indicator, big4Candles, closedFibRead, fibTenFrameSync, priceScale, zoomBars, zoomStep, mood, lesson, edge, pro, liveBar, closedBars, barIndexAt, hiddenTape, volatility, volumeProfile, rollingVwap, bollinger, macd, strategies, openingRange, squeezeRead, squeezeScore, internals, deskInternals, INTERNAL_SYMBOLS, describeBar, edgeLine, strengthRead, isAPlusSqueeze, dayBias, tideRead, fadeRead, bestFades, marketScorecard, averagePinRead, scoutSheetRead, SCOUT_PIN_SYMBOLS, marketOutlook, cycleMapRead, marketTankRead, defensiveShieldScan, riskReboundScan, marketForecastRead, forecastBoard, seatTrailRead, seatTrailMult, rangeSeat, leanBookRead, leanBookCashGuard, latchDeskRead, latchDeskModes, latchDeskPlans, latchManagePlan, insideBarAt, SCORECARD_INDEXES, SCORECARD_SECTORS, gatePrint, edgeDeskCall, firePrecision, fireFreshFlip, confirmLock, resolveDeskCard, DESK_CARDS, EDGE_SCORE, momentumBars } = context.PaperFrames;
 
 function day(date, open, high, low, close) {
   return { date, open, high, low, close, volume: 1000 };
@@ -1097,6 +1097,92 @@ test("Latch Desk modes, manage plans, and inside-bar box", () => {
   assert.ok(read.modes.length >= 5);
   assert.ok(["BUY", "WAIT"].includes(read.call));
   assert.ok(read.manage && read.manage.name);
+});
+
+test("price scale ignores NaN and never flattens a constant tape", () => {
+  const flat = priceScale([
+    { open: 50, high: 50, low: 50, close: 50 },
+    { open: NaN, high: NaN, low: NaN, close: NaN },
+  ]);
+  assert.equal(flat.ready, true);
+  assert.ok(flat.high > flat.low);
+  assert.ok(Number.isFinite(flat.low) && Number.isFinite(flat.high));
+  const empty = priceScale([{ open: NaN, high: NaN, low: NaN, close: NaN }]);
+  assert.equal(empty.ready, false);
+});
+
+test("Big 4 candles lock on closed bars and leave the forming bar neutral", () => {
+  const bars = [];
+  for (let index = 0; index < 80; index += 1) {
+    const close = 100 + index * 0.8;
+    bars.push({
+      date: "2024-03-" + String((index % 28) + 1).padStart(2, "0"),
+      open: close - 0.4,
+      high: close + 0.6,
+      low: close - 0.7,
+      close,
+      volume: 2000 + index * 10,
+      isConfirmed: true,
+    });
+  }
+  const first = big4Candles(bars, { crypto: false });
+  assert.equal(first.modes.length, bars.length);
+  assert.ok(first.ready);
+  const locked = first.modes.slice(0, -1);
+  bars[bars.length - 1] = {
+    ...bars[bars.length - 1],
+    isConfirmed: false,
+    close: bars[bars.length - 1].close + 8,
+    high: bars[bars.length - 1].high + 8,
+  };
+  const second = big4Candles(bars, { crypto: false });
+  assert.equal(second.modes[bars.length - 1], "chop");
+  assert.deepEqual(second.modes.slice(0, -1), locked);
+  const tip = describeBar(bars, bars.length - 2, { crypto: false });
+  assert.ok(tip.rows.some((row) => row[0] === "Big 4"));
+  assert.ok(tip.rows.every((row) => !String(row[1]).includes("NaN")));
+});
+
+test("closed-bar Fibs use confirmed pivots and ignore a forming spike", () => {
+  const bars = [];
+  let price = 100;
+  for (let index = 0; index < 36; index += 1) {
+    const close = price + (index < 18 ? 2 : -1.2);
+    const peak = index === 17;
+    bars.push({
+      date: "2024-04-" + String(index + 1).padStart(2, "0"),
+      open: price,
+      high: Math.max(price, close) + (peak ? 3 : 0.4),
+      low: Math.min(price, close) - (index === 4 ? 3 : 0.4),
+      close,
+      volume: 1500,
+      isConfirmed: true,
+    });
+    price = close;
+  }
+  const base = closedFibRead(bars, "1D", false);
+  assert.equal(base.ready, true);
+  assert.equal(base.levels.length, 9);
+  assert.ok(base.levels.some((level) => level.label === "0.618"));
+  assert.ok(base.levels.some((level) => level.label === "1.272"));
+  assert.ok(base.levels.every((level) => Number.isFinite(level.price)));
+  const spiked = bars.concat([{
+    date: "2099-01-01",
+    open: price,
+    high: price + 80,
+    low: price - 1,
+    close: price + 70,
+    volume: 9000,
+    isConfirmed: false,
+  }]);
+  const after = closedFibRead(spiked, "1D", false);
+  assert.equal(after.ready, true);
+  assert.equal(after.high, base.high);
+  assert.equal(after.low, base.low);
+  const sync = fibTenFrameSync({
+    "1m": bars, "5m": bars, "15m": bars, "30m": bars, "1h": bars, "4h": bars, "1D": bars, "1W": bars, "1M": bars, "1Q": bars,
+  }, false);
+  assert.equal(sync.total, 10);
 });
 
 test("Latch Desk strategy is registered", () => {

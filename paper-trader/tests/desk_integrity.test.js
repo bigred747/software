@@ -819,6 +819,24 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(panel.includes("Daily Trade Record"));
     assert.ok(panel.includes("About to Fire Radar"));
     assert.ok(panel.includes("data-radar-symbol"));
+    assert.ok(panel.includes("Fib 10-Timeframe Sync"));
+    assert.ok(panel.includes("Big 4 Pillar 1 Trend Hull ATR"));
+    assert.ok(panel.includes("Big 4 Pillar 4 Volume & Kalman"));
+    assert.ok(panel.includes("GREEN · LOCKED:"));
+    assert.ok(panel.includes('data-ticker-source="daily-ledger"'));
+    const frames = fs.readFileSync(path.join(WEB, "frames.js"), "utf8");
+    assert.ok(frames.includes("function big4Candles"));
+    assert.ok(frames.includes("BIG 4 BULL FIRE"));
+    assert.ok(frames.includes("function closedFibRead"));
+    const app = fs.readFileSync(path.join(WEB, "app.js"), "utf8");
+    assert.ok(app.includes("function deskChartSync"));
+    assert.ok(app.includes("PaperFrames.paintClosedFibs"));
+    const server = fs.readFileSync(path.join(WEB, "..", "paper_trader", "server.py"), "utf8");
+    assert.ok(server.includes('"/desk_tools_panel.js": "desk_tools_panel.js"'));
+    assert.ok(server.includes('"/desk_tools_engine.js": "desk_tools_engine.js"'));
+    assert.ok(app.includes("Sticky ticker locked"));
+    assert.ok(app.includes("A click on a new ticker must cancel the in-flight ten-window load"));
+    assert.ok(app.includes('optf_price").value = ""') || app.includes("$(\"optf_price\").value = \"\""));
   });
 
   console.log("");

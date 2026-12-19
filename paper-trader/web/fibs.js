@@ -543,9 +543,14 @@
           rows.push({ frame, call: "WAIT", score: 0, why: "Not enough " + frame + " bars", level: null, entry: null });
           continue;
         }
+        const crypto = /-USD$|-USDT$|-USDC$/i.test(symbol);
         const settled =
-          root.PaperFrames && PaperFrames.closedBars ? PaperFrames.closedBars(bars, false) : bars.slice(0, -1);
-        const use = settled && settled.length >= need ? settled : bars;
+          root.PaperFrames && PaperFrames.closedBars ? PaperFrames.closedBars(bars, crypto) : bars.slice(0, -1);
+        const use = settled && settled.length >= need ? settled : [];
+        if (!use.length) {
+          rows.push({ frame, call: "WAIT", score: 0, why: "Need confirmed closed " + frame + " bars", level: null, entry: null });
+          continue;
+        }
         const swing = fibState.mode === "manual" && fibState.manual ? activeSwing(use, frame) : fibSwingRead(use, frame);
         if (!swing) {
           rows.push({ frame, call: "WAIT", score: 0, why: "No clean " + frame + " swing", level: null, entry: null });
@@ -1014,9 +1019,18 @@
       paintFibForecast(null);
       return;
     }
+    const crypto = /-USD$|-USDT$|-USDC$/i.test(symbol);
     const settled =
-      root.PaperFrames && PaperFrames.closedBars ? PaperFrames.closedBars(bars, false) : bars.slice(0, -1);
-    const use = settled && settled.length >= need ? settled : bars;
+      root.PaperFrames && PaperFrames.closedBars ? PaperFrames.closedBars(bars, crypto) : bars.slice(0, -1);
+    // Closed bars only. A short settled series fails closed — never fall back to the forming bar.
+    const use = settled && settled.length >= need ? settled : [];
+    if (!use.length) {
+      if (note) note.textContent = "Need confirmed closed " + frame + " bars for " + symbol + ".";
+      if (banner) banner.textContent = "Closed bars only · forming bar ignored.";
+      renderFibLevels(null);
+      paintFibForecast(null);
+      return;
+    }
     const swing = activeSwing(use, frame);
     if (!swing) {
       if (note) note.textContent = "No clear swing for Fibs yet. Try Manual and click two candles.";
@@ -1271,6 +1285,12 @@
     bindFibsUi,
     readFibPrefs,
     fibSwingRead,
+    closedFibRead: function (bars, frameId, crypto) {
+      if (root.PaperFrames && typeof root.PaperFrames.closedFibRead === "function") {
+        return root.PaperFrames.closedFibRead(bars, frameId, crypto);
+      }
+      return null;
+    },
     fibPriceAt,
     fibExtPrice,
     fibConfluence,

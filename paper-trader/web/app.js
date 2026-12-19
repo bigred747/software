@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.26";
+const VERSION = "2.1.27";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1753,7 +1753,54 @@ function syncDeskMatricesNow(toolsScan) {
   mountDeskToolsPanel();
 }
 
+function deskChartSync() {
+  const symbol = (state.paper && state.paper.symbol) || (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) || "";
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const crypto = typeof chartCrypto === "function" ? chartCrypto() : false;
+  const barsById = {};
+  if (typeof PaperFrames !== "undefined" && PaperFrames.FRAMES) {
+    PaperFrames.FRAMES.forEach((frame) => {
+      const cached = state.ef && state.ef.symbol === symbol && state.ef.bars ? state.ef.bars[frame.id] : null;
+      const row = (state.frames || []).find((item) => item.id === frame.id);
+      barsById[frame.id] = (cached && cached.length ? cached : row && row.bars) || [];
+    });
+  }
+  const fib =
+    typeof PaperFrames !== "undefined" && PaperFrames.fibTenFrameSync
+      ? PaperFrames.fibTenFrameSync(barsById, crypto)
+      : { ok: false, detail: "Fib engine missing", ready: 0, total: 10 };
+  const history = typeof seenBars === "function" ? seenBars() : [];
+  const painted =
+    typeof PaperFrames !== "undefined" && PaperFrames.big4Candles
+      ? PaperFrames.big4Candles(history, { crypto })
+      : null;
+  const last = painted && painted.last ? painted.last : null;
+  return {
+    fibOk: !!fib.ok,
+    fibDetail: fib.detail || "",
+    fibReady: fib.ready || 0,
+    fibTotal: fib.total || 10,
+    pillars: {
+      trend: last ? last.trend : "flat",
+      momentum: last ? last.momentum : "flat",
+      squeeze: last ? last.squeeze : "flat",
+      volume: last ? last.volume : "flat",
+    },
+    big4: last ? last.label : "CHOP / NO TRADE",
+    stickyLocked: !!(sticky && symbol && sticky === symbol),
+    stickySymbol: sticky || symbol || "",
+  };
+}
+
 function refreshDeskToolsPanel() {
+  // Publish Fib / Big 4 / sticky sync even when the Tools panel is not mounted yet.
+  if (window.deskEngine) {
+    try {
+      deskEngine.state.chartSync = deskChartSync();
+    } catch (syncError) {
+      /* keep the last good chart sync */
+    }
+  }
   ensureDeskToolsUiShell();
   ensureFirstPrinciplesEngine();
   if (!window.deskToolsPanel && window.DeskToolsPanel && $("desk-tools-panel")) {
@@ -1806,6 +1853,7 @@ function refreshDeskToolsPanel() {
     } catch (_ledgerRadar) {
       /* ledger / radar are best-effort */
     }
+    if (window.deskEngine) deskEngine.state.chartSync = deskChartSync();
     panel.refreshFromDesk({
       bars: bars || [],
       equity: live.equity != null ? live.equity : deskToolsEquity(),
@@ -5593,6 +5641,8 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
   if (!sym) return;
   opts = opts || {};
   paintActiveTickerChrome({ symbol: sym });
+  if (window.PaperFrames && typeof PaperFrames.hideTip === "function") PaperFrames.hideTip(document);
+  state.chartRead = "";
   try {
     if (state.dp) state.dp.symbol = sym;
     if (state.lean) state.lean.symbol = sym;
@@ -5638,6 +5688,35 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
     if (typeof redrawStudies === "function") redrawStudies();
     if (typeof renderFrames === "function") renderFrames();
     if (typeof renderBestSetup === "function") renderBestSetup();
+    if (typeof loadEdgeFrames === "function") loadEdgeFrames(true).catch(() => {});
+    if (window.PaperFibs && typeof PaperFibs.runFibsPage === "function" && $("fibs-symbol")) {
+      $("fibs-symbol").value = sym;
+      PaperFibs.runFibsPage({ skipScan: true, forceBars: true, quiet: true });
+    }
+    if ($("optf_ticker")) $("optf_ticker").value = sym;
+    if ($("optf_price")) $("optf_price").value = "";
+    if (window.MasterFinanceUI && typeof MasterFinanceUI.runOptions === "function") {
+      const optPage = document.querySelector('.dock-page[data-dock-page="optionsdesk"]');
+      if (optPage && optPage.classList.contains("on")) {
+        try {
+          MasterFinanceUI.runOptions();
+        } catch (optError) {
+          /* Options stay fail closed if the finder cannot refresh. */
+        }
+      }
+    }
+    const kPage = document.querySelector('.dock-page[data-dock-page="f401k"]');
+    if (kPage && kPage.classList.contains("on") && window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function") {
+      try {
+        MasterFinanceUI.open401k();
+      } catch (kError) {
+        /* Master 401k stays on its last good run if the scanner cannot refresh. */
+      }
+    }
+    const poolPage = document.querySelector('.dock-page[data-dock-page="deskpool"]');
+    if (poolPage && poolPage.classList.contains("on") && typeof refreshDeskPoolFeeds === "function") {
+      refreshDeskPoolFeeds();
+    }
     if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
     if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") {
       deskEngine.evaluateProcesses({
@@ -5964,7 +6043,7 @@ function renderFrames() {
   const previewCanvas = $("frame-preview");
   const symbolNow = (state.paper && state.paper.symbol) || "";
   const productNow = chartProductTitle(symbolNow);
-  const paintPreview = () => PaperFrames.draw(previewCanvas, previewBars, state.previewZoom, { crypto: chartCrypto(), symbol: symbolNow, label: productNow + (previewRow && previewRow.label ? " · " + previewRow.label : "") });
+  const paintPreview = () => PaperFrames.draw(previewCanvas, previewBars, state.previewZoom, { crypto: chartCrypto(), symbol: symbolNow, frame: previewRow && previewRow.id, label: productNow + (previewRow && previewRow.label ? " · " + previewRow.label : "") });
   paintPreview();
   PaperFrames.attachPick(previewCanvas, () => renderFrames(), {});
   paintZoom(seenBars().length);
@@ -5987,7 +6066,7 @@ function openFrameWindow(frameId) {
 function writeOfflineFrame(win, frameId) {
   const frame = PaperFrames.frameById(frameId);
   const row = (state.frames || []).find((item) => item.id === frame.id);
-  const bars = row ? row.bars : [];
+  const bars = row && row.bars && row.bars.length ? row.bars : ((state.ef && state.ef.bars && state.ef.bars[frameId]) || []);
   const product = chartProductTitle(state.paper && state.paper.symbol);
   const heading = product + " · " + frame.label;
   const cryptoNow = chartCrypto();
@@ -6004,7 +6083,7 @@ function writeOfflineFrame(win, frameId) {
   const paint = () => {
     const canvas = win.document.getElementById("c");
     if (canvas) {
-      PaperFrames.draw(canvas, bars, zoomStop, { crypto: cryptoNow, symbol: state.paper.symbol || "", label: product });
+      PaperFrames.draw(canvas, bars, zoomStop, { crypto: cryptoNow, symbol: state.paper.symbol || "", frame: frameId, label: product });
       PaperFrames.attachPick(canvas, paint, {});
     }
     const view = PaperFrames.zoomBars(bars, zoomStop);
@@ -6039,22 +6118,30 @@ function writeOfflineFrame(win, frameId) {
 
 async function openFrame(frameId) {
   state.frameId = frameId;
+  state.previewZoom = PaperFrames.DEFAULT_ZOOM;
+  const symbol = state.paper && state.paper.symbol;
   let liveBars = null;
-  if (state.offline && state.paper && typeof PaperLive !== "undefined") {
-    const row = state.catalog.find((item) => item.symbol === state.paper.symbol);
+  if (symbol) {
     try {
-      liveBars = await PaperLive.frame(state.paper.symbol, row ? row.category : "", frameId);
+      liveBars = await fetchFrameBars(symbol, frameId);
     } catch (error) {
       $("status").textContent = error.message;
       renderFrames();
       return false;
     }
   }
-  renderFrames();
-  if (liveBars) {
+  if (liveBars && state.paper && state.paper.symbol === symbol) {
+    if (!state.ef) state.ef = { symbol: symbol, at: 0, busy: false, rows: {}, bars: {}, token: 0 };
+    if (state.ef.symbol !== symbol) {
+      state.ef.symbol = symbol;
+      state.ef.bars = {};
+      state.ef.rows = {};
+    }
+    state.ef.bars[frameId] = liveBars;
     const match = (state.frames || []).find((item) => item.id === frameId);
     if (match) match.bars = liveBars;
   }
+  renderFrames();
   const win = openFrameWindow(frameId);
   if (!win) {
     showDock("frames");
@@ -9183,7 +9270,14 @@ async function journalBuyTopClick() {
     renderAutoDesk();
     return;
   }
-  if (state.paper.symbol !== top.symbol) await chooseSymbol(top.symbol);
+  if (state.paper.symbol !== top.symbol) {
+    const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+    if (sticky && sticky !== top.symbol) {
+      $("status").textContent = "Sticky ticker locked · " + sticky + ". Click another ticker to switch.";
+      return;
+    }
+    await chooseSymbol(top.symbol);
+  }
   if (Number(state.paper.shares) > 0) {
     $("status").textContent = "Already long on " + top.symbol + ". Sell first, or pick another signal.";
     return;
@@ -13051,8 +13145,10 @@ window.fetchFrameBars = fetchFrameBars;
 async function loadEdgeFrames(force) {
   const ef = state.ef;
   const symbol = state.paper && state.paper.symbol;
-  if (!symbol || ef.busy || !state.market || typeof PaperFrames === "undefined") return;
-  if (!force && ef.symbol === symbol && Date.now() - ef.at < 300000) return;
+  if (!symbol || !state.market || typeof PaperFrames === "undefined") return;
+  // A click on a new ticker must cancel the in-flight ten-window load. Same-ticker busy loads finish.
+  if (ef.busy && ef.symbol === symbol) return;
+  if (!force && !ef.busy && ef.symbol === symbol && Date.now() - ef.at < 300000) return;
   const token = ef.token + 1;
   Object.assign(ef, { busy: true, symbol, rows: {}, bars: {}, token });
   $("edge-frames-note").textContent = "Reading Edge on every timeframe…";
@@ -13086,6 +13182,7 @@ async function loadEdgeFrames(force) {
       ef.at = Date.now();
       renderEdgeFrames();
       renderFrames();
+      if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
     }
   }
 }
@@ -13455,25 +13552,39 @@ function drawCandles(retry) {
   const width = canvas.paperWidth;
   const height = canvas.paperHeight;
   const priceBottom = Math.max(72, height - 10);
-  let low = Math.min(...bars.map((bar) => bar.low));
-  let high = Math.max(...bars.map((bar) => bar.high));
+  const chartFib = PaperFrames.closedFibRead
+    ? PaperFrames.closedFibRead(history, "1D", phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol))))
+    : null;
+  const scaleExtras = [];
   [layers.averages ? highLine : [], layers.averages ? midLine : [], layers.averages ? lowLine : [], fast, slow]
     .concat(layers.stack ? stack.map((row) => row.values) : [])
     .forEach((series) => {
     series.forEach((value) => {
-      if (value == null) return;
-      if (value < low) low = value;
-      if (value > high) high = value;
+      if (value == null || !Number.isFinite(Number(value))) return;
+      scaleExtras.push(Number(value));
     });
   });
   if (pivots && layers.pivots) {
-    const room = (high - low) * 0.25 || 1;
+    const probe = PaperFrames.priceScale ? PaperFrames.priceScale(bars, []) : null;
+    const room = probe && probe.ready ? (probe.high - probe.low) * 0.25 || 1 : 1;
     [pivots.resistance, pivots.support, pivots.confirmHigh, pivots.confirmLow, pivots.riskOffHigh, pivots.riskOffLow].forEach((price) => {
-      if (price < low - room || price > high + room) return;
-      if (price < low) low = price;
-      if (price > high) high = price;
+      if (!Number.isFinite(Number(price))) return;
+      if (probe && probe.ready && (price < probe.low - room || price > probe.high + room)) return;
+      scaleExtras.push(Number(price));
     });
   }
+  if (chartFib && chartFib.ready) {
+    const candle = PaperFrames.priceScale ? PaperFrames.priceScale(bars, []) : null;
+    chartFib.levels.forEach((level) => {
+      if (level.kind !== "retrace" || !Number.isFinite(level.price) || !candle || !candle.ready) return;
+      const room = (candle.high - candle.low) * 0.35;
+      if (level.price >= candle.low - room && level.price <= candle.high + room) scaleExtras.push(level.price);
+    });
+  }
+  const scaled = PaperFrames.priceScale ? PaperFrames.priceScale(bars, scaleExtras) : null;
+  if (!scaled || !scaled.ready) return;
+  let low = scaled.low;
+  let high = scaled.high;
   const span = high - low || 1;
   low -= span * 0.08;
   high += span * 0.08;
@@ -13509,32 +13620,20 @@ function drawCandles(retry) {
     ctx.stroke();
     ctx.fillText(formatPrice(price), 4, line - 2);
   }
-  const big4 = PaperFrames.big4Indicator ? PaperFrames.big4Indicator(history) : null;
+  const cryptoChart = phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol)));
   const wavePrefs = readVolumeWavePrefs();
   const waves = PaperFrames.volumeWave ? PaperFrames.volumeWave(history, wavePrefs) : null;
-  const cryptoChart = phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol)));
-  const momFull = PaperFrames.momentumBars
-    ? PaperFrames.momentumBars(history, { crypto: cryptoChart, live: PaperFrames.liveBar(history, cryptoChart) })
-    : null;
-  const candlePaint = momFull
-    ? {
-        tone: momFull.tone.slice(dropped),
-        rim: momFull.rim.slice(dropped),
-        bias: momFull.bias.slice(dropped),
-        locked: momFull.locked.slice(dropped),
-        volumeDot: momFull.volumeDot.slice(dropped),
-      }
-    : null;
   void waves;
-  // big4indicator on the main tape: green (bull) · gray (mixed) · red (bear). Always on the desk chart.
-  const useBig4Paint = !!(big4 && Array.isArray(big4.bias));
-  const big4Colors = useBig4Paint ? big4.bias.slice(dropped, dropped + bars.length) : null;
-  if (useBig4Paint) {
+  // Big 4 Indicator Candles on the main tape. Forming bar stays slate until the bar closes.
+  const big4Paint = PaperFrames.big4Candles ? PaperFrames.big4Candles(history, { crypto: cryptoChart }) : null;
+  const big4Colors = big4Paint && Array.isArray(big4Paint.modes) ? big4Paint.modes.slice(dropped, dropped + bars.length) : null;
+  if (big4Colors) {
     PaperFrames.paintCandles(ctx, bars, xAt, y, slot, big4Colors);
   } else {
-    PaperFrames.paintCandles(ctx, bars, xAt, y, slot, candlePaint);
+    PaperFrames.paintCandles(ctx, bars, xAt, y, slot, null);
     paintClassicTape(ctx, bars, xAt, y, slot);
   }
+  if (PaperFrames.paintClosedFibs) PaperFrames.paintClosedFibs(ctx, chartFib, y, pad, plotRight);
   paintChartProductLabel();
   drawPro(ctx, history, dropped, bars.length, y, pad, slot, plotRight, priceBottom);
   drawLine(ctx, fast, y, pad, slot, "#7eb6ff", 1);
@@ -13781,7 +13880,7 @@ function drawPro(ctx, history, dropped, count, y, pad, slot, plotRight, priceBot
 const LAYERS = [
   ["edge", "Edge stop + Fire arrows", "edgestop", true],
   ["readyaim", "Ready · Aim · Fire", "readyaim", true],
-  ["big4", "big4indicator candle color (green · gray · red)", "big4", true],
+  ["big4", "Big 4 Indicator Candles · closed bars only · forming bar slate", "big4", true],
   ["pivots", "Support · Resistance boxes", "pivots", true],
   ["vwap", "VWAP", "vwap", true],
   ["trend", "Green trend EMA 50", "trend", false],

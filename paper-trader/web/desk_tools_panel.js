@@ -168,6 +168,15 @@
           ? "RECOVERY " + Number(riskMem.baseRiskPct || 0.5).toFixed(2) + "%"
           : "NORMAL 1.0%";
     const autoBlock = state.autoBlockReason || this.liveTelemetry.autoBlockReason || "";
+    const chartSync = state.chartSync || {};
+    const pillars = chartSync.pillars || {};
+    const pillarPill = function (name, side) {
+      if (side === "bull") return pill(true, name + " · GREEN");
+      return pill(false, name + " · RED");
+    };
+    const stickyText = chartSync.stickyLocked && chartSync.stickySymbol
+      ? "GREEN · LOCKED: " + chartSync.stickySymbol
+      : "RED · ticker unlocked";
 
     // Phone parity: panel matrix shows Tools scan rows; numbered Processes stay in the list above.
     const processRows = Array.isArray(state.processMatrix) ? state.processMatrix : [];
@@ -235,6 +244,12 @@
       "</span>" +
       pill(!!safety.artexBlocked || safety.artexBlocked == null, "Artex blocked · GREEN") +
       pill(!!safety.foreignBotsBlocked || safety.foreignBotsBlocked == null, "Foreign bots · GREEN") +
+      pill(!!chartSync.fibOk, "Fib 10-Timeframe Sync · " + (chartSync.fibOk ? "GREEN" : "RED") + (chartSync.fibReady != null ? " · " + chartSync.fibReady + "/" + (chartSync.fibTotal || 10) : "")) +
+      pillarPill("Big 4 Pillar 1 Trend Hull ATR", pillars.trend) +
+      pillarPill("Big 4 Pillar 2 Momentum TMO/CCI", pillars.momentum) +
+      pillarPill("Big 4 Pillar 3 Squeeze & Entropy", pillars.squeeze) +
+      pillarPill("Big 4 Pillar 4 Volume & Kalman", pillars.volume) +
+      pill(!!chartSync.stickyLocked, stickyText) +
       mutedPill("Broker · " + (connections.broker || "Not connected")) +
       mutedPill("Schwab · " + (connections.schwab || "not connected")) +
       "</div>" +
@@ -423,11 +438,14 @@
     const tradeLines = (summary.trades || [])
       .slice(0, 8)
       .map(function (t) {
+        const ticker = String(t.ticker || "").toUpperCase();
         return (
-          '<div class="dtp-sub">' +
+          '<button type="button" class="dtp-radar-row" data-ticker="' +
+          escapeHtml(ticker) +
+          '" data-ticker-source="daily-ledger">' +
           escapeHtml(t.time || "") +
           " · " +
-          escapeHtml(t.ticker || "") +
+          escapeHtml(ticker) +
           " · " +
           escapeHtml(t.lessonTag || t.status || "") +
           (t.pnlDollars != null
@@ -435,7 +453,7 @@
             : t.entryPrice != null
               ? " · entry " + Number(t.entryPrice).toFixed(4)
               : "") +
-          "</div>"
+          "</button>"
         );
       })
       .join("");

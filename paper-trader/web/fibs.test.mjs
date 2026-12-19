@@ -83,4 +83,8 @@ assert.ok(entry, "precise entry object");
 assert.ok(["BUY", "SELL", "WAIT"].includes(String(entry.call)), "entry call");
 assert.ok(entry.score >= 0, "entry score");
 
+const fibSource = readFileSync(join(dir, "fibs.js"), "utf8");
+assert.ok(!fibSource.includes("settled.length >= need ? settled : bars"), "Fibs never fall back to the forming bar");
+assert.ok(fibSource.includes("never fall back to the forming bar"));
+
 console.log("fibs.test.mjs ok");

@@ -404,24 +404,32 @@
     const GRAY = "#9aa6b2";
     const GRAY_RIM = "#6b7785";
     list.forEach((bar, index) => {
+      if (!barFinite(bar)) return;
       const x = xAt(index);
       const topPrice = Math.max(bar.open, bar.close);
       const bottomPrice = Math.min(bar.open, bar.close);
       const top = y(topPrice);
       const bottom = y(bottomPrice);
+      if (!Number.isFinite(x) || !Number.isFinite(top) || !Number.isFinite(bottom)) return;
       const bodyH = Math.max(1, bottom - top);
       const up = bar.close >= bar.open;
       let tone;
       let rim;
       if (biasList) {
         const mode = biasList[index];
-        if (mode === "bull") {
+        if (mode === "fire-bull") {
+          tone = "#00e676";
+          rim = "#00c853";
+        } else if (mode === "bull") {
           tone = GREEN;
           rim = GREEN_RIM;
+        } else if (mode === "fire-bear") {
+          tone = "#ff1744";
+          rim = "#d50000";
         } else if (mode === "bear") {
-          tone = RED;
-          rim = RED_RIM;
-        } else if (mode === "mixed") {
+          tone = "#c7505a";
+          rim = "#9e3b45";
+        } else if (mode === "chop" || mode === "mixed") {
           tone = GRAY;
           rim = GRAY_RIM;
         } else {
@@ -1076,21 +1084,30 @@
     const lower = height >= 220;
     const priceBottom = lower ? Math.round(height * 0.7) : height - (height < 150 ? 8 : 18);
     const stack = stackAverages(history);
-    let low = Math.min(...bars.map((bar) => bar.low));
-    let high = Math.max(...bars.map((bar) => bar.high));
+    const fib = closedFibRead(history, (options && options.frame) || "1D", !!(options && options.crypto));
+    const scaleExtras = [];
     [lines.high, lines.close, lines.low].concat(stack.map((row) => row.values.slice(dropped))).forEach((series) => {
       series.forEach((value) => {
-        if (value == null) return;
-        if (value < low) low = value;
-        if (value > high) high = value;
+        if (value != null && Number.isFinite(Number(value))) scaleExtras.push(Number(value));
       });
     });
     if (pivots) {
       [pivots.resistance, pivots.support, pivots.confirmHigh, pivots.confirmLow, pivots.riskOffHigh, pivots.riskOffLow].forEach((price) => {
-        if (price < low) low = price;
-        if (price > high) high = price;
+        if (Number.isFinite(Number(price))) scaleExtras.push(Number(price));
       });
     }
+    if (fib && fib.ready) {
+      const candle = priceScale(bars, []);
+      fib.levels.forEach((level) => {
+        if (level.kind !== "retrace" || !Number.isFinite(level.price) || !candle.ready) return;
+        const pad = (candle.high - candle.low) * 0.35;
+        if (level.price >= candle.low - pad && level.price <= candle.high + pad) scaleExtras.push(level.price);
+      });
+    }
+    const scaled = priceScale(bars, scaleExtras);
+    if (!scaled.ready) return;
+    let low = scaled.low;
+    let high = scaled.high;
     const span = high - low || 1;
     low -= span * 0.08;
     high += span * 0.08;
@@ -1115,20 +1132,14 @@
       ctx.stroke();
       ctx.fillText(price.toFixed(price >= 100 ? 2 : 4), 4, line + 4);
     }
-    const momFull = momentumBars(history, { crypto: !!(options && options.crypto), live: liveBar(history, !!(options && options.crypto)) });
-    const big4 = big4Indicator(history);
-    // Mini / pro charts: same big4indicator green · gray · red as the main desk tape.
-    if (big4 && Array.isArray(big4.bias)) {
-      paintCandles(ctx, bars, xAt, y, slot, big4.bias.slice(dropped, dropped + bars.length));
+    const big4 = big4Candles(history, { crypto: !!(options && options.crypto) });
+    // Mini / pro / timeframe charts: Big 4 Indicator Candles. Forming bar stays slate.
+    if (big4 && Array.isArray(big4.modes)) {
+      paintCandles(ctx, bars, xAt, y, slot, big4.modes.slice(dropped, dropped + bars.length));
     } else {
-      paintCandles(ctx, bars, xAt, y, slot, {
-        tone: momFull.tone.slice(dropped),
-        rim: momFull.rim.slice(dropped),
-        bias: momFull.bias.slice(dropped),
-        locked: momFull.locked.slice(dropped),
-        volumeDot: momFull.volumeDot.slice(dropped),
-      });
+      paintCandles(ctx, bars, xAt, y, slot, null);
     }
+    paintClosedFibs(ctx, fib, y, padLeft, width - padRight);
     // Product name on the tape (symbol · label when provided).
     const product = String((options && (options.label || options.symbol)) || "").trim();
     if (product && height >= 120) {
@@ -1537,6 +1548,366 @@
     const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now || new Date());
     const pick = (type) => (parts.find((part) => part.type === type) || {}).value || "";
     return pick("year") + "-" + pick("month") + "-" + pick("day");
+  }
+
+  function barFinite(bar) {
+    if (!bar) return false;
+    const open = Number(bar.open);
+    const high = Number(bar.high);
+    const low = Number(bar.low);
+    const close = Number(bar.close);
+    return Number.isFinite(open) && Number.isFinite(high) && Number.isFinite(low) && Number.isFinite(close) && high >= low;
+  }
+
+  // Finite high/low only. Flat tapes get a minimum span so candles never collapse to a line or NaN axis.
+  function priceScale(bars, extras) {
+    let low = Infinity;
+    let high = -Infinity;
+    (bars || []).forEach((bar) => {
+      if (!barFinite(bar)) return;
+      if (bar.low < low) low = bar.low;
+      if (bar.high > high) high = bar.high;
+    });
+    (extras || []).forEach((value) => {
+      const price = Number(value);
+      if (!Number.isFinite(price)) return;
+      if (price < low) low = price;
+      if (price > high) high = price;
+    });
+    if (!Number.isFinite(low) || !Number.isFinite(high)) {
+      return { low: 0, high: 1, ready: false };
+    }
+    const mid = (high + low) / 2;
+    const floor = Math.max(Math.abs(high) * 0.002, Math.abs(low) * 0.002, 1e-6);
+    let span = high - low;
+    if (!(span > 0) || span < floor) {
+      span = floor;
+      low = mid - span / 2;
+      high = mid + span / 2;
+    }
+    return { low, high, ready: true };
+  }
+
+  function barIsConfirmed(bar, index, list, crypto, now) {
+    if (!bar) return false;
+    if (bar.isConfirmed === false) return false;
+    const last = index === (list || []).length - 1;
+    if (last && liveBar(list, crypto, now) && bar.isConfirmed !== true) return false;
+    return true;
+  }
+
+  function shannonNorm(returns) {
+    if (!returns || returns.length < 8) return null;
+    const bins = 10;
+    let min = returns[0];
+    let max = returns[0];
+    returns.forEach((value) => {
+      if (value < min) min = value;
+      if (value > max) max = value;
+    });
+    if (max === min) return 0;
+    const counts = new Array(bins).fill(0);
+    returns.forEach((value) => {
+      let idx = Math.floor(((value - min) / (max - min)) * bins);
+      if (idx >= bins) idx = bins - 1;
+      if (idx < 0) idx = 0;
+      counts[idx] += 1;
+    });
+    let entropy = 0;
+    counts.forEach((count) => {
+      if (!count) return;
+      const p = count / returns.length;
+      entropy -= p * Math.log2(p);
+    });
+    return entropy / Math.log2(bins);
+  }
+
+  function kalmanAt(closes, end) {
+    if (end < 3) return { velocity: 0, direction: "FLAT" };
+    let x = closes[0];
+    let velocity = 0;
+    let p = 1;
+    const q = 1e-5;
+    const r = 1e-3;
+    for (let index = 1; index <= end; index += 1) {
+      const predicted = x + velocity;
+      p = p + q;
+      const gain = p / (p + r);
+      const innov = closes[index] - predicted;
+      x = predicted + gain * innov;
+      velocity = velocity + gain * innov * 0.35;
+      p = (1 - gain) * p;
+    }
+    const direction = velocity > 1e-6 ? "UP" : velocity < -1e-6 ? "DOWN" : "FLAT";
+    return { velocity, direction };
+  }
+
+  // Big 4 Indicator Candles — closed bars only. Forming bar stays slate until confirmed.
+  // Reuses Hull ATR Volume Wave, TMO, CCI, and Squeeze. Does not replace the EMA big4indicator gate.
+  function big4Candles(bars, options) {
+    const list = bars || [];
+    const crypto = !!(options && options.crypto);
+    const count = list.length;
+    const modes = new Array(count).fill("chop");
+    const labels = new Array(count).fill("CHOP / NO TRADE");
+    const pillars = new Array(count).fill(null);
+    const confirmed = list.map((bar, index) => barIsConfirmed(bar, index, list, crypto, options && options.now));
+    const closed = [];
+    const closedIndex = [];
+    list.forEach((bar, index) => {
+      if (!confirmed[index] || !barFinite(bar)) return;
+      closed.push(bar);
+      closedIndex.push(index);
+    });
+    if (closed.length < 8) {
+      return { modes, labels, pillars, ready: false, last: null, detail: "Need 8 confirmed closed bars" };
+    }
+    const waves = volumeWave(closed, { n: 6, atrMult: 0.7, avgLen: 6, avgType: "sma" });
+    const tmo = trueMomentum(closed, 14, 5, 3);
+    const cciStudy = cciPane(closed);
+    const squeeze = compression(closed, 20);
+    const closes = closed.map((bar) => Number(bar.close));
+    const volumes = closed.map((bar) => Math.max(0, Number(bar.volume) || 0));
+    for (let cursor = 0; cursor < closed.length; cursor += 1) {
+      const index = closedIndex[cursor];
+      const bar = closed[cursor];
+      const prior = cursor > 0 ? closed[cursor - 1] : bar;
+      const midPrev = (Number(prior.high) + Number(prior.low)) / 2;
+      const hull = waves.hullAtr[cursor];
+      const band = hull != null ? hull * 0.7 : null;
+      const pillar1Bull = band != null && Number(bar.close) > midPrev + band;
+      const pillar1Bear = band != null && Number(bar.close) < midPrev - band;
+      const tmoMain = tmo.main[cursor];
+      const tmoSignal = tmo.signal[cursor];
+      const cciSlow = cciStudy.slow[cursor];
+      const cciMid = cciStudy.mid[cursor];
+      const pillar2Bull = tmoMain != null && tmoSignal != null && cciSlow != null && cciMid != null && tmoMain > tmoSignal && cciSlow > 0 && cciMid > 0;
+      const pillar2Bear = tmoMain != null && tmoSignal != null && cciSlow != null && cciMid != null && tmoMain < tmoSignal && cciSlow < 0 && cciMid < 0;
+      const returns = [];
+      for (let back = Math.max(1, cursor - 15); back <= cursor; back += 1) {
+        const prevClose = closes[back - 1];
+        if (!prevClose) continue;
+        returns.push((closes[back] - prevClose) / prevClose);
+      }
+      const entropy = shannonNorm(returns);
+      const squeezeOff = squeeze.level[cursor] === 0;
+      const momentum = squeeze.momentum[cursor];
+      const quiet = entropy != null && entropy <= 0.85;
+      const pillar3Bull = quiet && squeezeOff && momentum != null && momentum > 0;
+      const pillar3Bear = quiet && squeezeOff && momentum != null && momentum < 0;
+      let volSum = 0;
+      let volCount = 0;
+      for (let back = Math.max(0, cursor - 19); back <= cursor; back += 1) {
+        if (volumes[back] > 0) {
+          volSum += volumes[back];
+          volCount += 1;
+        }
+      }
+      const avgVol = volCount ? volSum / volCount : 0;
+      const relVol = avgVol > 0 ? volumes[cursor] / avgVol : 0;
+      const kalman = kalmanAt(closes, cursor);
+      const buyDelta = Number(bar.close) >= Number(bar.open);
+      const pillar4Bull = relVol >= 1 && kalman.direction === "UP" && buyDelta;
+      const pillar4Bear = relVol >= 1 && kalman.direction === "DOWN" && !buyDelta;
+      const bull = (pillar1Bull ? 1 : 0) + (pillar2Bull ? 1 : 0) + (pillar3Bull ? 1 : 0) + (pillar4Bull ? 1 : 0);
+      const bear = (pillar1Bear ? 1 : 0) + (pillar2Bear ? 1 : 0) + (pillar3Bear ? 1 : 0) + (pillar4Bear ? 1 : 0);
+      let mode = "chop";
+      let label = "CHOP / NO TRADE";
+      if (entropy == null || entropy > 0.85) {
+        mode = "chop";
+        label = "CHOP / NO TRADE";
+      } else if (bull === 4) {
+        mode = "fire-bull";
+        label = "BIG 4 BULL FIRE";
+      } else if (bear === 4) {
+        mode = "fire-bear";
+        label = "BIG 4 BEAR FIRE";
+      } else if (bull >= 3 && bull > bear) {
+        mode = "bull";
+        label = "BULL TREND";
+      } else if (bear >= 3 && bear > bull) {
+        mode = "bear";
+        label = "BEAR TREND";
+      }
+      modes[index] = mode;
+      labels[index] = label;
+      pillars[index] = {
+        trend: pillar1Bull ? "bull" : pillar1Bear ? "bear" : "flat",
+        momentum: pillar2Bull ? "bull" : pillar2Bear ? "bear" : "flat",
+        squeeze: pillar3Bull ? "bull" : pillar3Bear ? "bear" : "flat",
+        volume: pillar4Bull ? "bull" : pillar4Bear ? "bear" : "flat",
+        entropy,
+        bull,
+        bear,
+        label,
+      };
+    }
+    let last = null;
+    for (let cursor = closedIndex.length - 1; cursor >= 0; cursor -= 1) {
+      const index = closedIndex[cursor];
+      if (pillars[index]) {
+        last = Object.assign({ index, mode: modes[index] }, pillars[index]);
+        break;
+      }
+    }
+    return {
+      modes,
+      labels,
+      pillars,
+      ready: !!last,
+      last,
+      detail: last ? last.label + " · closed bars only" : "Big 4 waiting on closed bars",
+    };
+  }
+
+  const FIB_RETRACE = [
+    { ratio: 0, label: "0.0", color: "#f5f7fa" },
+    { ratio: 0.236, label: "0.236", color: "#2dd4bf" },
+    { ratio: 0.382, label: "0.382", color: "#84cc16" },
+    { ratio: 0.5, label: "0.5", color: "#f43f5e" },
+    { ratio: 0.618, label: "0.618", color: "#fbbf24" },
+    { ratio: 0.786, label: "0.786", color: "#c084fc" },
+    { ratio: 1, label: "1.0", color: "#94a3b8" },
+  ];
+  const FIB_EXTEND = [
+    { ratio: 1.272, label: "1.272", color: "#38bdf8" },
+    { ratio: 1.618, label: "1.618", color: "#60a5fa" },
+  ];
+
+  function fibPivotWidth(frameId) {
+    const id = String(frameId || "1D");
+    if (id === "1m" || id === "5m") return 5;
+    if (id === "15m" || id === "30m") return 4;
+    if (id === "1M" || id === "1Q") return 2;
+    return 3;
+  }
+
+  function confirmedPivots(bars, width) {
+    const highs = [];
+    const lows = [];
+    const list = bars || [];
+    const span = Math.max(2, width || 3);
+    // Right side must be fully closed. Left side uses whatever history exists, so the first confirmed swing can anchor.
+    for (let index = 0; index < list.length - span; index += 1) {
+      if (!barFinite(list[index])) continue;
+      const high = Number(list[index].high);
+      const low = Number(list[index].low);
+      let isHigh = true;
+      let isLow = true;
+      const from = Math.max(0, index - span);
+      for (let cursor = from; cursor <= index + span; cursor += 1) {
+        if (cursor === index || !barFinite(list[cursor])) continue;
+        if (Number(list[cursor].high) >= high) isHigh = false;
+        if (Number(list[cursor].low) <= low) isLow = false;
+      }
+      if (isHigh) highs.push({ index, price: high });
+      if (isLow) lows.push({ index, price: low });
+    }
+    return { highs, lows };
+  }
+
+  // Closed confirmed swing pivots only. A forming bar never moves the anchors.
+  function closedFibRead(bars, frameId, crypto, now) {
+    const source = bars || [];
+    const closed = [];
+    source.forEach((bar, index) => {
+      if (barIsConfirmed(bar, index, source, !!crypto, now) && barFinite(bar)) closed.push(bar);
+    });
+    const width = fibPivotWidth(frameId);
+    const id = String(frameId || "1D");
+    const take = id === "1M" || id === "1Q" ? 80 : id === "1m" || id === "5m" ? 240 : 160;
+    const swingBars = closed.length > take ? closed.slice(-take) : closed;
+    if (swingBars.length < width * 2 + 8) {
+      return { ready: false, levels: [], detail: "Need confirmed closed pivots" };
+    }
+    const pivots = confirmedPivots(swingBars, width);
+    if (!pivots.highs.length || !pivots.lows.length) {
+      return { ready: false, levels: [], detail: "No confirmed swing pivots" };
+    }
+    let hiAt = pivots.highs.length - 1;
+    let loAt = pivots.lows.length - 1;
+    // Latest confirmed pivots can invert after a new low above an old high. Step back to the last valid swing.
+    while (hiAt >= 0 && loAt >= 0 && !(pivots.highs[hiAt].price > pivots.lows[loAt].price)) {
+      if (pivots.highs[hiAt].index >= pivots.lows[loAt].index) hiAt -= 1;
+      else loAt -= 1;
+    }
+    if (hiAt < 0 || loAt < 0) return { ready: false, levels: [], detail: "Swing span is flat" };
+    const lastHigh = pivots.highs[hiAt];
+    const lastLow = pivots.lows[loAt];
+    let high = lastHigh;
+    let low = lastLow;
+    if (lastLow.index < lastHigh.index) {
+      pivots.lows.forEach((pivot) => {
+        if (pivot.index < lastHigh.index && pivot.price <= low.price) low = pivot;
+      });
+    } else {
+      pivots.highs.forEach((pivot) => {
+        if (pivot.index < lastLow.index && pivot.price >= high.price) high = pivot;
+      });
+    }
+    if (!(high.price > low.price)) return { ready: false, levels: [], detail: "Swing span is flat" };
+    const span = high.price - low.price;
+    const upswing = low.index <= high.index;
+    const levels = [];
+    FIB_RETRACE.forEach((row) => {
+      const price = upswing ? high.price - span * row.ratio : low.price + span * row.ratio;
+      levels.push({ ratio: row.ratio, label: row.label, price, color: row.color, kind: "retrace" });
+    });
+    FIB_EXTEND.forEach((row) => {
+      const price = upswing ? low.price + span * row.ratio : high.price - span * row.ratio;
+      levels.push({ ratio: row.ratio, label: row.label, price, color: row.color, kind: "extend" });
+    });
+    return {
+      ready: true,
+      high: high.price,
+      low: low.price,
+      upswing,
+      levels,
+      closedCount: closed.length,
+      detail: "Closed-bar Fib · " + (upswing ? "upswing" : "downswing"),
+    };
+  }
+
+  function paintClosedFibs(ctx, fib, y, left, right) {
+    if (!ctx || !fib || !fib.ready || !Array.isArray(fib.levels)) return;
+    ctx.save();
+    ctx.font = "11px Segoe UI, sans-serif";
+    let lastLabelY = -Infinity;
+    fib.levels.forEach((level) => {
+      const price = Number(level.price);
+      if (!Number.isFinite(price)) return;
+      const line = y(price);
+      if (!Number.isFinite(line)) return;
+      if (line < 0 || line > (ctx.canvas.clientHeight || ctx.canvas.height || 800)) return;
+      ctx.strokeStyle = level.color || "#fbbf24";
+      ctx.globalAlpha = level.kind === "extend" ? 0.75 : 0.9;
+      ctx.lineWidth = level.ratio === 0.618 ? 1.6 : 1;
+      ctx.beginPath();
+      ctx.moveTo(left, line);
+      ctx.lineTo(right, line);
+      ctx.stroke();
+      if (line - lastLabelY < 12) return;
+      const text = level.label + "  " + price.toFixed(price >= 100 ? 2 : 4);
+      ctx.fillStyle = level.color || "#fbbf24";
+      ctx.fillText(text, left + 6, line - 3);
+      lastLabelY = line;
+    });
+    ctx.restore();
+  }
+
+  function fibTenFrameSync(barsById, crypto) {
+    const missing = [];
+    FRAMES.forEach((frame) => {
+      const read = closedFibRead((barsById && barsById[frame.id]) || [], frame.id, crypto);
+      if (!read || !read.ready) missing.push(frame.id);
+    });
+    return {
+      ok: missing.length === 0,
+      ready: FRAMES.length - missing.length,
+      total: FRAMES.length,
+      missing,
+      detail: missing.length ? "Fib pivots missing · " + missing.join(", ") : "10/10 closed-bar Fib windows",
+    };
   }
 
   function liveBar(bars, crypto, now) {
@@ -3591,6 +3962,12 @@
     }
     if (bar.low > 0) rows.push(["Range", (((bar.high - bar.low) / bar.low) * 100).toFixed(2) + "% high to low"]);
     if (bar.volume > 0) rows.push(["Volume", Math.round(bar.volume).toLocaleString("en-US")]);
+    const confirmed = barIsConfirmed(bar, index, list, !!(options && options.crypto));
+    rows.push(["Bar", confirmed ? "Closed · color locked" : "Forming · neutral until close"]);
+    if (confirmed && options && options.big4 !== false) {
+      const painted = big4Candles(list, { crypto: !!(options && options.crypto) });
+      if (painted && painted.labels && painted.labels[index]) rows.push(["Big 4", painted.labels[index]]);
+    }
     let edgeNote = "";
     if (options && options.edge !== false && list.length > EDGE_WARM + 2) {
       const known = edge(list, { live: liveBar(list, !!(options && options.crypto)) });
@@ -6168,6 +6545,12 @@
     periodVwap,
     deskClearRead,
     big4Indicator,
+    big4Candles,
+    closedFibRead,
+    paintClosedFibs,
+    fibTenFrameSync,
+    priceScale,
+    barFinite,
     trueMomentum,
     zoomBars,
     zoomStep,

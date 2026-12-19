@@ -58,6 +58,7 @@ def stamp(version: str) -> None:
 
     replace_file(ROOT / "paper_trader" / "__init__.py", r'__version__\s*=\s*"[^"]*"', f'__version__ = "{version}"')
     replace_file(ROOT / "web" / "app.js", r'const VERSION = "[^"]*";', f'const VERSION = "{version}";')
+    replace_file(ROOT / "web" / "desk_tools_engine.js", r'const VERSION = "[^"]*";', f'const VERSION = "{version}";')
     replace_file(
         ROOT / "web" / "index.html",
         r'<meta name="paper-build" content="[^"]*">',
