@@ -1,6 +1,6 @@
 # Allison Brummer’s Dairy-Free Meal Planner
 
-A dairy-free meal planner with breakfast, lunch, dinner, and snack ideas, a daily plan, estimated macros, and a grocery list.
+A dairy-free meal planner with 16 recipes, a Monday-through-Sunday plan, estimated macros, and a week grocery list.
 
 Calorie and macro numbers are estimates for planning. This is not medical advice. Check package labels, because brands differ.
 

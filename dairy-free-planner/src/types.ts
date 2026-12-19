@@ -4,6 +4,10 @@ export type Goal = "High Protein" | "Anti-Inflammatory" | "Quick Prep" | "Balanc
 
 export type DietaryTag = Goal | "Gluten-Free";
 
+export type DietFilter = "All" | "High Protein" | "Quick Prep" | "Anti-Inflammatory" | "Gluten-Free";
+
+export type WeekDay = "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun";
+
 export interface Meal {
   id: string;
   title: string;
@@ -19,9 +23,13 @@ export interface Meal {
   instructions: string[];
 }
 
+export type WeekPlan = Record<WeekDay, string[]>;
+
 export interface PlannerState {
-  plannedIds: string[];
-  goals: Goal[];
+  week: WeekPlan;
+  activeDay: WeekDay;
+  filter: DietFilter;
+  query: string;
   category: "All" | MealCategory;
   checkedGroceries: Record<string, boolean>;
 }

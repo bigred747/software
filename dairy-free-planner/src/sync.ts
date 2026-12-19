@@ -2,7 +2,7 @@ import { LOCAL_MEALS, installMeals, parseMealCatalog } from "./meals";
 import type { Meal } from "./types";
 import { APP_VERSION, isNewerVersion } from "./version";
 
-const CATALOG_KEY = "allison-dairy-free-planner.catalog.v1";
+const CATALOG_KEY = "allison-dairy-free-planner.catalog.v2";
 const SYNC_KEY = "allison-dairy-free-planner.sync.v1";
 
 export type SyncSource = "cloud" | "saved" | "local";
