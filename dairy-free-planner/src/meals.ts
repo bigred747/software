@@ -295,13 +295,62 @@ const MEAL_LIBRARY: Meal[] = [
   },
 ];
 
-export const DAIRY_FREE_MEALS: Meal[] = MEAL_LIBRARY.filter((meal) => {
-  const hits = mealDairyHits([meal.title, ...meal.ingredients, ...meal.instructions]);
-  return hits.length === 0;
-});
+const CATEGORIES = new Set(["Breakfast", "Lunch", "Dinner", "Snacks"]);
 
-export const BLOCKED_MEALS = MEAL_LIBRARY.filter((meal) => !DAIRY_FREE_MEALS.includes(meal));
+export function dairySafeMeals(meals: Meal[]): Meal[] {
+  return meals.filter((meal) => mealDairyHits([meal.title, ...meal.ingredients, ...meal.instructions]).length === 0);
+}
+
+export const LOCAL_MEALS: Meal[] = dairySafeMeals(MEAL_LIBRARY);
+
+let activeMeals: Meal[] = LOCAL_MEALS;
+
+export function currentMeals(): Meal[] {
+  return activeMeals;
+}
+
+export function blockedCount(meals: Meal[]): number {
+  return meals.length - dairySafeMeals(meals).length;
+}
+
+export function installMeals(meals: Meal[]): Meal[] {
+  activeMeals = dairySafeMeals(meals);
+  return activeMeals;
+}
 
 export function mealById(id: string): Meal | undefined {
-  return DAIRY_FREE_MEALS.find((meal) => meal.id === id);
+  return activeMeals.find((meal) => meal.id === id);
+}
+
+function isMeal(value: unknown): value is Meal {
+  if (!value || typeof value !== "object") return false;
+  const meal = value as Partial<Meal>;
+  return (
+    typeof meal.id === "string" &&
+    typeof meal.title === "string" &&
+    typeof meal.category === "string" &&
+    CATEGORIES.has(meal.category) &&
+    typeof meal.prepMinutes === "number" &&
+    typeof meal.calories === "number" &&
+    typeof meal.protein === "number" &&
+    typeof meal.carbs === "number" &&
+    typeof meal.fat === "number" &&
+    Array.isArray(meal.tags) &&
+    typeof meal.dairyFreeSwapNote === "string" &&
+    Array.isArray(meal.ingredients) &&
+    meal.ingredients.every((item) => typeof item === "string") &&
+    Array.isArray(meal.instructions) &&
+    meal.instructions.every((item) => typeof item === "string")
+  );
+}
+
+export function parseMealCatalog(value: unknown): Meal[] | null {
+  const list = Array.isArray(value)
+    ? value
+    : value && typeof value === "object" && Array.isArray((value as { meals?: unknown }).meals)
+      ? (value as { meals: unknown[] }).meals
+      : null;
+  if (!list || list.length < 9 || !list.every(isMeal)) return null;
+  const safe = dairySafeMeals(list);
+  return safe.length >= 9 ? safe : null;
 }

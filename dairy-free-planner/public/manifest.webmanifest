@@ -1,0 +1,13 @@
+{
+  "name": "Allison’s Dairy-Free Meal Planner",
+  "short_name": "Meal Planner",
+  "description": "Dairy-free meals, a daily plan, and a grocery list.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f4ee",
+  "theme_color": "#1f3a28",
+  "icons": [
+    { "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

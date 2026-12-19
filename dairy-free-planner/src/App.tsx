@@ -12,32 +12,57 @@ import {
   X,
 } from "lucide-react";
 import { GOALS, mealMatchesGoals } from "./goals";
-import { BLOCKED_MEALS, DAIRY_FREE_MEALS, mealById } from "./meals";
+import { blockedCount, currentMeals, mealById } from "./meals";
 import { loadPlannerState, savePlannerState } from "./storage";
+import { loadStartingMeals, readSyncRecord, syncCatalog, type SyncSource } from "./sync";
 import type { Goal, Meal, MealCategory, PlannerState } from "./types";
+import { APP_VERSION } from "./version";
 
 const CATEGORIES: Array<"All" | MealCategory> = ["All", "Breakfast", "Lunch", "Dinner", "Snacks"];
 
 export default function App() {
   const [state, setState] = useState<PlannerState>(() => loadPlannerState());
+  const [meals, setMeals] = useState<Meal[]>(() => loadStartingMeals());
   const [openRecipeId, setOpenRecipeId] = useState<string | null>(null);
   const [showGrocery, setShowGrocery] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncSource, setSyncSource] = useState<SyncSource | "checking">("checking");
+  const [syncDetail, setSyncDetail] = useState("Checking the meal catalog.");
+  const [lastSync, setLastSync] = useState<string | null>(() => readSyncRecord()?.at ?? null);
+  const [savedOk, setSavedOk] = useState(true);
 
   useEffect(() => {
-    savePlannerState(state);
+    setSavedOk(savePlannerState(state));
   }, [state]);
+
+  useEffect(() => {
+    void runSync();
+  }, []);
+
+  async function runSync() {
+    setSyncing(true);
+    setSyncSource("checking");
+    setSyncDetail("Checking the meal catalog.");
+    const result = await syncCatalog();
+    if (result.reloaded) return;
+    setMeals(result.meals);
+    setSyncSource(result.source);
+    setSyncDetail(result.detail);
+    setLastSync(result.at);
+    setSyncing(false);
+  }
 
   const plannedMeals = useMemo(
     () => state.plannedIds.map((id) => mealById(id)).filter((meal): meal is Meal => Boolean(meal)),
-    [state.plannedIds],
+    [state.plannedIds, meals],
   );
 
   const visibleMeals = useMemo(() => {
-    return DAIRY_FREE_MEALS.filter((meal) => {
+    return meals.filter((meal) => {
       const categoryOk = state.category === "All" || meal.category === state.category;
       return categoryOk && mealMatchesGoals(meal, state.goals);
     });
-  }, [state.category, state.goals]);
+  }, [meals, state.category, state.goals]);
 
   const totals = useMemo(() => {
     return plannedMeals.reduce(
@@ -115,16 +140,40 @@ export default function App() {
               whey, casein, or dairy yogurt.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowGrocery(true)}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-300 px-5 py-3 font-semibold text-sage-900"
-          >
-            <ShoppingCart className="h-5 w-5" />
-            Grocery list ({groceryList.length})
-          </button>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => void runSync()}
+              disabled={syncing}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 font-semibold text-sage-900 disabled:opacity-70"
+            >
+              {syncing ? "Syncing…" : "Sync & Update App"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowGrocery(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-300 px-5 py-3 font-semibold text-sage-900"
+            >
+              <ShoppingCart className="h-5 w-5" />
+              Grocery list ({groceryList.length})
+            </button>
+          </div>
+        </div>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 pb-4 text-sm text-emerald-100 sm:px-6 lg:px-8">
+          <span className="rounded-full bg-sage-800 px-3 py-1 font-semibold">
+            v{APP_VERSION} · {syncSource === "cloud" ? "Live catalog synced" : syncSource === "checking" ? "Checking" : "Using saved meals"}
+          </span>
+          <span>{lastSync ? `Last sync ${new Date(lastSync).toLocaleString()}` : "No sync yet"}</span>
         </div>
       </header>
+
+      <StatusBar
+        dairyOk={meals.length > 0 && blockedCount(meals) === 0 && currentMeals().length === meals.length}
+        syncSource={syncSource}
+        syncDetail={syncDetail}
+        macrosReady={Number.isFinite(totals.calories)}
+        savedOk={savedOk}
+      />
 
       <main className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:px-8">
         <section className="space-y-6 lg:col-span-8">
@@ -174,9 +223,9 @@ export default function App() {
 
           <p className="text-sm text-slate-600">
             {visibleMeals.length} dairy-free {visibleMeals.length === 1 ? "meal" : "meals"}
-            {BLOCKED_MEALS.length === 0
+            {blockedCount(meals) === 0
               ? ". Every recipe in the library passed the dairy check."
-              : `. ${BLOCKED_MEALS.length} recipe was held back by the dairy check.`}
+              : `. ${blockedCount(meals)} recipe was held back by the dairy check.`}
           </p>
 
           {visibleMeals.length === 0 ? (
@@ -555,5 +604,68 @@ function GroceryDialog({
         </button>
       </div>
     </div>
+  );
+}
+
+function StatusBar({
+  dairyOk,
+  syncSource,
+  syncDetail,
+  macrosReady,
+  savedOk,
+}: {
+  dairyOk: boolean;
+  syncSource: SyncSource | "checking";
+  syncDetail: string;
+  macrosReady: boolean;
+  savedOk: boolean;
+}) {
+  const rows = [
+    {
+      name: "Dairy-free filter",
+      ok: dairyOk,
+      detail: dairyOk ? "Active and verified" : "A recipe failed the dairy check",
+    },
+    {
+      name: "Meal catalog sync",
+      ok: syncSource === "cloud",
+      detail:
+        syncSource === "cloud"
+          ? "Connected and up to date"
+          : syncSource === "checking"
+            ? "Checking now"
+            : syncDetail,
+    },
+    {
+      name: "Macro and calorie totals",
+      ok: macrosReady,
+      detail: macrosReady ? "Calculating from today’s plan" : "Totals are not ready",
+    },
+    {
+      name: "Plan and grocery save",
+      ok: savedOk,
+      detail: savedOk ? "Saved on this device" : "This device could not save the plan",
+    },
+  ];
+
+  return (
+    <section className="border-b border-sage-100 bg-white" aria-label="System and nutrition status">
+      <div className="mx-auto grid max-w-7xl gap-3 px-4 py-4 sm:grid-cols-2 sm:px-6 lg:grid-cols-4 lg:px-8">
+        {rows.map((row) => (
+          <div key={row.name} className="flex items-start gap-2">
+            <span
+              className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
+                row.ok ? "bg-emerald-500 animate-pulse" : "bg-amber-400"
+              }`}
+              aria-hidden="true"
+            />
+            <div>
+              <p className="text-sm font-semibold">{row.name}</p>
+              <p className="text-xs text-slate-600">{row.detail}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

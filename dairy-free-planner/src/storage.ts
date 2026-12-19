@@ -41,6 +41,11 @@ export function loadPlannerState(): PlannerState {
   }
 }
 
-export function savePlannerState(state: PlannerState): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+export function savePlannerState(state: PlannerState): boolean {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return localStorage.getItem(STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
 }
