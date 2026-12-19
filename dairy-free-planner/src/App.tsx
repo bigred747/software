@@ -67,12 +67,13 @@ export default function App() {
       .filter((meal): meal is Meal => Boolean(meal));
   }, [state.week, meals]);
 
+  const categoryMeals = useMemo(() => {
+    return meals.filter((meal) => state.category === "All" || meal.category === state.category);
+  }, [meals, state.category]);
+
   const visibleMeals = useMemo(() => {
-    return meals.filter((meal) => {
-      const categoryOk = state.category === "All" || meal.category === state.category;
-      return categoryOk && mealMatchesFilter(meal, state.filter) && mealMatchesQuery(meal, state.query);
-    });
-  }, [meals, state.category, state.filter, state.query]);
+    return categoryMeals.filter((meal) => mealMatchesFilter(meal, state.filter) && mealMatchesQuery(meal, state.query));
+  }, [categoryMeals, state.filter, state.query]);
 
   const totals = useMemo(() => {
     return plannedMeals.reduce(
@@ -225,7 +226,9 @@ export default function App() {
                   state.category === category ? "bg-sage-800 text-white" : "bg-white text-slate-700"
                 }`}
               >
-                {category === "All" ? "All Meals" : category === "Snacks" ? "Snacks & Treats" : category}
+                {(category === "All" ? "All Meals" : category === "Snacks" ? "Snacks & Treats" : category) +
+                  " " +
+                  meals.filter((meal) => category === "All" || meal.category === category).length}
               </button>
             ))}
           </div>
@@ -247,9 +250,20 @@ export default function App() {
           </div>
 
           <p className="text-sm text-slate-600">
-            {visibleMeals.length} dairy-free {visibleMeals.length === 1 ? "recipe" : "recipes"} showing.
-            Calorie and macro numbers are estimates.
+            Showing {visibleMeals.length} of {categoryMeals.length} dairy-free recipes.
+            {state.filter !== "All" || state.query.trim()
+              ? ` ${state.filter !== "All" ? state.filter : "Search"} is hiding the rest.`
+              : " Calorie and macro numbers are estimates."}
           </p>
+          {(state.filter !== "All" || state.query.trim()) && (
+            <button
+              type="button"
+              onClick={() => update({ filter: "All", query: "" })}
+              className="min-h-12 rounded-xl bg-sage-800 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Show all {categoryMeals.length} recipes
+            </button>
+          )}
 
           {visibleMeals.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-sage-200 bg-white p-8 text-center text-slate-600">

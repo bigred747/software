@@ -1,4 +1,4 @@
-const CACHE = "allison-planner-2.3.0";
+const CACHE = "allison-planner-2.3.1";
 const SHELL = ["./", "./index.html", "./meals.json", "./version.json", "./manifest.webmanifest", "./favicon.svg"];
 
 self.addEventListener("install", (event) => {
