@@ -1,5 +1,5 @@
 /* Caches the call sheet so a hosted copy can open with no signal after the first visit. */
-var CACHE = "ashton-torres-2026-12-19.1";
+var CACHE = "ashton-torres-2026-12-19.2";
 var FILES = ["./", "./index.html", "./Ashton-Torres.html", "./app.js", "./engine.js", "./book.js", "./diagrams.js", "./styles.css", "./icon.png", "./cougar.png", "./manifest.webmanifest"];
 
 self.addEventListener("install", function (event) {

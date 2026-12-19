@@ -14,7 +14,7 @@
   --red: #9d2c2c;
   --red-soft: #fdecec;
   --shadow: 0 1px 2px rgba(16, 40, 63, .06), 0 8px 24px rgba(16, 40, 63, .04);
-  --nav: 232px;
+  --nav: 260px;
   --radius: 14px;
   color-scheme: light;
   font-family: "Segoe UI", "Segoe UI Variable", system-ui, sans-serif;
@@ -37,7 +37,7 @@ body.night {
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; height: 100%; overflow-x: hidden; }
 body {
   background: var(--paper);
   color: var(--ink);
@@ -46,7 +46,7 @@ body {
 }
 body.sideline { font-size: 18px; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; min-height: 48px; }
 img, svg { max-width: 100%; }
 
 .app {
@@ -265,7 +265,7 @@ body.night .lamp.on { box-shadow: 0 0 0 4px #145c32, 0 0 16px #18c964; }
 body.night .lamp.off { box-shadow: 0 0 0 4px #5c2020, 0 0 16px #e24b4b; }
 
 .list { display: flex; flex-direction: column; gap: 8px; }
-.row { padding: 12px 14px; }
+.row { padding: 12px 14px; min-height: 48px; }
 .row button.linkish { background: none; border: 0; padding: 0; color: var(--blue); min-height: 0; }
 .split { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .tag { font-size: .75rem; border-radius: 999px; padding: 2px 8px; background: var(--blue-soft); color: var(--blue); }
@@ -354,7 +354,29 @@ button.friday-row[aria-pressed="true"] { border-color: #e2b657; box-shadow: 0 0 
 
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
-@media (max-width: 860px) {
+@media (min-width: 768px) and (max-width: 1024px) {
+  .app { grid-template-columns: 260px 1fr; }
+  .nav { width: 260px; }
+  .grid, .rooms, .friday, .signal-grid { grid-template-columns: 1fr 1fr; }
+  .main { padding: 18px 18px calc(24px + env(safe-area-inset-bottom)); }
+  .sync-bar, .tools { flex-wrap: wrap; }
+}
+
+@media (min-width: 1025px) {
+  body { background: #e7edf2; }
+  body.night { background: #0b121a; }
+  .app {
+    max-width: 80rem;
+    margin: 0 auto;
+    grid-template-columns: 260px 1fr;
+    box-shadow: var(--shadow);
+  }
+  .grid { grid-template-columns: 1.15fr .85fr; }
+  .rooms, .signal-grid, .friday { grid-template-columns: 1fr 1fr; }
+  .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 767px) {
   .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
   .mast { min-height: 0; padding: calc(12px + env(safe-area-inset-top)) 16px 14px; }
   .mast-lockup { flex-direction: column; gap: 2px; }
@@ -364,18 +386,20 @@ button.friday-row[aria-pressed="true"] { border-color: #e2b657; box-shadow: 0 0 
   .mast-role { letter-spacing: .28em; }
   .nav {
     position: sticky; bottom: 0; top: auto; height: auto; z-index: 3; align-self: stretch;
-    flex-direction: row; overflow: auto; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); order: 2;
+    flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); order: 2;
   }
   .brand, .nav .quiet, .nav .spacer { display: none; }
   .nav-label { margin: 0 8px; align-self: center; white-space: nowrap; }
-  .nav button { white-space: nowrap; }
-  .main { order: 1; padding: 14px 14px calc(96px + env(safe-area-inset-bottom)); }
-  .grid, .rooms { grid-template-columns: 1fr; }
-  .friday, .signal-grid { grid-template-columns: 1fr; }
+  .nav button { white-space: nowrap; min-height: 48px; }
+  button.linkish { min-height: 48px; }
+  .main { order: 1; padding: 14px 14px calc(96px + env(safe-area-inset-bottom)); overflow-x: hidden; }
+  .grid, .rooms, .friday, .signal-grid, .gallery { grid-template-columns: 1fr; }
   .update-all { width: 100%; }
-  .rooms-pick { grid-template-columns: 1fr 1fr; }
-  .rooms-pick button { min-height: 64px; font-size: 1.1rem; }
+  .rooms-pick, .room-switch { grid-template-columns: 1fr 1fr; }
+  .rooms-pick button, .room-switch button { min-height: 48px; font-size: 1.1rem; }
   .dl-spot { grid-template-columns: 1fr; }
+  .top { align-items: flex-start; }
+  .sync-bar { position: sticky; top: 0; z-index: 2; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }

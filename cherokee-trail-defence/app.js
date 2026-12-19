@@ -3,7 +3,7 @@
   var D = CougarDiagrams;
   var BASE = COUGAR_BOOK;
   var KEY = "cougar-defense-v1";
-  var BUILD = "2026-12-19.1";
+  var BUILD = "2026-12-19.2";
   var SNAP = "cougar-defense-snapshot";
   var UPDATE_URL = "https://raw.githubusercontent.com/bigred747/software/cursor/cougar-defence-call-sheet-1a2c/cherokee-trail-defence/Ashton-Torres.html";
   var PINNED_GAME = "2026-10-23-northfield";
@@ -1301,6 +1301,21 @@
   document.body.addEventListener("submit", onSubmit);
   document.getElementById("light").addEventListener("click", function () {
     document.getElementById("light").hidden = true;
+  });
+  window.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") {
+      var light = document.getElementById("light");
+      if (light && !light.hidden) { light.hidden = true; event.preventDefault(); }
+      return;
+    }
+    var tag = (event.target && event.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.metaKey || event.ctrlKey || event.altKey) return;
+    var pages = ["learn", "dline", "install", "diagnose", "scout", "teams", "titles", "rooms", "blitz"];
+    var index = "123456789".indexOf(event.key);
+    if (index === -1) return;
+    state.section = pages[index];
+    save();
+    paint();
   });
   window.addEventListener("hashchange", function () {
     var hash = String(location.hash || "").replace(/^#/, "");
