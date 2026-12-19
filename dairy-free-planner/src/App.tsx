@@ -42,22 +42,27 @@ export default function App() {
 
   return (
     <div>
-      <nav className="bg-sage-900 px-4 pt-[env(safe-area-inset-top)] text-white" aria-label="Choose a kitchen">
-        <div className="mx-auto flex max-w-7xl gap-2 py-3">
-          <button
-            type="button"
-            onClick={() => choose("allison")}
-            className={`min-h-12 flex-1 rounded-xl px-3 text-sm font-semibold ${person === "allison" ? "bg-white text-sage-900" : "bg-sage-800"}`}
-          >
-            Allison’s planner
-          </button>
-          <button
-            type="button"
-            onClick={() => choose("lisa")}
-            className={`min-h-12 flex-1 rounded-xl px-3 text-sm font-semibold ${person === "lisa" ? "bg-white text-sage-900" : "bg-sage-800"}`}
-          >
-            Lisa Brummer’s Kitchen
-          </button>
+      <nav className="sticky top-0 z-30 bg-sage-900 px-4 pt-[env(safe-area-inset-top)] text-white" aria-label="Choose a kitchen">
+        <div className="mx-auto max-w-7xl py-3">
+          <p className="text-sm font-semibold tracking-wide">Prepared for Lisa Brummer</p>
+          <p className="text-xs text-emerald-100">Lisa Brummer · Personal Desk and Nutrition</p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              onClick={() => choose("allison")}
+              className={`min-h-12 flex-1 rounded-xl px-3 text-sm font-semibold ${person === "allison" ? "bg-white text-sage-900" : "bg-sage-800"}`}
+            >
+              Allison’s planner
+            </button>
+            <button
+              type="button"
+              onClick={() => choose("lisa")}
+              className={`min-h-12 flex-1 rounded-xl px-3 py-2 text-sm font-semibold ${person === "lisa" ? "bg-white text-sage-900" : "bg-sage-800"}`}
+            >
+              <span className="block">Lisa Brummer’s Kitchen</span>
+              <span className="block text-xs font-medium">Low Sodium · Low Fat · No Rice</span>
+            </button>
+          </div>
         </div>
       </nav>
       {person === "lisa" ? <LisaKitchen /> : <AllisonPlanner />}
