@@ -35,3 +35,17 @@ input {
   outline: 3px solid #3f6b4a;
   outline-offset: 2px;
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .fixed,
+  .fixed * {
+    visibility: visible;
+  }
+  .fixed {
+    position: static;
+    background: white;
+  }
+}

@@ -18,11 +18,60 @@ import { DAYS, loadPlannerState, savePlannerState } from "./storage";
 import { loadStartingMeals, readSyncRecord, syncCatalog, type SyncSource } from "./sync";
 import type { DietFilter, Meal, MealCategory, PlannerState, WeekDay } from "./types";
 import { addRecipesOnUpdate, readRecipeUpdateStatus } from "./updates";
+import LisaKitchen from "./lisa/LisaKitchen";
 import { APP_VERSION } from "./version";
 
 const CATEGORIES: Array<"All" | MealCategory> = ["All", "Breakfast", "Lunch", "Dinner", "Snacks"];
 
 export default function App() {
+  const [person, setPerson] = useState<"allison" | "lisa">(() => readPerson());
+
+  useEffect(() => {
+    function onHash() {
+      setPerson(readPerson());
+    }
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  function choose(next: "allison" | "lisa") {
+    localStorage.setItem("brummer-kitchen", next);
+    window.location.hash = next === "lisa" ? "lisa" : "allison";
+    setPerson(next);
+  }
+
+  return (
+    <div>
+      <nav className="bg-sage-900 px-4 pt-[env(safe-area-inset-top)] text-white" aria-label="Choose a kitchen">
+        <div className="mx-auto flex max-w-7xl gap-2 py-3">
+          <button
+            type="button"
+            onClick={() => choose("allison")}
+            className={`min-h-12 flex-1 rounded-xl px-3 text-sm font-semibold ${person === "allison" ? "bg-white text-sage-900" : "bg-sage-800"}`}
+          >
+            Allison’s planner
+          </button>
+          <button
+            type="button"
+            onClick={() => choose("lisa")}
+            className={`min-h-12 flex-1 rounded-xl px-3 text-sm font-semibold ${person === "lisa" ? "bg-white text-sage-900" : "bg-sage-800"}`}
+          >
+            Lisa Brummer’s Kitchen
+          </button>
+        </div>
+      </nav>
+      {person === "lisa" ? <LisaKitchen /> : <AllisonPlanner />}
+    </div>
+  );
+}
+
+function readPerson(): "allison" | "lisa" {
+  if (window.location.hash === "#lisa") return "lisa";
+  if (window.location.hash === "#allison") return "allison";
+  return localStorage.getItem("brummer-kitchen") === "lisa" ? "lisa" : "allison";
+}
+
+function AllisonPlanner() {
   const [state, setState] = useState<PlannerState>(() => loadPlannerState());
   const [meals, setMeals] = useState<Meal[]>(() => loadStartingMeals());
   const [openRecipeId, setOpenRecipeId] = useState<string | null>(null);
@@ -162,7 +211,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen text-ink">
-      <header className="bg-sage-900 pt-[env(safe-area-inset-top)] text-white">
+      <header className="bg-sage-900 text-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div>
             <p className="mb-2 inline-flex items-center gap-2 rounded-full bg-sage-800 px-3 py-1 text-xs font-semibold text-sage-100">
