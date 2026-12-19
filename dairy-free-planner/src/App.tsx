@@ -17,7 +17,7 @@ import { blockedCount, currentMeals, mealById } from "./meals";
 import { DAYS, loadPlannerState, savePlannerState } from "./storage";
 import { loadStartingMeals, readSyncRecord, syncCatalog, type SyncSource } from "./sync";
 import type { DietFilter, Meal, MealCategory, PlannerState, WeekDay } from "./types";
-import { addRecipesOnUpdate } from "./updates";
+import { addRecipesOnUpdate, readRecipeUpdateStatus } from "./updates";
 import { APP_VERSION } from "./version";
 
 const CATEGORIES: Array<"All" | MealCategory> = ["All", "Breakfast", "Lunch", "Dinner", "Snacks"];
@@ -33,8 +33,10 @@ export default function App() {
   const [syncDetail, setSyncDetail] = useState("Checking the meal catalog.");
   const [lastSync, setLastSync] = useState<string | null>(() => readSyncRecord()?.at ?? null);
   const [savedOk, setSavedOk] = useState(true);
-  const [recipeUpdateOk, setRecipeUpdateOk] = useState(false);
-  const [recipeUpdateDetail, setRecipeUpdateDetail] = useState("Tap Update App to add new recipes.");
+  const [recipeUpdateOk, setRecipeUpdateOk] = useState(() => readRecipeUpdateStatus()?.ok ?? false);
+  const [recipeUpdateDetail, setRecipeUpdateDetail] = useState(
+    () => readRecipeUpdateStatus()?.detail ?? "Tap Update App to add new recipes.",
+  );
 
   useEffect(() => {
     setSavedOk(savePlannerState(state));
@@ -53,7 +55,7 @@ export default function App() {
     if (addRecipes) {
       const update = await addRecipesOnUpdate(result.meals);
       setMeals(update.meals);
-      setRecipeUpdateOk(update.ok && update.added.length > 0);
+      setRecipeUpdateOk(update.ok);
       setRecipeUpdateDetail(update.detail);
     } else {
       setMeals(result.meals);

@@ -3,6 +3,7 @@ import { RESERVE_CATEGORIES, RESERVE_RECIPES } from "./reserve";
 import type { Meal } from "./types";
 
 const UNLOCK_KEY = "allison-dairy-free-planner.unlocked.v1";
+const UPDATE_KEY = "allison-dairy-free-planner.recipe-update.v1";
 
 export interface RecipeUpdate {
   meals: Meal[];
@@ -29,6 +30,22 @@ function writeUnlocked(meals: Meal[]): boolean {
   } catch {
     return false;
   }
+}
+
+export function readRecipeUpdateStatus(): { ok: boolean; detail: string } | null {
+  try {
+    const raw = localStorage.getItem(UPDATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ok?: unknown; detail?: unknown };
+    if (typeof parsed.ok !== "boolean" || typeof parsed.detail !== "string") return null;
+    return { ok: parsed.ok, detail: parsed.detail };
+  } catch {
+    return null;
+  }
+}
+
+function writeRecipeUpdateStatus(ok: boolean, detail: string) {
+  localStorage.setItem(UPDATE_KEY, JSON.stringify({ ok, detail }));
 }
 
 export function mergeUnlocked(base: Meal[]): Meal[] {
@@ -64,16 +81,16 @@ export async function addRecipesOnUpdate(base: Meal[]): Promise<RecipeUpdate> {
   const meals = installMeals([...base, ...unlocked.filter((meal) => !base.some((item) => item.id === meal.id))]);
   const remaining = reserve.filter((meal) => !meals.some((item) => item.id === meal.id)).length;
   if (!saved) {
-    return { meals: current, added: [], remaining, ok: false, detail: "New recipes could not be saved on this device." };
+    const detail = "New recipes could not be saved on this device.";
+    writeRecipeUpdateStatus(false, detail);
+    return { meals: current, added: [], remaining, ok: false, detail };
   }
   if (added.length === 0) {
-    return { meals, added, remaining, ok: true, detail: "No more new recipes are waiting. The current recipes are still here." };
+    const detail = "No more new recipes are waiting. The current recipes are still here.";
+    writeRecipeUpdateStatus(true, detail);
+    return { meals, added, remaining, ok: true, detail };
   }
-  return {
-    meals,
-    added,
-    remaining,
-    ok: true,
-    detail: `Added ${added.length} new recipes: ${added.map((meal) => meal.title).join(", ")}.`,
-  };
+  const detail = `Added ${added.length} new recipes: ${added.map((meal) => meal.title).join(", ")}.`;
+  writeRecipeUpdateStatus(true, detail);
+  return { meals, added, remaining, ok: true, detail };
 }
