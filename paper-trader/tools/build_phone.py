@@ -34,7 +34,27 @@ def build() -> Path:
     desk_engine = (web / "desk_tools_engine.js").read_text(encoding="utf-8")
     first_principles = (web / "first_principles_engine.js").read_text(encoding="utf-8")
     quant_guard = (web / "future_proof_quant_guard.js").read_text(encoding="utf-8")
+    master_elite = (
+        (web / "master_elite_engine.js").read_text(encoding="utf-8")
+        if (web / "master_elite_engine.js").exists()
+        else ""
+    )
+    aegis9 = (
+        (web / "aegis9_green_signals.js").read_text(encoding="utf-8")
+        if (web / "aegis9_green_signals.js").exists()
+        else ""
+    )
     quant_bridge = (web / "quant_bridge.js").read_text(encoding="utf-8")
+    daily_ledger = (
+        (web / "daily_trade_ledger.js").read_text(encoding="utf-8")
+        if (web / "daily_trade_ledger.js").exists()
+        else ""
+    )
+    about_fire = (
+        (web / "about_to_fire_radar.js").read_text(encoding="utf-8")
+        if (web / "about_to_fire_radar.js").exists()
+        else ""
+    )
     desk_panel = (web / "desk_tools_panel.js").read_text(encoding="utf-8")
     app = (web / "app.js").read_text(encoding="utf-8")
 
@@ -66,7 +86,15 @@ def build() -> Path:
     html = inline(html, "desk_tools_engine.js", desk_engine)
     html = inline(html, "first_principles_engine.js", first_principles)
     html = inline(html, "future_proof_quant_guard.js", quant_guard)
+    if master_elite:
+        html = inline(html, "master_elite_engine.js", master_elite)
+    if aegis9:
+        html = inline(html, "aegis9_green_signals.js", aegis9)
     html = inline(html, "quant_bridge.js", quant_bridge)
+    if daily_ledger:
+        html = inline(html, "daily_trade_ledger.js", daily_ledger)
+    if about_fire:
+        html = inline(html, "about_to_fire_radar.js", about_fire)
     html = inline(html, "desk_tools_panel.js", desk_panel)
     html = inline(html, "app.js", app)
     for name in (
@@ -81,11 +109,22 @@ def build() -> Path:
         "desk_tools_engine.js",
         "first_principles_engine.js",
         "future_proof_quant_guard.js",
+        "master_elite_engine.js",
+        "aegis9_green_signals.js",
         "quant_bridge.js",
+        "daily_trade_ledger.js",
+        "about_to_fire_radar.js",
         "desk_tools_panel.js",
         "app.js",
         "app.css",
     ):
+        if name in (
+            "master_elite_engine.js",
+            "aegis9_green_signals.js",
+            "daily_trade_ledger.js",
+            "about_to_fire_radar.js",
+        ) and not (web / name).exists():
+            continue
         if _re.search(rf'(?:src|href)="/?{_re.escape(name)}(?:\?[^"]*)?"', html):
             raise RuntimeError(f"{name} was not inlined")
     folder = ROOT / "iphone"

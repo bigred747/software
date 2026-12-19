@@ -70,7 +70,7 @@ def stamp(version: str) -> None:
     )
     replace_file(
         ROOT / "web" / "index.html",
-        r'(src="(?:live|engine|study|frames|fibs|f401k|options_desk|master_finance_ui|booster|desk_tools_engine|first_principles_engine|future_proof_quant_guard|quant_bridge|desk_tools_panel|app)\.js)\?v=[^"]*"',
+        r'(src="(?:live|engine|study|frames|fibs|f401k|options_desk|master_finance_ui|booster|desk_tools_engine|first_principles_engine|future_proof_quant_guard|master_elite_engine|aegis9_green_signals|quant_bridge|daily_trade_ledger|about_to_fire_radar|desk_tools_panel|app)\.js)\?v=[^"]*"',
         rf'\1?v={tag}"',
     )
     replace_file(ROOT / "paper_trader" / "install.py", r'KEEP_VERSION = "[^"]*"', f'KEEP_VERSION = "{version}"')

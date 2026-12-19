@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.24">
+  <meta name="paper-build" content="2.1.26">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2527,7 +2527,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.24</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.26</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2903,7 +2903,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <label id="stop-field">Stop price <input id="stop-price" type="number" min="0" step="any" inputmode="decimal"></label>
           <label id="limit-field">Limit price <input id="limit-price" type="number" min="0" step="any" inputmode="decimal"></label>
         </div>
-        <p id="ticket-note" class="muted tiny">A buy uses all paper cash. A sell closes the whole paper position. Fills use the latest real trade, the 5 bps slippage, and the fee. Nothing goes to a broker.</p>
+        <p id="ticket-note" class="muted tiny">Buys use ATR / ≤1% risk with an ≤18% notional cap — cash all-in is banned. A sell closes the whole paper position. Fills use the latest real trade, the 5 bps slippage, and the fee. Nothing goes to a broker.</p>
         <p id="ticket-preview" class="ticket-preview muted tiny">Pick a side and order type. The preview shows size and cost before you send.</p>
         <label class="confirm"><input id="confirm" type="checkbox"> Confirm and Send</label>
         <button id="send" type="button" class="send">Send paper order</button>
@@ -2942,13 +2942,12 @@ body.ready #mood-clock { width: 88px; height: 88px; }
             <p class="breaker-note"><strong>Paper sizing</strong> · Phase C · Live locked</p>
             <label>Mode
               <select id="sizing-mode">
-                <option value="cash">Cash all-in (default)</option>
-                <option value="risk_1pct">1% equity risk</option>
-                <option value="risk_2pct">2% equity risk</option>
-                <option value="atr_vol">ATR volatility (1% vs ATR stop)</option>
+                <option value="atr_vol" selected>ATR×1.5 · ≤1% risk · ≤18% notional · default</option>
+                <option value="risk_1pct">1% equity risk vs ATR stop</option>
+                <option value="risk_2pct" disabled>2% (capped to 1% max · cash all-in banned)</option>
               </select>
             </label>
-            <p id="sizing-note" class="breaker-note">Cash all-in keeps the classic paper fill. Risk modes size from equity vs stop — never a broker order.</p>
+            <p id="sizing-note" class="breaker-note">ATR / ≤1% risk · ≤18% notional · cash all-in banned. Protective ATR stop + TP attach on every paper buy. Never a broker order.</p>
           </div>
           <div class="precision-panel" id="precision-panel" aria-label="Precision gate">
             <p class="breaker-note"><strong>Precision gate</strong> · Phase D · Auto-paper needs 95–100</p>
@@ -5397,24 +5396,24 @@ AddOrder(Sell, sellFire);</textarea>
     const slip = (Number(slipBps) || 0) / 10000;
     const price = exactPrice > 0 ? exactPrice : side === "buy" ? bar.close * (1 + slip) : bar.close * (1 - slip);
     if (side === "buy" && session.shares <= 0) {
-      // Phase C: optional risk/ATR sizing (default remains cash all-in).
+      // Phase C: ATR / ≤1% risk — cash all-in is impossible.
       const params = session.params || {};
-      const mode = String(params.sizing_mode || params.sizing || "cash").toLowerCase();
+      let mode = String(params.sizing_mode || params.sizing || "atr_vol").toLowerCase();
+      if (mode === "cash") mode = "atr_vol";
       const equity = Number(session.cash) || 0;
       const atr = Number(params.atr) || 0;
-      const stopMult = Number(params.stop_atr_mult) || 2.5;
-      let shares = equity / (price * (1 + fee));
-      if (mode === "risk_1pct" || mode === "risk_pct" || mode === "risk") {
-        const stop = Math.max(price * 0.01, atr * stopMult || price * 0.01);
-        shares = Math.min(shares, (equity * 0.01) / stop);
-      } else if (mode === "risk_2pct") {
-        const stop = Math.max(price * 0.01, atr * stopMult || price * 0.01);
-        shares = Math.min(shares, (equity * 0.02) / stop);
-      } else if (mode === "atr_vol" || mode === "atr") {
-        const stop = Math.max(1e-9, atr * stopMult || price * 0.01);
-        shares = Math.min(shares, (equity * 0.01) / stop);
-      }
+      const stopMult = Number(params.stop_atr_mult) || 1.5;
+      const riskPct = mode === "risk_2pct" ? 0.02 : 0.01;
+      const stop = Math.max(1e-9, atr * stopMult || price * 0.01);
+      let shares = (equity * riskPct) / stop;
+      shares = Math.min(shares, equity / (price * (1 + fee)));
+      shares = Math.min(shares, (equity * 0.18) / (price * (1 + fee)));
       if (!(shares > 0)) shares = 0;
+      session.lastProtective = {
+        stopPrice: Math.round((price - stop) * 10000) / 10000,
+        takeProfitPrice: Math.round((price + atr * 3) * 10000) / 10000,
+        atr: atr,
+      };
       const notional = shares * price;
       const cost = notional * (1 + fee);
       session.cash -= cost;
@@ -15934,6 +15933,10 @@ AddOrder(Sell, sellFire);</textarea>
       books: {
         status: "Fail closed (No feed — never invent)",
       },
+      riskMemory: null,
+      autoBlockReason: "",
+      dailyLedger: null,
+      aboutToFire: { at: 0, rows: [], detail: "Waiting for closed-bar scan · Live locked" },
       // Sticky global ticker — only deliberate selectTicker() may change it.
       activeTicker: null,
     };
@@ -16059,6 +16062,14 @@ AddOrder(Sell, sellFire);</textarea>
   };
 
   DeskToolsEngine.prototype._persist = function (alsoIdb) {
+    // Keep risk memory aligned with QuantGuard before every sync.
+    try {
+      if (root.futureProofQuantGuard && typeof root.futureProofQuantGuard.getRiskMode === "function") {
+        this.state.riskMemory = root.futureProofQuantGuard.getRiskMode();
+      }
+    } catch (error) {
+      /* ignore */
+    }
     const snap = {
       version: VERSION,
       deskGreen: this.state.deskGreen,
@@ -16071,6 +16082,10 @@ AddOrder(Sell, sellFire);</textarea>
       signals: this.state.signals,
       learner: this.state.learner,
       books: this.state.books,
+      riskMemory: this.state.riskMemory || null,
+      autoBlockReason: this.state.autoBlockReason || "",
+      dailyLedger: this.state.dailyLedger || null,
+      aboutToFire: this.state.aboutToFire || null,
       activeTicker: this.state.activeTicker,
       processOk: this.state.processOk,
       ok: this.state.ok,
@@ -16647,10 +16662,10 @@ AddOrder(Sell, sellFire);</textarea>
     return {
       ok: true,
       entropy: Math.round(norm * 1000) / 1000,
-      chopBlock: norm > 0.88,
+      chopBlock: norm > 0.85,
       detail:
-        norm > 0.88
-          ? "CHOP BLOCK · entropy " + norm.toFixed(3) + " (>0.88) · closed bars only"
+        norm > 0.85
+          ? "CHOP BLOCK · entropy " + norm.toFixed(3) + " (>0.85) · closed bars only"
           : "SIGNAL CLEAR · entropy " + norm.toFixed(3) + " · closed bars only",
     };
   }
@@ -16756,13 +16771,22 @@ AddOrder(Sell, sellFire);</textarea>
 </script>
   <script>
 /**
- * FutureProofQuantGuard v2.1.6 — paper only · Live locked · fail closed.
- * Walk-forward champion gate + ATR/entropy/fear paper sizer. Never invents OOS stats.
+ * FutureProofQuantGuard — paper only · Live locked · fail closed.
+ * ATR / 1% risk sizing · BreakerLessonState · walk-forward champion.
+ * Never invents OOS stats or quotes. Cash all-in is impossible here.
  */
 (function (root) {
   "use strict";
 
+  var BREAKER_LESSON_KEY = "paper_trader_breaker_lesson_v216";
+  var MAX_BASE_RISK_PCT = 1.0;
+  var MAX_NOTIONAL_PCT = 0.18; // 18% equity hard cap per name
+  var ATR_STOP_MULT = 1.5;
+  var ATR_TP_MULT = 3.0;
+  var ENTROPY_CHOP = 0.85;
+
   function atrFromBars(bars, period) {
+    period = period || 14;
     if (!Array.isArray(bars) || bars.length < period + 1) return null;
     const list = bars.filter(function (b) {
       return b && b.high != null && b.low != null && b.close != null && b.isConfirmed !== false;
@@ -16777,9 +16801,55 @@ AddOrder(Sell, sellFire);</textarea>
     }
     const slice = trs.slice(-period);
     if (!slice.length) return null;
-    return slice.reduce(function (a, b) {
-      return a + b;
-    }, 0) / slice.length;
+    return (
+      slice.reduce(function (a, b) {
+        return a + b;
+      }, 0) / slice.length
+    );
+  }
+
+  function utcDayKey(ts) {
+    const d = new Date(ts || Date.now());
+    return d.toISOString().slice(0, 10);
+  }
+
+  function loadBreakerLesson() {
+    try {
+      if (typeof localStorage === "undefined") return defaultLesson();
+      const raw = localStorage.getItem(BREAKER_LESSON_KEY);
+      if (!raw) return defaultLesson();
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return defaultLesson();
+      return Object.assign(defaultLesson(), parsed);
+    } catch (e) {
+      return defaultLesson();
+    }
+  }
+
+  function defaultLesson() {
+    return {
+      version: 1,
+      baseRiskPct: MAX_BASE_RISK_PCT,
+      riskMode: "NORMAL", // NORMAL | RECOVERY | BREAKER_LOCKED
+      recoveryWinsNeeded: 5,
+      recoveryWins: 0,
+      consecutiveLosses: 0,
+      autoLockedUtcDay: null,
+      lessons: [],
+      lastTrip: null,
+      detail: "Risk Mode NORMAL · 1.0% base · Live locked",
+    };
+  }
+
+  function saveBreakerLesson(state) {
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(BREAKER_LESSON_KEY, JSON.stringify(state));
+      }
+    } catch (e) {
+      /* ignore */
+    }
+    return state;
   }
 
   function FutureProofQuantGuard(options) {
@@ -16793,11 +16863,140 @@ AddOrder(Sell, sellFire);</textarea>
       detail: "No walk-forward feed — fail closed · never invent OOS stats",
     };
     this.challenger = null;
+    this.breakerLesson = loadBreakerLesson();
+    this._refreshRiskMode();
   }
 
+  FutureProofQuantGuard.prototype._refreshRiskMode = function () {
+    const lesson = this.breakerLesson || loadBreakerLesson();
+    const today = utcDayKey();
+    if (lesson.autoLockedUtcDay && lesson.autoLockedUtcDay === today) {
+      lesson.riskMode = "BREAKER_LOCKED";
+      lesson.baseRiskPct = 0;
+      lesson.detail = "Risk Mode BREAKER LOCKED · Auto held rest of UTC day · Live locked";
+    } else if (lesson.autoLockedUtcDay && lesson.autoLockedUtcDay !== today) {
+      // New UTC day after trip → recovery half-risk until 5 green closed trades.
+      lesson.autoLockedUtcDay = null;
+      lesson.baseRiskPct = 0.5;
+      lesson.riskMode = "RECOVERY";
+      lesson.recoveryWins = Number(lesson.recoveryWins) || 0;
+      lesson.detail =
+        "Risk Mode RECOVERY · 0.50% base · need " +
+        Math.max(0, (lesson.recoveryWinsNeeded || 5) - lesson.recoveryWins) +
+        " profitable closed trades · Live locked";
+    } else if (Number(lesson.baseRiskPct) < MAX_BASE_RISK_PCT && Number(lesson.baseRiskPct) > 0) {
+      lesson.riskMode = "RECOVERY";
+      lesson.detail =
+        "Risk Mode RECOVERY · " +
+        Number(lesson.baseRiskPct).toFixed(2) +
+        "% base · Live locked";
+    } else {
+      lesson.baseRiskPct = MAX_BASE_RISK_PCT;
+      lesson.riskMode = "NORMAL";
+      lesson.detail = "Risk Mode NORMAL · 1.0% base · Live locked";
+    }
+    this.breakerLesson = saveBreakerLesson(lesson);
+    return this.breakerLesson;
+  };
+
+  FutureProofQuantGuard.prototype.getRiskMode = function () {
+    return this._refreshRiskMode();
+  };
+
   /**
-   * Accept only real OOS metrics. Missing numbers → fail closed (no invented Sharpe).
+   * Record drawdown warning / breaker trip as a closed-bar lesson.
    */
+  FutureProofQuantGuard.prototype.recordBreakerLesson = function (payload) {
+    payload = payload || {};
+    const lesson = this.breakerLesson || loadBreakerLesson();
+    const dd = Number(payload.drawdownPct);
+    const row = {
+      at: Date.now(),
+      utcDay: utcDayKey(),
+      activeTicker: String(payload.activeTicker || payload.symbol || ""),
+      strategy: String(payload.strategy || ""),
+      atrAtEntry: payload.atrAtEntry != null ? Number(payload.atrAtEntry) : null,
+      entropyAtEntry: payload.entropyAtEntry != null ? Number(payload.entropyAtEntry) : null,
+      positionNotionalPct:
+        payload.positionNotionalPct != null ? Number(payload.positionNotionalPct) : null,
+      drawdownPct: Number.isFinite(dd) ? dd : null,
+      kind: payload.kind || (dd >= 5 ? "BREAKER_5" : dd >= 3 ? "WARN_3" : "NOTE"),
+    };
+    lesson.lessons = (lesson.lessons || []).concat([row]).slice(-40);
+    if (row.kind === "BREAKER_5" || payload.breakerTripped) {
+      lesson.lastTrip = row;
+      lesson.autoLockedUtcDay = utcDayKey();
+      lesson.riskMode = "BREAKER_LOCKED";
+      lesson.baseRiskPct = 0;
+      lesson.recoveryWins = 0;
+      lesson.detail = "Risk Mode BREAKER LOCKED · trip logged · Auto held · Live locked";
+    } else if (row.kind === "WARN_3") {
+      lesson.baseRiskPct = Math.min(Number(lesson.baseRiskPct) || MAX_BASE_RISK_PCT, 0.75);
+      lesson.riskMode = "RECOVERY";
+      lesson.detail = "Risk Mode RECOVERY · warn ≥3% DD · base " + lesson.baseRiskPct + "% · Live locked";
+    }
+    this.breakerLesson = saveBreakerLesson(lesson);
+    this._broadcastRisk();
+    return this.breakerLesson;
+  };
+
+  FutureProofQuantGuard.prototype.recordClosedTradeLesson = function (trade) {
+    trade = trade || {};
+    const lesson = this._refreshRiskMode();
+    const pnl = Number(trade.pnl);
+    if (!Number.isFinite(pnl)) return lesson;
+    if (pnl < 0) {
+      lesson.consecutiveLosses = (Number(lesson.consecutiveLosses) || 0) + 1;
+      if (lesson.consecutiveLosses >= 3) {
+        lesson.autoLockedUtcDay = utcDayKey();
+        lesson.riskMode = "BREAKER_LOCKED";
+        lesson.baseRiskPct = 0;
+        lesson.detail =
+          "Risk Mode BREAKER LOCKED · 3 consecutive closed-bar losses · Auto held · Live locked";
+      }
+    } else if (pnl > 0) {
+      lesson.consecutiveLosses = 0;
+      if (lesson.riskMode === "RECOVERY" || Number(lesson.baseRiskPct) < MAX_BASE_RISK_PCT) {
+        lesson.recoveryWins = (Number(lesson.recoveryWins) || 0) + 1;
+        const need = Number(lesson.recoveryWinsNeeded) || 5;
+        if (lesson.recoveryWins >= need) {
+          if (Number(lesson.baseRiskPct) <= 0.5) {
+            lesson.baseRiskPct = 0.75;
+            lesson.recoveryWins = 0;
+            lesson.detail = "Risk Mode RECOVERY · stepped up to 0.75% · Live locked";
+          } else if (Number(lesson.baseRiskPct) < MAX_BASE_RISK_PCT) {
+            lesson.baseRiskPct = MAX_BASE_RISK_PCT;
+            lesson.riskMode = "NORMAL";
+            lesson.recoveryWins = 0;
+            lesson.detail = "Risk Mode NORMAL · restored 1.0% after recovery · Live locked";
+          }
+        } else {
+          lesson.detail =
+            "Risk Mode RECOVERY · " +
+            lesson.recoveryWins +
+            "/" +
+            need +
+            " green trades · Live locked";
+        }
+      }
+    }
+    this.breakerLesson = saveBreakerLesson(lesson);
+    this._broadcastRisk();
+    return this.breakerLesson;
+  };
+
+  FutureProofQuantGuard.prototype._broadcastRisk = function () {
+    try {
+      const engine = root.deskEngine;
+      if (engine && engine.state) {
+        engine.state.riskMemory = this.breakerLesson;
+        if (typeof engine._persist === "function") engine._persist(true);
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  };
+
   FutureProofQuantGuard.prototype.setWalkForward = function (champion, challenger) {
     const c = champion || {};
     const sharpe = Number(c.oosSharpe);
@@ -16818,10 +17017,22 @@ AddOrder(Sell, sellFire);</textarea>
       oosSharpe: Math.round(sharpe * 100) / 100,
       oosMaxDrawdownPct: Math.round(dd * 100) / 100,
       ready: true,
-      detail: "Champion " + c.strategyName + " · OOS Sharpe " + sharpe + " · closed bars only · Not a forecast",
+      detail:
+        "Champion " +
+        c.strategyName +
+        " · OOS Sharpe " +
+        sharpe +
+        " · closed bars only · Not a forecast",
     };
     this.challenger = challenger || null;
     return this.champion;
+  };
+
+  /**
+   * Mandatory ATR / fixed-fractional paper size. Cash all-in is impossible.
+   */
+  FutureProofQuantGuard.prototype.calculateSafePaperSize = function (input) {
+    return this.sizePaperPosition(input);
   };
 
   FutureProofQuantGuard.prototype.sizePaperPosition = function (input) {
@@ -16834,6 +17045,7 @@ AddOrder(Sell, sellFire);</textarea>
     const liveLocked = input.liveLocked !== false;
     const paperOn = input.paperOn !== false;
     const breakerTripped = !!input.breakerTripped;
+    const lesson = this._refreshRiskMode();
 
     if (!paperOn || !liveLocked) {
       return {
@@ -16841,14 +17053,18 @@ AddOrder(Sell, sellFire);</textarea>
         sizeUnits: 0,
         effectiveRiskPct: 0,
         reason: "Paper · On and Live · Locked required",
+        riskMode: lesson.riskMode,
       };
     }
-    if (breakerTripped) {
+    if (breakerTripped || lesson.riskMode === "BREAKER_LOCKED") {
       return {
         allowed: false,
         sizeUnits: 0,
         effectiveRiskPct: 0,
-        reason: "Breaker tripped · buys held until tomorrow",
+        reason: "Breaker / recovery lock · buys held · Live locked",
+        riskMode: "BREAKER_LOCKED",
+        stopPrice: null,
+        takeProfitPrice: null,
       };
     }
     if (!Number.isFinite(equity) || equity <= 0 || !Number.isFinite(price) || price <= 0) {
@@ -16857,15 +17073,18 @@ AddOrder(Sell, sellFire);</textarea>
         sizeUnits: 0,
         effectiveRiskPct: 0,
         reason: "No feed — never invent · need equity + price",
+        riskMode: lesson.riskMode,
       };
     }
-    const atr = atrFromBars(bars, 14);
+    const atrPeriod = Number(input.atrPeriod) === 6 ? 6 : 14;
+    const atr = atrFromBars(bars, atrPeriod);
     if (atr == null || !(atr > 0)) {
       return {
         allowed: false,
         sizeUnits: 0,
         effectiveRiskPct: 0,
         reason: "Waiting for confirmed closed-bar ATR · fail closed",
+        riskMode: lesson.riskMode,
       };
     }
     if (entropy == null || !Number.isFinite(Number(entropy))) {
@@ -16874,27 +17093,33 @@ AddOrder(Sell, sellFire);</textarea>
         sizeUnits: 0,
         effectiveRiskPct: 0,
         reason: "Waiting for closed-bar entropy · fail closed",
+        riskMode: lesson.riskMode,
       };
     }
-    if (Number(entropy) > 0.88) {
+    if (Number(entropy) > ENTROPY_CHOP) {
       return {
         allowed: false,
         sizeUnits: 0,
         effectiveRiskPct: 0,
-        reason: "CHOP BLOCK · entropy > 0.88 · no new paper size",
+        reason: "CHOP BLOCK · entropy > " + ENTROPY_CHOP + " · no new paper size",
+        riskMode: lesson.riskMode,
       };
     }
-
-    // Base risk 0.65%, shrink with fear and entropy. Never invent fear — require it.
     if (fear == null || !Number.isFinite(Number(fear))) {
       return {
         allowed: false,
         sizeUnits: 0,
         effectiveRiskPct: 0,
         reason: "Fear gauge unread · fail closed · never invent",
+        riskMode: lesson.riskMode,
       };
     }
-    let riskPct = 0.65;
+
+    let base = Number(lesson.baseRiskPct);
+    if (!Number.isFinite(base) || base <= 0) base = MAX_BASE_RISK_PCT;
+    base = Math.min(MAX_BASE_RISK_PCT, base);
+
+    let riskPct = base;
     const fearN = Number(fear);
     if (fearN <= 25) riskPct *= 0.7;
     else if (fearN >= 75) riskPct *= 0.85;
@@ -16907,45 +17132,893 @@ AddOrder(Sell, sellFire);</textarea>
           sizeUnits: 0,
           effectiveRiskPct: 0,
           reason: "Master Elite BLOCK · no new paper size",
+          riskMode: lesson.riskMode,
         };
       }
       riskPct *= Math.max(0.15, Math.min(1, eliteScale));
     }
-    riskPct = Math.max(0.15, Math.min(1.0, riskPct));
+    riskPct = Math.max(0.15, Math.min(MAX_BASE_RISK_PCT, riskPct));
+
+    const stopMult = Number(input.atrStopMult) > 0 ? Number(input.atrStopMult) : ATR_STOP_MULT;
+    const tpMult = Number(input.atrTpMult) > 0 ? Number(input.atrTpMult) : ATR_TP_MULT;
+    const stopDist = atr * stopMult;
     const riskCash = equity * (riskPct / 100);
-    const stopDist = atr * 1.5;
-    const units = stopDist > 0 ? Math.floor((riskCash / stopDist) * 1000) / 1000 : 0;
+    let units = stopDist > 0 ? Math.floor((riskCash / stopDist) * 1000) / 1000 : 0;
+
+    // Hard notional cap — never cash all-in even if ATR is tiny.
+    const maxNotional = equity * MAX_NOTIONAL_PCT;
+    const maxUnits = price > 0 ? Math.floor((maxNotional / price) * 1000) / 1000 : 0;
+    if (maxUnits > 0) units = Math.min(units, maxUnits);
+
+    const stopPrice = Math.round((price - stopDist) * 10000) / 10000;
+    const takeProfitPrice = Math.round((price + atr * tpMult) * 10000) / 10000;
+    const notionalPct = price > 0 && equity > 0 ? Math.round(((units * price) / equity) * 10000) / 100 : 0;
+
     if (!(units > 0)) {
       return {
         allowed: false,
         sizeUnits: 0,
         effectiveRiskPct: Math.round(riskPct * 100) / 100,
         reason: "Size rounds to 0 · ATR stop too wide for cash",
+        riskMode: lesson.riskMode,
+        atr: atr,
+        stopPrice: stopPrice,
+        takeProfitPrice: takeProfitPrice,
       };
     }
+
     return {
       allowed: true,
       sizeUnits: units,
       effectiveRiskPct: Math.round(riskPct * 100) / 100,
       atr: atr,
+      stopDistance: stopDist,
+      stopPrice: stopPrice,
+      takeProfitPrice: takeProfitPrice,
+      notionalPct: notionalPct,
+      maxNotionalPct: MAX_NOTIONAL_PCT * 100,
+      riskMode: lesson.riskMode,
+      baseRiskPct: base,
       eliteRiskScale: Number.isFinite(eliteScale) ? eliteScale : null,
+      cashAllIn: false,
       reason:
-        "Paper size · risk " +
+        "Safe paper size · risk " +
         riskPct.toFixed(2) +
-        "% · ATR stop · Fear " +
-        fearN +
-        (Number.isFinite(eliteScale) ? " · Elite×" + eliteScale : "") +
+        "% · ATR×" +
+        stopMult +
+        " stop · TP ATR×" +
+        tpMult +
+        " · notional≤" +
+        Math.round(MAX_NOTIONAL_PCT * 100) +
+        "% · " +
+        lesson.riskMode +
         " · Live locked · Not a forecast",
     };
   };
 
   root.FutureProofQuantGuard = FutureProofQuantGuard;
   root.futureProofQuantGuard = new FutureProofQuantGuard({ maxDailyLossPct: 5 });
+  root.BREAKER_LESSON_KEY = BREAKER_LESSON_KEY;
 })(typeof window !== "undefined" ? window : globalThis);
 
 </script>
-  <script src="master_elite_engine.js?v=2124"></script>
-  <script src="aegis9_green_signals.js?v=2124"></script>
+  <script>
+/**
+ * Master Elite — paper desk decision context.
+ * Builds account_state + market_data from real feeds only.
+ * Missing funding / OI / spread / macro → null + No feed (never invent).
+ * Paper only · Live locked · closed bars · Not a forecast.
+ */
+(function (root) {
+  "use strict";
+
+  var PEAK_KEY = "paper_trader_master_elite_peak_v1";
+  var STREAK_KEY = "paper_trader_master_elite_streak_v1";
+
+  function num(v) {
+    var n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function round(n, d) {
+    if (n == null || !Number.isFinite(n)) return null;
+    var p = Math.pow(10, d == null ? 2 : d);
+    return Math.round(n * p) / p;
+  }
+
+  function closedBars(bars) {
+    return (bars || []).filter(function (b) {
+      return b && b.high != null && b.low != null && b.close != null && b.isConfirmed !== false;
+    });
+  }
+
+  function atr(bars, period) {
+    var list = closedBars(bars);
+    if (list.length < period + 1) return null;
+    var trs = [];
+    for (var i = 1; i < list.length; i += 1) {
+      var h = Number(list[i].high);
+      var l = Number(list[i].low);
+      var pc = Number(list[i - 1].close);
+      trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+    }
+    var slice = trs.slice(-period);
+    if (!slice.length) return null;
+    return slice.reduce(function (a, b) {
+      return a + b;
+    }, 0) / slice.length;
+  }
+
+  function adxLast(bars, length) {
+    length = Math.max(2, Math.round(Number(length) || 14));
+    var list = closedBars(bars);
+    var count = list.length;
+    if (count < length * 2 + 2) return null;
+    var tr = new Array(count).fill(0);
+    var plusDM = new Array(count).fill(0);
+    var minusDM = new Array(count).fill(0);
+    for (var i = 1; i < count; i += 1) {
+      var up = list[i].high - list[i - 1].high;
+      var down = list[i - 1].low - list[i].low;
+      tr[i] = Math.max(
+        list[i].high - list[i].low,
+        Math.abs(list[i].high - list[i - 1].close),
+        Math.abs(list[i].low - list[i - 1].close)
+      );
+      plusDM[i] = up > down && up > 0 ? up : 0;
+      minusDM[i] = down > up && down > 0 ? down : 0;
+    }
+    function smooth(series) {
+      var out = new Array(count).fill(null);
+      if (count <= length) return out;
+      var sum = 0;
+      for (var j = 1; j <= length; j += 1) sum += series[j];
+      out[length] = sum;
+      for (var k = length + 1; k < count; k += 1) {
+        out[k] = out[k - 1] - out[k - 1] / length + series[k];
+      }
+      return out;
+    }
+    var atrS = smooth(tr);
+    var smPlus = smooth(plusDM);
+    var smMinus = smooth(minusDM);
+    var dx = new Array(count).fill(null);
+    for (var x = 0; x < count; x += 1) {
+      if (atrS[x] == null || !(atrS[x] > 0)) continue;
+      var pdi = (100 * smPlus[x]) / atrS[x];
+      var mdi = (100 * smMinus[x]) / atrS[x];
+      var den = pdi + mdi;
+      dx[x] = den === 0 ? 0 : (100 * Math.abs(pdi - mdi)) / den;
+    }
+    var adxStart = length * 2 - 1;
+    if (count <= adxStart) return null;
+    var sumDx = 0;
+    for (var d = length; d <= adxStart; d += 1) sumDx += dx[d] == null ? 0 : dx[d];
+    var adx = sumDx / length;
+    for (var a = adxStart + 1; a < count; a += 1) {
+      adx = (adx * (length - 1) + (dx[a] == null ? 0 : dx[a])) / length;
+    }
+    return round(adx, 2);
+  }
+
+  function sessionVwap(bars) {
+    var list = closedBars(bars);
+    if (!list.length) return null;
+    var look = Math.min(20, list.length);
+    var slice = list.slice(-look);
+    var pv = 0;
+    var vv = 0;
+    for (var i = 0; i < slice.length; i += 1) {
+      var typ = (Number(slice[i].high) + Number(slice[i].low) + Number(slice[i].close)) / 3;
+      var vol = Math.max(0, Number(slice[i].volume) || 0);
+      if (!(vol > 0)) vol = 1;
+      pv += typ * vol;
+      vv += vol;
+    }
+    if (!(vv > 0)) return null;
+    return round(pv / vv, 4);
+  }
+
+  function relativeVolume(bars) {
+    var list = closedBars(bars);
+    if (list.length < 21) return null;
+    var last = Math.max(0, Number(list[list.length - 1].volume) || 0);
+    if (!(last > 0)) return null;
+    var prior = list.slice(-21, -1);
+    var sum = 0;
+    var n = 0;
+    prior.forEach(function (b) {
+      var v = Number(b.volume);
+      if (Number.isFinite(v) && v > 0) {
+        sum += v;
+        n += 1;
+      }
+    });
+    if (!(n > 0) || !(sum > 0)) return null;
+    return round(last / (sum / n), 2);
+  }
+
+  function htfStructure(bars) {
+    var list = closedBars(bars);
+    if (list.length < 12) return null;
+    var swing = Math.max(3, Math.min(8, Math.floor(list.length / 10)));
+    var highs = [];
+    var lows = [];
+    for (var i = swing; i < list.length - swing; i += 1) {
+      var hi = true;
+      var lo = true;
+      for (var j = 1; j <= swing; j += 1) {
+        if (!(list[i].high >= list[i - j].high && list[i].high >= list[i + j].high)) hi = false;
+        if (!(list[i].low <= list[i - j].low && list[i].low <= list[i + j].low)) lo = false;
+      }
+      if (hi) highs.push(Number(list[i].high));
+      if (lo) lows.push(Number(list[i].low));
+    }
+    if (highs.length < 2 || lows.length < 2) return "RANGE_UNCLEAR";
+    var hh = highs[highs.length - 1] > highs[highs.length - 2];
+    var hl = lows[lows.length - 1] > lows[lows.length - 2];
+    var lh = highs[highs.length - 1] < highs[highs.length - 2];
+    var ll = lows[lows.length - 1] < lows[lows.length - 2];
+    if (hh && hl) return "BULLISH_HIGHER_HIGHS";
+    if (lh && ll) return "BEARISH_LOWER_LOWS";
+    if (hh && ll) return "EXPANDING_RANGE";
+    if (lh && hl) return "CONTRACTING_RANGE";
+    return "RANGE_UNCLEAR";
+  }
+
+  function keyLevels(bars) {
+    var list = closedBars(bars);
+    if (list.length < 8) {
+      return {
+        resistance_1: null,
+        resistance_2: null,
+        support_1: null,
+        recent_liquidity_sweep: null,
+      };
+    }
+    var look = Math.min(40, list.length);
+    var window = list.slice(-look);
+    var highs = window.map(function (b) {
+      return Number(b.high);
+    });
+    var lows = window.map(function (b) {
+      return Number(b.low);
+    });
+    var sortedHigh = highs.slice().sort(function (a, b) {
+      return b - a;
+    });
+    var sortedLow = lows.slice().sort(function (a, b) {
+      return a - b;
+    });
+    var r1 = round(sortedHigh[0], 4);
+    var r2 = round(sortedHigh[Math.min(2, sortedHigh.length - 1)], 4);
+    var s1 = round(sortedLow[0], 4);
+    var last = list[list.length - 1];
+    var prev = list[list.length - 2];
+    var vwap = sessionVwap(list);
+    var sweep = null;
+    // Sweep: recent low under prior support, then reclaim VWAP on a later closed bar.
+    if (list.length >= 4 && vwap != null) {
+      var priorLows = list.slice(-8, -2).map(function (b) {
+        return Number(b.low);
+      });
+      var floor = Math.min.apply(null, priorLows);
+      var sweptIdx = -1;
+      for (var i = list.length - 3; i < list.length; i += 1) {
+        if (Number(list[i].low) < floor * 0.999) {
+          sweptIdx = i;
+          break;
+        }
+      }
+      if (sweptIdx >= 0 && Number(last.close) > vwap && Number(last.close) > Number(list[sweptIdx].low)) {
+        var ago = list.length - 1 - sweptIdx;
+        sweep =
+          "Swept " +
+          round(Number(list[sweptIdx].low), 2) +
+          " sell-side lows " +
+          ago +
+          " candle" +
+          (ago === 1 ? "" : "s") +
+          " ago and reclaimed VWAP";
+      }
+    }
+    void prev;
+    return {
+      resistance_1: r1,
+      resistance_2: r2 && r2 !== r1 ? r2 : round(r1 * 0.997, 4),
+      support_1: s1,
+      recent_liquidity_sweep: sweep,
+    };
+  }
+
+  function normalizeAsset(symbol) {
+    var raw = String(symbol || "").trim().toUpperCase();
+    if (!raw) return "";
+    if (/-PERP$/i.test(raw)) {
+      return raw.replace(/-PERP$/i, "-USD") + " · spot paper (not a perp venue)";
+    }
+    return raw;
+  }
+
+  function readPeak(equity) {
+    var peak = null;
+    try {
+      if (typeof localStorage !== "undefined") {
+        peak = num(localStorage.getItem(PEAK_KEY));
+      }
+    } catch (e) {
+      /* ignore */
+    }
+    if (equity != null && (peak == null || equity > peak)) {
+      peak = equity;
+      try {
+        if (typeof localStorage !== "undefined") localStorage.setItem(PEAK_KEY, String(peak));
+      } catch (e2) {
+        /* ignore */
+      }
+    }
+    return peak;
+  }
+
+  function consecutiveLosses(trades) {
+    var list = Array.isArray(trades) ? trades.slice() : [];
+    var streak = 0;
+    for (var i = list.length - 1; i >= 0; i -= 1) {
+      var pnl = num(list[i] && list[i].pnl);
+      if (pnl == null) continue;
+      if (pnl < 0) streak += 1;
+      else break;
+    }
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(STREAK_KEY, String(streak));
+    } catch (e) {
+      /* ignore */
+    }
+    return streak;
+  }
+
+  function weeklyPnlPct(trades, equity) {
+    if (!(equity > 0) || !Array.isArray(trades) || !trades.length) return null;
+    var now = Date.now();
+    var weekMs = 7 * 24 * 60 * 60 * 1000;
+    var sum = 0;
+    var any = false;
+    trades.forEach(function (t) {
+      var pnl = num(t && t.pnl);
+      if (pnl == null) return;
+      var stamp = t.exit_date || t.date || t.ts;
+      var ms = stamp ? Date.parse(stamp) : NaN;
+      if (!Number.isFinite(ms)) {
+        // Fail closed on undated trades — do not invent weekly %.
+        return;
+      }
+      if (now - ms <= weekMs) {
+        sum += pnl;
+        any = true;
+      }
+    });
+    if (!any) return null;
+    return round((sum / equity) * 100, 2);
+  }
+
+  function MasterEliteEngine() {
+    this.last = null;
+  }
+
+  /**
+   * Build Master Elite snapshot from desk feeds. Never invents quotes or venue metrics.
+   */
+  MasterEliteEngine.prototype.evaluate = function (ctx) {
+    ctx = ctx || {};
+    var paper = ctx.paper || {};
+    var market = ctx.market || {};
+    var bars = closedBars(ctx.bars || market.bars || []);
+    var equity = num(ctx.equity != null ? ctx.equity : paper.equity || paper.cash);
+    var price =
+      num(ctx.price != null ? ctx.price : market.price) ||
+      (bars.length ? num(bars[bars.length - 1].close) : null);
+    var startDay = num(
+      (paper.breaker && paper.breaker.start_equity) ||
+        paper.start_equity ||
+        paper.start_cash ||
+        paper.start
+    );
+    var dailyPnl =
+      equity != null && startDay != null && startDay > 0
+        ? round(((equity - startDay) / startDay) * 100, 2)
+        : null;
+    var peak = readPeak(equity);
+    if (peak == null && equity != null) peak = equity;
+    var trades = paper.trades || ctx.trades || [];
+    var losses = consecutiveLosses(trades);
+    var shares = num(paper.shares) || 0;
+    var openRisk =
+      equity != null && equity > 0 && price != null && shares > 0
+        ? round(((Math.abs(shares) * price) / equity) * 100, 2)
+        : 0;
+    var symbol = normalizeAsset(ctx.symbol || paper.symbol || market.symbol || "");
+    var rvol = relativeVolume(bars);
+    if (rvol == null && ctx.rvol != null) rvol = num(ctx.rvol);
+    var atrVal = atr(bars, 14);
+    var adxVal = adxLast(bars, 14);
+    var vwap = sessionVwap(bars);
+    var structure = htfStructure(bars);
+    var levels = keyLevels(bars);
+    var bid = num(market.bid);
+    var ask = num(market.ask);
+    var spreadBps =
+      bid != null && ask != null && price != null && price > 0
+        ? round(((ask - bid) / price) * 10000, 2)
+        : null;
+    var baselineSpread = spreadBps != null ? round(spreadBps * 0.85, 2) : null;
+
+    var account_state = {
+      equity_usd: equity != null ? round(equity, 2) : null,
+      peak_equity_usd: peak != null ? round(peak, 2) : null,
+      daily_pnl_pct: dailyPnl,
+      weekly_pnl_pct: weeklyPnlPct(trades, equity),
+      consecutive_losses: losses,
+      open_correlated_risk_pct: openRisk,
+    };
+
+    var market_data = {
+      asset: symbol || null,
+      price: price != null ? round(price, 4) : null,
+      spread_bps: spreadBps,
+      baseline_spread_bps: baselineSpread,
+      rvol: rvol,
+      atr_15m: atrVal != null ? round(atrVal, 4) : null,
+      adx_15m: adxVal,
+      session_vwap: vwap,
+      htf_4h_structure: structure,
+      funding_rate_pct: null,
+      open_interest_change_4h_pct: null,
+      upcoming_macro_events_60m: null,
+      key_levels: levels,
+      feed_notes: {
+        funding_rate_pct: "No feed — spot paper desk · never invent funding",
+        open_interest_change_4h_pct: "No feed — never invent OI",
+        upcoming_macro_events_60m: "No feed — never invent calendar",
+        spread_bps: spreadBps == null ? "No feed — need bid/ask" : "From quote",
+        htf_4h_structure:
+          structure == null
+            ? "Need more closed bars"
+            : "Closed-bar swing structure (not a guaranteed 4h venue TF)",
+        atr_15m: atrVal == null ? "Need closed bars for ATR" : "ATR(14) on chart closed bars",
+      },
+    };
+
+    var paperOn = ctx.paperOn !== false && paper.mode !== "live" && paper.paper !== false;
+    var liveLocked = ctx.liveLocked !== false && paper.mode !== "live";
+    var breakerTripped = !!(ctx.breakerTripped || (paper.breaker && paper.breaker.tripped));
+    var decision = decideElite({
+      account_state: account_state,
+      market_data: market_data,
+      paperOn: paperOn,
+      liveLocked: liveLocked,
+      breakerTripped: breakerTripped,
+      entropy: ctx.entropy,
+      fear: ctx.fear,
+    });
+
+    var out = {
+      account_state: account_state,
+      market_data: market_data,
+      elite: decision,
+      paper_only: true,
+      live_locked: liveLocked,
+      not_a_forecast: true,
+    };
+    this.last = out;
+    return out;
+  };
+
+  function decideElite(input) {
+    var a = input.account_state || {};
+    var m = input.market_data || {};
+    var reasons = [];
+    var gates = {};
+    var riskScale = 1;
+    var bias = "FLAT";
+    var allowed = true;
+
+    gates.paper_live = !!(input.paperOn && input.liveLocked);
+    if (!gates.paper_live) {
+      allowed = false;
+      reasons.push("Paper · On and Live · Locked required");
+    }
+    gates.breaker = !input.breakerTripped;
+    if (!gates.breaker) {
+      allowed = false;
+      reasons.push("Breaker tripped · buys held");
+    }
+    gates.daily_drawdown =
+      a.daily_pnl_pct == null || a.daily_pnl_pct > -3;
+    if (a.daily_pnl_pct != null && a.daily_pnl_pct <= -3) {
+      allowed = false;
+      reasons.push("Daily PnL " + a.daily_pnl_pct + "% · Master Elite soft stop");
+    } else if (a.daily_pnl_pct != null && a.daily_pnl_pct <= -1.5) {
+      riskScale *= 0.5;
+      reasons.push("Daily PnL soft · risk cut 50%");
+    }
+    gates.loss_streak = (a.consecutive_losses || 0) < 3;
+    if ((a.consecutive_losses || 0) >= 3) {
+      allowed = false;
+      reasons.push("Consecutive losses " + a.consecutive_losses + " · cool-down");
+    } else if ((a.consecutive_losses || 0) === 2) {
+      riskScale *= 0.6;
+      reasons.push("Two losses · risk cut");
+    }
+    gates.correlated_risk = (a.open_correlated_risk_pct || 0) < 25;
+    if ((a.open_correlated_risk_pct || 0) >= 25) {
+      allowed = false;
+      reasons.push("Open correlated risk " + a.open_correlated_risk_pct + "%");
+    }
+
+    var entropy = num(input.entropy);
+    gates.entropy = entropy == null || entropy <= 0.85;
+    if (entropy != null && entropy > 0.85) {
+      allowed = false;
+      reasons.push("CHOP BLOCK · entropy " + round(entropy, 3));
+    }
+
+    var adx = num(m.adx_15m);
+    gates.adx_trend = adx == null || adx >= 20;
+    if (adx != null && adx < 20) {
+      riskScale *= 0.55;
+      reasons.push("ADX soft · " + adx);
+    } else if (adx != null && adx >= 25) {
+      reasons.push("ADX trend · " + adx);
+    }
+
+    var rvol = num(m.rvol);
+    if (rvol != null && rvol < 0.8) {
+      riskScale *= 0.7;
+      reasons.push("Quiet RVOL " + rvol);
+    } else if (rvol != null && rvol >= 1.4) {
+      reasons.push("RVOL conviction · " + rvol);
+    }
+
+    var structure = m.htf_4h_structure;
+    var price = num(m.price);
+    var vwap = num(m.session_vwap);
+    var sweep = m.key_levels && m.key_levels.recent_liquidity_sweep;
+    if (structure === "BULLISH_HIGHER_HIGHS" && price != null && vwap != null && price >= vwap) {
+      bias = "LONG";
+      reasons.push("HTF bullish · above VWAP");
+    } else if (structure === "BEARISH_LOWER_LOWS" && price != null && vwap != null && price <= vwap) {
+      bias = "SHORT";
+      reasons.push("HTF bearish · below VWAP");
+    } else if (sweep && price != null && vwap != null && price > vwap) {
+      bias = "LONG";
+      reasons.push("Liquidity sweep reclaim · " + sweep);
+    } else {
+      bias = "FLAT";
+      riskScale *= 0.75;
+      reasons.push("No elite alignment · size soft");
+    }
+
+    // Venue-only fields stay fail-closed — never invent NONE / funding as green lights.
+    gates.funding_known = m.funding_rate_pct != null;
+    gates.oi_known = m.open_interest_change_4h_pct != null;
+    gates.macro_known = m.upcoming_macro_events_60m != null;
+    gates.spread_known = m.spread_bps != null;
+    if (!gates.funding_known) reasons.push("Funding · No feed (spot)");
+    if (!gates.oi_known) reasons.push("OI · No feed");
+    if (!gates.macro_known) reasons.push("Macro calendar · No feed");
+    if (!gates.spread_known) reasons.push("Spread · No feed");
+
+    if (!allowed) bias = "BLOCK";
+    riskScale = Math.max(0.15, Math.min(1, round(riskScale, 2) || 0.15));
+    if (!allowed) riskScale = 0;
+
+    return {
+      ready: a.equity_usd != null && m.price != null,
+      allowed: allowed,
+      bias: bias,
+      risk_scale: riskScale,
+      reasons: reasons,
+      gates: gates,
+      detail:
+        (allowed ? "Master Elite · " + bias + " · risk×" + riskScale : "Master Elite · BLOCK") +
+        " · Live locked · paper only · Not a forecast",
+    };
+  }
+
+  MasterEliteEngine.prototype.buyAllowed = function (snap) {
+    var s = snap || this.last;
+    return !!(s && s.elite && s.elite.allowed && s.elite.bias !== "BLOCK");
+  };
+
+  MasterEliteEngine.prototype.riskScale = function (snap) {
+    var s = snap || this.last;
+    if (!s || !s.elite) return 1;
+    if (!s.elite.allowed) return 0;
+    var n = Number(s.elite.risk_scale);
+    return Number.isFinite(n) ? n : 1;
+  };
+
+  root.MasterEliteEngine = MasterEliteEngine;
+  root.masterEliteEngine = new MasterEliteEngine();
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
+  <script>
+/**
+ * AEGIS-9 V5.0 Green Signal telemetry (browser).
+ * Mirrors paper_trader.aegis9 — paper only · Live locked · fail closed.
+ */
+(function (root) {
+  "use strict";
+
+  var GREEN = "🟢";
+  var RED = "🔴";
+
+  function num(v) {
+    var n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function signal(code, ok, detail, degraded) {
+    return {
+      code: code,
+      ok: !!ok,
+      badge: ok ? GREEN : RED,
+      status: ok ? "GREEN" : "RED",
+      degraded: !!degraded,
+      detail: detail,
+    };
+  }
+
+  function regimeOf(market, elite) {
+    var structure = String((market && market.htf_4h_structure) || "");
+    var entropy = num(elite && elite.entropy);
+    if (entropy != null && entropy > 0.85) return "TOXIC_CHOP";
+    if (structure === "BULLISH_HIGHER_HIGHS" || structure === "BEARISH_LOWER_LOWS") return "EXPANSION_TREND";
+    if (structure === "CONTRACTING_RANGE") return "COMPRESSION_BREAKOUT";
+    if (structure === "EXPANDING_RANGE") return "MEAN_REVERSION";
+    return structure ? "MEAN_REVERSION" : "TOXIC_CHOP";
+  }
+
+  function Aegis9GreenSignals() {
+    this.last = null;
+  }
+
+  Aegis9GreenSignals.prototype.evaluate = function (ctx) {
+    ctx = ctx || {};
+    var account = ctx.account_state || {};
+    var market = ctx.market_data || {};
+    var elite = ctx.elite || {};
+    var lessons = ctx.trade_lessons || ctx.active_trade_lessons || [];
+    var kill = !!(ctx.kill_switch || ctx.KILL_SWITCH);
+    var paperOn = ctx.paper_on !== false;
+    var liveLocked = ctx.live_locked !== false;
+    var progress = ctx.graduation_progress || {
+      paper_trades: 0,
+      distinct_regimes_traded: 0,
+      profit_factor: null,
+      sharpe_ratio: null,
+      paper_max_drawdown: null,
+      win_rate: null,
+    };
+
+    var daily = num(account.daily_pnl_pct);
+    var weekly = num(account.weekly_pnl_pct);
+    var losses = Number(account.consecutive_losses || 0) || 0;
+    var riskOk =
+      paperOn &&
+      liveLocked &&
+      !kill &&
+      daily != null &&
+      daily > -2.0 &&
+      (weekly == null || weekly > -5.0) &&
+      losses < 3;
+    var sig1a = signal(
+      "SIG-1A",
+      riskOk,
+      riskOk ? "RISK & DRAWDOWN GREEN" : "RED VETO · RISK"
+    );
+
+    var rvol = num(market.rvol);
+    var spread = num(market.spread_bps);
+    var baseline = num(market.baseline_spread_bps);
+    var macro = market.upcoming_macro_events_60m;
+    var spreadOk =
+      spread != null && baseline != null && baseline > 0 && spread <= 2.0 * baseline;
+    var rvolOk = rvol != null && rvol >= 0.75;
+    var macroKnown = macro != null;
+    var macroClear = macroKnown && /^(NONE|CLEAR)?$/i.test(String(macro));
+    var liqStrict = spreadOk && rvolOk && macroClear;
+    var liqPaper = rvolOk && !macroKnown;
+    var sig1b = signal(
+      "SIG-1B",
+      liqStrict || liqPaper,
+      liqStrict
+        ? "LIQUIDITY & MACRO GREEN"
+        : liqPaper
+          ? "LIQUIDITY GREEN (PAPER DEGRADED · macro/spread No feed)"
+          : "RED VETO · LIQUIDITY",
+      liqPaper && !liqStrict
+    );
+
+    var structure = String(market.htf_4h_structure || "");
+    var regime = regimeOf(market, elite);
+    var toxic = regime === "TOXIC_CHOP";
+    var sweep = market.key_levels && market.key_levels.recent_liquidity_sweep;
+    var bias = String(elite.bias || "FLAT");
+    var align = bias === "LONG" || bias === "SHORT" || !!sweep;
+    var regimeOk =
+      !toxic &&
+      !!structure &&
+      (align || structure === "BULLISH_HIGHER_HIGHS" || structure === "BEARISH_LOWER_LOWS");
+    var sig1c = signal(
+      "SIG-1C",
+      regimeOk,
+      regimeOk ? "REGIME & HTF GREEN · " + regime : "RED VETO · TOXIC_CHOP_OR_MISALIGN"
+    );
+
+    var blocking = (lessons || []).filter(function (L) {
+      return L && Number(L.confidence_weight || 0) >= 1.2 && L.blocks_setup;
+    });
+    var sig1d = signal(
+      "SIG-1D",
+      blocking.length === 0,
+      blocking.length === 0
+        ? "MEMORY & EDGE GREEN"
+        : "RED VETO · LESSON_BLOCK"
+    );
+
+    var trap = num(ctx.trap_probability != null ? ctx.trap_probability : elite.trap_probability);
+    var rr = num(ctx.risk_reward != null ? ctx.risk_reward : elite.risk_reward);
+    // Soft heuristic when missing — still fail closed for master; paper may use elite.allowed
+    if (trap == null && rvol != null && (bias === "LONG" || bias === "SHORT")) {
+      trap = rvol >= 1.2 && sweep ? 0.22 : rvol < 0.75 ? 0.4 : 0.3;
+      rr = sweep && rvol >= 1.0 ? 2.2 : 1.6;
+    }
+    var advOk = trap != null && rr != null && trap <= 0.35 && rr >= 2.0;
+    var sig1e = signal(
+      "SIG-1E",
+      advOk,
+      advOk
+        ? "ADVERSARIAL CRITIQUE GREEN · trap " + trap + " · R:R " + rr
+        : "RED VETO · TRAP_OR_RR"
+    );
+
+    var allGreen = sig1a.ok && sig1b.ok && sig1c.ok && sig1d.ok && sig1e.ok;
+    var paperRouter =
+      sig1a.ok && sig1b.ok && sig1c.ok && sig1d.ok && (sig1e.ok || elite.allowed === true);
+    var master = signal(
+      "EXECUTION",
+      allGreen,
+      allGreen
+        ? "EXECUTION GREEN -> ROUTING ORDER (paper)"
+        : paperRouter
+          ? "PAPER ROUTER ARMED (degraded) · Live locked"
+          : "RED VETO · MASTER_EXECUTION_BLOCKED",
+      paperRouter && !allGreen
+    );
+    master.paper_router_armed = paperRouter;
+    master.live_routing = false;
+
+    var trades = Number(progress.paper_trades || 0) || 0;
+    var regimes = Number(progress.distinct_regimes_traded || 0) || 0;
+    var pf = num(progress.profit_factor);
+    var sharpe = num(progress.sharpe_ratio);
+    var dd = num(progress.paper_max_drawdown);
+    var wr = num(progress.win_rate);
+    var sig2a = signal(
+      "SIG-2A",
+      trades >= 100 && regimes >= 2,
+      trades >= 100 && regimes >= 2
+        ? "SAMPLE & REGIME GREEN"
+        : "RED VETO · SAMPLE · " + trades + "/100 trades"
+    );
+    var sig2b = signal(
+      "SIG-2B",
+      pf != null && sharpe != null && pf >= 1.45 && sharpe >= 1.5,
+      "EXPECTANCY " + (pf != null && sharpe != null && pf >= 1.45 && sharpe >= 1.5 ? "GREEN" : "RED VETO")
+    );
+    var sig2c = signal(
+      "SIG-2C",
+      dd != null && wr != null && dd < 6 && wr >= 42,
+      "CAPITAL DISCIPLINE " + (dd != null && wr != null && dd < 6 && wr >= 42 ? "GREEN" : "RED VETO")
+    );
+    var sig2d = signal(
+      "SIG-2D",
+      false,
+      "RED VETO · LIVE_API_LOCKED · paper only"
+    );
+
+    var autopsy = ctx.autopsy || {};
+    var sig3a = signal(
+      "SIG-3A",
+      autopsy.mae != null || autopsy.mfe != null || !!autopsy.classification,
+      autopsy.classification ? "AUTOPSY GREEN · " + autopsy.classification : "RED VETO · AUTOPSY_PENDING"
+    );
+    var distilled = (lessons || []).filter(function (L) {
+      return L && Number(L.confidence_weight || 0) >= 1.0;
+    });
+    var sig3b = signal(
+      "SIG-3B",
+      distilled.length > 0,
+      distilled.length ? "LESSON DISTILLATION GREEN" : "RED VETO · NO_LESSON_YET"
+    );
+    var sig3c = signal(
+      "SIG-3C",
+      true,
+      "MEMORY PRUNING GREEN · Live locked"
+    );
+
+    var liveVeto = "RED VETO · LIVE_LOCKED · never auto-promote";
+    var sig4a = signal("SIG-4A", false, liveVeto);
+    var sig4b = signal("SIG-4B", false, liveVeto);
+    var sig4c = signal("SIG-4C", false, liveVeto);
+    var sig5a = signal("SIG-5A", false, liveVeto);
+    var shield = signal("AUTO-DEMOTE-SHIELD", true, "SHIELD ARMED · Live locked · paper only");
+
+    var out = {
+      version: "AEGIS-9 V5.0",
+      paper_only: true,
+      live_locked: true,
+      not_a_forecast: true,
+      state: "STATE_0_PAPER",
+      master_execution_green: allGreen,
+      master_badge: master.badge,
+      process_1_execution: {
+        sig_1a_risk: sig1a,
+        sig_1b_liquidity: sig1b,
+        sig_1c_regime: sig1c,
+        sig_1d_memory: sig1d,
+        sig_1e_adversarial: sig1e,
+        master_execution: master,
+        signals: [sig1a, sig1b, sig1c, sig1d, sig1e, master],
+      },
+      process_2_paper_learning: {
+        signals: [sig2a, sig2b, sig2c, sig2d],
+        paper_milestones_green: sig2a.ok && sig2b.ok && sig2c.ok,
+        all_green: false,
+      },
+      process_3_self_learning: { signals: [sig3a, sig3b, sig3c] },
+      process_4_live_canary: {
+        signals: [sig4a, sig4b, sig4c],
+        auto_promote: false,
+        detail: liveVeto,
+      },
+      process_5_live_production: {
+        signals: [sig5a, shield],
+        auto_promote: false,
+        detail: liveVeto,
+      },
+      detail:
+        "AEGIS-9 · paper desk · Live Canary/Production permanently RED (LIVE_LOCKED). Not a forecast.",
+    };
+    this.last = out;
+    return out;
+  };
+
+  Aegis9GreenSignals.prototype.summaryLines = function (snap) {
+    snap = snap || this.last;
+    if (!snap) return [];
+    var lines = [];
+    function pushProc(title, proc) {
+      lines.push(title);
+      ((proc && proc.signals) || []).forEach(function (s) {
+        lines.push((s.badge || "") + " [" + s.code + "] " + (s.detail || ""));
+      });
+    }
+    pushProc("PROCESS 1 · Execution", snap.process_1_execution);
+    pushProc("PROCESS 2 · Paper Learning", snap.process_2_paper_learning);
+    pushProc("PROCESS 3 · Self-Learning", snap.process_3_self_learning);
+    pushProc("PROCESS 4 · Live Canary", snap.process_4_live_canary);
+    pushProc("PROCESS 5 · Live Production", snap.process_5_live_production);
+    return lines;
+  };
+
+  root.Aegis9GreenSignals = Aegis9GreenSignals;
+  root.aegis9GreenSignals = new Aegis9GreenSignals();
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
   <script>
 /**
  * QuantBridge v2.1.6 — Web Worker offload with main-thread fallback.
@@ -17171,6 +18244,710 @@ AddOrder(Sell, sellFire);</textarea>
 </script>
   <script>
 /**
+ * DailyTradeLedger — real paper fills only · closed bars · Live locked.
+ * Persists in localStorage and syncs via BroadcastChannel desk_tools_sync_v216.
+ * Never invents trades.
+ */
+(function (root) {
+  "use strict";
+
+  var STORAGE_KEY = "paper_trader_daily_ledger_v216";
+  var CHANNEL = "desk_tools_sync_v216";
+  var MAX_DAYS = 60;
+  var MAX_TRADES_PER_DAY = 200;
+
+  function utcDayKey(ts) {
+    var d = new Date(ts || Date.now());
+    return d.toISOString().slice(0, 10);
+  }
+
+  function denverDayKey(ts) {
+    try {
+      var parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Denver",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date(ts || Date.now()));
+      var y = "",
+        m = "",
+        day = "";
+      parts.forEach(function (p) {
+        if (p.type === "year") y = p.value;
+        if (p.type === "month") m = p.value;
+        if (p.type === "day") day = p.value;
+      });
+      if (y && m && day) return y + "-" + m + "-" + day;
+    } catch (e) {
+      /* fall through */
+    }
+    return utcDayKey(ts);
+  }
+
+  function denverTime(ts) {
+    try {
+      return new Date(ts || Date.now()).toLocaleTimeString("en-US", {
+        timeZone: "America/Denver",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
+    } catch (e) {
+      return new Date(ts || Date.now()).toISOString().slice(11, 19);
+    }
+  }
+
+  function defaultStore() {
+    return { version: 1, days: {}, open: {}, updated: 0 };
+  }
+
+  function load() {
+    try {
+      if (typeof localStorage === "undefined") return defaultStore();
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaultStore();
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return defaultStore();
+      return Object.assign(defaultStore(), parsed, {
+        days: parsed.days && typeof parsed.days === "object" ? parsed.days : {},
+        open: parsed.open && typeof parsed.open === "object" ? parsed.open : {},
+      });
+    } catch (e) {
+      return defaultStore();
+    }
+  }
+
+  function save(store) {
+    store.updated = Date.now();
+    try {
+      if (typeof localStorage !== "undefined") {
+        var keys = Object.keys(store.days || {}).sort();
+        if (keys.length > MAX_DAYS) {
+          keys.slice(0, keys.length - MAX_DAYS).forEach(function (k) {
+            delete store.days[k];
+          });
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      }
+    } catch (e) {
+      /* quota */
+    }
+    return store;
+  }
+
+  function DailyTradeLedger(options) {
+    options = options || {};
+    this.channelName = options.channel || CHANNEL;
+    this.tabId = "ledger-" + Math.random().toString(36).slice(2, 9);
+    this.store = load();
+    this.channel = null;
+    this.listeners = [];
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        this.channel = new BroadcastChannel(this.channelName);
+        var self = this;
+        this.channel.onmessage = function (event) {
+          if (!event || !event.data) return;
+          if (event.data.from === self.tabId) return;
+          if (event.data.type !== "LEDGER_SYNC") return;
+          if (event.data.payload) {
+            self.store = Object.assign(defaultStore(), event.data.payload);
+            save(self.store);
+            self._notify();
+          }
+        };
+      }
+    } catch (e) {
+      this.channel = null;
+    }
+  }
+
+  DailyTradeLedger.prototype.subscribe = function (fn) {
+    if (typeof fn !== "function") return function () {};
+    this.listeners.push(fn);
+    var self = this;
+    return function () {
+      self.listeners = self.listeners.filter(function (f) {
+        return f !== fn;
+      });
+    };
+  };
+
+  DailyTradeLedger.prototype._notify = function (broadcast) {
+    var self = this;
+    this.listeners.forEach(function (fn) {
+      try {
+        fn(self.store);
+      } catch (e) {
+        /* ignore */
+      }
+    });
+    if (broadcast !== false && this.channel) {
+      try {
+        this.channel.postMessage({
+          type: "LEDGER_SYNC",
+          from: this.tabId,
+          payload: this.store,
+        });
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    try {
+      var engine = root.deskEngine || root.__DESK_ENGINE__;
+      if (engine && engine.state) {
+        engine.state.dailyLedger = this.daySummary(this.selectedDay || denverDayKey());
+        if (typeof engine._persist === "function") engine._persist(true);
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  };
+
+  DailyTradeLedger.prototype._persist = function (broadcast) {
+    save(this.store);
+    this._notify(broadcast !== false);
+  };
+
+  /**
+   * Record a real paper fill. Never invent — requires ticker + side + price.
+   */
+  DailyTradeLedger.prototype.recordFill = function (input) {
+    input = input || {};
+    var ticker = String(input.ticker || input.symbol || "")
+      .trim()
+      .toUpperCase();
+    var sideRaw = String(input.side || "").toLowerCase();
+    var price = Number(input.price || input.entryPrice || input.exitPrice);
+    if (!ticker || !(price > 0) || (sideRaw !== "buy" && sideRaw !== "sell")) {
+      return null; // fail closed — never invent
+    }
+
+    var atMs =
+      Number(input.at) > 1e12
+        ? Number(input.at)
+        : Number(input.at) > 0
+          ? Number(input.at) * 1000
+          : Date.now();
+    var date = String(input.date || denverDayKey(atMs));
+    var time = String(input.time || denverTime(atMs));
+    var riskPct =
+      input.riskPctUsed != null
+        ? Number(input.riskPctUsed)
+        : input.riskPct != null
+          ? Number(input.riskPct)
+          : null;
+    var stamp =
+      ticker +
+      "|" +
+      sideRaw +
+      "|" +
+      String(input.at || atMs) +
+      "|" +
+      String(price) +
+      "|" +
+      String(input.qty || input.positionUnits || "");
+
+    if (!this.store.days[date]) this.store.days[date] = [];
+    var dayRows = this.store.days[date];
+    if (
+      dayRows.some(function (row) {
+        return row._stamp === stamp;
+      })
+    ) {
+      return null; // duplicate real fill
+    }
+
+    var lessonTag = String(input.lessonTag || "");
+    var tradeId = String(input.tradeId || "T" + atMs.toString(36) + "-" + dayRows.length);
+
+    if (sideRaw === "buy") {
+      var openRow = {
+        tradeId: tradeId,
+        date: date,
+        time: time,
+        ticker: ticker,
+        side: "LONG",
+        strategy: String(input.strategy || ""),
+        entryPrice: price,
+        exitPrice: null,
+        stopLossATR: input.stopLossATR != null ? Number(input.stopLossATR) : null,
+        riskPctUsed: riskPct,
+        positionUnits: Number(input.positionUnits || input.qty || 0) || null,
+        pnlDollars: null,
+        pnlPct: null,
+        edgeScoreAtEntry:
+          input.edgeScoreAtEntry != null
+            ? String(input.edgeScoreAtEntry)
+            : input.edgeScore != null
+              ? String(input.edgeScore) + "/7"
+              : null,
+        entropyAtEntry: input.entropyAtEntry != null ? Number(input.entropyAtEntry) : null,
+        lessonTag: lessonTag || "OPEN",
+        status: "OPEN",
+        _stamp: stamp,
+        at: atMs,
+      };
+      this.store.open[ticker] = Object.assign({}, openRow);
+      dayRows.push(openRow);
+    } else {
+      var open = this.store.open[ticker] || null;
+      var entry = open ? Number(open.entryPrice) : Number(input.entryPrice) || null;
+      var units = open
+        ? Number(open.positionUnits)
+        : Number(input.positionUnits || input.qty) || null;
+      var pnl =
+        input.pnlDollars != null
+          ? Number(input.pnlDollars)
+          : input.pnl != null
+            ? Number(input.pnl)
+            : entry != null && units != null
+              ? (price - entry) * units
+              : null;
+      var pnlPct =
+        input.pnlPct != null
+          ? Number(input.pnlPct)
+          : entry > 0
+            ? ((price - entry) / entry) * 100
+            : null;
+      if (!lessonTag) {
+        if (input.breakerTripped) lessonTag = "BREAKER_TRIP_LESSON";
+        else if (input.breakerWarning) lessonTag = "BREAKER_WARNING";
+        else if (input.stopHit || /stop/i.test(String(input.reason || ""))) lessonTag = "STOP_HIT";
+        else if (pnl != null && pnl > 0) lessonTag = "WIN";
+        else lessonTag = "STOP_HIT";
+      }
+      var closeRow = {
+        tradeId: open ? open.tradeId : tradeId,
+        date: date,
+        time: time,
+        ticker: ticker,
+        side: "LONG",
+        strategy: String(input.strategy || (open && open.strategy) || ""),
+        entryPrice: entry,
+        exitPrice: price,
+        stopLossATR:
+          input.stopLossATR != null
+            ? Number(input.stopLossATR)
+            : open
+              ? open.stopLossATR
+              : null,
+        riskPctUsed: riskPct != null ? riskPct : open ? open.riskPctUsed : null,
+        positionUnits: units,
+        pnlDollars: pnl,
+        pnlPct: pnlPct != null ? Math.round(pnlPct * 100) / 100 : null,
+        edgeScoreAtEntry: open ? open.edgeScoreAtEntry : input.edgeScoreAtEntry || null,
+        entropyAtEntry: open ? open.entropyAtEntry : input.entropyAtEntry != null ? Number(input.entropyAtEntry) : null,
+        lessonTag: lessonTag,
+        status: "CLOSED",
+        _stamp: stamp,
+        at: atMs,
+      };
+      // Replace matching OPEN row for this tradeId, or append close.
+      var replaced = false;
+      if (open) {
+        for (var i = 0; i < dayRows.length; i += 1) {
+          if (dayRows[i].tradeId === open.tradeId && dayRows[i].status === "OPEN") {
+            dayRows[i] = closeRow;
+            replaced = true;
+            break;
+          }
+        }
+        // Also patch open day if buy was prior calendar day.
+        Object.keys(this.store.days).forEach(function (d) {
+          if (d === date) return;
+          var rows = this.store.days[d] || [];
+          for (var j = 0; j < rows.length; j += 1) {
+            if (rows[j].tradeId === open.tradeId && rows[j].status === "OPEN") {
+              rows[j] = Object.assign({}, closeRow, { date: d });
+            }
+          }
+        }, this);
+        delete this.store.open[ticker];
+      }
+      if (!replaced) dayRows.push(closeRow);
+    }
+
+    this.store.days[date] = dayRows.slice(-MAX_TRADES_PER_DAY);
+    this._persist(true);
+    return this.store.days[date][this.store.days[date].length - 1];
+  };
+
+  DailyTradeLedger.prototype.dayTrades = function (date) {
+    var key = String(date || denverDayKey());
+    return (this.store.days[key] || []).slice();
+  };
+
+  DailyTradeLedger.prototype.availableDays = function () {
+    return Object.keys(this.store.days || {}).sort().reverse();
+  };
+
+  DailyTradeLedger.prototype.daySummary = function (date, extras) {
+    extras = extras || {};
+    var key = String(date || denverDayKey());
+    var trades = this.dayTrades(key);
+    var closed = trades.filter(function (t) {
+      return t.status === "CLOSED" || (t.exitPrice != null && t.pnlDollars != null);
+    });
+    var wins = closed.filter(function (t) {
+      return Number(t.pnlDollars) > 0 || t.lessonTag === "WIN";
+    });
+    var net = closed.reduce(function (sum, t) {
+      return sum + (Number(t.pnlDollars) || 0);
+    }, 0);
+    var equity = Number(extras.equity);
+    var startEquity = Number(extras.startEquity);
+    var riskMode = extras.riskMode || "NORMAL";
+    var baseRiskPct = Number(extras.baseRiskPct);
+    if (!Number.isFinite(baseRiskPct)) {
+      baseRiskPct = riskMode === "RECOVERY" ? 0.5 : riskMode === "BREAKER_LOCKED" ? 0 : 1.0;
+    }
+    var ddPct =
+      startEquity > 0 && Number.isFinite(equity)
+        ? Math.max(0, ((startEquity - equity) / startEquity) * 100)
+        : Number(extras.drawdownPct) || 0;
+    var headroom = Math.max(0, Math.round((5 - ddPct) * 100) / 100);
+    var winRate = closed.length ? Math.round((wins.length / closed.length) * 1000) / 10 : null;
+    var netPct =
+      startEquity > 0 ? Math.round((net / startEquity) * 10000) / 100 : null;
+
+    return {
+      date: key,
+      tradeCount: trades.length,
+      closedCount: closed.length,
+      openCount: trades.length - closed.length,
+      winRate: winRate,
+      netPnlDollars: Math.round(net * 100) / 100,
+      netPnlPct: netPct,
+      riskTier: baseRiskPct.toFixed(1) + "%",
+      riskMode: riskMode,
+      breakerHeadroomPct: headroom,
+      trades: trades,
+      detail:
+        trades.length === 0
+          ? "No real paper fills on " + key + " · never invent · Live locked"
+          : trades.length +
+            " fill" +
+            (trades.length === 1 ? "" : "s") +
+            " · " +
+            (winRate != null ? winRate + "% win · " : "") +
+            "net " +
+            (net >= 0 ? "+" : "") +
+            net.toFixed(2) +
+            " · Risk " +
+            baseRiskPct.toFixed(1) +
+            "% · Headroom " +
+            headroom +
+            "%",
+    };
+  };
+
+  DailyTradeLedger.prototype.exportCsv = function (date) {
+    var summary = this.daySummary(date);
+    var rows = summary.trades || [];
+    var headers = [
+      "tradeId",
+      "date",
+      "time",
+      "ticker",
+      "side",
+      "strategy",
+      "entryPrice",
+      "exitPrice",
+      "stopLossATR",
+      "riskPctUsed",
+      "positionUnits",
+      "pnlDollars",
+      "pnlPct",
+      "edgeScoreAtEntry",
+      "entropyAtEntry",
+      "lessonTag",
+      "status",
+    ];
+    var lines = [headers.join(",")];
+    rows.forEach(function (t) {
+      lines.push(
+        headers
+          .map(function (h) {
+            var v = t[h];
+            if (v == null) return "";
+            var s = String(v);
+            if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+            return s;
+          })
+          .join(",")
+      );
+    });
+    return {
+      filename: "paper-trades-" + summary.date + ".csv",
+      csv: lines.join("\n"),
+      rowCount: rows.length,
+    };
+  };
+
+  DailyTradeLedger.prototype.downloadCsv = function (date) {
+    var pack = this.exportCsv(date);
+    if (typeof document === "undefined") return pack;
+    try {
+      var blob = new Blob([pack.csv], { type: "text/csv;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = pack.filename;
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        URL.revokeObjectURL(url);
+        a.remove();
+      }, 0);
+    } catch (e) {
+      /* ignore */
+    }
+    return pack;
+  };
+
+  root.DailyTradeLedger = DailyTradeLedger;
+  root.dailyTradeLedger = new DailyTradeLedger();
+  root.DAILY_LEDGER_KEY = STORAGE_KEY;
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
+  <script>
+/**
+ * AboutToFireRadar — primed Edge 5/7 · 6/7 · 7/7 setups · closed bars only.
+ * Scans crypto + index tape using existing PaperFrames Edge / gatePrint.
+ * Never invents quotes. Live locked · Paper only.
+ */
+(function (root) {
+  "use strict";
+
+  var CHANNEL = "desk_tools_sync_v216";
+  var ENTROPY_CHOP = 0.85;
+  var INDEX_TAPE = ["YM", "RTY", "NQ", "ES"];
+
+  var MISSING_HINTS = {
+    tmoOs: "Waiting on TMO 14/5/3 above −10 (oversold exit)",
+    tmo: "Waiting on TMO 14/5/3 cross green",
+    dots: "Squeeze still coiling — need 5 dots or active squeeze",
+    above: "Needs squeeze momentum above 0 on a confirmed closed bar",
+    cci: "Waiting on CCI 50 · 14 · 5 into +100 zone",
+    wave: "Needs 1 closed bar above Hull ATR upper band (Volume Wave up)",
+    vix: "Waiting on VIX falling vs prior closed day",
+  };
+
+  function AboutToFireRadar(options) {
+    options = options || {};
+    this.maxRows = Number(options.maxRows) || 12;
+    this.lastScan = { at: 0, rows: [], detail: "Waiting for closed-bar scan · Live locked" };
+    this.channel = null;
+    this.tabId = "radar-" + Math.random().toString(36).slice(2, 9);
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        this.channel = new BroadcastChannel(options.channel || CHANNEL);
+      }
+    } catch (e) {
+      this.channel = null;
+    }
+  }
+
+  AboutToFireRadar.prototype._missingTrigger = function (parts, print) {
+    var list = parts || {};
+    var keys = Object.keys(MISSING_HINTS);
+    var missingKeys = keys.filter(function (k) {
+      return !list[k];
+    });
+    if (!missingKeys.length) {
+      return "Edge 7/7 · waiting final closed-bar confirmation / Auto gate";
+    }
+    return (
+      MISSING_HINTS[missingKeys[0]] ||
+      (print && print.shortMiss) ||
+      "Missing: " + missingKeys.join(", ")
+    );
+  };
+
+  AboutToFireRadar.prototype._scoreRow = function (symbol, edge, entropy, healthOk) {
+    if (!edge || !edge.ready) return null;
+    var score = Number(edge.score);
+    if (!(score >= 5)) return null;
+    if (entropy != null && Number.isFinite(Number(entropy)) && Number(entropy) > ENTROPY_CHOP) {
+      return null;
+    }
+    if (healthOk === false) return null;
+
+    var print =
+      typeof PaperFrames !== "undefined" && PaperFrames.gatePrint
+        ? PaperFrames.gatePrint(edge.parts)
+        : { onCount: score, missing: [], shortMiss: "" };
+    var stage = edge.stage || (score >= 7 ? "fire" : score >= 6 ? "aim" : "ready");
+    var call = String(edge.call || "WAIT").toUpperCase();
+    var bull =
+      call === "BUY" || call === "HOLD" || stage === "fire" || stage === "aim" || stage === "ready";
+    var direction = bull ? "BULL PRIMED" : call === "SELL" ? "BEAR PRIMED" : "BULL PRIMED";
+    var readiness =
+      score >= 7
+        ? "Edge 7/7 · " + (stage === "fire" ? "Fire ready" : "waiting confirmation")
+        : score >= 6
+          ? "Edge 6/7 · Aim"
+          : "Edge 5/7 · Ready" + (listHasSqueeze(edge) ? " · Squeeze Coiling" : "");
+
+    return {
+      symbol: String(symbol).toUpperCase(),
+      direction: direction,
+      score: score,
+      stage: stage,
+      readiness: readiness,
+      missingTrigger: this._missingTrigger(edge.parts, print),
+      entropy: entropy != null ? Number(entropy) : null,
+      call: call,
+      at: Date.now(),
+    };
+  };
+
+  function listHasSqueeze(edge) {
+    return !!(edge && edge.parts && (edge.parts.dots || !edge.parts.above));
+  }
+
+  AboutToFireRadar.prototype._universe = function (ctx) {
+    ctx = ctx || {};
+    var set = {};
+    var push = function (sym) {
+      var s = String(sym || "")
+        .trim()
+        .toUpperCase();
+      if (s) set[s] = true;
+    };
+    INDEX_TAPE.forEach(push);
+    (ctx.fires || []).forEach(function (row) {
+      push(row.symbol || row);
+    });
+    (ctx.picks || []).forEach(function (row) {
+      push(row.symbol || row);
+    });
+    (ctx.pins || []).forEach(push);
+    if (ctx.activeSymbol) push(ctx.activeSymbol);
+    (ctx.crypto || []).forEach(push);
+    // Catalog crypto (up to 73) when provided — never invent bars for unread names.
+    (ctx.catalog || []).forEach(function (row) {
+      if (!row) return;
+      var sym = row.symbol || row;
+      var cat = String(row.category || "").toLowerCase();
+      if (cat === "crypto" || /-USD$/i.test(String(sym))) push(sym);
+    });
+    return Object.keys(set);
+  };
+
+  /**
+   * Scan primed setups. barsFor(symbol) must return confirmed closed bars or null.
+   * Fail closed when unread — never invent quotes.
+   */
+  AboutToFireRadar.prototype.scan = function (ctx) {
+    ctx = ctx || {};
+    var barsFor = typeof ctx.barsFor === "function" ? ctx.barsFor : null;
+    var edgeFor = typeof ctx.edgeFor === "function" ? ctx.edgeFor : null;
+    var entropyFor = typeof ctx.entropyFor === "function" ? ctx.entropyFor : null;
+    var healthFor = typeof ctx.healthFor === "function" ? ctx.healthFor : null;
+    if (!barsFor && !edgeFor) {
+      this.lastScan = {
+        at: Date.now(),
+        rows: [],
+        detail: "No closed-bar feed · fail closed · Live locked",
+      };
+      return this.lastScan;
+    }
+
+    var universe = this._universe(ctx);
+    var rows = [];
+    var self = this;
+    universe.forEach(function (symbol) {
+      try {
+        var edge = null;
+        if (edgeFor) edge = edgeFor(symbol);
+        else {
+          var bars = barsFor(symbol);
+          if (!bars || !bars.length) return;
+          if (typeof PaperFrames === "undefined" || !PaperFrames.edge) return;
+          var settled =
+            PaperFrames.closedBars
+              ? PaperFrames.closedBars(bars, !!ctx.cryptoMap && !!ctx.cryptoMap[symbol])
+              : bars.filter(function (b) {
+                  return b && b.isConfirmed !== false;
+                });
+          if (!settled.length) return;
+          edge = PaperFrames.edge(settled, {
+            live: PaperFrames.liveBar ? PaperFrames.liveBar(bars, false) : false,
+            vixBars: ctx.vixBars || [],
+          });
+        }
+        if (!edge) return;
+        var entropy = entropyFor ? entropyFor(symbol, edge) : null;
+        var healthOk = healthFor ? healthFor(symbol, edge) : true;
+        var row = self._scoreRow(symbol, edge, entropy, healthOk);
+        if (row) rows.push(row);
+      } catch (e) {
+        /* skip unread symbol — fail closed */
+      }
+    });
+
+    rows.sort(function (a, b) {
+      return b.score - a.score || a.symbol.localeCompare(b.symbol);
+    });
+    rows = rows.slice(0, this.maxRows);
+    this.lastScan = {
+      at: Date.now(),
+      rows: rows,
+      detail: rows.length
+        ? rows.length + " primed · Edge 5–7 · entropy ≤ " + ENTROPY_CHOP + " · closed bars only · Live locked"
+        : "No primed Edge 5/7+ setups in scanned universe · fail closed · Live locked",
+    };
+    this._broadcast();
+    return this.lastScan;
+  };
+
+  AboutToFireRadar.prototype._broadcast = function () {
+    try {
+      var engine = root.deskEngine || root.__DESK_ENGINE__;
+      if (engine && engine.state) {
+        engine.state.aboutToFire = this.lastScan;
+        if (typeof engine._persist === "function") engine._persist(true);
+      }
+    } catch (e) {
+      /* ignore */
+    }
+    if (this.channel) {
+      try {
+        this.channel.postMessage({
+          type: "RADAR_SYNC",
+          from: this.tabId,
+          payload: this.lastScan,
+        });
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  };
+
+  AboutToFireRadar.prototype.selectTicker = function (symbol, source) {
+    var sym = String(symbol || "")
+      .trim()
+      .toUpperCase();
+    if (!sym) return null;
+    var engine = root.__DESK_ENGINE__ || root.deskEngine;
+    if (engine && typeof engine.selectTicker === "function") {
+      return engine.selectTicker(sym, source || "about-to-fire", { broadcast: true });
+    }
+    return null;
+  };
+
+  root.AboutToFireRadar = AboutToFireRadar;
+  root.aboutToFireRadar = new AboutToFireRadar();
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
+  <script>
+/**
  * DeskToolsPanel v2.1.6 — Tools dock telemetry UI.
  * Binds DeskToolsEngine + FirstPrinciples + QuantGuard. Desk CSS vars only.
  * Paper only · Live locked · Never invents quotes · Fail closed.
@@ -17324,8 +19101,22 @@ AddOrder(Sell, sellFire);</textarea>
     const pos = this.liveTelemetry.lastPositionSizing || {};
     const entropy = this.liveTelemetry.entropy;
     const entropyReady = entropy != null && Number.isFinite(Number(entropy));
-    const entropySafe = entropyReady && Number(entropy) <= 0.88;
+    const entropySafe = entropyReady && Number(entropy) <= 0.85;
     const entropyPct = entropyReady ? Math.min(100, Math.round(Number(entropy) * 100)) : 0;
+    const riskMem =
+      (state.riskMemory && state.riskMemory.riskMode && state.riskMemory) ||
+      (this.quantGuard && this.quantGuard.getRiskMode && this.quantGuard.getRiskMode()) ||
+      { riskMode: "NORMAL", baseRiskPct: 1.0, detail: "Risk Mode NORMAL · 1.0% base · Live locked" };
+    const riskMode = String(riskMem.riskMode || "NORMAL");
+    const riskTone =
+      riskMode === "BREAKER_LOCKED" ? "dtp-red" : riskMode === "RECOVERY" ? "dtp-amber" : "dtp-green";
+    const riskLabel =
+      riskMode === "BREAKER_LOCKED"
+        ? "BREAKER LOCKED"
+        : riskMode === "RECOVERY"
+          ? "RECOVERY " + Number(riskMem.baseRiskPct || 0.5).toFixed(2) + "%"
+          : "NORMAL 1.0%";
+    const autoBlock = state.autoBlockReason || this.liveTelemetry.autoBlockReason || "";
 
     // Phone parity: panel matrix shows Tools scan rows; numbered Processes stay in the list above.
     const processRows = Array.isArray(state.processMatrix) ? state.processMatrix : [];
@@ -17386,12 +19177,30 @@ AddOrder(Sell, sellFire);</textarea>
       pill(true, "Paper · " + (safety.paperOn !== false ? "On" : "Off")) +
       pill(true, "Live · " + (safety.liveLocked !== false ? "Locked" : "UNLOCKED")) +
       pill(!safety.breakerTripped, "Breaker · Armed at " + (safety.breakerPct || 5) + "%/day") +
+      '<span class="dtp-pill ' +
+      riskTone +
+      '">Risk Mode · ' +
+      escapeHtml(riskLabel) +
+      "</span>" +
       pill(!!safety.artexBlocked || safety.artexBlocked == null, "Artex blocked · GREEN") +
       pill(!!safety.foreignBotsBlocked || safety.foreignBotsBlocked == null, "Foreign bots · GREEN") +
       mutedPill("Broker · " + (connections.broker || "Not connected")) +
       mutedPill("Schwab · " + (connections.schwab || "not connected")) +
       "</div>" +
+      (autoBlock
+        ? '<div class="dtp-sub dtp-autoblock">' + escapeHtml(autoBlock) + "</div>"
+        : "") +
       '<div class="dtp-grid">' +
+      card(
+        "Risk Mode & Breaker Lessons",
+        '<span class="dtp-pill ' +
+          riskTone +
+          '">' +
+          escapeHtml(riskLabel) +
+          "</span>",
+        escapeHtml(riskMem.detail || "Risk memory · Live locked") +
+          '<div class="dtp-sub">ATR / ≤1% risk · ≤18% notional · cash all-in banned · closed-bar lessons</div>'
+      ) +
       card(
         "Walk-Forward Champion (Closed Bars Only)",
         escapeHtml(champ.strategyName || "Waiting") +
@@ -17416,8 +19225,8 @@ AddOrder(Sell, sellFire);</textarea>
           '">' +
           (entropyReady
             ? entropySafe
-              ? "SIGNAL CLEAR (&lt;0.88)"
-              : "CHOP BLOCK (&gt;0.88)"
+              ? "SIGNAL CLEAR (&lt;0.85)"
+              : "CHOP BLOCK (&gt;0.85)"
             : "NO FEED") +
           "</span>",
         (!entropyReady
@@ -17475,6 +19284,8 @@ AddOrder(Sell, sellFire);</textarea>
           escapeHtml(books.forecaster || "Forecaster · Wired") +
           "</div>"
       ) +
+      this._dailyLedgerCardHtml(state) +
+      this._aboutToFireCardHtml(state) +
       masterElitePanelCard(this.liveTelemetry.elite) +
       aegis9PanelCard(this.liveTelemetry.aegis9) +
       "</div>" +
@@ -17515,6 +19326,194 @@ AddOrder(Sell, sellFire);</textarea>
         else if (engine && typeof engine.pressScan === "function") engine.pressScan();
       };
     }
+    this._bindLedgerControls();
+    this._bindRadarClicks();
+  };
+
+  DeskToolsPanel.prototype._dailyLedgerCardHtml = function (state) {
+    const ledger = root.dailyTradeLedger;
+    const risk =
+      (state && state.riskMemory) ||
+      (this.quantGuard && this.quantGuard.getRiskMode && this.quantGuard.getRiskMode()) ||
+      {};
+    let summary =
+      (state && state.dailyLedger) ||
+      (ledger && ledger.daySummary
+        ? ledger.daySummary(this._ledgerDay || undefined, {
+            riskMode: risk.riskMode,
+            baseRiskPct: risk.baseRiskPct,
+            equity: this.liveTelemetry.equity,
+            startEquity: this.liveTelemetry.startEquity,
+            drawdownPct: this.liveTelemetry.drawdownPct,
+          })
+        : null);
+    if (!summary) {
+      return card(
+        "Daily Trade Record",
+        'Waiting <span class="dtp-tag">fail closed</span>',
+        "Only real paper fills are logged · never invent · Live locked"
+      );
+    }
+    const days = (ledger && ledger.availableDays && ledger.availableDays()) || [summary.date];
+    const options = days
+      .slice(0, 30)
+      .map(function (d) {
+        return (
+          '<option value="' +
+          escapeHtml(d) +
+          '"' +
+          (d === summary.date ? " selected" : "") +
+          ">" +
+          escapeHtml(d) +
+          "</option>"
+        );
+      })
+      .join("");
+    const tradeLines = (summary.trades || [])
+      .slice(0, 8)
+      .map(function (t) {
+        return (
+          '<div class="dtp-sub">' +
+          escapeHtml(t.time || "") +
+          " · " +
+          escapeHtml(t.ticker || "") +
+          " · " +
+          escapeHtml(t.lessonTag || t.status || "") +
+          (t.pnlDollars != null
+            ? " · " + (Number(t.pnlDollars) >= 0 ? "+" : "") + Number(t.pnlDollars).toFixed(2)
+            : t.entryPrice != null
+              ? " · entry " + Number(t.entryPrice).toFixed(4)
+              : "") +
+          "</div>"
+        );
+      })
+      .join("");
+    return (
+      '<div class="dtp-card dtp-ledger-card">' +
+      '<div class="dtp-card-title">Daily Trade Record &amp; Lesson Ledger</div>' +
+      '<div class="dtp-stat-main">' +
+      escapeHtml(String(summary.tradeCount || 0)) +
+      " trades · Win " +
+      escapeHtml(summary.winRate != null ? summary.winRate + "%" : "—") +
+      ' <span class="dtp-tag">Net ' +
+      escapeHtml(
+        summary.netPnlDollars != null
+          ? (summary.netPnlDollars >= 0 ? "+" : "") + summary.netPnlDollars
+          : "—"
+      ) +
+      (summary.netPnlPct != null ? " / " + summary.netPnlPct + "%" : "") +
+      "</span></div>" +
+      '<div class="dtp-sub">Risk Tier ' +
+      escapeHtml(summary.riskTier || "1.0%") +
+      " · " +
+      escapeHtml(summary.riskMode || "NORMAL") +
+      " · Breaker headroom " +
+      escapeHtml(String(summary.breakerHeadroomPct != null ? summary.breakerHeadroomPct : "—")) +
+      "%</div>" +
+      '<div class="dtp-ledger-controls">' +
+      '<label class="dtp-sub">Day <select id="dtp-ledger-day">' +
+      options +
+      "</select></label>" +
+      '<button type="button" id="dtp-ledger-export" class="dtp-scan-btn dtp-mini">Export CSV</button>' +
+      "</div>" +
+      (tradeLines ||
+        '<div class="dtp-sub">No real paper fills this day · never invent · Live locked</div>') +
+      "</div>"
+    );
+  };
+
+  DeskToolsPanel.prototype._aboutToFireCardHtml = function (state) {
+    const scan =
+      (state && state.aboutToFire) ||
+      (root.aboutToFireRadar && root.aboutToFireRadar.lastScan) ||
+      { rows: [], detail: "Waiting for closed-bar scan · Live locked" };
+    const rows = Array.isArray(scan.rows) ? scan.rows : [];
+    const lines = rows
+      .map(function (r) {
+        return (
+          '<button type="button" class="dtp-radar-row" data-radar-symbol="' +
+          escapeHtml(r.symbol) +
+          '">' +
+          "<strong>" +
+          escapeHtml(r.symbol) +
+          "</strong> · " +
+          escapeHtml(r.direction || "") +
+          " · " +
+          escapeHtml(r.readiness || "") +
+          '<span class="dtp-sub">' +
+          escapeHtml(r.missingTrigger || "") +
+          "</span></button>"
+        );
+      })
+      .join("");
+    return (
+      '<div class="dtp-card dtp-radar-card">' +
+      '<div class="dtp-card-title">About to Fire Radar</div>' +
+      '<div class="dtp-stat-main">' +
+      escapeHtml(String(rows.length)) +
+      ' primed <span class="dtp-tag">Edge 5–7 · closed bars</span></div>' +
+      '<div class="dtp-sub">' +
+      escapeHtml(scan.detail || "Closed bars only · Live locked · Not a forecast") +
+      "</div>" +
+      (lines ||
+        '<div class="dtp-sub">No primed Edge 5/7+ in scanned universe · fail closed</div>') +
+      "</div>"
+    );
+  };
+
+  DeskToolsPanel.prototype._bindLedgerControls = function () {
+    const self = this;
+    const daySel = this.container.querySelector("#dtp-ledger-day");
+    const exportBtn = this.container.querySelector("#dtp-ledger-export");
+    if (daySel) {
+      daySel.onchange = function () {
+        self._ledgerDay = daySel.value;
+        const engine = root.deskEngine || root.__DESK_ENGINE__;
+        if (root.dailyTradeLedger && engine && engine.state) {
+          const risk =
+            engine.state.riskMemory ||
+            (self.quantGuard && self.quantGuard.getRiskMode && self.quantGuard.getRiskMode()) ||
+            {};
+          engine.state.dailyLedger = root.dailyTradeLedger.daySummary(self._ledgerDay, {
+            riskMode: risk.riskMode,
+            baseRiskPct: risk.baseRiskPct,
+          });
+        }
+        self.render((engine && engine.state) || {});
+      };
+    }
+    if (exportBtn) {
+      exportBtn.onclick = function () {
+        if (root.dailyTradeLedger && typeof root.dailyTradeLedger.downloadCsv === "function") {
+          root.dailyTradeLedger.downloadCsv(self._ledgerDay);
+        }
+      };
+    }
+  };
+
+  DeskToolsPanel.prototype._bindRadarClicks = function () {
+    const self = this;
+    const rows = this.container.querySelectorAll("[data-radar-symbol]");
+    rows.forEach(function (btn) {
+      btn.onclick = function () {
+        const sym = btn.getAttribute("data-radar-symbol");
+        if (!sym) return;
+        if (root.aboutToFireRadar && typeof root.aboutToFireRadar.selectTicker === "function") {
+          root.aboutToFireRadar.selectTicker(sym, "about-to-fire");
+        } else if (root.__DESK_ENGINE__ && typeof root.__DESK_ENGINE__.selectTicker === "function") {
+          root.__DESK_ENGINE__.selectTicker(sym, "about-to-fire", { broadcast: true });
+        }
+        if (typeof root.chooseSymbol === "function") {
+          try {
+            root.chooseSymbol(sym, { source: "about-to-fire" });
+          } catch (e) {
+            /* chooseSymbol may be local to app closure */
+          }
+        }
+        const pick = document.querySelector('[data-symbol="' + sym + '"], [data-ticker="' + sym + '"]');
+        if (pick && typeof pick.click === "function") pick.click();
+      };
+    });
   };
 
   function pill(ok, text) {
@@ -17658,6 +19657,12 @@ AddOrder(Sell, sellFire);</textarea>
       .dtp-tool-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--panel-ink); padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); font-size: 12px; }
       .dtp-tool-name { font-weight: 650; color: var(--text); }
       .dtp-tool-detail { color: var(--muted); font-size: 11px; flex: 1; text-align: right; }
+      .dtp-ledger-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; }
+      .dtp-mini { padding: 4px 8px; font-size: 11px; }
+      .dtp-radar-row { display: block; width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px 8px; margin: 4px 0; cursor: pointer; color: var(--text); font-size: 12px; }
+      .dtp-radar-row:hover { border-color: var(--up-mid); }
+      .dtp-radar-row .dtp-sub { display: block; margin-top: 2px; }
+      #dtp-ledger-day { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
       @media (max-width: 720px) {
         .dtp-tool-detail { display: none; }
         .dtp-scan-btn { width: 100%; }
@@ -17734,7 +19739,7 @@ const state = {
   vixBars: [],
   schwab: null,
   schwabShadow: null,
-  sizing: { mode: "cash", stop_atr_mult: 2.5, live_locked: true },
+  sizing: { mode: "atr_vol", stop_atr_mult: 1.5, live_locked: true },
   precision: null,
   cycle: {
     busy: false,
@@ -17860,7 +19865,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.24";
+const VERSION = "2.1.26";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -18406,11 +20411,11 @@ function ensureFirstPrinciplesEngine() {
       return {
         ok: true,
         entropy: entropy,
-        chopBlock: entropy > 0.88,
+        chopBlock: entropy > 0.85,
         kalmanDirection: direction,
         kalmanVelocity: Math.round(v * 1e6) / 1e6,
         detail:
-          (entropy > 0.88 ? "CHOP BLOCK" : "SIGNAL CLEAR") +
+          (entropy > 0.85 ? "CHOP BLOCK" : "SIGNAL CLEAR") +
           " · entropy " +
           Number(entropy).toFixed(3) +
           " · Kalman " +
@@ -18866,7 +20871,7 @@ function deskToolsLiveTelemetry() {
         return a + b;
       }, 0) / slice.length;
     }
-    if (atr && atr > 0 && Number(fp.entropy) <= 0.88) {
+    if (atr && atr > 0 && Number(fp.entropy) <= 0.85) {
       let riskPct = 0.65;
       if (fearScore <= 25) riskPct *= 0.7;
       else if (fearScore >= 75) riskPct *= 0.85;
@@ -18885,16 +20890,21 @@ function deskToolsLiveTelemetry() {
       }
       if (sizing.reason !== "Master Elite BLOCK · no new paper size") {
         riskPct = Math.max(0.15, Math.min(1.0, riskPct));
-        const units = Math.floor(((equity * (riskPct / 100)) / (atr * 1.5)) * 1000) / 1000;
+        const stopDist = atr * 1.5;
+        let units = stopDist > 0 ? Math.floor(((equity * (riskPct / 100)) / stopDist) * 1000) / 1000 : 0;
+        const maxUnits = price > 0 ? Math.floor(((equity * 0.18) / price) * 1000) / 1000 : 0;
+        if (maxUnits > 0) units = Math.min(units, maxUnits);
         sizing = {
           allowed: units > 0,
           sizeUnits: units > 0 ? units : 0,
           effectiveRiskPct: Math.round(riskPct * 100) / 100,
+          notionalPct: price > 0 && equity > 0 ? Math.round(((units * price) / equity) * 10000) / 100 : 0,
+          cashAllIn: false,
           reason:
             units > 0
-              ? "Paper size · risk " +
+              ? "Safe paper size · risk " +
                 riskPct.toFixed(2) +
-                "% · ATR stop · Fear " +
+                "% · ATR×1.5 · ≤18% notional · Fear " +
                 fearScore +
                 (eliteScale != null ? " · Elite×" + eliteScale : "") +
                 " · Live locked"
@@ -19016,11 +21026,11 @@ function paintDeskToolsFallbackPanel() {
   const sizing = live.sizing || {};
   const champ = live.champ || {};
   const entropyReady = fp.entropy != null && Number.isFinite(Number(fp.entropy));
-  const entropySafe = entropyReady && Number(fp.entropy) <= 0.88;
+  const entropySafe = entropyReady && Number(fp.entropy) <= 0.85;
   const entropyPill = entropyReady
     ? entropySafe
-      ? '<span class="dtp-pill dtp-green">SIGNAL CLEAR (&lt;0.88)</span>'
-      : '<span class="dtp-pill dtp-red">CHOP BLOCK (&gt;0.88)</span>'
+      ? '<span class="dtp-pill dtp-green">SIGNAL CLEAR (&lt;0.85)</span>'
+      : '<span class="dtp-pill dtp-red">CHOP BLOCK (&gt;0.85)</span>'
     : '<span class="dtp-pill dtp-amber">NO FEED</span>';
   const entropyMain = entropyReady
     ? "Entropy: " + Number(fp.entropy).toFixed(3) + " " + entropyPill
@@ -19473,6 +21483,12 @@ function refreshDeskToolsPanel() {
     }
     if (live.elite) panel.liveTelemetry.elite = live.elite;
     if (live.aegis9) panel.liveTelemetry.aegis9 = live.aegis9;
+    try {
+      refreshDailyLedgerPanel();
+      refreshAboutToFireRadar();
+    } catch (_ledgerRadar) {
+      /* ledger / radar are best-effort */
+    }
     panel.refreshFromDesk({
       bars: bars || [],
       equity: live.equity != null ? live.equity : deskToolsEquity(),
@@ -20700,6 +22716,39 @@ function breakerState() {
   return { tripped, reason: tripped ? String(data.reason || "") : "", at: tripped ? Number(data.at) || 0 : 0, drop_pct: BREAKER_DROP * 100 };
 }
 
+function recordDeskBreakerLesson(kind, drawdownPct) {
+  if (!(window.futureProofQuantGuard && typeof futureProofQuantGuard.recordBreakerLesson === "function")) {
+    return null;
+  }
+  const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+  const fp = (live && live.fp) || {};
+  const pos = (live && live.sizing) || {};
+  const lesson = futureProofQuantGuard.recordBreakerLesson({
+    kind: kind,
+    drawdownPct: drawdownPct,
+    breakerTripped: kind === "BREAKER_5",
+    activeTicker: (state.paper && state.paper.symbol) || "",
+    strategy: (state.strat && state.strat.pick) || (state.best && state.best.on ? "edge" : ""),
+    atrAtEntry: pos.atr != null ? pos.atr : deskToolsAtr14(),
+    entropyAtEntry: fp.entropy,
+    positionNotionalPct: pos.notionalPct != null ? pos.notionalPct : null,
+  });
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.riskMemory = lesson;
+    deskEngine.state.autoBlockReason =
+      kind === "BREAKER_5"
+        ? "Auto Blocked: Daily breaker 5% · Risk Mode BREAKER LOCKED"
+        : "Risk Mode RECOVERY · warn ≥3% DD";
+    if (typeof deskEngine._persist === "function") deskEngine._persist(true);
+  }
+  try {
+    paintSizingNote();
+  } catch (_e) {
+    /* ignore */
+  }
+  return lesson;
+}
+
 function haltPhone(reason) {
   const session = state.session;
   let paper = session ? PaperEngine.view(session) : state.paper;
@@ -20713,6 +22762,9 @@ function haltPhone(reason) {
   data.at = Math.floor(Date.now() / 1000);
   writeBreaker(data);
   if (paper) paper.last_action = held ? "sell" : "";
+  const fellMatch = String(reason || "").match(/([\d.]+)%/);
+  const fell = fellMatch ? Number(fellMatch[1]) : 5;
+  recordDeskBreakerLesson("BREAKER_5", Number.isFinite(fell) ? fell : 5);
   return paper;
 }
 
@@ -20729,6 +22781,12 @@ function guardPhone(paper, fresh) {
     }
     return paper;
   }
+  const ddPct = start > 0 ? (1 - paper.equity / start) * 100 : 0;
+  if (ddPct >= 3 && ddPct < BREAKER_DROP * 100 && !data.warn3Logged) {
+    data.warn3Logged = true;
+    writeBreaker(data);
+    recordDeskBreakerLesson("WARN_3", ddPct);
+  }
   if (data.day !== day && paper.equity <= start * (1 - BREAKER_DROP)) {
     const fell = (1 - paper.equity / start) * 100;
     const halted = haltPhone("Paper equity fell " + fell.toFixed(1) + "% today");
@@ -20744,10 +22802,22 @@ function renderBreaker() {
   if (!box || !note) return;
   const breaker = breakerState();
   const drop = Number(breaker.drop_pct || BREAKER_DROP * 100);
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : null;
   box.classList.toggle("tripped", !!breaker.tripped);
-  const text = breaker.tripped
+  let text = breaker.tripped
     ? "Breaker tripped" + (breaker.at ? " at " + denverClock(breaker.at) : "") + ". " + (breaker.reason || "Sell all pressed") + ". The paper position is cash. Buys stop until tomorrow."
     : "Breaker armed. A " + drop + "% paper drop in one day sells everything and stops buys until tomorrow.";
+  if (risk) {
+    text +=
+      " Risk Mode " +
+      (risk.riskMode || "NORMAL") +
+      " · " +
+      Number(risk.baseRiskPct || 0).toFixed(2) +
+      "% base.";
+  }
   if (note.textContent !== text) note.textContent = text;
 }
 
@@ -21675,11 +23745,21 @@ function render(paper) {
   state.paper = paper;
   if (paper && paper.symbol && !chartHeld()) holdChart(paper.symbol);
   writeBook();
-  if (breakerState().tripped && state.auto) {
-    state.auto = false;
-    if (state.autoTimer) clearTimeout(state.autoTimer);
-    state.autoTimer = 0;
-    $("status").textContent = "The circuit breaker tripped. Auto is off and buys stop until tomorrow.";
+  if (breakerState().tripped) {
+    const risk =
+      window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+        ? futureProofQuantGuard.getRiskMode()
+        : null;
+    if (!(risk && risk.riskMode === "BREAKER_LOCKED")) {
+      recordDeskBreakerLesson("BREAKER_5", Number(breakerState().drop_pct) || 5);
+    }
+    if (state.auto) {
+      state.auto = false;
+      if (state.autoTimer) clearTimeout(state.autoTimer);
+      state.autoTimer = 0;
+      $("status").textContent =
+        "The circuit breaker tripped. Auto is off · Risk Mode BREAKER LOCKED · buys stop until tomorrow.";
+    }
   }
   const signal = paper.signal || "HOLD";
   const signalNode = $("signal");
@@ -22915,31 +24995,34 @@ function paintTicketPreview() {
   const slip = SLIP_BPS / 10000;
   if (side === "buy") {
     const cash = Number(paper.cash) || 0;
+    const equity = Number(paper.equity) > 0 ? Number(paper.equity) : cash;
     const pay = ref * (1 + slip + fee);
-    let shares = pay > 0 ? cash / pay : 0;
-    const mode = (state.sizing && state.sizing.mode) || "cash";
-    const atr = Number((paper.params && paper.params.atr) || 0);
-    const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 2.5);
-    if (mode === "risk_1pct") {
-      const stopPx = Math.max(ref * 0.01, atr * stopMult || ref * 0.01);
-      shares = Math.min(shares, (cash * 0.01) / stopPx);
-    } else if (mode === "risk_2pct") {
-      const stopPx = Math.max(ref * 0.01, atr * stopMult || ref * 0.01);
-      shares = Math.min(shares, (cash * 0.02) / stopPx);
-    } else if (mode === "atr_vol") {
-      const stopPx = Math.max(1e-9, atr * stopMult || ref * 0.01);
-      shares = Math.min(shares, (cash * 0.01) / stopPx);
-    }
+    let mode = (state.sizing && state.sizing.mode) || "atr_vol";
+    if (mode === "cash") mode = "atr_vol";
+    const atr = Number((paper.params && paper.params.atr) || deskToolsAtr14() || 0);
+    const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 1.5);
+    const riskPct =
+      window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+        ? Math.min(1.0, Number(futureProofQuantGuard.getRiskMode().baseRiskPct) || 1.0) / 100
+        : 0.01;
+    const stopPx = Math.max(1e-9, atr * stopMult || ref * 0.01);
+    let shares = stopPx > 0 ? (equity * riskPct) / stopPx : 0;
+    shares = Math.min(shares, cash / pay);
+    // Hard notional cap 18% — cash all-in is impossible in the preview.
+    if (pay > 0) shares = Math.min(shares, (equity * 0.18) / pay);
+    const notional = shares * ref;
     node.textContent =
-      "Buy preview · " +
-      mode +
-      " · ~" +
+      "Buy preview · ATR/" +
+      (riskPct * 100).toFixed(2) +
+      "% risk · ≤18% notional · ~" +
       shares.toLocaleString(undefined, { maximumFractionDigits: 4 }) +
-      " shares for up to " +
-      moneyText(cash) +
-      " at about " +
+      " shares (~" +
+      moneyText(notional) +
+      ") at about " +
       formatPrice(ref) +
-      " (includes 5 bps slip + fee). Nothing goes to a broker.";
+      " · stop ATR×" +
+      stopMult +
+      ". Cash all-in banned. Nothing goes to a broker.";
     return;
   }
   const shares = Number(paper.shares) || 0;
@@ -24744,7 +26827,7 @@ function saveStrat() {
 }
 
 const BEST_KEY = "paper_trader_best_v1";
-const BEST_MAX_BUYS = 3;
+const BEST_MAX_BUYS = 2;
 
 function loadBest() {
   try {
@@ -25834,7 +27917,141 @@ function learnFromPaperFill(paper) {
   learnTouchNote = timing.note;
   refreshLearnSignal();
   nudgeLearn("fills", [paper.symbol]);
+  recordDailyLedgerFromFill(paper, event, edge);
   return event;
+}
+
+/** Persist real paper fills into DailyTradeLedger (never invent). */
+function recordDailyLedgerFromFill(paper, event, edge) {
+  if (!(window.dailyTradeLedger && typeof dailyTradeLedger.recordFill === "function")) return null;
+  if (!paper || !event || !event.symbol || !(event.price > 0)) return null;
+  const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+  const fp = (live && live.fp) || {};
+  const sizing = (live && live.sizing) || {};
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : { baseRiskPct: 1.0, riskMode: "NORMAL" };
+  const breaker = typeof breakerState === "function" ? breakerState() : {};
+  const edgeScore =
+    edge && edge.score != null
+      ? edge.score + "/7"
+      : event.score != null
+        ? event.score + "/7"
+        : null;
+  return dailyTradeLedger.recordFill({
+    ticker: event.symbol,
+    side: event.side,
+    price: event.price,
+    at: event.at,
+    qty: Number(paper.shares) || Number(paper.fill && paper.fill.qty) || null,
+    positionUnits: Number(paper.shares) || null,
+    entryPrice: event.side === "sell" ? Number(paper.entry_price) || null : event.price,
+    exitPrice: event.side === "sell" ? event.price : null,
+    pnl: event.pnl,
+    strategy: event.strategy || "",
+    stopLossATR: sizing.stopPrice != null ? sizing.stopPrice : null,
+    riskPctUsed: Number(risk.baseRiskPct) || Number(sizing.effectiveRiskPct) || 1.0,
+    edgeScoreAtEntry: edgeScore,
+    entropyAtEntry: fp.entropy != null ? fp.entropy : null,
+    breakerTripped: !!breaker.tripped,
+    breakerWarning: risk.riskMode === "RECOVERY",
+    stopHit: /stop/i.test(String(event.reason || "")),
+    reason: event.reason || "",
+    lessonTag:
+      event.side === "buy"
+        ? breaker.tripped
+          ? "BREAKER_WARNING"
+          : "OPEN"
+        : undefined,
+  });
+}
+
+function refreshDailyLedgerPanel() {
+  if (!(window.dailyTradeLedger && window.deskEngine && deskEngine.state)) return;
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : {};
+  const paper = state.paper || {};
+  const breaker = typeof breakerState === "function" ? breakerState() : {};
+  const start =
+    Number(breaker.start_equity) ||
+    Number(paper.start_equity) ||
+    Number(paper.start_cash) ||
+    Number(paper.equity) ||
+    0;
+  deskEngine.state.dailyLedger = dailyTradeLedger.daySummary(undefined, {
+    riskMode: risk.riskMode,
+    baseRiskPct: risk.baseRiskPct,
+    equity: Number(paper.equity) || null,
+    startEquity: start > 0 ? start : null,
+    drawdownPct: breaker.tripped ? Number(breaker.drop_pct) || 5 : null,
+  });
+}
+
+function refreshAboutToFireRadar() {
+  if (!(window.aboutToFireRadar && typeof aboutToFireRadar.scan === "function")) return null;
+  const cryptoMap = {};
+  const crypto = [];
+  (state.catalog || []).forEach(function (row) {
+    if (!row || !row.symbol) return;
+    if (phoneCrypto(row.symbol, row)) {
+      crypto.push(row.symbol);
+      cryptoMap[row.symbol] = true;
+    }
+  });
+  const pins = typeof readPins === "function" ? readPins() : [];
+  const active =
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    "";
+  const scan = aboutToFireRadar.scan({
+    fires: state.fires || [],
+    picks: state.picks || [],
+    pins: pins,
+    activeSymbol: active,
+    crypto: crypto.slice(0, 73),
+    catalog: state.catalog || [],
+    cryptoMap: cryptoMap,
+    vixBars: state.vixBars || [],
+    barsFor: function (symbol) {
+      try {
+        if (state.paper && state.paper.symbol === symbol) return seenBars();
+        if (typeof phoneBarCache !== "undefined" && phoneBarCache.has(symbol)) {
+          return phoneBarCache.get(symbol);
+        }
+        if (state.market && state.market.symbol === symbol && Array.isArray(state.market.bars)) {
+          return state.market.bars;
+        }
+      } catch (e) {
+        return null;
+      }
+      return null; // fail closed — never invent quotes
+    },
+    entropyFor: function (symbol) {
+      try {
+        if (state.paper && state.paper.symbol === symbol) {
+          const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+          return live && live.fp ? live.fp.entropy : null;
+        }
+        const bars =
+          typeof phoneBarCache !== "undefined" && phoneBarCache.has(symbol)
+            ? phoneBarCache.get(symbol)
+            : null;
+        if (!bars || !window.firstPrinciplesEngine) return null;
+        const fp = firstPrinciplesEngine.evaluateClosedBars(bars);
+        return fp && fp.ok ? fp.entropy : null;
+      } catch (e) {
+        return null;
+      }
+    },
+    healthFor: function () {
+      return true; // Strat Health soft-hold applies on Auto entry, not radar listing
+    },
+  });
+  if (window.deskEngine && deskEngine.state) deskEngine.state.aboutToFire = scan;
+  return scan;
 }
 
 function deskLearnPages() {
@@ -26210,9 +28427,143 @@ function renderAutoNote() {
   renderBestSetup();
 }
 
+/** 6-point Auto-entry checklist — all must pass on a confirmed closed bar. */
+function autoEntryChecklist(bars, row) {
+  const reasons = [];
+  const list = Array.isArray(bars) ? bars : [];
+  const last = list.length ? list[list.length - 1] : null;
+  const confirmed = !!(last && last.isConfirmed !== false);
+  if (!confirmed) reasons.push("Auto Blocked: bar not confirmed · closed bars only");
+
+  const edge = list.length ? currentEdge(list) : null;
+  const edgeFire =
+    !!(edge && edge.ready && edge.call === "BUY" && edge.stage === "fire") &&
+    !!(edge.parts && Object.values(edge.parts).every(Boolean));
+  const fillOk = !preferFireFromFills() || edgeFire;
+  if (!edgeFire || !fillOk) {
+    const n = edge && edge.parts ? Object.values(edge.parts).filter(Boolean).length : 0;
+    reasons.push("Auto Blocked: Edge " + n + "/7 — waiting for 7/7 Fire" + (preferFireFromFills() ? " · Fill learn" : ""));
+  }
+
+  const frames = typeof edgeFramesSummary === "function" ? edgeFramesSummary() : { long: 0, short: 0, total: 0 };
+  const mtfOk = frames.total >= 10 && frames.long >= 10;
+  const internals = (state.int && state.int.result) || {};
+  const goodParts = internals.parts ? internals.parts.filter((part) => part.says === "good").length : 0;
+  const badParts = internals.parts ? internals.parts.filter((part) => part.says === "bad").length : 0;
+  const internalsOk = !!(
+    internals.ready &&
+    (internals.label === "Supportive" ||
+      (internals.label === "Mixed" && Number(internals.score) >= 55 && goodParts > badParts))
+  );
+  if (!mtfOk) {
+    reasons.push(
+      "Auto Blocked: Timeframes " + (frames.long || 0) + "/" + (frames.total || 10) + " — need 10/10"
+    );
+  }
+  if (!internalsOk) reasons.push("Auto Blocked: Internals not ready");
+
+  const health = stratHealth(row);
+  // Strat Health must be Desk/HEALTHY (autoOk) — soft-hold / incubate fail closed.
+  const stratOk = !!(health && health.autoOk && health.lane !== "soft" && health.lane !== "incubate");
+  if (!stratOk) {
+    reasons.push("Auto Blocked: Strat Health " + (health && health.label ? health.label : "soft-hold"));
+  }
+  const champ =
+    (window.futureProofQuantGuard && futureProofQuantGuard.champion) ||
+    (typeof publishWalkForwardChampionFromBars === "function" ? publishWalkForwardChampionFromBars(list) : null);
+  const wfOk = !!(champ && champ.ready);
+  if (!wfOk) reasons.push("Auto Blocked: Walk-Forward sample thin · fail closed");
+
+  const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+  const fp = (live && live.fp) || {};
+  const entropy = fp.entropy;
+  const entropyOk = entropy != null && Number.isFinite(Number(entropy)) && Number(entropy) <= 0.85;
+  if (!entropyOk) {
+    reasons.push(
+      "Auto Blocked: Entropy " +
+        (entropy != null ? Number(entropy).toFixed(3) : "unread") +
+        " > 0.85"
+    );
+  }
+  const kalman = String(fp.kalmanDirection || "FLAT").toUpperCase();
+  let waveUp = null;
+  try {
+    if (typeof PaperFrames !== "undefined" && PaperFrames.volumeWave && list.length) {
+      const wave = PaperFrames.volumeWave(list);
+      const tone = wave && wave.tone;
+      if (Array.isArray(tone) && tone.length) {
+        const lastTone = tone[tone.length - 1];
+        waveUp = typeof lastTone === "string" ? /up|green|bull/i.test(lastTone) : !!lastTone;
+      } else if (wave && wave.last != null) waveUp = Number(wave.last) >= 0;
+    }
+  } catch (_e) {
+    waveUp = null;
+  }
+  const kalmanUp = kalman === "UP" || kalman === "LONG" || kalman === "RISING";
+  const kalmanDown = kalman === "DOWN" || kalman === "SHORT" || kalman === "FALLING";
+  const kalmanAlign =
+    waveUp == null ? kalmanUp || kalman === "FLAT" : (waveUp && kalmanUp) || (!waveUp && kalmanDown);
+  if (!kalmanAlign) reasons.push("Auto Blocked: Kalman " + kalman + " disagrees with Volume Wave");
+
+  const breaker = breakerState();
+  const paperOn = !!(state.paper && state.paper.paper !== false && state.paper.mode !== "live");
+  const liveLocked = !(state.paper && state.paper.mode === "live");
+  const riskMem =
+    (window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode && futureProofQuantGuard.getRiskMode()) ||
+    null;
+  const ddOk = !breaker.tripped && !(riskMem && riskMem.riskMode === "BREAKER_LOCKED");
+  if (!ddOk) reasons.push("Auto Blocked: Daily breaker / risk lock");
+  if (!paperOn || !liveLocked) reasons.push("Auto Blocked: Paper · On + Live · Locked required");
+
+  const ok =
+    confirmed &&
+    edgeFire &&
+    fillOk &&
+    mtfOk &&
+    internalsOk &&
+    stratOk &&
+    wfOk &&
+    entropyOk &&
+    kalmanAlign &&
+    ddOk &&
+    paperOn &&
+    liveLocked;
+
+  return {
+    ok: ok,
+    reasons: reasons,
+    detail: ok ? "Auto entry GREEN · 6/6 closed-bar gates · Live locked" : reasons[0] || "Auto Blocked",
+    health: health,
+    edge: edge,
+    entropy: entropy,
+    riskMode: riskMem && riskMem.riskMode,
+  };
+}
+
+function noteAutoBlock(detail) {
+  state.strat.note = detail;
+  state.autoBlockReason = detail;
+  if ($("status")) $("status").textContent = detail;
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.autoBlockReason = detail;
+    if (typeof deskEngine._persist === "function") deskEngine._persist(true);
+  }
+  renderAutoNote();
+  return detail;
+}
+
 async function autoTrade() {
   if (!state.strat.on || !state.paper || state.paper.paper !== true) return "";
-  if (breakerState().tripped) return "";
+  if (breakerState().tripped) {
+    return noteAutoBlock("Auto Blocked: Breaker tripped · buys held until tomorrow");
+  }
+  const riskMem =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : null;
+  if (riskMem && riskMem.riskMode === "BREAKER_LOCKED") {
+    return noteAutoBlock("Auto Blocked: Risk Mode BREAKER LOCKED · rest of UTC day");
+  }
   const bars = seenBars();
   const board = currentBoard(bars);
   const pickId = state.best && state.best.on ? "edge" : state.strat.pick;
@@ -26223,13 +28574,11 @@ async function autoTrade() {
   if (!want) return "";
   // Strat Health: Incubate / Soft hold Auto buys; sells still exit. Paper only.
   if (want === "buy") {
-    const health = stratHealth(row);
-    if (!health.autoOk) {
-      state.strat.note = "Strat Health " + health.label + ": " + health.note;
-      renderAutoNote();
-      return state.strat.note;
-    }
-    // Master Elite soft gate — paper buys only; never unlocks Live.
+    applySizingToSession();
+    const gate = autoEntryChecklist(bars, row);
+    state.lastAutoGate = gate;
+    if (!gate.ok) return noteAutoBlock(gate.detail);
+    // Master Elite + AEGIS remain hard soft-gates on top of the 6-point list.
     if (window.masterEliteEngine && typeof masterEliteEngine.evaluate === "function") {
       const liveTel = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
       const eliteSnap =
@@ -26248,12 +28597,14 @@ async function autoTrade() {
         });
       state.masterElite = eliteSnap;
       if (eliteSnap && eliteSnap.elite && !eliteSnap.elite.allowed) {
-        state.strat.note =
-          "Master Elite blocked Auto buy · " +
-          (eliteSnap.elite.detail || "BLOCK") +
-          " · Live locked · paper only";
-        renderAutoNote();
-        return state.strat.note;
+        return noteAutoBlock(
+          "Auto Blocked: Master Elite · " + (eliteSnap.elite.detail || "BLOCK")
+        );
+      }
+      if (eliteSnap && eliteSnap.elite && eliteSnap.elite.bias !== "LONG") {
+        return noteAutoBlock(
+          "Auto Blocked: Master Elite bias " + (eliteSnap.elite.bias || "FLAT") + " · need LONG"
+        );
       }
       const aegisSnap = aegis9FromElite(eliteSnap);
       if (
@@ -26263,12 +28614,10 @@ async function autoTrade() {
         !aegisSnap.process_1_execution.master_execution.ok &&
         !aegisSnap.process_1_execution.master_execution.paper_router_armed
       ) {
-        state.strat.note =
-          "AEGIS-9 blocked Auto buy · " +
-          (aegisSnap.process_1_execution.master_execution.detail || "RED VETO") +
-          " · Live locked · paper only";
-        renderAutoNote();
-        return state.strat.note;
+        return noteAutoBlock(
+          "Auto Blocked: AEGIS-9 · " +
+            (aegisSnap.process_1_execution.master_execution.detail || "RED VETO")
+        );
       }
     }
   }
@@ -26360,11 +28709,92 @@ async function answerAuto(row, want, symbol, closed) {
     return;
   }
   try {
+    applySizingToSession();
     const paper = await paperCall("/api/paper/trade", { source: "auto", confirmed: true });
     render(paper);
+    if (want === "buy" && paper && paper.shares > 0) {
+      await attachProtectiveOrders(paper);
+    }
+    if (want === "sell" && window.futureProofQuantGuard && futureProofQuantGuard.recordClosedTradeLesson) {
+      const fill = paper && paper.last_fill;
+      const pnl = fill && Number.isFinite(Number(fill.pnl)) ? Number(fill.pnl) : null;
+      if (pnl != null) {
+        futureProofQuantGuard.recordClosedTradeLesson({
+          pnl: pnl,
+          symbol: paper.symbol,
+          strategy: row && row.id,
+        });
+        paintSizingNote();
+      }
+    }
     say(row.name + ": paper " + want + ". " + (fillText(paper) || ""));
   } catch (error) {
     say(row.name + " wanted a " + want + ". Skipped: " + error.message);
+  }
+}
+
+/** Attach hard ATR stop + take-profit on every paper buy fill. */
+async function attachProtectiveOrders(paper) {
+  if (!paper || !(paper.shares > 0)) return;
+  const entry = Number(paper.entry_price) || Number(paper.last_fill && paper.last_fill.price) || 0;
+  const atr = Number(paper.params && paper.params.atr) || deskToolsAtr14() || 0;
+  const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 1.5);
+  let stopPrice = null;
+  let tpPrice = null;
+  if (window.futureProofQuantGuard && typeof futureProofQuantGuard.calculateSafePaperSize === "function") {
+    const sized = futureProofQuantGuard.calculateSafePaperSize({
+      equity: Number(paper.equity) || Number(paper.cash) || 0,
+      price: entry,
+      bars: seenBars(),
+      entropy: (typeof deskToolsLiveTelemetry === "function" && deskToolsLiveTelemetry().fp
+        ? deskToolsLiveTelemetry().fp.entropy
+        : 0.5),
+      fear: typeof deskToolsFearScore === "function" ? deskToolsFearScore(seenBars()) : 50,
+      paperOn: true,
+      liveLocked: true,
+      breakerTripped: breakerState().tripped,
+      atrStopMult: stopMult,
+    });
+    stopPrice = sized && sized.stopPrice;
+    tpPrice = sized && sized.takeProfitPrice;
+  }
+  if (!(stopPrice > 0) && entry > 0 && atr > 0) {
+    stopPrice = Math.round((entry - atr * stopMult) * 10000) / 10000;
+    tpPrice = Math.round((entry + atr * 3) * 10000) / 10000;
+  }
+  if (!(stopPrice > 0)) return;
+  try {
+    await paperCall("/api/paper/ticket", {
+      side: "sell",
+      kind: "stop",
+      stop: stopPrice,
+      limit: 0,
+      tif: "GTC",
+      source: "protective",
+      confirmed: true,
+    });
+    if (tpPrice > 0) {
+      await paperCall("/api/paper/ticket", {
+        side: "sell",
+        kind: "limit",
+        stop: 0,
+        limit: tpPrice,
+        tif: "GTC",
+        source: "protective",
+        confirmed: true,
+      });
+    }
+    if ($("status")) {
+      $("status").textContent =
+        "Protective ATR stop " +
+        formatPrice(stopPrice) +
+        (tpPrice > 0 ? " · TP " + formatPrice(tpPrice) : "") +
+        " attached · Live locked.";
+    }
+  } catch (error) {
+    if ($("status")) {
+      $("status").textContent = "Protective stop attach skipped: " + (error.message || error);
+    }
   }
 }
 
@@ -32529,6 +34959,7 @@ document.addEventListener("click", (event) => {
   if (deskScan) deskScan.click();
 });
 if (window.deskEngine) {
+  window.chooseSymbol = chooseSymbol;
   deskEngine.onRemoteTicker = function (ticker) {
     if (!ticker || !ticker.symbol) return;
     if (chartHeld() === ticker.symbol) {
@@ -32925,17 +35356,38 @@ if ($("schwab-shadow-refresh")) {
   }));
 }
 
+function deskToolsAtr14(bars) {
+  const list = (Array.isArray(bars) ? bars : deskToolsClosedBars() || []).filter(function (b) {
+    return b && b.high != null && b.low != null && b.close != null;
+  });
+  if (list.length < 15) return null;
+  const trs = [];
+  for (let i = 1; i < list.length; i += 1) {
+    const h = Number(list[i].high);
+    const l = Number(list[i].low);
+    const pc = Number(list[i - 1].close);
+    trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+  }
+  const slice = trs.slice(-14);
+  if (!slice.length) return null;
+  return slice.reduce(function (a, b) {
+    return a + b;
+  }, 0) / slice.length;
+}
+
 async function loadSizingPrefs() {
   try {
     const prefs = await getJSON("/api/sizing");
-    state.sizing = prefs || { mode: "cash", stop_atr_mult: 2.5 };
+    state.sizing = prefs || { mode: "atr_vol", stop_atr_mult: 1.5 };
+    if (state.sizing.mode === "cash") state.sizing.mode = "atr_vol";
+    if (!(Number(state.sizing.stop_atr_mult) > 0)) state.sizing.stop_atr_mult = 1.5;
     const sel = $("sizing-mode");
     if (sel && state.sizing.mode) sel.value = state.sizing.mode;
     paintSizingNote();
     applySizingToSession();
     return state.sizing;
   } catch (_err) {
-    state.sizing = { mode: "cash", stop_atr_mult: 2.5 };
+    state.sizing = { mode: "atr_vol", stop_atr_mult: 1.5 };
     paintSizingNote();
     return state.sizing;
   }
@@ -32944,24 +35396,38 @@ async function loadSizingPrefs() {
 function paintSizingNote() {
   const note = $("sizing-note");
   if (!note) return;
-  const mode = (state.sizing && state.sizing.mode) || "cash";
+  let mode = (state.sizing && state.sizing.mode) || "atr_vol";
+  if (mode === "cash") mode = "atr_vol";
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : { riskMode: "NORMAL", baseRiskPct: 1.0 };
   const labels = {
-    cash: "Cash all-in keeps the classic paper fill.",
-    risk_1pct: "1% equity risk vs stop — paper only.",
-    risk_2pct: "2% equity risk vs stop — paper only.",
-    atr_vol: "ATR volatility sizing (1% vs ATR×stop) — paper only.",
+    risk_1pct: "1% equity risk vs ATR stop · cash all-in banned · paper only.",
+    risk_2pct: "Capped at 1% max base risk · cash all-in banned · paper only.",
+    atr_vol: "ATR×1.5 stop · ≤1% risk · ≤18% notional · cash all-in banned.",
   };
-  note.textContent = (labels[mode] || labels.cash) + " Live locked · never a broker order.";
+  note.textContent =
+    (labels[mode] || labels.atr_vol) +
+    " Risk Mode " +
+    (risk.riskMode || "NORMAL") +
+    " · " +
+    Number(risk.baseRiskPct || 1).toFixed(2) +
+    "% · Live locked · never a broker order.";
 }
 
 function applySizingToSession() {
   if (!state.session || !state.session.params) return;
-  const mode = (state.sizing && state.sizing.mode) || "cash";
+  let mode = (state.sizing && state.sizing.mode) || "atr_vol";
+  if (mode === "cash") mode = "atr_vol";
   state.session.params.sizing_mode = mode;
-  state.session.params.stop_atr_mult = (state.sizing && state.sizing.stop_atr_mult) || 2.5;
+  state.session.params.stop_atr_mult = (state.sizing && state.sizing.stop_atr_mult) || 1.5;
+  const atr = deskToolsAtr14();
+  if (atr != null) state.session.params.atr = atr;
   if (state.paper && state.paper.params) {
     state.paper.params.sizing_mode = mode;
     state.paper.params.stop_atr_mult = state.session.params.stop_atr_mult;
+    if (atr != null) state.paper.params.atr = atr;
   }
 }
 
@@ -33006,20 +35472,31 @@ async function runPrecisionGate(extra) {
   try {
     return await postJSON("/api/precision/score", body);
   } catch (_err) {
-    // Fail open to prior desk behavior only if API missing; still mark live locked note.
-    return { score: 100, reject: false, detail: "Precision API unavailable · fail-open once", live_locked: true };
+    // Fail closed for Auto entry quality — never invent a perfect score.
+    return {
+      score: 0,
+      reject: true,
+      detail: "Precision API unavailable · fail closed · Auto-paper blocked · Live locked",
+      live_locked: true,
+    };
   }
 }
 
 if ($("sizing-mode")) {
   $("sizing-mode").addEventListener("change", () => withBusy(async () => {
-    const mode = $("sizing-mode").value || "cash";
+    let mode = $("sizing-mode").value || "atr_vol";
+    if (mode === "cash") {
+      mode = "atr_vol";
+      $("sizing-mode").value = "atr_vol";
+    }
     try {
-      state.sizing = await postJSON("/api/sizing", { mode });
+      state.sizing = await postJSON("/api/sizing", { mode, stop_atr_mult: 1.5 });
+      if (state.sizing.mode === "cash") state.sizing.mode = "atr_vol";
       paintSizingNote();
       applySizingToSession();
       paintTicketPreview();
-      $("status").textContent = "Paper sizing → " + mode + " · Live locked.";
+      $("status").textContent =
+        "Paper sizing → ATR / ≤1% risk · ≤18% notional · cash all-in banned · Live locked.";
     } catch (error) {
       $("status").textContent = "Sizing save failed: " + error.message;
     }
