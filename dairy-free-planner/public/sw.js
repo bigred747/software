@@ -1,4 +1,4 @@
-const CACHE = "brummer-planner-2.5.0";
+const CACHE = "brummer-planner-2.5.1";
 const SHELL = ["./", "./index.html", "./meals.json", "./new-recipes.json", "./version.json", "./manifest.webmanifest", "./favicon.svg"];
 
 self.addEventListener("install", (event) => {

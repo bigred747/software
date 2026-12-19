@@ -1,7 +1,7 @@
 {
-  "name": "Allison’s Dairy-Free Meal Planner",
-  "short_name": "Meal Planner",
-  "description": "Dairy-free meals, a daily plan, and a grocery list.",
+  "name": "Allison and Lisa Brummer Meal Planners",
+  "short_name": "Allison and Lisa",
+  "description": "Meal planners for Allison Brummer and Lisa Brummer.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
