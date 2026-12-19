@@ -478,13 +478,16 @@
     const call = best && best.call ? best.call : "WAIT";
     el.dataset.call = call;
     el.className = "fibs-signal " + String(call).toLowerCase();
+    const fibSym = String(($("fibs-symbol") && $("fibs-symbol").value) || "").toUpperCase();
+    const fibLamp = call === "BUY" ? "GREEN" : "RED";
     if (!best || !best.call) {
-      el.textContent = "WAIT · scanning…";
+      el.textContent = (fibSym ? fibSym + " · " : "") + "RED · WAIT · scanning…";
       paintFibProcessStrip(best);
       return;
     }
     const px = best.entry != null && Number.isFinite(Number(best.entry)) ? Number(best.entry).toFixed(2) : "—";
     el.textContent =
+      (fibSym ? fibSym + " · " + fibLamp + " · " : "") +
       call +
       (call === "BUY" || call === "SELL" ? " · best entry" : "") +
       " · " +
@@ -495,6 +498,7 @@
       " · score " +
       (best.score || 0);
     paintFibProcessStrip(best);
+    if (typeof paintToolsTickerBoxes === "function") paintToolsTickerBoxes();
   }
 
   function paintFibEntryBoard(rows) {

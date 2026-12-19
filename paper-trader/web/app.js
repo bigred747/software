@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.29";
+const VERSION = "2.1.30";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -5659,6 +5659,190 @@ function paintActiveTickerChrome(ticker) {
   }
 }
 
+function stickyDeskSymbol() {
+  let sticky = "";
+  try {
+    const engine = window.deskEngine || window.__DESK_ENGINE__;
+    if (engine && typeof engine.getActiveSymbol === "function") sticky = engine.getActiveSymbol() || "";
+  } catch (error) {
+    sticky = "";
+  }
+  return String(sticky || (state.paper && state.paper.symbol) || "").toUpperCase();
+}
+
+function stickyClosedBars() {
+  const sym = stickyDeskSymbol();
+  const marketSym = String((state.market && state.market.symbol) || "").toUpperCase();
+  if (!sym || !marketSym || marketSym !== sym) return [];
+  return typeof seenBars === "function" ? seenBars() : [];
+}
+
+function ensureCycleState() {
+  if (!state.cycle) {
+    state.cycle = { busy: false, stop: false, market: null, defensive: null, risk: null, open: null, at: 0, note: "" };
+  }
+  return state.cycle;
+}
+
+function ensureForecastState() {
+  if (!state.forecast) {
+    state.forecast = { busy: false, stop: false, open: null, board: null, at: 0, note: "" };
+  }
+  return state.forecast;
+}
+
+function toolLampText(sym, green, detail) {
+  const name = sym || "Open";
+  if (!detail) return name + " · RED · waiting";
+  return name + " · " + (green ? "GREEN" : "RED") + " · " + detail;
+}
+
+function timeframeToolRead(sym, bars) {
+  const efSym = String((state.ef && (state.ef.loadSymbol || state.ef.symbol)) || "").toUpperCase();
+  if (sym && efSym === sym && state.ef && state.ef.rows && typeof edgeFramesSummary === "function") {
+    const summary = edgeFramesSummary();
+    if (summary.total === 10) {
+      return {
+        green: summary.long >= 7,
+        detail: summary.long + "/10 long",
+      };
+    }
+  }
+  if (bars && bars.length && typeof PaperFrames !== "undefined" && PaperFrames.analyze) {
+    const rows = PaperFrames.analyze(bars) || [];
+    const up = rows.filter((row) => row && row.bias === "up").length;
+    return { green: up >= 7, detail: up + "/" + rows.length + " up" };
+  }
+  return { green: false, detail: "" };
+}
+
+function fibsToolRead(sym) {
+  const signal = $("fibs-signal");
+  const call = signal && signal.dataset ? String(signal.dataset.call || "") : "";
+  const text = signal ? String(signal.textContent || "") : "";
+  if (call === "BUY") return { green: true, detail: "BUY" };
+  if (call === "SELL") return { green: false, detail: "SELL" };
+  if (text && text.indexOf(sym) >= 0 && /BUY/.test(text)) return { green: true, detail: "BUY" };
+  if (call) return { green: false, detail: call };
+  return { green: false, detail: "" };
+}
+
+function paintToolChip(host, key, sym, green, detail) {
+  if (!host) return;
+  const chip = host.querySelector('[data-tool-box="' + key + '"]');
+  if (!chip) return;
+  const value = chip.querySelector(".v");
+  chip.classList.remove("bull", "bear", "mixed");
+  chip.classList.add(green ? "bull" : "bear");
+  if (value) value.textContent = toolLampText(sym, green, detail);
+}
+
+function paintToolsTickerBoxes() {
+  const sym = stickyDeskSymbol();
+  const bars = stickyClosedBars();
+  const hosts = [$("tools-ticker-boxes"), $("signals-ticker-boxes")];
+  const lean = state.lean && state.lean.open;
+  const latch = state.latch && state.latch.open;
+  const cycle = state.cycle && state.cycle.open;
+  const forecast = state.forecast && state.forecast.open;
+  const big4 = bars.length && typeof PaperFrames !== "undefined" && PaperFrames.deskClearRead ? PaperFrames.deskClearRead(bars) : null;
+  const frames = timeframeToolRead(sym, bars);
+  const fibs = fibsToolRead(sym);
+  const leanGreen = !!(lean && lean.ready && (lean.armed || lean.prime));
+  const latchGreen = !!(latch && latch.ready && latch.latched);
+  const cycleGreen = !!(cycle && cycle.ready && (cycle.signal === "buy_before_mania" || cycle.signal === "bottom_in"));
+  const forecastTone = String((forecast && forecast.deskTone) || "");
+  const forecastGreen = !!(forecast && forecast.ready && (/bull/i.test(forecastTone) || Number(forecast.confidence) >= 65) && !/bear|cautious/i.test(forecastTone));
+  const big4Green = !!(big4 && big4.bias === "Bullish");
+  hosts.forEach((host) => {
+    paintToolChip(host, "lean", sym, leanGreen, lean && lean.ready ? (lean.prime ? "Prime" : lean.armed ? "Armed" : "Wait") : "");
+    paintToolChip(host, "latch", sym, latchGreen, latch && latch.ready ? (latch.latched ? "Latched" : "Wait") : "");
+    paintToolChip(
+      host,
+      "cycle",
+      sym,
+      cycleGreen,
+      cycle && cycle.ready ? (cycle.signalLabel || cycle.label || "Cycle") : ""
+    );
+    paintToolChip(
+      host,
+      "forecast",
+      sym,
+      forecastGreen,
+      forecast && forecast.ready ? "conf " + forecast.confidence + "/100" : ""
+    );
+    paintToolChip(host, "fibs", sym, fibs.green, fibs.detail);
+    paintToolChip(host, "big4", sym, big4Green, big4 && big4.bias ? big4.bias : "");
+    paintToolChip(host, "frames", sym, frames.green, frames.detail);
+  });
+  const lead = $("tools-ticker-lead");
+  if (lead && sym) lead.textContent = sym + " · seven Tools boxes. GREEN is a closed-bar bullish read on this ticker. RED is wait, mixed, bearish, or unread. Paper only. Live locked.";
+  const signalLead = $("signals-ticker-lead");
+  if (signalLead && sym) signalLead.textContent = sym + " · seven Tools boxes. GREEN is a closed-bar bullish read on this ticker. RED is wait, mixed, bearish, or unread.";
+}
+
+function refreshStickyToolBoxes() {
+  // Recompute the seven Tools boxes from the clicked ticker's own closed bars.
+  // Never paint the previous ticker, and never invent a quote.
+  const sym = stickyDeskSymbol();
+  const bars = stickyClosedBars();
+  const crypto = typeof chartCrypto === "function" ? chartCrypto() : false;
+  const live =
+    typeof PaperFrames !== "undefined" && PaperFrames.liveBar ? !!PaperFrames.liveBar(bars, crypto) : false;
+  try {
+    if (bars.length && typeof PaperFrames !== "undefined") {
+      const lean = ensureLeanState();
+      if (PaperFrames.leanBookRead) {
+        lean.open = PaperFrames.leanBookRead(bars, { live: live });
+        lean.symbol = sym;
+        lean.at = Date.now();
+      }
+      const latch = ensureLatchState();
+      if (PaperFrames.latchDeskRead && typeof latchReadOptions === "function") {
+        latch.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
+        latch.symbol = sym;
+        latch.at = Date.now();
+      }
+      const cycle = ensureCycleState();
+      if (PaperFrames.cycleMapRead) {
+        cycle.open = PaperFrames.cycleMapRead(bars);
+        cycle.symbol = sym;
+        cycle.at = Date.now();
+      }
+      const forecast = ensureForecastState();
+      if (PaperFrames.marketForecastRead) {
+        const cash = state.paper && Number(state.paper.equity) > 0 ? Number(state.paper.equity) : 10000;
+        forecast.open = PaperFrames.marketForecastRead(bars, {
+          symbol: sym,
+          spyBars: state.spyBars || [],
+          vixBars: state.vixBars || [],
+          cash: cash,
+          lane: sym && typeof readLaneAlign === "function" ? readLaneAlign(sym, bars) : null,
+        });
+        if (forecast.open && !forecast.open.symbol) forecast.open.symbol = sym;
+        forecast.symbol = sym;
+        forecast.at = Date.now();
+      }
+      if (typeof renderLeanBook === "function") renderLeanBook();
+      if (typeof renderLatchDesk === "function") renderLatchDesk();
+      if (typeof renderCycleDesk === "function") renderCycleDesk();
+      if (typeof renderForecast === "function") renderForecast();
+      if (typeof renderReadings === "function") renderReadings();
+      if (typeof renderFrames === "function") renderFrames();
+    }
+  } catch (error) {
+    /* Tools boxes stay on the last closed-bar read. */
+  }
+  paintToolsTickerBoxes();
+  const readingsTitle = document.querySelector('.dock-page[data-dock-page="readings"] h2');
+  if (readingsTitle) {
+    const big4 = bars.length && typeof PaperFrames !== "undefined" && PaperFrames.deskClearRead ? PaperFrames.deskClearRead(bars) : null;
+    readingsTitle.textContent = sym
+      ? sym + " · " + (big4 && big4.bias === "Bullish" ? "GREEN" : "RED") + " · " + ((big4 && big4.bias) || "big4indicator")
+      : "big4indicator";
+  }
+}
+
 function bindActiveTickerToOpenBoxes(symbol, opts) {
   const sym = String(symbol || "").toUpperCase();
   if (!sym) return;
@@ -5690,38 +5874,13 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
   if ($("edge-frames-note")) $("edge-frames-note").textContent = "Sticky " + sym + " · reading every timeframe…";
   if ($("chart-title")) $("chart-title").textContent = chartProductTitle(sym) + (opts.chromeOnly ? " · opening…" : " · Daily session");
   paintChartProductLabel();
-  if (opts.chromeOnly) return;
+  if (opts.chromeOnly) {
+    paintToolsTickerBoxes();
+    return;
+  }
   // Full rebind — recompute open docks from the sticky ticker's closed bars.
   try {
-    const bars = seenBars();
-    const crypto = typeof chartCrypto === "function" ? chartCrypto() : false;
-    const live =
-      typeof PaperFrames !== "undefined" && PaperFrames.liveBar
-        ? !!PaperFrames.liveBar(bars, crypto)
-        : false;
-    if (bars.length && typeof PaperFrames !== "undefined") {
-      if (state.lean && PaperFrames.leanBookRead) {
-        state.lean.open = PaperFrames.leanBookRead(bars, { live: live });
-        state.lean.at = Date.now();
-        if (typeof renderLeanBook === "function") renderLeanBook();
-      }
-      if (state.latch && PaperFrames.latchDeskRead && typeof latchReadOptions === "function") {
-        state.latch.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
-        state.latch.at = Date.now();
-        if (typeof renderLatchDesk === "function") renderLatchDesk();
-      }
-      if (state.cycle && PaperFrames.cycleMapRead) {
-        state.cycle.open = PaperFrames.cycleMapRead(bars);
-        state.cycle.at = Date.now();
-        if (typeof renderCycleDesk === "function") renderCycleDesk();
-      }
-      if (state.forecast && PaperFrames.marketForecastRead) {
-        state.forecast.open = PaperFrames.marketForecastRead(bars);
-        state.forecast.symbol = sym;
-        state.forecast.at = Date.now();
-        if (typeof renderForecast === "function") renderForecast();
-      }
-    }
+    refreshStickyToolBoxes();
     if (typeof showChart === "function") showChart();
     if (typeof redrawStudies === "function") redrawStudies();
     if (typeof renderFrames === "function") renderFrames();
@@ -6059,7 +6218,8 @@ function renderFrames() {
     button.addEventListener("click", () => openFrame(row.id));
     list.appendChild(button);
   });
-  $("frame-lead").textContent = note.lead;
+  const frameSym = stickyDeskSymbol();
+  $("frame-lead").textContent = (frameSym ? frameSym + " · " : "") + note.lead;
   const brief = $("brief");
   brief.replaceChildren();
   note.lines.forEach((line) => {
@@ -6275,7 +6435,10 @@ function renderReadings() {
   const rsiName = rsiValue == null ? "—" : Number(rsiValue).toFixed(1);
   const averageName = fast == null || slow == null ? "—" : fast >= slow ? "Fast above slow" : "Fast below slow";
   const list = $("readings");
+  const readingSym = stickyDeskSymbol();
+  const readingDesk = bars.length && PaperFrames.deskClearRead ? PaperFrames.deskClearRead(bars) : null;
   const readingRows = [
+    ["Market", readingSym ? readingSym + " · " + (readingDesk && readingDesk.bias === "Bullish" ? "GREEN" : "RED") + " · " + ((readingDesk && readingDesk.bias) || "Waiting") : "Waiting"],
     ["Candle", bar ? (bar.close >= bar.open ? "Green" : "Red") : "—"],
     ["Squeeze", PaperFrames.squeezeName(level)],
     ["Momentum", momentumName],
@@ -10885,7 +11048,9 @@ function fillReadingsBox(node, rows) {
 
 function renderDeskPoolTape() {
   const bars = typeof seenBars === "function" ? seenBars() : (state.bars || []);
+  const tapeSym = stickyDeskSymbol();
   const rows = bars && bars.length ? tapeRows(bars) : [["Hidden tape", "Open a market with daily bars first."]];
+  if (tapeSym) rows.unshift(["Market", tapeSym]);
   fillReadingsBox($("dp-tape"), rows);
 }
 
@@ -12319,14 +12484,12 @@ function renderCycleDesk() {
   paintCycleGraph();
 
   if (openBias) {
+    const cycleSym = stickyDeskSymbol();
+    const cycleGreen = !!(open && open.ready && (open.signal === "buy_before_mania" || open.signal === "bottom_in"));
     openBias.textContent = open && open.ready
-      ? "Open · " + (open.label || "—") + (open.signalLabel ? " · " + open.signalLabel : "")
-      : "Open market · waiting";
-    openBias.className = "scorecard-bias" + (open && (open.signal === "buy_before_mania" || open.signal === "bottom_in")
-      ? " up"
-      : open && (open.signal === "sell_into_greed" || open.signal === "top_in")
-        ? " down"
-        : "");
+      ? toolLampText(cycleSym, cycleGreen, (open.label || "—") + (open.signalLabel ? " · " + open.signalLabel : ""))
+      : toolLampText(cycleSym, false, "");
+    openBias.className = "scorecard-bias " + (cycleGreen ? "up" : "down");
   }
   if (openWhy) openWhy.textContent = open && open.why ? open.why : "";
 
@@ -12475,18 +12638,13 @@ function renderForecast() {
   const caseWhy = $("forecast-case-why");
   const confNode = $("forecast-confidence");
   if (caseBias) {
+    const forecastSym = (open && open.symbol) || stickyDeskSymbol();
+    const forecastTone = String((open && open.deskTone) || "");
+    const forecastGreen = !!(open && open.ready && (/bull/i.test(forecastTone) || Number(open.confidence) >= 65) && !/bear|cautious/i.test(forecastTone));
     caseBias.textContent = open && open.ready
-      ? (open.symbol || "Open") +
-        " · last " +
-        open.close +
-        " · conf " +
-        open.confidence +
-        "/100 · " +
-        (open.deskTone || "")
-      : "Open market · waiting";
-    caseBias.className =
-      "scorecard-bias" +
-      (open && open.confidence >= 65 ? " up" : open && open.confidence <= 40 ? " down" : "");
+      ? toolLampText(forecastSym, forecastGreen, "last " + open.close + " · conf " + open.confidence + "/100 · " + (open.deskTone || ""))
+      : toolLampText(forecastSym, false, "");
+    caseBias.className = "scorecard-bias " + (forecastGreen ? "up" : "down");
   }
   if (caseWhy) caseWhy.textContent = open && open.why ? open.why : open && open.deskWhy ? open.deskWhy : "";
   if (confNode) {
@@ -12627,7 +12785,7 @@ function renderForecast() {
   );
   if (openSum) {
     openSum.textContent = open && open.ready
-      ? (open.symbol || "Open") +
+      ? ((open.symbol || stickyDeskSymbol() || "Open") + " · " + (open.confidence >= 65 ? "GREEN" : "RED")) +
         " · conf " +
         open.confidence +
         "/100 · last " +
@@ -13263,6 +13421,7 @@ async function loadEdgeFrames(force) {
       ef.at = Date.now();
       renderEdgeFrames();
       renderFrames();
+      if (typeof paintToolsTickerBoxes === "function") paintToolsTickerBoxes();
       if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
     }
   }
@@ -16605,9 +16764,12 @@ function renderLeanBook() {
   const bias = $("lean-open-bias");
   const why = $("lean-open-why");
   if (bias) {
+    const leanSym = stickyDeskSymbol();
+    const leanGreen = !!(open && open.ready && (open.armed || open.prime));
     bias.textContent = open && open.ready
-      ? ((state.paper && state.paper.symbol) || "Open") + " · " + (open.prime ? "Prime" : open.armed ? "Armed" : "Wait") + " · " + (open.hits != null ? open.hits + "/4" : "")
-      : "Open market · waiting";
+      ? toolLampText(leanSym, leanGreen, (open.prime ? "Prime" : open.armed ? "Armed" : "Wait") + " · " + (open.hits != null ? open.hits + "/4" : ""))
+      : toolLampText(leanSym, false, "");
+    bias.className = "scorecard-bias " + (leanGreen ? "up" : "down");
   }
   if (why) why.textContent = open && open.why ? open.why : "";
   const body = $("lean-cat-body");
@@ -17010,13 +17172,16 @@ function renderLatchDesk() {
   const bias = $("latch-open-bias");
   const why = $("latch-open-why");
   if (bias) {
+    const latchSym = stickyDeskSymbol();
+    const latchGreen = !!(open && open.ready && open.latched);
     bias.textContent = open && open.ready
-      ? ((state.paper && state.paper.symbol) || "Open") +
-        " · " +
-        (open.latched ? "Latched" : "Wait") +
-        (open.bestName ? " · " + open.bestName : "") +
-        (open.precision ? " · " + open.precision : "")
-      : "Open market · waiting";
+      ? toolLampText(
+          latchSym,
+          latchGreen,
+          (open.latched ? "Latched" : "Wait") + (open.bestName ? " · " + open.bestName : "") + (open.precision ? " · " + open.precision : "")
+        )
+      : toolLampText(latchSym, false, "");
+    bias.className = "scorecard-bias " + (latchGreen ? "up" : "down");
   }
   if (why) why.textContent = open && open.why ? open.why : "";
   const manageBias = $("latch-manage-bias");
@@ -17331,10 +17496,12 @@ function showDock(name, opts) {
     if (!(state.sc && state.sc.result) && !(state.sc && state.sc.busy)) runScorecard();
   }
   if (name === "cycle") {
+    refreshStickyToolBoxes();
     renderCycleDesk();
     if (!(state.cycle && state.cycle.at) && !(state.cycle && state.cycle.busy)) runCycleDesk();
   }
   if (name === "forecast") {
+    refreshStickyToolBoxes();
     renderForecast();
     if (!(state.forecast && state.forecast.at) && !(state.forecast && state.forecast.busy)) runForecast();
   }
@@ -17354,10 +17521,12 @@ function showDock(name, opts) {
   if (name === "leanbook") {
     ensureCatalog()
       .then(() => {
+        refreshStickyToolBoxes();
         renderLeanBook();
         paintLeanReadyNote();
       })
       .catch(() => {
+        refreshStickyToolBoxes();
         renderLeanBook();
         paintLeanReadyNote();
       });
@@ -17365,11 +17534,13 @@ function showDock(name, opts) {
   if (name === "latchdesk") {
     ensureCatalog()
       .then(() => {
+        refreshStickyToolBoxes();
         syncLatchControlsFromState();
         renderLatchDesk();
         paintLatchReadyNote();
       })
       .catch(() => {
+        refreshStickyToolBoxes();
         syncLatchControlsFromState();
         renderLatchDesk();
         paintLatchReadyNote();
@@ -17455,12 +17626,17 @@ function showDock(name, opts) {
       .catch(() => {});
   }
   if (name === "frames") {
+    refreshStickyToolBoxes();
     renderFrames();
     renderEdgeFrames();
     if (state.paper && !(state.ef && state.ef.busy) && !(state.ef && state.ef.at)) loadEdgeFrames(false);
   }
   if (name === "readings") {
+    refreshStickyToolBoxes();
     renderReadings();
+  }
+  if (name === "home" || name === "signals") {
+    paintToolsTickerBoxes();
   }
   if (name === "backtest" && !skipRun && !state.backtestBusy) {
     state.backtestBusy = true;

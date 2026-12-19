@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.29">
+  <meta name="paper-build" content="2.1.30">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.29</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.30</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -515,6 +515,16 @@
           <h2>Tools</h2>
         </div>
         <p class="muted">Open a page full-screen. Use Back on that page to return here, then Markets · Chart · Trade · Tools below (or Back to desk).</p>
+        <p id="tools-ticker-lead" class="muted">Seven Tools boxes follow the ticker you click. GREEN is a closed-bar bullish read on that ticker. RED is wait, mixed, bearish, or unread. Paper only. Live locked.</p>
+        <div id="tools-ticker-boxes" class="desk-clear tools-ticker-boxes" aria-label="Seven Tools boxes for the clicked ticker">
+          <div class="desk-clear-chip" data-tool-box="lean"><span class="k">Lean Book</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="latch"><span class="k">Latch Desk</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="big4"><span class="k">big4indicator</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></div>
+        </div>
         <div id="tools-index" class="study-pages tools-index" aria-label="Tools index">
           <button type="button" data-open-dock="f401k">Master 401k</button>
           <button type="button" data-open-dock="optionsdesk">Options</button>
@@ -1682,6 +1692,16 @@ AddOrder(Sell, sellFire);</textarea>
           <span id="active-ticker-pill-dock" class="active-ticker-pill" hidden aria-live="polite"></span>
         </div>
         <p class="muted">All desk signals in one place, plus Booster pace control. Safe · Balanced · Boost · Max, or Auto (slows when Auto is on / soft / busy; speeds when the desk is calm). Never unlocks Live. Never invents quotes. Paper only.</p>
+        <p id="signals-ticker-lead" class="muted">Seven Tools boxes follow the ticker you click. GREEN is a closed-bar bullish read on that ticker. RED is wait, mixed, bearish, or unread.</p>
+        <div id="signals-ticker-boxes" class="desk-clear tools-ticker-boxes" aria-label="Seven Tools boxes for the clicked ticker">
+          <div class="desk-clear-chip" data-tool-box="lean"><span class="k">Lean Book</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="latch"><span class="k">Latch Desk</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="big4"><span class="k">big4indicator</span><span class="v">Waiting</span></div>
+          <div class="desk-clear-chip" data-tool-box="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></div>
+        </div>
         <section class="booster-panel" aria-label="Desk booster">
           <h3>Booster</h3>
           <p id="booster-note" class="muted">Balanced · default desk pace.</p>
@@ -1856,24 +1876,24 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2129"></script>
-  <script src="engine.js?v=2129"></script>
-  <script src="study.js?v=2129"></script>
-  <script src="frames.js?v=2129"></script>
-  <script src="fibs.js?v=2129"></script>
-  <script src="f401k.js?v=2129"></script>
-  <script src="options_desk.js?v=2129"></script>
-  <script src="master_finance_ui.js?v=2129"></script>
-  <script src="booster.js?v=2129"></script>
-  <script src="desk_tools_engine.js?v=2129"></script>
-  <script src="first_principles_engine.js?v=2129"></script>
-  <script src="future_proof_quant_guard.js?v=2129"></script>
-  <script src="master_elite_engine.js?v=2129"></script>
-  <script src="aegis9_green_signals.js?v=2129"></script>
-  <script src="quant_bridge.js?v=2129"></script>
-  <script src="daily_trade_ledger.js?v=2129"></script>
-  <script src="about_to_fire_radar.js?v=2129"></script>
-  <script src="desk_tools_panel.js?v=2129"></script>
-  <script src="app.js?v=2129"></script>
+  <script src="live.js?v=2130"></script>
+  <script src="engine.js?v=2130"></script>
+  <script src="study.js?v=2130"></script>
+  <script src="frames.js?v=2130"></script>
+  <script src="fibs.js?v=2130"></script>
+  <script src="f401k.js?v=2130"></script>
+  <script src="options_desk.js?v=2130"></script>
+  <script src="master_finance_ui.js?v=2130"></script>
+  <script src="booster.js?v=2130"></script>
+  <script src="desk_tools_engine.js?v=2130"></script>
+  <script src="first_principles_engine.js?v=2130"></script>
+  <script src="future_proof_quant_guard.js?v=2130"></script>
+  <script src="master_elite_engine.js?v=2130"></script>
+  <script src="aegis9_green_signals.js?v=2130"></script>
+  <script src="quant_bridge.js?v=2130"></script>
+  <script src="daily_trade_ledger.js?v=2130"></script>
+  <script src="about_to_fire_radar.js?v=2130"></script>
+  <script src="desk_tools_panel.js?v=2130"></script>
+  <script src="app.js?v=2130"></script>
 </body>
 </html>

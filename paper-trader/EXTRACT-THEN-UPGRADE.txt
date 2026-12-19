@@ -1,10 +1,10 @@
-Paper Trader 2.1.29 — computer desk
+Paper Trader 2.1.30 — computer desk
 
 Easiest path (recommended):
 1. Close every Edge tab on 127.0.0.1
 2. Task Manager → End task on python.exe if listed
-3. Put Paper-Trader-2.1.29.zip in Downloads (delete older Paper-Trader*.zip first)
-4. Right-click the zip → Extract All → Downloads\Paper-Trader-2129
+3. Put Paper-Trader-2.1.30.zip in Downloads (delete older Paper-Trader*.zip first)
+4. Right-click the zip → Extract All → Downloads\Paper-Trader-2130
 5. Open that folder → double-click INSTALL.bat
 6. Header must say Version 2.1.19
 7. Press Scan → 20 Tools + 20 Processes (not empty)

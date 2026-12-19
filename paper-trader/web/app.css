@@ -1163,6 +1163,9 @@ button.quiet { background: transparent; }
 .desk-clear-chip.bull { background: var(--up-deep); border-color: var(--up); }
 .desk-clear-chip.mixed { background: #2a323c; border-color: #7a8898; }
 .desk-clear-chip.stage { background: var(--panel-2); }
+.tools-ticker-boxes { margin: 8px 0 12px; }
+.tools-ticker-boxes .desk-clear-chip { min-width: 92px; }
+.tools-ticker-boxes .desk-clear-chip .v { white-space: normal; }
 .swatch.trend { background: #3ddc97; }
 .swatch.pivots { background: linear-gradient(90deg, #ff6b7a, #3ddc97); }
 .study-toolbar {
