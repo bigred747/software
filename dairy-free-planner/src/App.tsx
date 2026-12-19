@@ -193,7 +193,7 @@ export default function App() {
       </header>
 
       <StatusBar
-        dairyOk={meals.length >= 16 && blockedCount(meals) === 0 && currentMeals().length === meals.length}
+        dairyOk={["Breakfast", "Lunch", "Dinner", "Snacks"].every((category) => meals.filter((meal) => meal.category === category).length >= 16) && blockedCount(meals) === 0 && currentMeals().length === meals.length}
         syncSource={syncSource}
         syncDetail={syncDetail}
         macrosReady={Number.isFinite(totals.calories)}

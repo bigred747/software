@@ -1,5 +1,5 @@
 {
-  "version": "2.2.0",
+  "version": "2.3.0",
   "meals": [
     {
       "id": "b1",
@@ -472,6 +472,1316 @@
         "Blend avocado, cocoa, maple syrup, oat milk, vanilla, and salt until completely smooth.",
         "Taste and add a little more maple syrup if needed.",
         "Chill for 15 minutes and serve."
+      ]
+    },
+    {
+      "id": "b5",
+      "title": "Berry Almond Overnight Oats",
+      "category": "Breakfast",
+      "prepMinutes": 8,
+      "calories": 360,
+      "protein": 12,
+      "carbs": 52,
+      "fat": 12,
+      "tags": [
+        "Quick Prep",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Almond milk replaces dairy milk.",
+      "ingredients": [
+        "1/2 cup rolled oats",
+        "3/4 cup unsweetened almond milk",
+        "1 tbsp chia seeds",
+        "1/2 cup mixed berries",
+        "1 tsp maple syrup"
+      ],
+      "instructions": [
+        "Stir oats, almond milk, chia seeds, and maple syrup.",
+        "Chill overnight or for at least 4 hours.",
+        "Top with berries before eating."
+      ]
+    },
+    {
+      "id": "b6",
+      "title": "Tofu Veggie Breakfast Scramble",
+      "category": "Breakfast",
+      "prepMinutes": 15,
+      "calories": 340,
+      "protein": 24,
+      "carbs": 16,
+      "fat": 20,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Turmeric and nutritional yeast replace a cheesy egg scramble.",
+      "ingredients": [
+        "8 oz firm tofu, crumbled",
+        "1 tbsp olive oil",
+        "1 cup diced bell pepper and spinach",
+        "1/2 tsp turmeric",
+        "1 tbsp nutritional yeast"
+      ],
+      "instructions": [
+        "Warm olive oil and cook the pepper for 3 minutes.",
+        "Add tofu, turmeric, and nutritional yeast.",
+        "Fold in spinach and cook until hot."
+      ]
+    },
+    {
+      "id": "b7",
+      "title": "Apple Cinnamon Oatmeal",
+      "category": "Breakfast",
+      "prepMinutes": 10,
+      "calories": 320,
+      "protein": 9,
+      "carbs": 58,
+      "fat": 6,
+      "tags": [
+        "Quick Prep",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Water or oat milk replaces dairy milk.",
+      "ingredients": [
+        "1/2 cup rolled oats",
+        "1 cup water or unsweetened oat milk",
+        "1/2 apple, diced",
+        "1/2 tsp cinnamon",
+        "1 tsp maple syrup"
+      ],
+      "instructions": [
+        "Simmer oats and liquid for 5 minutes.",
+        "Stir in apple and cinnamon.",
+        "Finish with maple syrup."
+      ]
+    },
+    {
+      "id": "b8",
+      "title": "Sweet Potato Breakfast Hash",
+      "category": "Breakfast",
+      "prepMinutes": 25,
+      "calories": 410,
+      "protein": 16,
+      "carbs": 48,
+      "fat": 16,
+      "tags": [
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter in the skillet.",
+      "ingredients": [
+        "1 small sweet potato, diced",
+        "1 tbsp olive oil",
+        "1/2 cup diced onion and pepper",
+        "2 eggs",
+        "Salt and pepper"
+      ],
+      "instructions": [
+        "Cook sweet potato in olive oil until tender.",
+        "Add onion and pepper.",
+        "Make two wells, crack in the eggs, and cook until the whites set."
+      ]
+    },
+    {
+      "id": "b9",
+      "title": "Peanut Butter Banana Toast",
+      "category": "Breakfast",
+      "prepMinutes": 6,
+      "calories": 380,
+      "protein": 14,
+      "carbs": 48,
+      "fat": 16,
+      "tags": [
+        "Quick Prep",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Peanut butter replaces a dairy spread.",
+      "ingredients": [
+        "2 slices dairy-free bread",
+        "2 tbsp peanut butter",
+        "1 banana, sliced",
+        "Pinch of cinnamon"
+      ],
+      "instructions": [
+        "Toast the bread.",
+        "Spread peanut butter on each slice.",
+        "Top with banana and cinnamon."
+      ]
+    },
+    {
+      "id": "b10",
+      "title": "Mango Coconut Chia Pudding",
+      "category": "Breakfast",
+      "prepMinutes": 8,
+      "calories": 330,
+      "protein": 8,
+      "carbs": 42,
+      "fat": 14,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Coconut milk replaces dairy milk.",
+      "ingredients": [
+        "3 tbsp chia seeds",
+        "3/4 cup canned light coconut milk",
+        "1/2 cup diced mango",
+        "1 tsp maple syrup"
+      ],
+      "instructions": [
+        "Whisk chia seeds, coconut milk, and maple syrup.",
+        "Chill until thick.",
+        "Top with mango."
+      ]
+    },
+    {
+      "id": "b11",
+      "title": "Turkey Sausage and Potato Skillet",
+      "category": "Breakfast",
+      "prepMinutes": 22,
+      "calories": 450,
+      "protein": 28,
+      "carbs": 36,
+      "fat": 20,
+      "tags": [
+        "High Protein",
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter, and no cheese is added.",
+      "ingredients": [
+        "2 dairy-free turkey sausage links, sliced",
+        "1 cup diced potato",
+        "1 tbsp olive oil",
+        "1/2 cup spinach"
+      ],
+      "instructions": [
+        "Cook potato in olive oil until browned.",
+        "Add sausage and cook through.",
+        "Wilt in the spinach."
+      ]
+    },
+    {
+      "id": "b12",
+      "title": "Spinach Banana Green Smoothie",
+      "category": "Breakfast",
+      "prepMinutes": 5,
+      "calories": 290,
+      "protein": 10,
+      "carbs": 48,
+      "fat": 6,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Almond milk replaces dairy milk.",
+      "ingredients": [
+        "1 banana",
+        "1 cup spinach",
+        "1 cup unsweetened almond milk",
+        "1 tbsp chia seeds",
+        "1/2 cup ice"
+      ],
+      "instructions": [
+        "Add every ingredient to a blender.",
+        "Blend until smooth.",
+        "Drink right away."
+      ]
+    },
+    {
+      "id": "b13",
+      "title": "Savory Oatmeal with Mushrooms",
+      "category": "Breakfast",
+      "prepMinutes": 14,
+      "calories": 310,
+      "protein": 11,
+      "carbs": 46,
+      "fat": 9,
+      "tags": [
+        "Quick Prep",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil and nutritional yeast replace butter and parmesan.",
+      "ingredients": [
+        "1/2 cup rolled oats",
+        "1 cup water",
+        "1/2 cup sliced mushrooms",
+        "1 tsp olive oil",
+        "1 tbsp nutritional yeast"
+      ],
+      "instructions": [
+        "Cook oats in water until creamy.",
+        "Sauté mushrooms in olive oil.",
+        "Stir mushrooms and nutritional yeast into the oats."
+      ]
+    },
+    {
+      "id": "b14",
+      "title": "Black Bean Breakfast Tacos",
+      "category": "Breakfast",
+      "prepMinutes": 15,
+      "calories": 400,
+      "protein": 16,
+      "carbs": 52,
+      "fat": 14,
+      "tags": [
+        "Quick Prep",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Avocado replaces cheese and sour cream.",
+      "ingredients": [
+        "2 dairy-free corn tortillas",
+        "3/4 cup black beans",
+        "1/2 avocado",
+        "1/4 cup salsa",
+        "Fresh cilantro"
+      ],
+      "instructions": [
+        "Warm the tortillas.",
+        "Fill with black beans and avocado.",
+        "Top with salsa and cilantro."
+      ]
+    },
+    {
+      "id": "b15",
+      "title": "Lemon Blueberry Baked Oatmeal",
+      "category": "Breakfast",
+      "prepMinutes": 35,
+      "calories": 340,
+      "protein": 10,
+      "carbs": 56,
+      "fat": 8,
+      "tags": [
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Oat milk replaces dairy milk.",
+      "ingredients": [
+        "2 cups rolled oats",
+        "1.5 cups unsweetened oat milk",
+        "1 cup blueberries",
+        "1 tbsp maple syrup",
+        "1 tsp lemon zest"
+      ],
+      "instructions": [
+        "Heat the oven to 350°F.",
+        "Stir oats, oat milk, maple syrup, and lemon zest, then fold in blueberries.",
+        "Bake 25 minutes until set."
+      ]
+    },
+    {
+      "id": "b16",
+      "title": "Smoked Trout Rice Bowl",
+      "category": "Breakfast",
+      "prepMinutes": 12,
+      "calories": 430,
+      "protein": 26,
+      "carbs": 46,
+      "fat": 14,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Avocado and lemon replace a creamy dairy sauce.",
+      "ingredients": [
+        "3/4 cup cooked rice",
+        "3 oz smoked trout",
+        "1/2 avocado",
+        "1/2 cucumber, sliced",
+        "1 tsp lemon juice"
+      ],
+      "instructions": [
+        "Warm the rice.",
+        "Top with trout, avocado, and cucumber.",
+        "Finish with lemon juice and pepper."
+      ]
+    },
+    {
+      "id": "l5",
+      "title": "Quinoa Black Bean Lunch Bowl",
+      "category": "Lunch",
+      "prepMinutes": 18,
+      "calories": 470,
+      "protein": 18,
+      "carbs": 68,
+      "fat": 14,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Lime and olive oil replace a creamy dressing.",
+      "ingredients": [
+        "3/4 cup cooked quinoa",
+        "3/4 cup black beans",
+        "1/2 cup corn",
+        "1/2 cup salsa",
+        "1/2 avocado",
+        "1 tbsp lime juice"
+      ],
+      "instructions": [
+        "Put quinoa and beans in a bowl.",
+        "Add corn, salsa, and avocado.",
+        "Finish with lime juice."
+      ]
+    },
+    {
+      "id": "l6",
+      "title": "Tuna White Bean Salad",
+      "category": "Lunch",
+      "prepMinutes": 10,
+      "calories": 390,
+      "protein": 34,
+      "carbs": 28,
+      "fat": 14,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Olive oil and lemon replace mayonnaise.",
+      "ingredients": [
+        "1 can tuna, drained",
+        "3/4 cup white beans",
+        "1 cup greens",
+        "1 tbsp olive oil",
+        "1 tbsp lemon juice"
+      ],
+      "instructions": [
+        "Combine tuna and white beans.",
+        "Add greens.",
+        "Dress with olive oil, lemon, salt, and pepper."
+      ]
+    },
+    {
+      "id": "l7",
+      "title": "Turkey Hummus Lettuce Wraps",
+      "category": "Lunch",
+      "prepMinutes": 10,
+      "calories": 360,
+      "protein": 30,
+      "carbs": 18,
+      "fat": 16,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Hummus replaces cheese and ranch.",
+      "ingredients": [
+        "4 oz sliced turkey",
+        "3 tbsp hummus",
+        "4 lettuce leaves",
+        "1/2 cup sliced cucumber",
+        "Black pepper"
+      ],
+      "instructions": [
+        "Spread hummus on each lettuce leaf.",
+        "Add turkey and cucumber.",
+        "Roll and serve."
+      ]
+    },
+    {
+      "id": "l8",
+      "title": "Lentil Vegetable Soup",
+      "category": "Lunch",
+      "prepMinutes": 30,
+      "calories": 380,
+      "protein": 20,
+      "carbs": 58,
+      "fat": 6,
+      "tags": [
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Vegetable broth replaces a cream soup base.",
+      "ingredients": [
+        "3/4 cup dry lentils",
+        "3 cups vegetable broth",
+        "1 carrot, diced",
+        "1 celery stalk, diced",
+        "1/2 onion, diced",
+        "1 tsp olive oil"
+      ],
+      "instructions": [
+        "Cook onion, carrot, and celery in olive oil.",
+        "Add lentils and broth.",
+        "Simmer 25 minutes until the lentils are tender."
+      ]
+    },
+    {
+      "id": "l9",
+      "title": "Chickpea Salad Sandwich",
+      "category": "Lunch",
+      "prepMinutes": 12,
+      "calories": 440,
+      "protein": 16,
+      "carbs": 62,
+      "fat": 14,
+      "tags": [
+        "Quick Prep",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Mashed chickpeas and mustard replace tuna salad with mayonnaise.",
+      "ingredients": [
+        "1 cup chickpeas",
+        "1 tsp Dijon mustard",
+        "1 tbsp lemon juice",
+        "2 slices dairy-free bread",
+        "Lettuce"
+      ],
+      "instructions": [
+        "Mash chickpeas with mustard, lemon, salt, and pepper.",
+        "Spread on bread.",
+        "Add lettuce and close the sandwich."
+      ]
+    },
+    {
+      "id": "l10",
+      "title": "Shrimp Rice Noodle Bowl",
+      "category": "Lunch",
+      "prepMinutes": 18,
+      "calories": 460,
+      "protein": 32,
+      "carbs": 58,
+      "fat": 10,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Lime and herbs replace a creamy sauce.",
+      "ingredients": [
+        "5 oz cooked shrimp",
+        "2 oz rice noodles",
+        "1 cup shredded cabbage and carrot",
+        "1 tbsp lime juice",
+        "Fresh cilantro"
+      ],
+      "instructions": [
+        "Soak or cook rice noodles, then drain.",
+        "Toss with cabbage, carrot, and shrimp.",
+        "Finish with lime and cilantro."
+      ]
+    },
+    {
+      "id": "l11",
+      "title": "Roasted Vegetable Quinoa Salad",
+      "category": "Lunch",
+      "prepMinutes": 30,
+      "calories": 420,
+      "protein": 14,
+      "carbs": 56,
+      "fat": 16,
+      "tags": [
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil and lemon replace cheese and creamy dressing.",
+      "ingredients": [
+        "3/4 cup cooked quinoa",
+        "1 cup zucchini and pepper",
+        "1 tbsp olive oil",
+        "1 tbsp lemon juice",
+        "2 cups greens"
+      ],
+      "instructions": [
+        "Roast zucchini and pepper with olive oil at 425°F for 18 minutes.",
+        "Toss with quinoa and greens.",
+        "Dress with lemon juice."
+      ]
+    },
+    {
+      "id": "l12",
+      "title": "Chicken Vegetable Soup",
+      "category": "Lunch",
+      "prepMinutes": 28,
+      "calories": 360,
+      "protein": 32,
+      "carbs": 28,
+      "fat": 10,
+      "tags": [
+        "High Protein",
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Broth replaces a creamy chicken soup.",
+      "ingredients": [
+        "5 oz cooked chicken, shredded",
+        "3 cups chicken broth",
+        "1 cup mixed carrots, celery, and spinach",
+        "1/2 cup cooked rice"
+      ],
+      "instructions": [
+        "Simmer broth and vegetables for 12 minutes.",
+        "Add chicken and rice.",
+        "Cook until hot and season to taste."
+      ]
+    },
+    {
+      "id": "l13",
+      "title": "Mediterranean Chickpea Pita",
+      "category": "Lunch",
+      "prepMinutes": 12,
+      "calories": 450,
+      "protein": 16,
+      "carbs": 64,
+      "fat": 14,
+      "tags": [
+        "Quick Prep",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Tahini replaces tzatziki and feta.",
+      "ingredients": [
+        "1 dairy-free pita",
+        "3/4 cup chickpeas",
+        "1/2 cup cucumber and tomato",
+        "2 tbsp tahini",
+        "1 tsp lemon juice"
+      ],
+      "instructions": [
+        "Warm the pita.",
+        "Fill with chickpeas, cucumber, and tomato.",
+        "Drizzle with tahini mixed with lemon juice."
+      ]
+    },
+    {
+      "id": "l14",
+      "title": "Salmon Cucumber Rice Bowl",
+      "category": "Lunch",
+      "prepMinutes": 16,
+      "calories": 490,
+      "protein": 34,
+      "carbs": 48,
+      "fat": 16,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Rice vinegar and avocado replace a creamy sauce.",
+      "ingredients": [
+        "4 oz cooked salmon",
+        "3/4 cup cooked rice",
+        "1/2 cucumber, sliced",
+        "1/2 avocado",
+        "1 tsp rice vinegar"
+      ],
+      "instructions": [
+        "Put rice in a bowl.",
+        "Add salmon, cucumber, and avocado.",
+        "Splash with rice vinegar."
+      ]
+    },
+    {
+      "id": "l15",
+      "title": "Sweet Potato Black Bean Chili",
+      "category": "Lunch",
+      "prepMinutes": 30,
+      "calories": 430,
+      "protein": 16,
+      "carbs": 70,
+      "fat": 8,
+      "tags": [
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "No cheese or sour cream is used. Serve with avocado if you want.",
+      "ingredients": [
+        "1 sweet potato, cubed",
+        "1 can black beans",
+        "1 can diced tomatoes",
+        "1 tsp chili powder",
+        "1/2 onion, diced"
+      ],
+      "instructions": [
+        "Cook onion until soft.",
+        "Add sweet potato, beans, tomatoes, and chili powder.",
+        "Simmer 20 minutes until the potato is tender."
+      ]
+    },
+    {
+      "id": "l16",
+      "title": "Egg Salad Lettuce Cups",
+      "category": "Lunch",
+      "prepMinutes": 15,
+      "calories": 340,
+      "protein": 20,
+      "carbs": 8,
+      "fat": 24,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Mashed avocado and mustard replace mayonnaise.",
+      "ingredients": [
+        "3 hard-boiled eggs, chopped",
+        "1/2 avocado",
+        "1 tsp Dijon mustard",
+        "4 lettuce leaves",
+        "Black pepper"
+      ],
+      "instructions": [
+        "Mash avocado with mustard.",
+        "Stir in chopped eggs.",
+        "Spoon into lettuce leaves."
+      ]
+    },
+    {
+      "id": "d5",
+      "title": "Lemon Herb Baked Cod",
+      "category": "Dinner",
+      "prepMinutes": 22,
+      "calories": 420,
+      "protein": 36,
+      "carbs": 32,
+      "fat": 14,
+      "tags": [
+        "High Protein",
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter.",
+      "ingredients": [
+        "6 oz cod",
+        "1 tbsp olive oil",
+        "1 tsp lemon zest",
+        "1 tbsp chopped parsley",
+        "1 cup green beans"
+      ],
+      "instructions": [
+        "Heat the oven to 400°F.",
+        "Place cod and green beans on a pan and drizzle with olive oil.",
+        "Bake 12 minutes, then finish with lemon zest and parsley."
+      ]
+    },
+    {
+      "id": "d6",
+      "title": "Turkey Meatballs with Marinara",
+      "category": "Dinner",
+      "prepMinutes": 30,
+      "calories": 510,
+      "protein": 36,
+      "carbs": 48,
+      "fat": 18,
+      "tags": [
+        "High Protein",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "No cheese is mixed into the meatballs or sauce.",
+      "ingredients": [
+        "8 oz ground turkey",
+        "1 egg",
+        "1/4 cup oat flour",
+        "1.5 cups marinara",
+        "2 cups zucchini noodles or gluten-free pasta"
+      ],
+      "instructions": [
+        "Mix turkey, egg, and oat flour. Form meatballs.",
+        "Bake at 400°F for 16 minutes.",
+        "Simmer in marinara and serve over zucchini noodles or pasta."
+      ]
+    },
+    {
+      "id": "d7",
+      "title": "Coconut Chickpea Curry",
+      "category": "Dinner",
+      "prepMinutes": 25,
+      "calories": 520,
+      "protein": 16,
+      "carbs": 64,
+      "fat": 22,
+      "tags": [
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Coconut milk replaces cream.",
+      "ingredients": [
+        "1 can chickpeas",
+        "1 cup canned coconut milk",
+        "1 cup diced tomato",
+        "1 tbsp curry powder",
+        "3/4 cup cooked rice",
+        "2 cups spinach"
+      ],
+      "instructions": [
+        "Simmer chickpeas, coconut milk, tomato, and curry powder for 12 minutes.",
+        "Stir in spinach.",
+        "Serve over rice."
+      ]
+    },
+    {
+      "id": "d8",
+      "title": "Sheet Pan Chicken and Potatoes",
+      "category": "Dinner",
+      "prepMinutes": 35,
+      "calories": 540,
+      "protein": 40,
+      "carbs": 42,
+      "fat": 18,
+      "tags": [
+        "High Protein",
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter.",
+      "ingredients": [
+        "6 oz chicken breast",
+        "1.5 cups baby potatoes",
+        "1 cup broccoli",
+        "1.5 tbsp olive oil",
+        "1 tsp garlic powder"
+      ],
+      "instructions": [
+        "Heat the oven to 425°F.",
+        "Toss chicken, potatoes, and broccoli with olive oil and garlic powder.",
+        "Roast 25 minutes until the chicken is cooked through."
+      ]
+    },
+    {
+      "id": "d9",
+      "title": "Beef and Vegetable Stir-Fry",
+      "category": "Dinner",
+      "prepMinutes": 20,
+      "calories": 530,
+      "protein": 36,
+      "carbs": 50,
+      "fat": 18,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Coconut aminos replace a dairy sauce.",
+      "ingredients": [
+        "5 oz flank steak, sliced",
+        "2 cups broccoli and pepper",
+        "2 tbsp coconut aminos",
+        "1 tsp sesame oil",
+        "3/4 cup cooked rice"
+      ],
+      "instructions": [
+        "Sear the beef in sesame oil and set aside.",
+        "Stir-fry the vegetables.",
+        "Return the beef, add coconut aminos, and serve over rice."
+      ]
+    },
+    {
+      "id": "d10",
+      "title": "Stuffed Bell Peppers",
+      "category": "Dinner",
+      "prepMinutes": 40,
+      "calories": 480,
+      "protein": 28,
+      "carbs": 46,
+      "fat": 18,
+      "tags": [
+        "High Protein",
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "No cheese is added on top.",
+      "ingredients": [
+        "2 bell peppers, halved",
+        "6 oz lean ground beef",
+        "1/2 cup cooked rice",
+        "1/2 cup tomato sauce",
+        "1/2 onion, diced"
+      ],
+      "instructions": [
+        "Heat the oven to 375°F.",
+        "Cook beef and onion, then stir in rice and tomato sauce.",
+        "Fill the peppers and bake 25 minutes."
+      ]
+    },
+    {
+      "id": "d11",
+      "title": "Garlic Shrimp Zucchini Noodles",
+      "category": "Dinner",
+      "prepMinutes": 18,
+      "calories": 360,
+      "protein": 32,
+      "carbs": 16,
+      "fat": 18,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Olive oil and garlic replace a cream sauce.",
+      "ingredients": [
+        "6 oz shrimp",
+        "2 zucchini, spiralized",
+        "1 tbsp olive oil",
+        "2 garlic cloves",
+        "1 tbsp lemon juice"
+      ],
+      "instructions": [
+        "Cook shrimp in olive oil with garlic.",
+        "Add zucchini noodles for 2 minutes.",
+        "Finish with lemon juice."
+      ]
+    },
+    {
+      "id": "d12",
+      "title": "Red Lentil Tomato Pasta",
+      "category": "Dinner",
+      "prepMinutes": 25,
+      "calories": 540,
+      "protein": 24,
+      "carbs": 82,
+      "fat": 10,
+      "tags": [
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Nutritional yeast replaces parmesan.",
+      "ingredients": [
+        "6 oz pasta",
+        "1/2 cup red lentils",
+        "1.5 cups crushed tomatoes",
+        "2 cups water",
+        "2 tbsp nutritional yeast"
+      ],
+      "instructions": [
+        "Simmer lentils, tomatoes, and water for 15 minutes.",
+        "Cook pasta and drain.",
+        "Toss pasta with the lentil sauce and nutritional yeast."
+      ]
+    },
+    {
+      "id": "d13",
+      "title": "Baked Chicken Thighs with Carrots",
+      "category": "Dinner",
+      "prepMinutes": 35,
+      "calories": 520,
+      "protein": 38,
+      "carbs": 28,
+      "fat": 26,
+      "tags": [
+        "High Protein",
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter.",
+      "ingredients": [
+        "2 chicken thighs",
+        "2 carrots, cut into sticks",
+        "1 tbsp olive oil",
+        "1 tsp dried thyme",
+        "Salt and pepper"
+      ],
+      "instructions": [
+        "Heat the oven to 425°F.",
+        "Toss chicken and carrots with olive oil and thyme.",
+        "Bake 28 minutes until the chicken is cooked through."
+      ]
+    },
+    {
+      "id": "d14",
+      "title": "Tofu Broccoli Rice Bowl",
+      "category": "Dinner",
+      "prepMinutes": 22,
+      "calories": 470,
+      "protein": 24,
+      "carbs": 54,
+      "fat": 16,
+      "tags": [
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Coconut aminos replace a creamy sauce.",
+      "ingredients": [
+        "8 oz firm tofu, cubed",
+        "2 cups broccoli",
+        "1 tbsp olive oil",
+        "2 tbsp coconut aminos",
+        "3/4 cup cooked rice"
+      ],
+      "instructions": [
+        "Brown tofu in olive oil.",
+        "Add broccoli and cook until bright green.",
+        "Add coconut aminos and serve over rice."
+      ]
+    },
+    {
+      "id": "d15",
+      "title": "White Bean and Kale Stew",
+      "category": "Dinner",
+      "prepMinutes": 28,
+      "calories": 410,
+      "protein": 18,
+      "carbs": 52,
+      "fat": 12,
+      "tags": [
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil and broth replace cream.",
+      "ingredients": [
+        "1 can white beans",
+        "2 cups chopped kale",
+        "2 cups vegetable broth",
+        "1 tbsp olive oil",
+        "2 garlic cloves"
+      ],
+      "instructions": [
+        "Cook garlic in olive oil.",
+        "Add beans, broth, and kale.",
+        "Simmer 15 minutes and season to taste."
+      ]
+    },
+    {
+      "id": "d16",
+      "title": "Pork Tenderloin with Apples",
+      "category": "Dinner",
+      "prepMinutes": 30,
+      "calories": 490,
+      "protein": 38,
+      "carbs": 34,
+      "fat": 18,
+      "tags": [
+        "High Protein",
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter.",
+      "ingredients": [
+        "6 oz pork tenderloin",
+        "1 apple, sliced",
+        "1 tbsp olive oil",
+        "1/2 tsp cinnamon",
+        "1 cup green beans"
+      ],
+      "instructions": [
+        "Sear pork in olive oil, then roast at 400°F until cooked through.",
+        "Cook apple slices with cinnamon in the same pan.",
+        "Serve with green beans."
+      ]
+    },
+    {
+      "id": "s5",
+      "title": "Hummus and Carrot Sticks",
+      "category": "Snacks",
+      "prepMinutes": 5,
+      "calories": 180,
+      "protein": 6,
+      "carbs": 20,
+      "fat": 8,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Hummus replaces a creamy dairy dip.",
+      "ingredients": [
+        "1 cup carrot sticks",
+        "1/3 cup hummus",
+        "Pinch of paprika"
+      ],
+      "instructions": [
+        "Slice the carrots.",
+        "Spoon hummus into a small bowl.",
+        "Dip and finish with paprika."
+      ]
+    },
+    {
+      "id": "s6",
+      "title": "Apple with Almond Butter",
+      "category": "Snacks",
+      "prepMinutes": 4,
+      "calories": 220,
+      "protein": 6,
+      "carbs": 26,
+      "fat": 12,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Almond butter replaces cheese.",
+      "ingredients": [
+        "1 apple, sliced",
+        "1 tbsp almond butter"
+      ],
+      "instructions": [
+        "Slice the apple.",
+        "Serve with almond butter for dipping."
+      ]
+    },
+    {
+      "id": "s7",
+      "title": "Roasted Chickpeas",
+      "category": "Snacks",
+      "prepMinutes": 30,
+      "calories": 200,
+      "protein": 10,
+      "carbs": 28,
+      "fat": 6,
+      "tags": [
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter.",
+      "ingredients": [
+        "1 cup chickpeas, rinsed and dried",
+        "1 tsp olive oil",
+        "1/2 tsp smoked paprika",
+        "Pinch of salt"
+      ],
+      "instructions": [
+        "Heat the oven to 400°F.",
+        "Toss chickpeas with olive oil, paprika, and salt.",
+        "Roast 25 minutes until crisp."
+      ]
+    },
+    {
+      "id": "s8",
+      "title": "Rice Cakes with Avocado",
+      "category": "Snacks",
+      "prepMinutes": 5,
+      "calories": 190,
+      "protein": 4,
+      "carbs": 22,
+      "fat": 10,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Avocado replaces a cheese spread.",
+      "ingredients": [
+        "2 rice cakes",
+        "1/2 avocado",
+        "Pinch of salt",
+        "Lemon juice"
+      ],
+      "instructions": [
+        "Mash avocado with salt and lemon.",
+        "Spread on rice cakes.",
+        "Eat right away."
+      ]
+    },
+    {
+      "id": "s9",
+      "title": "Berry Coconut Yogurt Cup",
+      "category": "Snacks",
+      "prepMinutes": 4,
+      "calories": 180,
+      "protein": 4,
+      "carbs": 26,
+      "fat": 7,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Coconut yogurt replaces dairy yogurt.",
+      "ingredients": [
+        "3/4 cup unsweetened coconut yogurt",
+        "1/2 cup berries",
+        "1 tsp chia seeds"
+      ],
+      "instructions": [
+        "Spoon coconut yogurt into a cup.",
+        "Top with berries and chia seeds."
+      ]
+    },
+    {
+      "id": "s10",
+      "title": "Trail Mix with Pumpkin Seeds",
+      "category": "Snacks",
+      "prepMinutes": 3,
+      "calories": 240,
+      "protein": 8,
+      "carbs": 16,
+      "fat": 18,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "No chocolate candies with dairy are included.",
+      "ingredients": [
+        "2 tbsp almonds",
+        "1 tbsp pumpkin seeds",
+        "1 tbsp raisins",
+        "1 tbsp dairy-free dark chocolate chips"
+      ],
+      "instructions": [
+        "Check that the chocolate chips are dairy-free.",
+        "Mix everything in a small container."
+      ]
+    },
+    {
+      "id": "s11",
+      "title": "Cucumber Hummus Rounds",
+      "category": "Snacks",
+      "prepMinutes": 8,
+      "calories": 150,
+      "protein": 5,
+      "carbs": 14,
+      "fat": 8,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Hummus replaces a creamy dairy dip.",
+      "ingredients": [
+        "1 cucumber, sliced thick",
+        "1/3 cup hummus",
+        "Chopped parsley"
+      ],
+      "instructions": [
+        "Slice the cucumber.",
+        "Spoon hummus onto each round.",
+        "Finish with parsley."
+      ]
+    },
+    {
+      "id": "s12",
+      "title": "Banana Oat Energy Bites",
+      "category": "Snacks",
+      "prepMinutes": 15,
+      "calories": 210,
+      "protein": 6,
+      "carbs": 32,
+      "fat": 8,
+      "tags": [
+        "Quick Prep",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "No butter or dairy milk is used.",
+      "ingredients": [
+        "1 banana, mashed",
+        "1 cup rolled oats",
+        "1 tbsp maple syrup",
+        "1 tbsp chia seeds"
+      ],
+      "instructions": [
+        "Mash banana with oats, maple syrup, and chia seeds.",
+        "Roll into small balls.",
+        "Chill 10 minutes."
+      ]
+    },
+    {
+      "id": "s13",
+      "title": "Mango Chili Lime Cup",
+      "category": "Snacks",
+      "prepMinutes": 6,
+      "calories": 140,
+      "protein": 2,
+      "carbs": 34,
+      "fat": 1,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Fresh fruit needs no dairy topping.",
+      "ingredients": [
+        "1 cup diced mango",
+        "1 tsp lime juice",
+        "Pinch of chili powder",
+        "Pinch of salt"
+      ],
+      "instructions": [
+        "Toss mango with lime juice.",
+        "Sprinkle with chili powder and salt.",
+        "Serve cold."
+      ]
+    },
+    {
+      "id": "s14",
+      "title": "Edamame with Sea Salt",
+      "category": "Snacks",
+      "prepMinutes": 8,
+      "calories": 190,
+      "protein": 16,
+      "carbs": 14,
+      "fat": 8,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "No butter is tossed with the edamame.",
+      "ingredients": [
+        "1.5 cups edamame in pods",
+        "Pinch of sea salt"
+      ],
+      "instructions": [
+        "Boil or steam edamame for 5 minutes.",
+        "Drain and sprinkle with sea salt.",
+        "Eat the beans from the pods."
+      ]
+    },
+    {
+      "id": "s15",
+      "title": "Dark Chocolate Covered Strawberries",
+      "category": "Snacks",
+      "prepMinutes": 15,
+      "calories": 200,
+      "protein": 3,
+      "carbs": 24,
+      "fat": 11,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Dairy-free dark chocolate replaces milk chocolate.",
+      "ingredients": [
+        "6 strawberries",
+        "2 oz dairy-free dark chocolate"
+      ],
+      "instructions": [
+        "Check the chocolate label for dairy.",
+        "Melt the chocolate and dip each strawberry.",
+        "Chill until set."
+      ]
+    },
+    {
+      "id": "s16",
+      "title": "Cinnamon Pear Slices",
+      "category": "Snacks",
+      "prepMinutes": 5,
+      "calories": 130,
+      "protein": 1,
+      "carbs": 32,
+      "fat": 1,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "No yogurt dip is needed.",
+      "ingredients": [
+        "1 pear, sliced",
+        "Pinch of cinnamon",
+        "1 tsp lemon juice"
+      ],
+      "instructions": [
+        "Slice the pear.",
+        "Toss with lemon juice.",
+        "Sprinkle with cinnamon."
       ]
     }
   ]

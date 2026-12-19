@@ -1,4 +1,4 @@
-export const APP_VERSION = "2.2.0";
+export const APP_VERSION = "2.3.0";
 
 export function isNewerVersion(remote: string, local: string): boolean {
   const remoteParts = remote.split(".").map((part) => Number(part));
