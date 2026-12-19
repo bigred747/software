@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Printer, Search } from "lucide-react";
-import { DAILY_FAT_LIMIT, FAT_LIMIT, SODIUM_LIMIT, recipePasses } from "./guard";
+import { DAILY_FAT_LIMIT, recipePasses } from "./guard";
 import { SAFE_LISA_RECIPES, aisleFor, lisaRecipeById } from "./recipes";
 import { LISA_DAYS, LISA_SLOTS, loadLisaState, saveLisaState } from "./storage";
 import type { GroceryAisle, LisaCategory, LisaRecipe, LisaSlot, LisaState } from "./types";
@@ -134,9 +134,9 @@ export default function LisaKitchen() {
             Follow the plan from Lisa’s clinician, and read every package label.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Badge text={`Low fat, ${FAT_LIMIT}g or less`} />
-            <Badge text={`Low sodium, ${SODIUM_LIMIT}mg or less`} />
-            <Badge text="100% no rice" />
+            <Badge text="LOW FAT (<=5g)" />
+            <Badge text="LOW SODIUM (<=350mg)" />
+            <Badge text="100% NO RICE" />
           </div>
         </div>
       </header>
@@ -207,9 +207,9 @@ export default function LisaKitchen() {
                   </p>
                 </button>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <Badge text="Low fat, 5g or less" />
-                  <Badge text="Low sodium, 350mg or less" />
-                  <Badge text="100% no rice" />
+                  <Badge text="LOW FAT (<=5g)" />
+                  <Badge text="LOW SODIUM (<=350mg)" />
+                  <Badge text="100% NO RICE" />
                 </div>
                 <button
                   type="button"
@@ -279,9 +279,9 @@ export default function LisaKitchen() {
               {openRecipe.calories} calories · {openRecipe.protein}g protein · {openRecipe.carbs}g carbs · {openRecipe.fat}g fat · {openRecipe.sodium}mg sodium
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Badge text="Low fat, 5g or less" />
-              <Badge text="Low sodium, 350mg or less" />
-              <Badge text="100% no rice" />
+              <Badge text="LOW FAT (<=5g)" />
+              <Badge text="LOW SODIUM (<=350mg)" />
+              <Badge text="100% NO RICE" />
             </div>
             <h3 className="mt-4 font-semibold">Ingredients</h3>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
@@ -296,7 +296,7 @@ export default function LisaKitchen() {
               ))}
             </ol>
             <p className="mt-4 rounded-xl bg-sage-50 p-3 text-sm">
-              <span className="font-semibold">Why this is gentle: </span>
+              <span className="font-semibold">Why This Is Gentle on the Pancreas: </span>
               {openRecipe.gentleNote}
             </p>
             <div className="mt-4 grid gap-2">
@@ -380,7 +380,7 @@ export default function LisaKitchen() {
 }
 
 function Badge({ text }: { text: string }) {
-  return <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-sage-900">{text}</span>;
+  return <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">✅ {text}</span>;
 }
 
 function Signal({ ok, name, detail }: { ok: boolean; name: string; detail: string }) {
