@@ -3,6 +3,10 @@
   var D = CougarDiagrams;
   var BASE = COUGAR_BOOK;
   var KEY = "cougar-defense-v1";
+  var BUILD = "2026-12-19.1";
+  var SNAP = "cougar-defense-snapshot";
+  var UPDATE_URL = "https://raw.githubusercontent.com/bigred747/software/cursor/cougar-defence-call-sheet-1a2c/cherokee-trail-defence/Ashton-Torres.html";
+  var PINNED_GAME = "2026-10-23-northfield";
   var svgCache = Object.create(null);
   var photoUrls = [];
   var saveTimer = 0;
@@ -114,6 +118,58 @@
   function today() {
     var d = new Date();
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  function weekGame(live) {
+    var pinned = (live.games || []).filter(function (game) {
+      return game.id === PINNED_GAME && game.upcoming;
+    })[0];
+    return pinned || E.nextGame(live, today());
+  }
+  function syncLabel(board) {
+    board = board || signals();
+    var greens = board.rows.filter(function (row) { return row.ok; }).length;
+    var link = navigator.onLine === false ? "OFFLINE" : "SYNCED";
+    return greens + " GREEN · " + link;
+  }
+  function rememberOpen() {
+    try {
+      localStorage.setItem(SNAP, JSON.stringify({ build: BUILD, opened: Date.now(), online: navigator.onLine !== false }));
+    } catch (err) {}
+  }
+  function checkForUpdates() {
+    state.syncNote = "Checking for a newer call sheet.";
+    paint();
+    if (navigator.onLine === false) {
+      state.syncNote = "No signal. This phone is using the copy already saved here. Build " + BUILD + ".";
+      paint();
+      return;
+    }
+    fetch(UPDATE_URL, { cache: "no-store" }).then(function (res) {
+      if (!res.ok) throw new Error("bad status");
+      return res.text();
+    }).then(function (text) {
+      if (text.indexOf("var COUGAR_BOOK") === -1 || text.indexOf("Ashton Torres") === -1) {
+        throw new Error("not the call sheet");
+      }
+      var stamp = (text.match(/var BUILD = "([^"]+)"/) || [])[1] || "";
+      if (!stamp) {
+        state.syncNote = "GitHub answered, but that copy has no build stamp. This phone kept build " + BUILD + ".";
+        paint();
+        return;
+      }
+      if (stamp === BUILD) {
+        state.syncNote = "This is the current build, " + BUILD + ".";
+        paint();
+        return;
+      }
+      try { localStorage.setItem("cougar-defense-html", text); } catch (err) {}
+      document.open();
+      document.write(text);
+      document.close();
+    }).catch(function () {
+      state.syncNote = "The update check could not reach GitHub. Build " + BUILD + " is still open.";
+      paint();
+    });
   }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
@@ -271,7 +327,8 @@
     var board = signals();
     document.getElementById("nav").innerHTML = navHtml();
     document.getElementById("top").innerHTML = topHtml(board);
-    document.getElementById("view").innerHTML = viewHtml(board);
+    document.getElementById("view").innerHTML = '<div class="sync-bar"><span>' + esc(syncLabel(board)) + '</span><span>Build ' + esc(BUILD) + '</span><button type="button" class="btn" data-act="update-check">Check for Updates</button></div>' +
+      (state.syncNote ? '<p class="muted">' + esc(state.syncNote) + "</p>" : "") + viewHtml(board);
     revokePhotos();
     hydrate();
   }
@@ -287,7 +344,7 @@
       '<div class="nav-label">Players</div>' + navButtons(PLAYERS) +
       '<div class="nav-label">' + esc(E.LINE_COACH) + '</div>' + navButtons(LINE_MENU) +
       '<div class="nav-label">Coach</div>' + navButtons(COACH) +
-      '<div class="spacer"></div><div class="quiet">On this computer only. Not a website.</div>';
+      '<div class="spacer"></div><div class="quiet">' + esc(syncLabel()) + "<br>Build " + esc(BUILD) + "</div>";
   }
 
   function topHtml(board) {
@@ -298,6 +355,7 @@
       : '<span class="pill"><i class="lamp on" aria-hidden="true"></i>' + greens + " GREEN</span>";
     return "<div><h1>" + esc(title()) + "</h1><p>" + esc(subtitle()) + "</p></div>" +
       '<div class="tools">' + pill +
+      '<button type="button" data-act="update-check">Check for Updates</button>' +
       '<button type="button" data-act="theme">' + (state.theme === "night" ? "Light" : "Film room") + "</button>" +
       '<button type="button" data-act="size">' + (state.sideline ? "Office size" : "Sideline size") + "</button></div>";
   }
@@ -385,7 +443,7 @@
 
   function dlineHtml() {
     var live = book();
-    var game = E.nextGame(live, today());
+    var game = weekGame(live);
     var defense = E.bestDefense(live, { game: game, down: 1, distance: 10, zone: "mid", hash: "middle" }, state.model);
     var plays = E.linePlays();
     var week = plays.filter(function (play) { return play.id === defense.call.id; })[0] || plays[0];
@@ -409,22 +467,37 @@
       '<p class="muted"><b>Do not.</b> ' + esc(play.avoid) + '</p></article>';
   }
 
+  function roomSwitch() {
+    var onLine = state.room === "dl";
+    return '<div class="room-switch" role="group" aria-label="Ashton Torres rooms">' +
+      '<button type="button" data-room="cb"' + (state.room === "cb" ? ' aria-pressed="true"' : "") + ">Corners</button>" +
+      '<button type="button" data-room="dl"' + (onLine ? ' aria-pressed="true"' : "") + ">D-Line</button></div>";
+  }
+
   function learnHtml() {
     var live = book();
-    var game = E.nextGame(live, today());
+    var game = weekGame(live);
     var defense = E.bestDefense(live, { game: game, down: 1, distance: 10, zone: "mid", hash: "middle" }, state.model);
     var names = { dl: "Line", lb: "Backers", s: "Safeties", cb: "Corners" };
-    var group = names[state.room] ? state.room : "";
+    if (!names[state.room]) state.room = "cb";
+    var group = state.room;
     var picks = '<div class="rooms-pick">' + ROOMS.map(function (item) {
       return '<button type="button" data-room="' + item[0] + '"' + (group === item[0] ? ' aria-pressed="true"' : "") + ">" + item[1] + "</button>";
     }).join("") + "</div>";
+    if (group === "dl") {
+      var plays = E.linePlays();
+      var week = plays.filter(function (play) { return play.id === defense.call.id; })[0] || plays[0];
+      state.copyText = [E.LINE_COACH, "DEFENSIVE LINE", when(game), week.name, week.simple, "Run. " + week.run, "Pass. " + week.pass, "Do not. " + week.avoid].join("\n");
+      return roomSwitch() + '<section class="hero learn"><div class="kicker">' + esc(when(game)) + "</div>" +
+        "<p class=\"step\">1. The call</p><h2 class=\"call-name\">" + esc(defense.call.name) + "</h2>" +
+        "<p class=\"brief\">" + esc(E.plainLine(defense.call.id, "say") || defense.call.brief) + "</p>" +
+        "<p class=\"step\">2. Your job · D-Line</p></section>" + lineCard(week, true) +
+        '<div class="chips"><button class="btn primary" type="button" data-act="copy">Copy my card</button></div>' +
+        "<p class=\"step\">Change room</p>" + picks;
+    }
     var head = '<section class="hero learn"><div class="kicker">' + esc(when(game)) + "</div>" +
       "<p class=\"step\">1. The call</p><h2 class=\"call-name\">" + esc(defense.call.name) + "</h2>" +
       "<p class=\"brief\">" + esc(E.plainLine(defense.call.id, "say") || defense.call.brief) + "</p>";
-    if (!group) {
-      state.copyText = defense.call.name + "\nTap your room.";
-      return head + "<p class=\"step\">2. Your room</p>" + picks + "<p class=\"job\">Tap your room. You will only see your job.</p></section>";
-    }
     var mine = defense.call.positions[group];
     var job = E.plainLine(defense.call.id, group);
     var tricks = E.trickPlaysForGame(live, game);
@@ -443,7 +516,7 @@
       defense.wrap ? "Blitz: " + defense.wrap.name + ". " + E.plainLine(defense.wrap.id, group) : "",
       "Watch: " + tricks.map(function (trick) { return trick.name + ". " + E.plainLine(trick.id, group); }).join(" ")
     ].filter(Boolean).join("\n");
-    return head +
+    return roomSwitch() + head +
       "<p class=\"step\">2. Your job · " + esc(names[group]) + "</p><article class=\"room\"><p><b>" + esc(mine.align) + "</b></p><p class=\"job\">" + esc(job) + "</p></article>" +
       goalLine + blitz +
       "<p class=\"step\">4. Watch for this</p>" + tricks.map(function (trick) {
@@ -455,7 +528,7 @@
 
   function diagnoseHtml() {
     var live = book();
-    var game = E.nextGame(live, today());
+    var game = weekGame(live);
     var season = E.seasonByYear(live, game.season);
     var defense = E.bestDefense(live, Object.assign({ game: game }, query()), state.model);
     var tricks = E.trickPlaysForGame(live, game);
@@ -515,7 +588,7 @@
 
   function installHtml(board) {
     var live = book();
-    var game = E.nextGame(live, today());
+    var game = weekGame(live);
     var season = E.seasonByYear(live, game.season);
     var defense = E.bestDefense(live, Object.assign({ game: game }, query()), state.model);
     var tricks = E.trickPlaysForGame(live, game);
@@ -685,7 +758,7 @@
     var rows = (live.teams || []).slice().filter(function (team) {
       return !q || team.name.toLowerCase().indexOf(q) !== -1 || team.city.toLowerCase().indexOf(q) !== -1;
     }).sort(function (a, b) { return a.name.localeCompare(b.name); });
-    var next = E.nextGame(live, today());
+    var next = weekGame(live);
     var selectedName = state.team || (next && next.opponent);
     var selected = rows.filter(function (team) { return team.name === selectedName; })[0] || rows[0];
     return '<p class="muted">Cities are from the MaxPreps Colorado football directory, except Far Northeast, which is from its MaxPreps school page. A blank league means the pages checked did not print one. This is not every page on the internet. The film is not stored on this computer.</p>' +
@@ -870,7 +943,7 @@
 
   function filmHtml() {
     var live = book();
-    var game = E.nextGame(live, today());
+    var game = weekGame(live);
     return '<section class="hero"><div class="kicker">' + esc(when(game)) + "</div>" + scriptHtml(game) + updateForm(live, game) + "</section>";
   }
 
@@ -979,6 +1052,7 @@
     var act = event.target.closest("[data-act]");
     if (!act) return;
     var name = act.getAttribute("data-act");
+    if (name === "update-check") { checkForUpdates(); return; }
     if (name === "theme") { state.theme = state.theme === "night" ? "day" : "night"; save(); paint(); }
     if (name === "size") { state.sideline = !state.sideline; save(); paint(); }
     if (name === "copy") copyInstall();
@@ -1113,7 +1187,7 @@
 
   function logCall() {
     var live = book();
-    var game = E.nextGame(live, today());
+    var game = weekGame(live);
     var defense = E.bestDefense(live, Object.assign({ game: game }, query()), state.model);
     state.script.push({
       id: String(Date.now()),
@@ -1129,7 +1203,7 @@
 
   function wristText() {
     var live = book();
-    var game = E.nextGame(live, today());
+    var game = weekGame(live);
     var sits = [
       ["1st and 10", 1, 10, "mid"],
       ["2nd and 6", 2, 6, "mid"],
@@ -1249,6 +1323,12 @@
     if (state.model.ticks % 8 === 0) save();
   }, 1000);
 
+  rememberOpen();
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  }
+  window.addEventListener("online", function () { paint(); });
+  window.addEventListener("offline", function () { paint(); });
   paint();
   refreshCount().then(function () {
     if (state.section === "checks" || state.section === "pictures" || state.section === "install") paint();

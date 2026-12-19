@@ -1,7 +1,7 @@
 :root {
   --paper: #f3f5f7;
   --ink: #142033;
-  --muted: #5c6b7c;
+  --muted: #3e4c5c;
   --line: #d7dee6;
   --card: #ffffff;
   --navy: #10283f;
@@ -121,7 +121,7 @@ img, svg { max-width: 100%; }
   color: inherit;
   border-radius: 10px;
   padding: 11px 12px;
-  min-height: 44px;
+  min-height: 48px;
 }
 .nav button[aria-current="page"] { background: rgba(255,255,255,.12); }
 .nav-label {
@@ -133,7 +133,17 @@ img, svg { max-width: 100%; }
   text-transform: uppercase;
 }
 .nav .spacer { flex: 1; }
-.nav .quiet { color: #c5d4e4; font-size: .78rem; padding: 8px 12px; }
+.nav .quiet { color: #e8eef5; font-size: .78rem; padding: 8px 12px; }
+.sync-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: 0 0 12px; padding: 10px 12px;
+  background: #e5f6ec; border: 2px solid #0d7a45; border-radius: 12px;
+  color: #0b5c32; font-weight: 700;
+}
+body.night .sync-bar { background: #10281c; border-color: #3ddc78; color: #d7ffe6; }
+.sync-bar button { min-height: 48px; }
+.room-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
+.room-switch button { min-height: 48px; font-weight: 700; }
 
 .main { min-width: 0; padding: 22px 22px 48px; }
 .top {
@@ -151,7 +161,7 @@ img, svg { max-width: 100%; }
   background: var(--card);
   border-radius: 999px;
   padding: 8px 12px;
-  min-height: 44px;
+  min-height: 48px;
 }
 .btn.primary, .chip[aria-pressed="true"] {
   background: var(--navy);
@@ -266,7 +276,7 @@ body.night .lamp.off { box-shadow: 0 0 0 4px #5c2020, 0 0 16px #e24b4b; }
 label { display: block; font-weight: 650; margin: 10px 0 4px; }
 input[type="text"], input[type="number"], input[type="date"], select, textarea {
   width: 100%; max-width: 520px; border: 1px solid var(--line); background: var(--card);
-  border-radius: 10px; padding: 10px 12px; min-height: 44px;
+  border-radius: 10px; padding: 10px 12px; min-height: 48px;
 }
 textarea { min-height: 88px; }
 .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
