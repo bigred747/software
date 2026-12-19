@@ -1185,6 +1185,42 @@ test("closed-bar Fibs use confirmed pivots and ignore a forming spike", () => {
   assert.equal(sync.total, 10);
 });
 
+test("quarterly Fib needs more than nine closed quarters", () => {
+  const short = [];
+  for (let index = 0; index < 9; index += 1) {
+    const close = 100 + (index % 2 === 0 ? index : -index);
+    short.push({
+      date: "2024-Q" + ((index % 4) + 1) + "-" + index,
+      open: close - 1,
+      high: close + 4 + (index === 2 ? 8 : 0),
+      low: close - 4 - (index === 6 ? 8 : 0),
+      close,
+      volume: 1000,
+      isConfirmed: true,
+    });
+  }
+  const thin = closedFibRead(short, "1Q", false);
+  assert.equal(thin.ready, false);
+  const long = [];
+  let price = 80;
+  for (let index = 0; index < 24; index += 1) {
+    const close = price + (index < 12 ? 3 : -2);
+    long.push({
+      date: String(2018 + Math.floor(index / 4)) + "-Q" + ((index % 4) + 1),
+      open: price,
+      high: Math.max(price, close) + (index === 11 ? 6 : 0.5),
+      low: Math.min(price, close) - (index === 3 ? 6 : 0.5),
+      close,
+      volume: 1000,
+      isConfirmed: true,
+    });
+    price = close;
+  }
+  const ready = closedFibRead(long, "1Q", false);
+  assert.equal(ready.ready, true);
+  assert.ok(ready.levels.every((level) => Number.isFinite(level.price)));
+});
+
 test("Latch Desk strategy is registered", () => {
   const bars = [];
   for (let index = 0; index < 120; index += 1) {

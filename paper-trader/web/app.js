@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.28";
+const VERSION = "2.1.29";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1774,7 +1774,8 @@ function deskChartSync() {
     typeof PaperFrames !== "undefined" && PaperFrames.fibTenFrameSync
       ? PaperFrames.fibTenFrameSync(barsById, crypto)
       : { ok: false, detail: "Fib engine missing", ready: 0, total: 10 };
-  const loading = efBusy || (symbol && (!efReady || (fib.ready || 0) < (fib.total || 10)));
+  // WAIT only while the ten windows are still loading. A finished 9/10 names the missing window.
+  const loading = efBusy || !!(symbol && !efReady);
   const history =
     symbol && state.market && String(state.market.symbol || "").toUpperCase() === String(symbol).toUpperCase() && typeof seenBars === "function"
       ? seenBars()
@@ -3607,6 +3608,12 @@ async function bootOffline() {
   showChart();
   refreshOutlook().catch(() => {});
   refreshIndexTape().catch(() => {});
+  // Ten Fib windows first. Cycle Desk, Forecaster, and the scanner wait so they cannot interrupt 1Q.
+  try {
+    await loadEdgeFrames(true);
+  } catch (error) {
+    /* Fib windows stay fail closed until the feed answers. */
+  }
   runCycleDesk().catch(() => {});
   runForecast().catch(() => {});
   if (state.scanOn) scanPhone();
@@ -3710,7 +3717,12 @@ async function boot() {
   deskLine("Desk is working.");
   refreshOutlook().catch(() => {});
   refreshIndexTape().catch(() => {});
-  // Stagger heavy Tools scanners so the chart quote and tape stay snappy on open.
+  // Ten Fib windows first. Cycle Desk and Forecaster wait so they cannot interrupt the quote line.
+  try {
+    await loadEdgeFrames(true);
+  } catch (error) {
+    /* Fib windows stay fail closed until the feed answers. */
+  }
   setTimeout(() => runCycleDesk().catch(() => {}), 900);
   setTimeout(() => runForecast().catch(() => {}), 2200);
   if (paper.paper === true) {
@@ -5656,6 +5668,10 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
   state.chartRead = "";
   // Drop timeframe caches that still belong to the previous ticker so boxes cannot keep painting BTC.
   if (state.ef && String(state.ef.symbol || "").toUpperCase() !== sym) {
+    // Bump the token first so an in-flight Cycle/BTC window cannot write into the new ticker.
+    state.ef.token = (state.ef.token || 0) + 1;
+    state.ef.busy = false;
+    state.ef.loadSymbol = "";
     state.ef.symbol = sym;
     state.ef.bars = {};
     state.ef.rows = {};
@@ -13172,7 +13188,9 @@ async function fetchFrameBars(symbol, frameId) {
   }
   if (state.offline) {
     const entry = state.catalog.find((item) => item.symbol === symbol);
-    return PaperLive.frame(symbol, entry ? entry.category : "", frameId);
+    let category = entry ? entry.category : "";
+    if (!category && /^(ES|NQ|YM|RTY|MES|MNQ|MYM|M2K|CL|GC|SI|NG|ZN|ZB)$/i.test(want)) category = "future";
+    return PaperLive.frame(symbol, category, frameId);
   }
   return (await getJSON("/api/bars?symbol=" + encodeURIComponent(symbol) + "&frame=" + encodeURIComponent(frameId))).bars || [];
 }
@@ -13181,43 +13199,65 @@ window.fetchFrameBars = fetchFrameBars;
 
 async function loadEdgeFrames(force) {
   const ef = state.ef;
-  const symbol = state.paper && state.paper.symbol;
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const symbol = sticky || (state.paper && state.paper.symbol) || "";
   if (!symbol || !state.market || typeof PaperFrames === "undefined") return;
   // A click on a new ticker must cancel the in-flight ten-window load. Same-ticker busy loads finish.
-  if (ef.busy && ef.symbol === symbol) return;
+  // Compare the load owner, not ef.symbol: a ticker click rewrites ef.symbol before this runs.
+  if (ef.busy && ef.loadSymbol === symbol) return;
   if (!force && !ef.busy && ef.symbol === symbol && Date.now() - ef.at < 300000) return;
   const token = ef.token + 1;
-  Object.assign(ef, { busy: true, symbol, rows: {}, bars: {}, token });
+  Object.assign(ef, { busy: true, symbol, loadSymbol: symbol, rows: {}, bars: {}, token });
   $("edge-frames-note").textContent = "Reading Edge on every timeframe…";
   const crypto = chartCrypto();
   const frames = PaperFrames.FRAMES.slice();
   let next = 0;
+  // Cycle Desk, Forecaster, and the scanner share the phone quote line. Hold it until these ten windows land.
+  if (state.offline && window.PaperLive && typeof PaperLive.holdFrameLane === "function") PaperLive.holdFrameLane(true);
+  const readFrame = async (frame) => {
+    try {
+      const bars = await fetchFrameBars(symbol, frame.id);
+      if (ef.token !== token) return;
+      const read = PaperFrames.edge(bars, { live: PaperFrames.liveBar(bars, crypto), vixBars: state.vixBars || [] });
+      ef.bars[frame.id] = bars;
+      const last = bars.length ? bars[bars.length - 1].close : null;
+      ef.rows[frame.id] = read && read.ready
+        ? { id: frame.id, label: frame.label, short: frame.short, ready: true, call: read.call, score: read.score, stop: read.stop, record: read.record, count: bars.length, last }
+        : { id: frame.id, label: frame.label, short: frame.short, ready: false, why: bars.length ? "Only " + bars.length + " bars. Edge needs 52." : "No bars", count: bars.length };
+    } catch (error) {
+      if (ef.token !== token) return;
+      ef.rows[frame.id] = { id: frame.id, label: frame.label, short: frame.short, ready: false, why: error.message || "No bars" };
+    }
+    if (ef.token === token) {
+      renderEdgeFrames();
+      // Refresh Fib 10/10 pill as each window lands so it does not stick at 9/10 mid-load.
+      if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+    }
+  };
   const worker = async () => {
     while (next < frames.length && ef.token === token) {
       if (ef.token !== token) return;
       const frame = frames[next];
       next += 1;
-      try {
-        const bars = await fetchFrameBars(symbol, frame.id);
-        const read = PaperFrames.edge(bars, { live: PaperFrames.liveBar(bars, crypto), vixBars: state.vixBars || [] });
-        ef.bars[frame.id] = bars;
-        const last = bars.length ? bars[bars.length - 1].close : null;
-        ef.rows[frame.id] = read && read.ready
-          ? { id: frame.id, label: frame.label, short: frame.short, ready: true, call: read.call, score: read.score, stop: read.stop, record: read.record, count: bars.length, last }
-          : { id: frame.id, label: frame.label, short: frame.short, ready: false, why: bars.length ? "Only " + bars.length + " bars. Edge needs 52." : "No bars", count: bars.length };
-      } catch (error) {
-        ef.rows[frame.id] = { id: frame.id, label: frame.label, short: frame.short, ready: false, why: error.message || "No bars" };
-      }
-      if (ef.token === token) {
-        renderEdgeFrames();
-        // Refresh Fib 10/10 pill as each window lands so it does not stick at 9/10 mid-load.
-        if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
-      }
+      await readFrame(frame);
     }
   };
   try {
     await Promise.all(Array.from({ length: Math.min(4, frames.length) }, () => worker()));
+    // One retry for a window a scanner interruption left empty. Never invent bars.
+    if (ef.token === token) {
+      for (let index = 0; index < frames.length; index += 1) {
+        const frame = frames[index];
+        const bars = ef.bars[frame.id];
+        const fib = bars && bars.length && PaperFrames.closedFibRead ? PaperFrames.closedFibRead(bars, frame.id, crypto) : null;
+        if (!fib || !fib.ready) {
+          delete ef.bars[frame.id];
+          await readFrame(frame);
+        }
+      }
+    }
   } finally {
+    if (state.offline && window.PaperLive && typeof PaperLive.holdFrameLane === "function") PaperLive.holdFrameLane(false);
     if (ef.token === token) {
       ef.busy = false;
       ef.at = Date.now();

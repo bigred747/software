@@ -839,6 +839,13 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(app.includes("Only the sticky ticker's own timeframe cache counts"));
     assert.ok(app.includes("Background scan · "));
     assert.ok(app.includes("does not move sticky ticker"));
+    assert.ok(app.includes("ef.loadSymbol === symbol"));
+    assert.ok(app.includes("Cycle Desk, Forecaster, and the scanner wait"));
+    const live = fs.readFileSync(path.join(WEB, "live.js"), "utf8");
+    assert.ok(live.includes("holdFrameLane"));
+    assert.ok(live.includes("cryptoDailyHistory"));
+    assert.ok(live.includes("days || 800"));
+    assert.ok(live.includes('frameId === "1W" ? 2000 : 5000'));
   });
 
   console.log("");
