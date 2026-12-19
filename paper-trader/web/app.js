@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.27";
+const VERSION = "2.1.28";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1754,30 +1754,41 @@ function syncDeskMatricesNow(toolsScan) {
 }
 
 function deskChartSync() {
-  const symbol = (state.paper && state.paper.symbol) || (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) || "";
   const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
-  const crypto = typeof chartCrypto === "function" ? chartCrypto() : false;
+  const paper = (state.paper && state.paper.symbol) || "";
+  // Sticky ticker owns every open box. Never sync Fibs from a stale paper/BTC fallback.
+  const symbol = sticky || paper || "";
+  const crypto = typeof chartCrypto === "function" ? chartCrypto() : /-USD$|-USDT$|-USDC$/i.test(symbol);
   const barsById = {};
+  const efReady = !!(state.ef && String(state.ef.symbol || "").toUpperCase() === String(symbol || "").toUpperCase());
+  const efBusy = !!(state.ef && state.ef.busy && efReady);
   if (typeof PaperFrames !== "undefined" && PaperFrames.FRAMES) {
     PaperFrames.FRAMES.forEach((frame) => {
-      const cached = state.ef && state.ef.symbol === symbol && state.ef.bars ? state.ef.bars[frame.id] : null;
-      const row = (state.frames || []).find((item) => item.id === frame.id);
-      barsById[frame.id] = (cached && cached.length ? cached : row && row.bars) || [];
+      // Only the sticky ticker's own timeframe cache counts. Daily analyze() fallbacks were painting
+      // Fib GREEN/RED from the wrong series and left 9/10 while another name's boxes still showed BTC.
+      const cached = efReady && state.ef.bars ? state.ef.bars[frame.id] : null;
+      barsById[frame.id] = cached && cached.length ? cached : [];
     });
   }
   const fib =
     typeof PaperFrames !== "undefined" && PaperFrames.fibTenFrameSync
       ? PaperFrames.fibTenFrameSync(barsById, crypto)
       : { ok: false, detail: "Fib engine missing", ready: 0, total: 10 };
-  const history = typeof seenBars === "function" ? seenBars() : [];
+  const loading = efBusy || (symbol && (!efReady || (fib.ready || 0) < (fib.total || 10)));
+  const history =
+    symbol && state.market && String(state.market.symbol || "").toUpperCase() === String(symbol).toUpperCase() && typeof seenBars === "function"
+      ? seenBars()
+      : [];
   const painted =
     typeof PaperFrames !== "undefined" && PaperFrames.big4Candles
       ? PaperFrames.big4Candles(history, { crypto })
       : null;
   const last = painted && painted.last ? painted.last : null;
   return {
-    fibOk: !!fib.ok,
-    fibDetail: fib.detail || "",
+    fibOk: !loading && !!fib.ok,
+    fibDetail: loading
+      ? "Loading closed-bar Fib windows · " + (fib.ready || 0) + "/" + (fib.total || 10) + (fib.missing && fib.missing.length ? " · waiting " + fib.missing.join(", ") : "")
+      : fib.detail || "",
     fibReady: fib.ready || 0,
     fibTotal: fib.total || 10,
     pillars: {
@@ -5643,6 +5654,14 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
   paintActiveTickerChrome({ symbol: sym });
   if (window.PaperFrames && typeof PaperFrames.hideTip === "function") PaperFrames.hideTip(document);
   state.chartRead = "";
+  // Drop timeframe caches that still belong to the previous ticker so boxes cannot keep painting BTC.
+  if (state.ef && String(state.ef.symbol || "").toUpperCase() !== sym) {
+    state.ef.symbol = sym;
+    state.ef.bars = {};
+    state.ef.rows = {};
+    state.ef.at = 0;
+  }
+  if (state.frames && state.frames.length) state.frames = [];
   try {
     if (state.dp) state.dp.symbol = sym;
     if (state.lean) state.lean.symbol = sym;
@@ -5652,6 +5671,9 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
   } catch (error) {
     /* ignore */
   }
+  if ($("edge-frames-note")) $("edge-frames-note").textContent = "Sticky " + sym + " · reading every timeframe…";
+  if ($("chart-title")) $("chart-title").textContent = chartProductTitle(sym) + (opts.chromeOnly ? " · opening…" : " · Daily session");
+  paintChartProductLabel();
   if (opts.chromeOnly) return;
   // Full rebind — recompute open docks from the sticky ticker's closed bars.
   try {
@@ -7915,7 +7937,17 @@ function stampPhoneFills(symbol, rule) {
 }
 
 function announceNewProcess(symbol, rule, previous) {
-  newProcessNote = rule + (symbol ? " on " + symbol : "");
+  const sticky =
+    (window.deskEngine && typeof deskEngine.getActiveSymbol === "function" && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    "";
+  const scanName = symbol ? String(symbol).toUpperCase() : "";
+  // Background learner names are not the sticky chart. Keep the wording explicit so BTC never looks locked in.
+  newProcessNote =
+    "Background scan · " +
+    (rule || "process") +
+    (scanName ? " on " + scanName : "") +
+    (sticky ? " · sticky chart stays " + sticky : "");
   newProcessAt = Date.now();
   learnTouchNote = "New process · " + newProcessNote + ". Closed bars only.";
   // Keep Opening/Opened chart text readable — learn notes live in Signals · Learning.
@@ -7923,7 +7955,7 @@ function announceNewProcess(symbol, rule, previous) {
   refreshLearnSignal();
   if (state.voice && state.triggers && state.triggers.process) {
     speakWarning({
-      symbol: symbol || "",
+      symbol: sticky || scanName || "",
       date: String(newProcessAt),
       kind: "process",
       side: "buy",
@@ -8504,13 +8536,17 @@ function deskLearningStatus() {
   const botOn = !!(state.learnBook && state.learnBook.bot_on);
   const pageOn = !!(state.pageLearnOn || (state.scanLearn && state.scanLearn.timer));
   const pageCount = deskLearnPages().length;
+  const sticky =
+    (window.deskEngine && typeof deskEngine.getActiveSymbol === "function" && deskEngine.getActiveSymbol()) || "";
   const touch = shortLearnStatus(learnTouchNote || fillTimingNote() || "");
+  const stickyBit = sticky ? "Sticky chart " + sticky + " stays locked · " : "";
   if (botOn) {
     return {
       ok: true,
       detail:
+        stickyBit +
         (touch ? touch + " · " : "") +
-        "Bot on · background score · " +
+        "Background scan bot · does not move sticky ticker · " +
         pageCount +
         " pages · hourly full sweep. Not a forecast.",
     };
@@ -8519,8 +8555,9 @@ function deskLearningStatus() {
     return {
       ok: true,
       detail:
+        stickyBit +
         (touch ? touch + " · " : "") +
-        "Learning on · background score · hourly all " +
+        "Background score · does not move sticky ticker · hourly all " +
         pageCount +
         " pages. Not a forecast.",
     };
@@ -13171,7 +13208,11 @@ async function loadEdgeFrames(force) {
       } catch (error) {
         ef.rows[frame.id] = { id: frame.id, label: frame.label, short: frame.short, ready: false, why: error.message || "No bars" };
       }
-      if (ef.token === token) renderEdgeFrames();
+      if (ef.token === token) {
+        renderEdgeFrames();
+        // Refresh Fib 10/10 pill as each window lands so it does not stick at 9/10 mid-load.
+        if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+      }
     }
   };
   try {
@@ -13434,14 +13475,16 @@ function chartProductName(symbol) {
 }
 
 function chartProductTitle(symbol) {
-  const ticker = String(symbol || (state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const ticker = String(symbol || sticky || (state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
   if (!ticker) return "Chart";
   const name = chartProductName(ticker);
   return name ? ticker + " · " + name : ticker;
 }
 
 function paintChartProductLabel() {
-  const ticker = String((state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const ticker = String(sticky || (state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
   const name = ticker ? chartProductName(ticker) : "";
   // Small ticker on the candle pane — product name stays in the hover title / chart header.
   const label = ticker || "—";
@@ -13461,7 +13504,8 @@ function paintChartProductLabel() {
 }
 
 function paintChartProductName(ctx, pad, plotRight, priceBottom, width) {
-  const ticker = String((state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const ticker = String(sticky || (state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
   if (!ticker) return;
   paintChartProductLabel();
   const name = chartProductName(ticker);

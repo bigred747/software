@@ -836,7 +836,9 @@ test("DeskToolsEngine persists snapshot to localStorage", function () {
     assert.ok(server.includes('"/desk_tools_engine.js": "desk_tools_engine.js"'));
     assert.ok(app.includes("Sticky ticker locked"));
     assert.ok(app.includes("A click on a new ticker must cancel the in-flight ten-window load"));
-    assert.ok(app.includes('optf_price").value = ""') || app.includes("$(\"optf_price\").value = \"\""));
+    assert.ok(app.includes("Only the sticky ticker's own timeframe cache counts"));
+    assert.ok(app.includes("Background scan · "));
+    assert.ok(app.includes("does not move sticky ticker"));
   });
 
   console.log("");

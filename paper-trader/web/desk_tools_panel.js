@@ -244,7 +244,12 @@
       "</span>" +
       pill(!!safety.artexBlocked || safety.artexBlocked == null, "Artex blocked · GREEN") +
       pill(!!safety.foreignBotsBlocked || safety.foreignBotsBlocked == null, "Foreign bots · GREEN") +
-      pill(!!chartSync.fibOk, "Fib 10-Timeframe Sync · " + (chartSync.fibOk ? "GREEN" : "RED") + (chartSync.fibReady != null ? " · " + chartSync.fibReady + "/" + (chartSync.fibTotal || 10) : "")) +
+      pill(
+        !!chartSync.fibOk,
+        "Fib 10-Timeframe Sync · " +
+          (chartSync.fibOk ? "GREEN" : /Loading/i.test(String(chartSync.fibDetail || "")) ? "WAIT" : "RED") +
+          (chartSync.fibReady != null ? " · " + chartSync.fibReady + "/" + (chartSync.fibTotal || 10) : "")
+      ) +
       pillarPill("Big 4 Pillar 1 Trend Hull ATR", pillars.trend) +
       pillarPill("Big 4 Pillar 2 Momentum TMO/CCI", pillars.momentum) +
       pillarPill("Big 4 Pillar 3 Squeeze & Entropy", pillars.squeeze) +

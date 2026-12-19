@@ -994,7 +994,11 @@
     const input = $("fibs-symbol");
     const note = $("fibs-note");
     const banner = $("fibs-banner");
-    let symbol = ((input && input.value) || "").trim().toUpperCase();
+    const sticky =
+      (root.deskEngine && typeof root.deskEngine.getActiveSymbol === "function" && root.deskEngine.getActiveSymbol()) ||
+      (root.__DESK_ENGINE__ && typeof root.__DESK_ENGINE__.getActiveSymbol === "function" && root.__DESK_ENGINE__.getActiveSymbol()) ||
+      "";
+    let symbol = String(sticky || (input && input.value) || "").trim().toUpperCase();
     if (!symbol) {
       symbol =
         (root.state && root.state.paper && root.state.paper.symbol) ||
@@ -1002,6 +1006,7 @@
         "AMD";
       symbol = String(symbol).trim().toUpperCase() || "AMD";
     }
+    // Sticky ticker always wins the Fibs Lab box — never leave a prior BTC value in the field.
     if (input) input.value = symbol;
     const frame = FIB_FRAMES.includes(fibState.frame) ? fibState.frame : "1D";
     fibState.frame = frame;
