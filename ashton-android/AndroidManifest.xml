@@ -8,7 +8,7 @@
         android:label="Ashton Torres"
         android:icon="@drawable/ic_launcher"
         android:theme="@style/AppTheme"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="false">
         <activity

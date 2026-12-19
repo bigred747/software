@@ -2,7 +2,7 @@
 # Build Ashton-Torres.apk. Needs Android platform 34 and build-tools 34.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-APP="$(cd "$HERE/.." && pwd)"
+APP="$(cd "$HERE/../cherokee-trail-defence" && pwd)"
 SDK="${ANDROID_SDK:-/tmp/android-sdk}"
 BT="$(find "$SDK" -type f -name aapt2 | sort | tail -n 1)"
 JAR="$(find "$SDK" -type f -name android.jar | head -n 1)"
@@ -27,13 +27,17 @@ javac --release 11 -classpath "$JAR" -d "$WORK/classes" "$HERE/src/com/ashtontor
   --auto-add-overlay \
   "$WORK/compiled/res.zip"
 ( cd "$WORK" && zip -q -u unsigned.apk classes.dex && zip -q -r unsigned.apk assets )
+if [[ -z "${ASHTON_KEY_PASS:-}" ]]; then
+  echo "Set ASHTON_KEY_PASS before building the Android app." >&2
+  exit 1
+fi
 if [[ ! -f "$HERE/ashton.keystore" ]]; then
-  keytool -genkeypair -keystore "$HERE/ashton.keystore" -storepass ashtontorres -keypass ashtontorres \
+  keytool -genkeypair -keystore "$HERE/ashton.keystore" -storepass "$ASHTON_KEY_PASS" -keypass "$ASHTON_KEY_PASS" \
     -alias ashton -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=Ashton Torres, O=Ashton Torres, C=US"
 fi
 "$BIN/zipalign" -p -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
-"$BIN/apksigner" sign --ks "$HERE/ashton.keystore" --ks-pass pass:ashtontorres --key-pass pass:ashtontorres \
+"$BIN/apksigner" sign --ks "$HERE/ashton.keystore" --ks-pass "pass:$ASHTON_KEY_PASS" --key-pass "pass:$ASHTON_KEY_PASS" \
   --out "$HERE/Ashton-Torres.apk" "$WORK/aligned.apk"
 "$BIN/apksigner" verify --verbose "$HERE/Ashton-Torres.apk"
 echo "wrote $HERE/Ashton-Torres.apk"

@@ -18,7 +18,7 @@ ICON_PATH = APP / "icon.png"
 PROFILE_PATH = HERE / "Install Ashton Torres.mobileconfig"
 ZIP_PATH = ROOT / "Ashton-Torres-Mobile.zip"
 START_PATH = APP / "phone" / "Start here.txt"
-APK_PATH = APP / "android" / "Ashton-Torres.apk"
+APK_PATH = ROOT / "ashton-android" / "Ashton-Torres.apk"
 BAT_PATH = APP / "Open Ashton Torres.bat"
 OPEN_URL = (
     "https://htmlpreview.github.io/?https://github.com/bigred747/software/blob/"
