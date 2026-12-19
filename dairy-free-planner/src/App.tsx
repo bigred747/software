@@ -17,6 +17,7 @@ import { blockedCount, currentMeals, mealById } from "./meals";
 import { DAYS, loadPlannerState, savePlannerState } from "./storage";
 import { loadStartingMeals, readSyncRecord, syncCatalog, type SyncSource } from "./sync";
 import type { DietFilter, Meal, MealCategory, PlannerState, WeekDay } from "./types";
+import { addRecipesOnUpdate } from "./updates";
 import { APP_VERSION } from "./version";
 
 const CATEGORIES: Array<"All" | MealCategory> = ["All", "Breakfast", "Lunch", "Dinner", "Snacks"];
@@ -32,22 +33,31 @@ export default function App() {
   const [syncDetail, setSyncDetail] = useState("Checking the meal catalog.");
   const [lastSync, setLastSync] = useState<string | null>(() => readSyncRecord()?.at ?? null);
   const [savedOk, setSavedOk] = useState(true);
+  const [recipeUpdateOk, setRecipeUpdateOk] = useState(false);
+  const [recipeUpdateDetail, setRecipeUpdateDetail] = useState("Tap Update App to add new recipes.");
 
   useEffect(() => {
     setSavedOk(savePlannerState(state));
   }, [state]);
 
   useEffect(() => {
-    void runSync();
+    void runSync(false);
   }, []);
 
-  async function runSync() {
+  async function runSync(addRecipes: boolean) {
     setSyncing(true);
     setSyncSource("checking");
     setSyncDetail("Checking the meal catalog.");
     const result = await syncCatalog();
     if (result.reloaded) return;
-    setMeals(result.meals);
+    if (addRecipes) {
+      const update = await addRecipesOnUpdate(result.meals);
+      setMeals(update.meals);
+      setRecipeUpdateOk(update.ok && update.added.length > 0);
+      setRecipeUpdateDetail(update.detail);
+    } else {
+      setMeals(result.meals);
+    }
     setSyncSource(result.source);
     setSyncDetail(result.detail);
     setLastSync(result.at);
@@ -169,7 +179,7 @@ export default function App() {
           <div className="flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
-              onClick={() => void runSync()}
+              onClick={() => void runSync(true)}
               disabled={syncing}
               className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 font-semibold text-sage-900 disabled:opacity-70"
             >
@@ -197,7 +207,12 @@ export default function App() {
         dairyOk={["Breakfast", "Lunch", "Dinner", "Snacks"].every((category) => meals.filter((meal) => meal.category === category).length >= 16) && blockedCount(meals) === 0 && currentMeals().length === meals.length}
         syncSource={syncSource}
         syncDetail={syncDetail}
+        recipeUpdateOk={recipeUpdateOk}
+        recipeUpdateDetail={recipeUpdateDetail}
+        searchOk={meals.length > 0}
         macrosReady={Number.isFinite(totals.calories)}
+        weekOk={DAYS.length === 7}
+        groceryOk={Array.isArray(groceryList)}
         savedOk={savedOk}
       />
 
@@ -654,13 +669,23 @@ function StatusBar({
   dairyOk,
   syncSource,
   syncDetail,
+  recipeUpdateOk,
+  recipeUpdateDetail,
+  searchOk,
   macrosReady,
+  weekOk,
+  groceryOk,
   savedOk,
 }: {
   dairyOk: boolean;
   syncSource: SyncSource | "checking";
   syncDetail: string;
+  recipeUpdateOk: boolean;
+  recipeUpdateDetail: string;
+  searchOk: boolean;
   macrosReady: boolean;
+  weekOk: boolean;
+  groceryOk: boolean;
   savedOk: boolean;
 }) {
   const rows = [
@@ -675,9 +700,29 @@ function StatusBar({
       detail: syncSource === "cloud" ? "Connected and up to date" : syncSource === "checking" ? "Checking now" : syncDetail,
     },
     {
+      name: "New recipes",
+      ok: recipeUpdateOk,
+      detail: recipeUpdateDetail,
+    },
+    {
+      name: "Search and filters",
+      ok: searchOk,
+      detail: searchOk ? "Ready" : "Recipes are not loaded",
+    },
+    {
       name: "Macro and calorie totals",
       ok: macrosReady,
       detail: macrosReady ? "Calculating from the selected day" : "Totals are not ready",
+    },
+    {
+      name: "Week planner",
+      ok: weekOk,
+      detail: weekOk ? "Monday through Sunday is ready" : "The week days did not load",
+    },
+    {
+      name: "Grocery list",
+      ok: groceryOk,
+      detail: groceryOk ? "Ready to build from the week plan" : "The grocery list did not load",
     },
     {
       name: "Week plan save",

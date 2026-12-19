@@ -1135,6 +1135,17 @@ function isMeal(value: unknown): value is Meal {
   );
 }
 
+export function parseRecipeList(value: unknown): Meal[] | null {
+  const list = Array.isArray(value)
+    ? value
+    : value && typeof value === "object" && Array.isArray((value as { meals?: unknown }).meals)
+      ? (value as { meals: unknown[] }).meals
+      : null;
+  if (!list || list.length === 0 || !list.every(isMeal)) return null;
+  const safe = dairySafeMeals(list);
+  return safe.length === list.length ? safe : null;
+}
+
 export function parseMealCatalog(value: unknown): Meal[] | null {
   const list = Array.isArray(value)
     ? value

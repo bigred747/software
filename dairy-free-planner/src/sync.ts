@@ -1,4 +1,5 @@
-import { LOCAL_MEALS, installMeals, parseMealCatalog } from "./meals";
+import { LOCAL_MEALS, parseMealCatalog } from "./meals";
+import { mergeUnlocked } from "./updates";
 import type { Meal } from "./types";
 import { APP_VERSION, isNewerVersion } from "./version";
 
@@ -52,7 +53,7 @@ function writeSync(meals: Meal[], source: SyncSource): SyncRecord {
 
 export function loadStartingMeals(): Meal[] {
   const saved = readCatalog();
-  return installMeals(saved ?? LOCAL_MEALS);
+  return mergeUnlocked(saved ?? LOCAL_MEALS);
 }
 
 async function fetchJson(path: string): Promise<unknown> {
@@ -81,7 +82,7 @@ export async function syncCatalog(): Promise<SyncResult> {
 
     const catalog = parseMealCatalog(await fetchJson("./meals.json"));
     if (!catalog) throw new Error("invalid catalog");
-    const meals = installMeals(catalog);
+    const meals = mergeUnlocked(catalog);
     const record = writeSync(meals, "cloud");
     return {
       meals,
@@ -92,7 +93,7 @@ export async function syncCatalog(): Promise<SyncResult> {
     };
   } catch {
     const saved = readCatalog();
-    const meals = installMeals(saved ?? LOCAL_MEALS);
+    const meals = mergeUnlocked(saved ?? LOCAL_MEALS);
     const source: SyncSource = saved ? "saved" : "local";
     const record = writeSync(meals, source);
     return {
