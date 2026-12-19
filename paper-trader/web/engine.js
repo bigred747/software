@@ -424,7 +424,24 @@
     const slip = (Number(slipBps) || 0) / 10000;
     const price = exactPrice > 0 ? exactPrice : side === "buy" ? bar.close * (1 + slip) : bar.close * (1 - slip);
     if (side === "buy" && session.shares <= 0) {
-      const shares = session.cash / (price * (1 + fee));
+      // Phase C: ATR / ≤1% risk — cash all-in is impossible.
+      const params = session.params || {};
+      let mode = String(params.sizing_mode || params.sizing || "atr_vol").toLowerCase();
+      if (mode === "cash") mode = "atr_vol";
+      const equity = Number(session.cash) || 0;
+      const atr = Number(params.atr) || 0;
+      const stopMult = Number(params.stop_atr_mult) || 1.5;
+      const riskPct = mode === "risk_2pct" ? 0.02 : 0.01;
+      const stop = Math.max(1e-9, atr * stopMult || price * 0.01);
+      let shares = (equity * riskPct) / stop;
+      shares = Math.min(shares, equity / (price * (1 + fee)));
+      shares = Math.min(shares, (equity * 0.18) / (price * (1 + fee)));
+      if (!(shares > 0)) shares = 0;
+      session.lastProtective = {
+        stopPrice: Math.round((price - stop) * 10000) / 10000,
+        takeProfitPrice: Math.round((price + atr * 3) * 10000) / 10000,
+        atr: atr,
+      };
       const notional = shares * price;
       const cost = notional * (1 + fee);
       session.cash -= cost;

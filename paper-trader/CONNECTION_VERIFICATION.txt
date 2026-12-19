@@ -1,0 +1,17 @@
+Trading Bot 2.1.5 — Master 401k + Options + desk crash fixes
+============================================================
+FIXES
+- JSON inf/NaN sanitized in server._json (stops "Out of range float values are not JSON compliant: inf")
+- learn_state.json Windows atomic write hardened (stops .tmp → learn_state.json WinError 2)
+- Master 401k + Options dock tabs pinned at FRONT of Tools (right after Tools home)
+
+WHERE TO FIND TABS
+1) Open Tools (bottom / Tools panel)
+2) First two buttons after Tools home: Master 401k · Options
+3) Or Tools index tiles: Master 401k · Options at the top
+
+UPGRADE ON WINDOWS
+1) Close all Paper Trader / Edge desk windows
+2) Extract Paper-Trader-2.1.5-slim.zip (or Trading_Bot_214_Master_Suite.zip)
+3) Run FORCE-UPGRADE.bat / install_or_update so Documents\Paper Trader seal reads 2.1.5
+4) Launch_Bot.bat — confirm build tag 2.1.5 — open Tools → Master 401k / Options

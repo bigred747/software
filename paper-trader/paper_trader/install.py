@@ -21,6 +21,91 @@ SKIP_FILES = {
     "breaker.json",
     "paper_book.json",
 }
+SCHWAB_SECRET_FILES = (".env", "schwab_tokens.json")
+
+
+def _env_has_real_schwab_keys(path: Path) -> bool:
+    """True when .env has real App Key + Secret (not placeholders)."""
+    if not path.is_file():
+        return False
+    try:
+        from paper_trader.schwab_env import canonicalize_credentials, parse_env_text, read_env_text
+
+        values = canonicalize_credentials(parse_env_text(read_env_text(path)))
+        key = (values.get("SCHWAB_APP_KEY") or "").strip()
+        secret = (values.get("SCHWAB_APP_SECRET") or "").strip()
+        from paper_trader.schwab_env import _is_real_secret
+
+        return _is_real_secret(key) and _is_real_secret(secret)
+    except Exception:
+        return False
+
+
+def _tokens_look_present(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        return path.stat().st_size > 8
+    except OSError:
+        return False
+
+
+def preserve_schwab_secrets(donor: Path, dest: Path) -> list[str]:
+    """Copy Schwab .env + tokens from donor → dest when dest is missing them.
+
+    Never overwrite real dest secrets with placeholders or empty files.
+    Used when promoting PaperTrader-setup-* into Documents\\Paper Trader and
+    before erase_other_installs deletes a working setup desk.
+    """
+    moved: list[str] = []
+    try:
+        donor = donor.resolve()
+        dest = dest.resolve()
+    except OSError:
+        return moved
+    if donor == dest or not donor.is_dir():
+        return moved
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return moved
+
+    donor_env = donor / ".env"
+    dest_env = dest / ".env"
+    if _env_has_real_schwab_keys(donor_env) and not _env_has_real_schwab_keys(dest_env):
+        try:
+            shutil.copy2(donor_env, dest_env)
+            moved.append(".env")
+        except OSError:
+            pass
+
+    donor_tok = donor / "schwab_tokens.json"
+    dest_tok = dest / "schwab_tokens.json"
+    if _tokens_look_present(donor_tok) and not _tokens_look_present(dest_tok):
+        try:
+            shutil.copy2(donor_tok, dest_tok)
+            moved.append("schwab_tokens.json")
+        except OSError:
+            pass
+    return moved
+
+
+def harvest_schwab_from_tree(root: Path, dest: Path) -> list[str]:
+    """Find .env / schwab_tokens.json under a PaperTrader-setup tree and preserve into dest."""
+    moved: list[str] = []
+    if not root.is_dir():
+        return moved
+    moved.extend(preserve_schwab_secrets(root, dest))
+    try:
+        for child in root.rglob("VERSION"):
+            folder = child.parent
+            if (folder / LAUNCHER).is_file() or (folder / ".env").is_file() or (folder / "schwab_tokens.json").is_file():
+                for name in preserve_schwab_secrets(folder, dest):
+                    if name not in moved:
+                        moved.append(name)
+    except OSError:
+        pass
+    return moved
 
 
 def version_key(text: str) -> tuple[int, ...]:
@@ -125,11 +210,30 @@ def install_newest(source: Path, home: Path, *, force: bool = False) -> tuple[Pa
     assert_safe_install(source, dest)
     if not is_install(source):
         raise ValueError("This folder is not a Paper Trader install")
+    # Never lose Schwab session across upgrade — vault lives outside Dest.
+    try:
+        from paper_trader.schwab_vault import preflight_protect
+
+        preflight_protect(reason="pre-install")
+    except Exception:
+        pass
     from paper_trader.learn import ask_learners_to_close
 
     ask_learners_to_close(home, source)
     dest_version = _installed_version(dest)
     source_version = version_key(__version__)
+    source_seal = read_install_version(source) or __version__
+    dest_seal = read_install_version(dest) if is_install(dest) else ""
+    # Keep seal (2.0.6) must replace mid seals like 2.0.7 / 2.0.8 / 2.0.9 / 2.0.10.
+    # Otherwise Start from a 2.0.6 extract always bounced back to Documents 2.0.8.
+    if (
+        not force
+        and source != dest
+        and source_seal == KEEP_VERSION
+        and dest_seal
+        and dest_seal != KEEP_VERSION
+    ):
+        force = True
     try:
         # Force upgrade always replaces Documents\Paper Trader from this pack.
         if not force and source != dest and dest_version > source_version and is_install(dest):
@@ -166,6 +270,74 @@ def _has_runtime(folder: Path) -> bool:
     return (folder / "runtime" / "python.exe").is_file()
 
 
+def _promote_pack(source: Path, dest: Path) -> str:
+    """Install extracted pack into dest.
+
+    Prefer a same-drive rename/move so Extract All + FORCE-UPGRADE does not
+    unpack/copy the whole tree a second time. Fall back to copytree.
+    Returns 'moved' or 'copied'.
+    """
+    if dest.exists():
+        raise OSError(f"destination already exists: {dest}")
+    try:
+        source.rename(dest)
+        return "moved"
+    except OSError:
+        try:
+            # Cross-volume (e.g. Downloads → OneDrive Documents): move = copy+delete.
+            shutil.move(str(source), str(dest))
+            return "moved"
+        except OSError:
+            shutil.copytree(
+                source,
+                dest,
+                ignore=shutil.ignore_patterns(*SKIP_DIRS, "*.pyc", *SKIP_FILES),
+            )
+            return "copied"
+
+
+def _is_disposable_extract(source: Path) -> bool:
+    """True for TEMP / PaperTrader-setup / Downloads Paper-Trader* extract trees."""
+    try:
+        text = str(source.resolve()).lower().replace("/", "\\")
+    except OSError:
+        text = str(source).lower().replace("/", "\\")
+    compact = text.replace(" ", "")
+    if "papertrader-setup" in compact or "papertrader-install" in compact:
+        return True
+    if "\\temp\\" in text or "\\tmp\\" in text or "\\appdata\\local\\temp\\" in text:
+        return True
+    parent = source.parent.name.lower() if source.parent else ""
+    if parent.startswith("paper-trader") and ("\\downloads\\" in text or "\\desktop\\" in text):
+        return True
+    return False
+
+
+def _cleanup_disposable_source(source: Path, dest: Path) -> None:
+    """Remove leftover extract folders so Documents only keeps Paper Trader."""
+    try:
+        src = source.resolve()
+        dst = dest.resolve()
+    except OSError:
+        return
+    if src == dst or not source.exists():
+        return
+    if not _is_disposable_extract(source):
+        return
+    try:
+        shutil.rmtree(source)
+        print(f"cleaned-extract: {source}")
+    except OSError:
+        return
+    parent = source.parent
+    try:
+        if parent.is_dir() and not any(parent.iterdir()):
+            parent.rmdir()
+            print(f"cleaned-parent: {parent}")
+    except OSError:
+        pass
+
+
 def _restore_runtime(dest: Path, *fallbacks: Path | None) -> None:
     """Slim packs omit runtime. Keep the working python.exe from the old desk when upgrading."""
     if _has_runtime(dest):
@@ -186,14 +358,180 @@ def _restore_runtime(dest: Path, *fallbacks: Path | None) -> None:
             continue
 
 
+def free_desk_locks(dest: Path, port: int = 8765) -> None:
+    """Kill the desk server / runtime python holding Documents\\Paper Trader files."""
+    import subprocess
+    import time
+
+    try:
+        from paper_trader.server import _kill_listeners_on_port
+
+        _kill_listeners_on_port(port)
+    except Exception:
+        pass
+    if os.name != "nt":
+        return
+    dest_text = str(dest).replace("/", "\\").lower()
+    # Broad kill: Paper Trader path, launch.py, and our bundled runtime python.
+    ps = (
+        "Get-CimInstance Win32_Process | Where-Object { "
+        "($_.ExecutablePath -and ("
+        "$_.ExecutablePath -like '*Paper Trader*' -or "
+        "$_.ExecutablePath -like '*PaperTrader*' -or "
+        "$_.ExecutablePath -like '*\\runtime\\python.exe'"
+        ")) -or "
+        "($_.CommandLine -and ("
+        "$_.CommandLine -like '*Paper Trader*' -or "
+        "$_.CommandLine -like '*Paper*Trader*launch.py*' -or "
+        "$_.CommandLine -like '*Documents*Paper*Trader*' -or "
+        "$_.CommandLine -like '*paper_trader*' -or "
+        "$_.CommandLine -like '*8765*'"
+        ")) "
+        "} | Select-Object -ExpandProperty ProcessId"
+    )
+    try:
+        raw = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command", ps],
+            text=True,
+            errors="ignore",
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        raw = ""
+    for line in raw.splitlines():
+        pid = line.strip()
+        if not pid.isdigit() or int(pid) in {0, os.getpid()}:
+            continue
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", pid],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            continue
+    # Also free anything still listening on the desk port via netstat.
+    try:
+        net = subprocess.check_output(
+            ["netstat", "-ano"],
+            text=True,
+            errors="ignore",
+            stderr=subprocess.DEVNULL,
+        )
+        for line in net.splitlines():
+            if f":{port}" not in line or "LISTENING" not in line.upper():
+                continue
+            pid = line.split()[-1].strip()
+            if pid.isdigit() and int(pid) not in {0, os.getpid()}:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", pid],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    _ = dest_text
+    time.sleep(2.5)
+
+
+def _overlay_install(source: Path, dest: Path) -> list[str]:
+    """Copy pack onto dest in place. Never creates Paper Trader-OLD-* folders.
+
+    Skips locked runtime binaries when possible so a busy libcrypto.dll cannot
+    block upgrading web/ + seal files. Returns skipped relative paths.
+    """
+    dest.mkdir(parents=True, exist_ok=True)
+    skipped: list[str] = []
+    required = {
+        Path("VERSION"),
+        Path("web") / "app.js",
+        Path("web") / "index.html",
+        Path("paper_trader") / "__init__.py",
+    }
+    if (source / "launch.py").is_file():
+        required.add(Path("launch.py"))
+    for path in source.rglob("*"):
+        if not path.is_file():
+            continue
+        if any(part in SKIP_DIRS for part in path.parts) or path.suffix == ".pyc":
+            continue
+        rel = path.relative_to(source)
+        if path.name in SKIP_FILES or rel.as_posix() in SKIP_FILES:
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            shutil.copy2(path, target)
+        except OSError as exc:
+            # WinError 1224 / 32: mapped or locked file — write beside then replace.
+            win = getattr(exc, "winerror", None)
+            if win in {5, 32, 1224} or isinstance(exc, PermissionError):
+                try:
+                    staging = target.with_name(target.name + ".ptnew")
+                    shutil.copy2(path, staging)
+                    try:
+                        if target.is_file():
+                            target.unlink()
+                    except OSError:
+                        pass
+                    staging.replace(target)
+                    continue
+                except OSError:
+                    pass
+            # Keep an already-installed Windows runtime if a DLL is locked.
+            if rel.parts and rel.parts[0] == "runtime" and rel not in required:
+                skipped.append(rel.as_posix())
+                continue
+            raise
+    for req in required:
+        if not (dest / req).is_file():
+            raise OSError(f"overlay missing required file: {req.as_posix()}")
+    return skipped
+
+
+def _swap_locked_install(source: Path, dest: Path, saved: dict[str, bytes]) -> Path:
+    """When overlay cannot unlock files, move dest aside and install a fresh copy."""
+    import time
+
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    aside = dest.parent / f"Paper Trader.lockbak-{stamp}"
+    n = 1
+    while aside.exists():
+        aside = dest.parent / f"Paper Trader.lockbak-{stamp}-{n}"
+        n += 1
+    free_desk_locks(dest)
+    time.sleep(1.0)
+    dest.rename(aside)
+    how = _promote_pack(source, dest)
+    print(f"install-mode: swap-aside ({how})")
+    print(f"locked-desk-moved-aside: {aside}")
+    for name, payload in saved.items():
+        try:
+            (dest / name).write_bytes(payload)
+        except OSError:
+            continue
+    # Prefer secrets from the locked aside folder if source had none.
+    preserve_schwab_secrets(aside, dest)
+    return aside
+
+
 def force_upgrade(source: Path, home: Path) -> Path:
-    """Replace Documents\\Paper Trader by moving the old folder aside, then copying this pack in."""
+    """Upgrade Documents\\Paper Trader in place — one desk folder, no OLD-* copies."""
     import time
 
     source = source.resolve()
     dest = canonical_folder(home).resolve()
     if not is_install(source):
         raise ValueError("This folder is not a Paper Trader install")
+    # Encrypted vault backup BEFORE any rename/copy — tokens never live only in Dest.
+    try:
+        from paper_trader.schwab_vault import preflight_protect
+
+        preflight_protect(reason="force-upgrade")
+    except Exception:
+        pass
     if source == dest:
         raise ValueError(
             "Run FORCE-UPGRADE.bat from the NEW extracted zip folder, not from Documents\\Paper Trader. "
@@ -215,7 +553,6 @@ def force_upgrade(source: Path, home: Path) -> Path:
     assert_safe_install(source, dest)
     from paper_trader.learn import ask_learners_to_close, end_learner_pid, stop_learner
 
-    # Politely ask, then force-end Bot score processes so Documents can be renamed.
     ask_learners_to_close(home, source, killer=end_learner_pid)
     if dest.exists():
         try:
@@ -223,9 +560,12 @@ def force_upgrade(source: Path, home: Path) -> Path:
         except OSError:
             pass
 
+    # Kill Edge/python locks BEFORE touching Documents (libcrypto-3.dll WinError 5/32).
+    free_desk_locks(dest)
+    time.sleep(0.5)
+    free_desk_locks(dest)
+
     saved: dict[str, bytes] = {}
-    old_seal = read_install_version(dest) if dest.exists() else ""
-    aside: Path | None = None
     if dest.exists():
         for name in SKIP_FILES:
             path = dest / name
@@ -234,71 +574,51 @@ def force_upgrade(source: Path, home: Path) -> Path:
                     saved[name] = path.read_bytes()
                 except OSError:
                     continue
-        aside = dest.parent / f"Paper Trader-OLD-{old_seal or 'unknown'}-{int(time.time())}"
-        renamed = False
-        last_exc: OSError | None = None
+
+    last_exc: OSError | None = None
+    skipped: list[str] = []
+    if not dest.exists():
+        how = _promote_pack(source, dest)
+        print(f"install-mode: {how}")
+        _restore_runtime(dest, source if source.exists() else None)
+        if how == "copied":
+            _cleanup_disposable_source(source, dest)
+    else:
+        # In-place overlay — if Windows keeps a mapped lock (WinError 1224), swap aside.
         for _attempt in range(6):
             try:
-                dest.rename(aside)
-                renamed = True
+                free_desk_locks(dest)
+                time.sleep(0.8 + _attempt * 0.4)
+                skipped = _overlay_install(source, dest)
+                print("install-mode: overlay")
+                if skipped:
+                    print(f"runtime-locked-skipped: {len(skipped)}")
+                last_exc = None
                 break
             except OSError as exc:
                 last_exc = exc
-                time.sleep(0.75)
+                time.sleep(1.2)
+        if last_exc is not None:
+            win = getattr(last_exc, "winerror", None)
+            if win in {5, 32, 1224} or isinstance(last_exc, PermissionError):
                 try:
-                    stop_learner(dest / "learn_state.json", killer=end_learner_pid)
-                except OSError:
-                    pass
-        if not renamed:
-            # Files locked by a running desk — fall back to in-place replace.
-            runtime_tmp: Path | None = None
-            try:
-                if _has_runtime(dest):
-                    runtime_tmp = dest.parent / f"PaperTrader-runtime-keep-{int(time.time())}"
-                    if runtime_tmp.exists():
-                        shutil.rmtree(runtime_tmp)
-                    shutil.copytree(dest / "runtime", runtime_tmp)
-                _replace_install(source, dest)
-                _restore_runtime(dest, runtime_tmp, source)
-            except OSError as inner:
+                    free_desk_locks(dest)
+                    time.sleep(2.0)
+                    _swap_locked_install(source, dest, saved)
+                    last_exc = None
+                    skipped = []
+                except OSError as swap_exc:
+                    last_exc = swap_exc
+            if last_exc is not None:
                 raise ValueError(
-                    "Could not move or replace Documents\\Paper Trader. "
-                    "Close EVERY Paper Trader window, Edge desk tab, and black cmd window, then run FORCE-UPGRADE again. "
-                    f"({last_exc}; {inner})"
-                ) from inner
-            finally:
-                if runtime_tmp and runtime_tmp.exists():
-                    try:
-                        shutil.rmtree(runtime_tmp)
-                    except OSError:
-                        pass
-        else:
-            try:
-                shutil.copytree(
-                    source,
-                    dest,
-                    ignore=shutil.ignore_patterns(*SKIP_DIRS, "*.pyc", *SKIP_FILES),
-                )
-            except OSError as exc:
-                # Roll the old desk back if the fresh copy failed.
-                try:
-                    if dest.exists():
-                        shutil.rmtree(dest)
-                    aside.rename(dest)
-                except OSError:
-                    pass
-                raise ValueError(
-                    "Could not copy the new pack into Documents\\Paper Trader. "
-                    f"Close Paper Trader windows and retry. ({exc})"
-                ) from exc
-            _restore_runtime(dest, aside, source)
-    else:
-        shutil.copytree(
-            source,
-            dest,
-            ignore=shutil.ignore_patterns(*SKIP_DIRS, "*.pyc", *SKIP_FILES),
-        )
-        _restore_runtime(dest, source)
+                    "Could not update Documents\\Paper Trader (a file is still locked). "
+                    "Close EVERY Paper Trader window, Edge tab on 127.0.0.1, and black cmd window. "
+                    "In Task Manager End task on python.exe / Paper Trader, then run "
+                    "0 FIX Desk Now.bat from the Extract All folder (not the zip Temp). "
+                    f"({last_exc})"
+                ) from last_exc
+        if source.exists():
+            _cleanup_disposable_source(source, dest)
 
     dest.mkdir(parents=True, exist_ok=True)
     for name, payload in saved.items():
@@ -306,11 +626,16 @@ def force_upgrade(source: Path, home: Path) -> Path:
             (dest / name).write_bytes(payload)
         except OSError:
             continue
+    if source.exists():
+        preserve_schwab_secrets(source, dest)
     (dest / "VERSION").write_text(__version__ + "\n", encoding="utf-8")
-    (dest / "SEAL.txt").write_text(
-        f"Paper Trader {__version__}\nInstalled to: {dest}\nIf the desk seal still shows an older number, you opened an old window.\n",
-        encoding="utf-8",
-    )
+    # Do not write SEAL.txt / OLD-* folders — those look like "another file" on install.
+    seal_path = dest / "SEAL.txt"
+    if seal_path.is_file():
+        try:
+            seal_path.unlink()
+        except OSError:
+            pass
     from paper_trader.schwab_env import ensure_env_file
 
     ensure_env_file(dest)
@@ -320,6 +645,12 @@ def force_upgrade(source: Path, home: Path) -> Path:
     html = (dest / "web" / "index.html").read_text(encoding="utf-8", errors="ignore")
     if f'content="{__version__}"' not in html:
         raise ValueError(f"Upgrade wrote VERSION {__version__} but web/index.html did not update. Close Paper Trader and retry.")
+    if 'data-dock="f401k">Master 401k</button>' not in html or 'data-dock="optionsdesk">Options</button>' not in html:
+        raise ValueError(
+            "Upgrade finished but Tools is missing Master 401k / Options tabs. "
+            "Delete EVERY old Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.31.zip from the chat, "
+            "Extract All, then run 0 FIX Desk Now.bat from that new folder."
+        )
     init = (dest / "paper_trader" / "__init__.py").read_text(encoding="utf-8", errors="ignore")
     if f'__version__ = "{__version__}"' not in init:
         raise ValueError(f"Upgrade wrote VERSION {__version__} but paper_trader/__init__.py did not update. Retry FORCE-UPGRADE.")
@@ -446,7 +777,7 @@ def _copy_label(folder: Path) -> str:
 
 
 def single_copy_status(home: Path) -> dict[str, str | bool]:
-    """Accurate install count. Guides keep Documents\\Paper Trader 1.10.56 only."""
+    """Accurate install count. Guides keep Documents\\Paper Trader 2.1.31 only."""
     copies = sorted(find_installs(home), key=_installed_version, reverse=True)
     if not copies:
         return {"name": "Install", "ok": True, "detail": "No extra copies"}
@@ -457,7 +788,7 @@ def single_copy_status(home: Path) -> dict[str, str | bool]:
     shown = ", ".join(_copy_label(path) for path in extras[:4])
     more = f" +{len(extras) - 4} more" if len(extras) > 4 else ""
     detail = (
-        f"{len(copies)} copies · keep Documents\\Paper Trader (1.10.56) · newest {_copy_label(newest)} · also {shown}{more}. "
+        f"{len(copies)} copies · keep Documents\\Paper Trader (2.1.31) · newest {_copy_label(newest)} · also {shown}{more}. "
         "Double-click Erase-Other-Paper-Traders.bat in Documents\\Paper Trader to erase the extras."
     )
     return {"name": "Install", "ok": False, "detail": detail}
@@ -516,6 +847,8 @@ def _replace_install(source: Path, dest: Path) -> None:
         shutil.copy2(path, target)
     for name, payload in saved.items():
         (dest / name).write_bytes(payload)
+    # Dest placeholders must not hide real keys that lived only on the source setup desk.
+    preserve_schwab_secrets(source, dest)
 
 
 OPENER_NAME = "Paper Trader.bat"
@@ -539,7 +872,7 @@ def remove_desktop_opener(home: Path) -> list[Path]:
     return removed
 
 
-KEEP_VERSION = "1.10.56"
+KEEP_VERSION = "2.1.31"
 
 
 def read_install_version(folder: Path) -> str:
@@ -572,7 +905,7 @@ def erase_other_installs(
     keep_version: str = KEEP_VERSION,
     killer=None,
 ) -> dict[str, object]:
-    """Keep only Paper Trader keep_version (default 1.10.56). Erase other installs, zips, and extra Bots."""
+    """Keep only Paper Trader keep_version (default 2.1.31). Erase other installs, zips, and extra Bots."""
     from paper_trader.learn import end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid
@@ -602,6 +935,8 @@ def erase_other_installs(
             continue
         if resolved == keep_path:
             continue
+        # Pull Schwab keys/tokens into Documents before the setup desk is erased.
+        preserve_schwab_secrets(resolved, keep_path)
         pid = stop_learner(resolved / "learn_state.json", killer=end_pid)
         if pid:
             closed.append(pid)
@@ -621,6 +956,8 @@ def erase_other_installs(
             name = child.name.lower()
             if child.is_dir() and name.startswith("papertrader-setup"):
                 try:
+                    # Harvest Schwab from PaperTrader-setup-* (e.g. …-1482922650) before delete.
+                    harvest_schwab_from_tree(child, keep_path)
                     # Stop a bot left in staging, then erase the staging tree.
                     for nested in child.rglob("learn_state.json"):
                         pid = stop_learner(nested, killer=end_pid)
@@ -632,20 +969,9 @@ def erase_other_installs(
                     continue
             if not child.is_file():
                 continue
-            if not name.startswith("paper-trader") or not name.endswith(".zip"):
-                continue
-            label = _zip_version_label(child)
-            # Keep the plain Paper-Trader.zip only when this keep folder is the seal,
-            # and keep versioned zips that match keep_version.
-            if name == "paper-trader.zip":
-                if read_install_version(keep_path) == keep_version:
-                    continue
-            elif label == keep_version:
-                continue
-            try:
-                child.unlink()
-                zips_removed.append(str(child.resolve()))
-            except OSError:
+            # Never delete Paper-Trader*.zip from Downloads/Desktop — Rick loses the pack
+            # when erase runs after Start / FORCE-UPGRADE.
+            if name.startswith("paper-trader") and name.endswith(".zip"):
                 continue
 
     # One desktop shortcut → the kept copy.

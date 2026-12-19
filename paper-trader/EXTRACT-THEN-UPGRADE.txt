@@ -1,18 +1,22 @@
-Paper Trader 1.10.53 — computer open + Connect
+Paper Trader 2.1.31 — computer desk
 
-Phone: https://paper-trader.apps.grok.bot
-Computer FULL zip (has runtime):
-  https://github.com/bigred747/software/raw/main/Paper-Trader.zip
+Easiest path (recommended):
+1. Close every Edge tab on 127.0.0.1
+2. Task Manager → End task on python.exe if listed
+3. Put Paper-Trader-2.1.31.zip in Downloads (delete older Paper-Trader*.zip first)
+4. Right-click the zip → Extract All → Downloads\Paper-Trader-2131
+5. Open that folder → double-click INSTALL.bat
+6. Header must say Version 2.1.19
+7. Press Scan → 20 Tools + 20 Processes (not empty)
 
-OPEN
-1. Close every Paper Trader window, black cmd, Edge 127.0.0.1
-2. Save FULL Paper-Trader.zip in Downloads
-3. Right-click → Extract All → Downloads\Paper-Trader
-4. Open Downloads\Paper-Trader\paper-trader
-5. FORCE-UPGRADE.bat once
-6. OPEN-COMPUTER.bat — leave black window open; Edge shows desk seal 1.10.53
+Also works:
+- Double-click UNLOCK-THEN-FIX.bat or 0 FIX Desk Now.bat in that same folder
+- Or double-click Start-Paper-Trader.bat even from the zip Temp preview — it auto-installs into Documents\Paper Trader
 
-CONNECT
-1. Desk open (black window running)
-2. Connect-Schwab.bat in Documents\Paper Trader (or notepad .env)
-3. Desk Connect, then Test
+Do NOT keep using an old Desktop shortcut until VERSION in Documents\Paper Trader matches this zip.
+
+Crypto Market Cap Follow (like CoinMarketCap):
+Website → https://www.coingecko.com/
+In desk → Tools → Product Scan → “Crypto Market Cap Follow · CoinGecko”
+.env → COINGECKO_FOLLOW=1 (optional COINGECKO_API_KEY from coingecko.com/en/api)
+See CRYPTO-FOLLOW.txt in the install folder.

@@ -69,30 +69,30 @@
     return bars;
   }
 
-  async function coinbaseTicker(symbol) {
-    const payload = await pull("https://api.exchange.coinbase.com/products/" + encodeURIComponent(symbol) + "/ticker");
+  async function coinbaseTicker(symbol, lane) {
+    const payload = await pull("https://api.exchange.coinbase.com/products/" + encodeURIComponent(symbol) + "/ticker", lane);
     const price = Number(payload && payload.price);
     const asOf = payload && payload.time ? Math.floor(Date.parse(payload.time) / 1000) : 0;
     if (!(price > 0)) throw new Error("No live quote for " + symbol);
     return Object.assign({ price, asOf }, tapeFields({ bid: payload && payload.bid, ask: payload && payload.ask }));
   }
 
-  async function bitstampTicker(symbol) {
+  async function bitstampTicker(symbol, lane) {
     const pair = symbol.replace("-", "").toLowerCase();
-    const payload = await pull("https://www.bitstamp.net/api/v2/ticker/" + pair + "/");
+    const payload = await pull("https://www.bitstamp.net/api/v2/ticker/" + pair + "/", lane);
     const price = Number(payload && payload.last);
     const asOf = Number(payload && payload.timestamp) || 0;
     if (!(price > 0)) throw new Error("No live quote for " + symbol);
     return Object.assign({ price, asOf }, tapeFields({ bid: payload && payload.bid, ask: payload && payload.ask }));
   }
 
-  async function lastTrade(symbol, category) {
-    if (!crypto(symbol, category)) return cnbcLast(symbol, category);
+  async function lastTrade(symbol, category, lane) {
+    if (!crypto(symbol, category)) return cnbcLast(symbol, category, lane);
     let last = new Error("The quote feed did not answer. Check the connection.");
     const readers = [coinbaseTicker, bitstampTicker];
     for (let index = 0; index < readers.length; index += 1) {
       try {
-        return await readers[index](symbol);
+        return await readers[index](symbol, lane);
       } catch (error) {
         last = error instanceof Error ? error : last;
       }
@@ -132,8 +132,16 @@
 
   let quoteGate = Promise.resolve();
   let quoteNext = 0;
+  // Sticky ten-window Fib reads own the quote line. Cycle Desk, Forecaster, and the scanner wait.
+  let frameHold = 0;
 
-  function oneQuote(task) {
+  function holdFrameLane(on) {
+    frameHold += on ? 1 : -1;
+    if (frameHold < 0) frameHold = 0;
+    return frameHold;
+  }
+
+  function oneQuote(task, lane) {
     const run = quoteGate.then(async () => {
       const wait = quoteNext - Date.now();
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
@@ -144,7 +152,11 @@
     return run;
   }
 
-  async function pull(url) {
+  async function pull(url, lane) {
+    // Wait outside the quote gate. Waiting inside it lets Cycle/Forecaster/scanner block the Fib windows.
+    if (lane !== "frame") {
+      while (frameHold > 0) await new Promise((resolve) => setTimeout(resolve, 40));
+    }
     return oneQuote(async () => {
       let response;
       try {
@@ -154,14 +166,14 @@
       }
       if (!response.ok) throw new Error("No live quote");
       return response.json();
-    });
+    }, lane);
   }
 
-  async function gemini(symbol, frameId, withTime) {
+  async function gemini(symbol, frameId, withTime, lane) {
     const scale = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1hr", "4h": "1hr", "1D": "1day" };
     const frame = scale[frameId];
     if (!frame) throw new Error("Unknown timeframe");
-    const rows = await pull("https://api.gemini.com/v2/candles/" + symbol.replace("-", "").toLowerCase() + "/" + frame);
+    const rows = await pull("https://api.gemini.com/v2/candles/" + symbol.replace("-", "").toLowerCase() + "/" + frame, lane);
     if (!Array.isArray(rows)) throw new Error("No live quote for " + symbol);
     const bars = fromRows(rows, withTime || frameId === "4h", (row) => {
       if (!Array.isArray(row) || row.length < 5) return null;
@@ -177,14 +189,14 @@
     return frameId === "4h" ? group(bars, 4) : bars;
   }
 
-  async function kraken(symbol, frameId, withTime) {
+  async function kraken(symbol, frameId, withTime, lane) {
     const scale = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1D": 1440 };
     const interval = scale[frameId];
     if (!interval) throw new Error("Unknown timeframe");
     const base = symbol.replace(/-USD$/, "");
     const alias = { BTC: "XBT", DOGE: "XDG" };
     const pair = (alias[base] || base) + "USD";
-    const payload = await pull("https://api.kraken.com/0/public/OHLC?pair=" + encodeURIComponent(pair) + "&interval=" + interval);
+    const payload = await pull("https://api.kraken.com/0/public/OHLC?pair=" + encodeURIComponent(pair) + "&interval=" + interval, lane);
     if (!payload || !Array.isArray(payload.error) || payload.error.length) throw new Error("No live quote for " + symbol);
     const result = payload.result || {};
     const key = Object.keys(result).find((name) => Array.isArray(result[name]));
@@ -202,11 +214,11 @@
     });
   }
 
-  async function coinbase(symbol, frameId, withTime) {
+  async function coinbase(symbol, frameId, withTime, lane) {
     const scale = { "1m": 60, "5m": 300, "15m": 900, "30m": 900, "1h": 3600, "4h": 3600, "1D": 86400 };
     const granularity = scale[frameId];
     if (!granularity) throw new Error("Unknown timeframe");
-    const rows = await pull("https://api.exchange.coinbase.com/products/" + encodeURIComponent(symbol) + "/candles?granularity=" + granularity);
+    const rows = await pull("https://api.exchange.coinbase.com/products/" + encodeURIComponent(symbol) + "/candles?granularity=" + granularity, lane);
     if (!Array.isArray(rows)) throw new Error("No live quote for " + symbol);
     const bars = fromRows(rows, withTime || frameId === "30m" || frameId === "4h", (row) => {
       if (!Array.isArray(row) || row.length < 5) return null;
@@ -224,12 +236,12 @@
     return bars;
   }
 
-  async function bitstamp(symbol, frameId, withTime) {
+  async function bitstamp(symbol, frameId, withTime, lane) {
     const scale = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "1D": 86400 };
     const step = scale[frameId];
     if (!step) throw new Error("Unknown timeframe");
     const pair = symbol.replace("-", "").toLowerCase();
-    const payload = await pull("https://www.bitstamp.net/api/v2/ohlc/" + pair + "/?step=" + step + "&limit=300");
+    const payload = await pull("https://www.bitstamp.net/api/v2/ohlc/" + pair + "/?step=" + step + "&limit=300", lane);
     const rows = payload && payload.data && payload.data.ohlc;
     if (!Array.isArray(rows)) throw new Error("No live quote for " + symbol);
     return fromRows(rows, withTime, (row) => {
@@ -249,7 +261,7 @@
   let preferredFeed = null;
   const feedQuietUntil = new WeakMap();
 
-  async function candles(symbol, frameId, withTime) {
+  async function candles(symbol, frameId, withTime, lane) {
     const now = Date.now();
     const alive = feeds.filter((feed) => (feedQuietUntil.get(feed) || 0) <= now);
     const pool = alive.length ? alive : feeds;
@@ -257,7 +269,7 @@
     let last = new Error("The quote feed did not answer. Check the connection.");
     for (let index = 0; index < attempts.length; index += 1) {
       try {
-        const bars = await attempts[index](symbol, frameId, withTime);
+        const bars = await attempts[index](symbol, frameId, withTime, lane);
         if (bars && bars.length) {
           preferredFeed = attempts[index];
           return bars;
@@ -308,7 +320,8 @@
   };
 
   function feedSymbol(symbol, category) {
-    if (category === "future") {
+    // Catalog uses "future". A blank category on a known futures root must not fall through to the stock ticker.
+    if (category === "future" || category === "futures" || (!category && FUTURES[symbol])) {
       const mapped = FUTURES[symbol];
       if (!mapped) throw new Error("No live quote for " + symbol);
       return mapped;
@@ -402,13 +415,14 @@
     return bars;
   }
 
-  async function cnbcQuote(symbol, category) {
+  async function cnbcQuote(symbol, category, lane) {
     const feed = feedSymbol(symbol, category);
     try {
       const payload = await pull(
         "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=" +
           encodeURIComponent(feed) +
-          "&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json"
+          "&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json",
+        lane
       );
       const rows = payload && payload.FormattedQuoteResult && payload.FormattedQuoteResult.FormattedQuote;
       const quote = Array.isArray(rows) ? rows[0] : rows;
@@ -418,7 +432,8 @@
       // QuickQuote fallback — same public feed, used when restQuote misses (tape / lastTrade).
       const payload = await pull(
         "https://quote.cnbc.com/quote-html-webservice/quote.htm?partnerId=2&requestMethod=quick&exthrs=1&noform=1&fund=1&output=json&symbols=" +
-          encodeURIComponent(feed)
+          encodeURIComponent(feed),
+        lane
       );
       const rows = payload && payload.QuickQuoteResult && payload.QuickQuoteResult.QuickQuote;
       const quote = Array.isArray(rows) ? rows[0] : rows;
@@ -503,7 +518,7 @@
     return bars;
   }
 
-  async function cnbcBars(symbol, category, interval, days, withTime) {
+  async function cnbcBars(symbol, category, interval, days, withTime, lane) {
     const feed = feedSymbol(symbol, category);
     const payload = await pull(
       "https://ts-api.cnbc.com/harmony/app/bars/" +
@@ -514,15 +529,16 @@
         cnbcClock(-days) +
         "/" +
         cnbcClock(2) +
-        "/adjusted/EST5EDT.json"
+        "/adjusted/EST5EDT.json",
+      lane
     );
     const rows = payload && payload.barData && payload.barData.priceBars;
     if (!Array.isArray(rows) || !rows.length) throw new Error("No live quote for " + symbol);
     return barsFromFeed(rows, withTime);
   }
 
-  async function cnbcLast(symbol, category) {
-    const session = sessionFromQuote(await cnbcQuote(symbol, category));
+  async function cnbcLast(symbol, category, lane) {
+    const session = sessionFromQuote(await cnbcQuote(symbol, category, lane));
     if (!(session.live > 0)) throw new Error("No live quote for " + symbol);
     return Object.assign(
       {
@@ -539,18 +555,60 @@
     );
   }
 
-  async function cnbcDaily(symbol, category) {
-    const bars = await cnbcBars(symbol, category, "1D", 800, false);
+  async function cnbcDaily(symbol, category, days, lane) {
+    // 800 days is enough for the daily chart. 1Q needs more history: 800 days is only about 9 quarters.
+    const bars = await cnbcBars(symbol, category, "1D", days || 800, false, lane);
     try {
-      return paintSession(bars, sessionFromQuote(await cnbcQuote(symbol, category)));
+      return paintSession(bars, sessionFromQuote(await cnbcQuote(symbol, category, lane)));
     } catch (error) {
       return bars;
     }
   }
 
-  async function withLastTrade(symbol, bars) {
+  async function cryptoDailyHistory(symbol, days) {
+    // Exchange daily candles stop near 300–720 bars, short of the 12 closed quarters Fib needs.
+    const want = Math.max(400, Number(days) || 1800);
+    const end = Math.floor(Date.now() / 1000);
+    const startWant = end - want * 86400;
+    let cursorEnd = end;
+    const rows = [];
+    for (let page = 0; page < 8 && cursorEnd > startWant; page += 1) {
+      const cursorStart = Math.max(startWant, cursorEnd - 280 * 86400);
+      const url =
+        "https://api.exchange.coinbase.com/products/" +
+        encodeURIComponent(symbol) +
+        "/candles?granularity=86400&start=" +
+        encodeURIComponent(new Date(cursorStart * 1000).toISOString()) +
+        "&end=" +
+        encodeURIComponent(new Date(cursorEnd * 1000).toISOString());
+      const chunk = await pull(url, "frame");
+      if (!Array.isArray(chunk) || !chunk.length) break;
+      chunk.forEach((row) => rows.push(row));
+      let oldest = cursorEnd;
+      chunk.forEach((row) => {
+        const unix = Number(row && row[0]);
+        if (unix > 0 && unix < oldest) oldest = unix;
+      });
+      if (!(oldest < cursorEnd)) break;
+      cursorEnd = oldest - 86400;
+    }
+    if (rows.length < 40) throw new Error("No live quote for " + symbol);
+    return fromRows(rows, false, (row) => {
+      if (!Array.isArray(row) || row.length < 5) return null;
+      return {
+        unix: Number(row[0]),
+        open: Number(row[3]),
+        high: Number(row[2]),
+        low: Number(row[1]),
+        close: Number(row[4]),
+        volume: Number(row[5] || 0),
+      };
+    });
+  }
+
+  async function withLastTrade(symbol, bars, lane) {
     try {
-      const trade = await lastTrade(symbol);
+      const trade = await lastTrade(symbol, "", lane);
       applyTrade(bars, trade);
       return attachTape(bars, trade);
     } catch (error) {
@@ -571,22 +629,29 @@
   async function frame(symbol, category, frameId) {
     if (!crypto(symbol, category)) {
       if (frameId === "1W" || frameId === "1M" || frameId === "1Q") {
-        const dailyBars = await cnbcDaily(symbol, category);
+        const days = frameId === "1W" ? 2000 : 5000;
+        const dailyBars = await cnbcDaily(symbol, category, days, "frame");
         return root.PaperFrames.barsFor(dailyBars, root.PaperFrames.frameById(frameId));
       }
-      if (frameId === "1D") return cnbcDaily(symbol, category);
+      if (frameId === "1D") return cnbcDaily(symbol, category, 800, "frame");
       const scale = { "1m": ["1M", 5, 1], "5m": ["5M", 30, 1], "15m": ["5M", 30, 3], "30m": ["30M", 60, 1], "1h": ["1H", 120, 1], "4h": ["1H", 180, 4] };
       const plan = scale[frameId];
       if (!plan) throw new Error("Unknown timeframe");
-      const bars = await cnbcBars(symbol, category, plan[0], plan[1], true);
+      const bars = await cnbcBars(symbol, category, plan[0], plan[1], true, "frame");
       return plan[2] > 1 ? group(bars, plan[2]) : bars;
     }
     if (frameId === "1W" || frameId === "1M" || frameId === "1Q") {
-      const dailyBars = await withLastTrade(symbol, await candles(symbol, "1D", false));
+      let dailyBars;
+      try {
+        dailyBars = await cryptoDailyHistory(symbol, frameId === "1W" ? 900 : 2200);
+      } catch (error) {
+        dailyBars = await candles(symbol, "1D", false, "frame");
+      }
+      dailyBars = await withLastTrade(symbol, dailyBars, "frame");
       return root.PaperFrames.barsFor(dailyBars, root.PaperFrames.frameById(frameId));
     }
     if (!{ "1m": 1, "5m": 1, "15m": 1, "30m": 1, "1h": 1, "4h": 1, "1D": 1 }[frameId]) throw new Error("Unknown timeframe");
-    return withLastTrade(symbol, await candles(symbol, frameId, frameId !== "1D"));
+    return withLastTrade(symbol, await candles(symbol, frameId, frameId !== "1D", "frame"), "frame");
   }
 
   const GAUGES = { "^VIX": ".VIX", "^VXN": ".VXN", "^VIX9D": ".VIX9D", "^TNX": "US10Y", "DX-Y.NYB": ".DXY", RSP: "RSP" };
@@ -597,5 +662,5 @@
     return cnbcBars(feed, "", "1D", 400, false);
   }
 
-  root.PaperLive = { daily, frame, lastTrade, gauge, pace, gap };
+  root.PaperLive = { daily, frame, lastTrade, gauge, pace, gap, holdFrameLane };
 })(typeof globalThis !== "undefined" ? globalThis : this);

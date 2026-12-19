@@ -7,6 +7,9 @@ learn_state.json
 learn_watch.json
 learn.lock
 iphone/PaperTrader.html
+Paper-Trader-*-slim.zip
+Paper-Trader-*-slim.txt
+artifacts/*.zip
 
 breaker.json
 scan_state.json

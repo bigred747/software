@@ -4,8 +4,9 @@ cd /d "%~dp0"
 title Paper Trader FORCE UPGRADE
 echo.
 echo ============================================================
-echo  FORCE UPGRADE — moves old Documents\Paper Trader aside
-echo  then installs THIS pack cleanly
+echo  FORCE UPGRADE - moves old Documents\Paper Trader aside
+echo  then MOVES this extract into Documents ^(one install^)
+echo  Not a second zip Extract All.
 echo ============================================================
 echo.
 
@@ -18,22 +19,9 @@ if not exist "%~dp0web\app.js" goto MissingLaunch
 goto Ready
 
 :FromTempZip
-echo STOP — you opened FORCE-UPGRADE from inside the zip Temp folder.
-echo Windows path looks like:
-echo   AppData\Local\Temp\..._Paper-Trader....zip...\paper-trader
-echo That Temp extract does not have a full working copy.
-echo.
-echo Do this exactly:
-echo   1. Close this window
-echo   2. Open Downloads
-echo   3. Right-click Paper-Trader.zip  (not Paper-Trader ^(1^).zip if you can avoid it)
-echo   4. Choose Extract All
-echo   5. Extract to: Downloads\Paper-Trader
-echo   6. Open Downloads\Paper-Trader\paper-trader
-echo   7. Double-click FORCE-UPGRADE.bat in THAT folder
-echo.
-pause
-exit /b 1
+echo Zip Temp preview detected — handing off to auto-install...
+call "%~dp0Start-Paper-Trader.bat"
+exit /b %ERRORLEVEL%
 
 :MissingLaunch
 echo STOP — this folder is incomplete (launch.py / VERSION / web missing).
@@ -42,8 +30,38 @@ pause
 exit /b 1
 
 :Ready
-set "PY=%~dp0runtime\python.exe"
-if not exist "%PY%" set "PY=python"
+rem Skip broken 0-byte runtime stubs (Windows "Access denied" / can't run on PC).
+rem Quote paths with spaces (Documents\Paper Trader); never store "py -3" in one var.
+set "PYEXE="
+set "PYCMD="
+set "PYLABEL="
+for %%I in ("%~dp0runtime\python.exe") do (
+  if exist "%%~fI" if %%~zI GTR 10000 (
+    set "PYEXE=%%~fI"
+    set "PYCMD=exe"
+    set "PYLABEL=%%~fI"
+  )
+)
+if not defined PYEXE (
+  where py >nul 2>&1
+  if not errorlevel 1 (
+    set "PYCMD=py"
+    set "PYLABEL=py -3"
+  )
+)
+if not defined PYEXE if not defined PYCMD (
+  where python >nul 2>&1
+  if not errorlevel 1 (
+    set "PYCMD=python"
+    set "PYLABEL=python"
+  )
+)
+if not defined PYCMD (
+  echo STOP - no working Python. Install Python 3 or re-extract a full Paper-Trader.zip.
+  pause
+  exit /b 1
+)
+echo Using Python: !PYLABEL!
 if not exist "%USERPROFILE%\Documents" mkdir "%USERPROFILE%\Documents"
 
 set "SEAL="
@@ -55,11 +73,23 @@ echo  - every Paper Trader window
 echo  - every Edge tab on 127.0.0.1
 echo  - any black cmd window titled Paper Trader
 echo.
-timeout /t 5 >nul
+echo Freeing port 8765 and Paper Trader python locks...
+for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8765" ^| findstr "LISTENING"') do (
+  if not "%%P"=="0" taskkill /F /T /PID %%P >nul 2>&1
+)
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*Paper Trader*' -or $_.CommandLine -like '*Paper Trader*launch.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+timeout /t 3 >nul
 
-"%PY%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+echo Updating Documents\Paper Trader in place ^(no OLD copy folders^)...
+if /I "!PYCMD!"=="exe" (
+  "%PYEXE%" "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
+) else if /I "!PYCMD!"=="py" (
+  py -3 "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
+) else (
+  python "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
+)
 set "ERR=!errorlevel!"
-type "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt"
+type "%TEMP%\paper-trader-force-upgrade.txt"
 echo.
 if not "!ERR!"=="0" (
   echo FORCE UPGRADE FAILED.
@@ -89,19 +119,34 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo SUCCESS — Documents\Paper Trader is !CHECK!
+findstr /C:"data-dock=\"f401k\">Master 401k" "!DEST!\web\index.html" >nul
+if errorlevel 1 (
+  echo STOP — Tools still missing Master 401k. You used an OLD zip from Downloads.
+  echo Delete Paper-Trader*.zip in Downloads, use Paper-Trader-2.1.31.zip, retry.
+  pause
+  exit /b 1
+)
+findstr /C:"data-dock=\"optionsdesk\">Options" "!DEST!\web\index.html" >nul
+if errorlevel 1 (
+  echo STOP — Tools still missing Options. Use the Computer zip and retry.
+  pause
+  exit /b 1
+)
+echo Tools tabs verified: Master 401k + Options
+
+echo SUCCESS - Documents\Paper Trader is !CHECK!
+echo Only use that folder. Ignore Downloads\Paper-Trader extracts if any remain.
 > "%USERPROFILE%\Desktop\Paper Trader.bat" (
   echo @echo off
   echo cd /d "!DEST!"
   echo title Paper Trader !CHECK!
-  echo if exist "SEAL.txt" type "SEAL.txt"
-  echo call "2 Open Paper Trader.bat"
+  echo call "Start-Paper-Trader.bat"
 )
 echo Desktop Paper Trader.bat rewritten.
 echo.
 echo Opening the new desk. Seal must say Paper !CHECK!
-echo If you still see an old seal, close that old Edge tab.
+echo If you still see 1.10.40, close that old Edge tab.
 echo.
-start "Paper Trader" /D "!DEST!" cmd /c "2 Open Paper Trader.bat"
+start "" "!DEST!\Start-Paper-Trader.bat"
 pause
 exit /b 0

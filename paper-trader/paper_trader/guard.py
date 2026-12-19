@@ -22,6 +22,33 @@ FOREIGN_MARKERS = (
 # Script suffixes that do not belong next to this desk's launchers.
 FOREIGN_SCRIPT_SUFFIXES = (".ps1", ".vbs", ".wsf", ".jscript", ".hta")
 
+# Shipped Phase E / zero-breakage helpers — not foreign bots. Safe check must stay green.
+SHIP_SCRIPT_ALLOWLIST = frozenset(
+    {
+        "bitdefender-lan-allow.ps1",
+        "commandcenter.ps1",
+        "install_or_update.ps1",
+    }
+)
+
+# Desk .bat files that may call powershell / pip for install + Command Center only.
+SHIP_LAUNCHER_ALLOWLIST = frozenset(
+    {
+        "commandcenter.bat",
+        "install_or_update.bat",
+        "launch_bot.bat",
+        # Ship upgrade / start helpers may free desk locks during overlay install.
+        "0 fix desk now.bat",
+        "force-upgrade.bat",
+        "start-paper-trader.bat",
+        "1 allow paper trader.bat",
+        "1 install paper trader.bat",
+        "open-paper-trader.bat",
+        "install.bat",
+        "unlock-then-fix.bat",
+    }
+)
+
 
 def path_text(path: Path) -> str:
     return str(path).replace("/", "\\").lower()
@@ -190,12 +217,16 @@ def foreign_scripts_status(desk_root: Path) -> dict[str, str | bool]:
     """Refuse PowerShell / VBS / HTA scripts sitting next to the desk launchers."""
     root = desk_root.resolve()
     hits: list[str] = []
+    allowed: list[str] = []
     try:
         for path in root.iterdir():
             if not path.is_file():
                 continue
             lower = path.name.lower()
             if any(lower.endswith(suffix) for suffix in FOREIGN_SCRIPT_SUFFIXES):
+                if lower in SHIP_SCRIPT_ALLOWLIST:
+                    allowed.append(path.name)
+                    continue
                 hits.append(path.name)
             # Block unsigned side-car .cmd next to Start bats (bats themselves are scanned elsewhere).
             if lower.endswith(".cmd") and "paper" not in lower:
@@ -212,8 +243,11 @@ def foreign_scripts_status(desk_root: Path) -> dict[str, str | bool]:
             "ok": False,
             "detail": "Remove foreign script(s) from the desk folder: " + ", ".join(hits[:6]),
         }
+    detail = "No foreign PowerShell, VBS, or HTA scripts next to the launchers"
+    if allowed:
+        detail = "Ship helpers OK (" + ", ".join(allowed[:4]) + ") · no foreign scripts"
     return {
         "name": "Foreign scripts refused",
         "ok": True,
-        "detail": "No PowerShell, VBS, or HTA scripts next to the launchers",
+        "detail": detail,
     }

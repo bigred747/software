@@ -81,7 +81,9 @@ def run_backtest(
         if halted and pending == "buy":
             pending = None
         if manual_side == "buy" and shares == 0 and cash > 0 and not halted:
-            shares, cash, cost, entry_price = _open_long(cash, bar.open, fee_rate)
+            shares, cash, cost, entry_price = _open_long(
+                cash, bar.open, fee_rate, atr=_atr14(view, index)
+            )
             entry_date = bar.date
             pending = None
         elif manual_side == "sell" and shares > 0 and entry_price is not None:
@@ -95,7 +97,9 @@ def run_backtest(
             cost = 0.0
             pending = None
         elif pending == "buy" and shares == 0 and cash > 0:
-            shares, cash, cost, entry_price = _open_long(cash, bar.open, fee_rate)
+            shares, cash, cost, entry_price = _open_long(
+                cash, bar.open, fee_rate, atr=_atr14(view, index)
+            )
             entry_date = bar.date
             pending = None
         elif pending == "sell" and shares > 0 and entry_price is not None:
@@ -159,7 +163,9 @@ def run_backtest(
             side = item[1]
             price = float(item[2]) if len(item) > 2 and item[2] else bar.close
             if side == "buy" and shares == 0 and cash > 0 and not halted:
-                shares, cash, cost, entry_price = _open_long(cash, price, fee_rate)
+                shares, cash, cost, entry_price = _open_long(
+                    cash, price, fee_rate, atr=_atr14(view, index)
+                )
                 entry_date = bar.date
                 pending = None
             elif side == "sell" and shares > 0 and entry_price is not None:
@@ -251,11 +257,58 @@ def present(result: Result, symbol: str, total_bars: int, params: Params, cursor
     }
 
 
-def _open_long(cash: float, price: float, fee_rate: float) -> tuple[float, float, float, float]:
-    shares = cash / (price * (1.0 + fee_rate))
+def _atr14(bars: list[Bar], index: int) -> float:
+    """Wilder-style ATR(14) ending at index, from closed bars only."""
+    if index < 1:
+        return 0.0
+    start = max(1, index - 13)
+    trs: list[float] = []
+    for i in range(start, index + 1):
+        high = float(bars[i].high)
+        low = float(bars[i].low)
+        prev = float(bars[i - 1].close)
+        trs.append(max(high - low, abs(high - prev), abs(low - prev)))
+    if not trs:
+        return 0.0
+    return sum(trs) / len(trs)
+
+
+def _open_long(
+    cash: float,
+    price: float,
+    fee_rate: float,
+    *,
+    atr: float = 0.0,
+) -> tuple[float, float, float, float]:
+    """Open a paper long using Phase C sizing prefs (default ATR risk — not cash all-in)."""
+    try:
+        from paper_trader.sizing import shares_for_buy
+    except ImportError:
+        shares_for_buy = None  # type: ignore[assignment]
+    if shares_for_buy is not None:
+        shares = float(
+            shares_for_buy(cash, price, fee_rate=fee_rate, atr=float(atr or 0)) or 0.0
+        )
+    else:
+        # Fail closed without the sizing module — never cash all-in.
+        stop = max(1e-9, float(atr or 0) * 1.5 if float(atr or 0) > 0 else price * 0.01)
+        risk_shares = (cash * 0.01) / stop if price > 0 else 0.0
+        max_shares = (cash * 0.18) / (price * (1.0 + fee_rate)) if price > 0 else 0.0
+        shares = min(risk_shares, max_shares, cash / (price * (1.0 + fee_rate)) if price > 0 else 0.0)
+    if not (shares > 0):
+        return 0.0, cash, 0.0, price
     notional = shares * price
     fee = notional * fee_rate
     spent = notional + fee
+    if spent > cash + 1e-9:
+        # Still never all-in — clamp to 18% notional of remaining cash.
+        shares = min(
+            cash / (price * (1.0 + fee_rate)),
+            (cash * 0.18) / (price * (1.0 + fee_rate)),
+        )
+        notional = shares * price
+        fee = notional * fee_rate
+        spent = notional + fee
     return shares, cash - spent, spent, price
 
 

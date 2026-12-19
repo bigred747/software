@@ -61,7 +61,9 @@ _DESK_PAGES: list[tuple[str, str]] = [
     ("strategies", "Strategies · classic board"),
     ("productscan", "Product Scan · top 20 per type · best strategy"),
     ("squeeze", "Squeeze scan · catalog walk"),
-    ("scorecard", "Big 3 Market Scorecard · indexes, A+ squeezes, day bias"),
+    ("scorecard", "Rank Board · indexes, Coil A+, day bias"),
+    ("scout", "Scout Sheet · Stance, Flow Split, Coil A+, Average Pins, Night Rule"),
+    ("fibs", "Fibs Lab · TOS retracements · extensions · TF scan"),
     ("cycle", "Cycle Desk · stages, Defensive Shield, Risk Rebound"),
     ("forecast", "Forecaster · price levels confidence Swing Guard"),
     ("home", "Tools home · full-screen desk index"),
@@ -71,6 +73,9 @@ _DESK_PAGES: list[tuple[str, str]] = [
     ("readings", "big4indicator · tape proxies"),
     ("deskpool", "Desk Pool · Big Prints · Form Prints · Civic Trades"),
     ("leanbook", "Lean Book · Coil Spark · Stack Climb · Seat High · Cash Guard"),
+    ("latchdesk", "Latch Desk · Edge Latch · Coil Latch · Twin Rail · Desk Manage"),
+    ("f401k", "Master 401k · IRS limits · k401 scanner · GREEN signals · /api/tools/master-401k"),
+    ("optionsdesk", "Options · product-class strikes · scanner · GREEN/RED · /api/tools/option-finder"),
     ("journal", "Journal · paper fills and timing"),
     ("backtest", "Backtest · closed-bar replay"),
     ("signals", "Signals · desk checks"),
@@ -154,7 +159,13 @@ def page_snapshot(
     elif page == "scorecard":
         base.update(
             {
-                "note": "Big 3 Market Scorecard: index/sector strength, A+ squeezes, and swing/day/flat day bias from closed bars.",
+                "note": "Rank Board: index/sector strength, Coil A+, and swing/day/flat day bias from closed bars. Own desk name only.",
+            }
+        )
+    elif page == "scout":
+        base.update(
+            {
+                "note": "Scout Sheet: Desk Stance, Flow Split, Coil A+, Average Pins, Night Rule from closed bars. Own desk names only.",
             }
         )
     elif page == "cycle":
@@ -1829,8 +1840,63 @@ def _empty_book() -> dict:
     }
 
 
+def _json_safe(value):
+    """Strip NaN/±Inf before disk or wire JSON (Windows desk must never raise)."""
+    import math
+
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            return None
+        return value
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
 def _store(path: Path, payload: dict) -> None:
+    """Atomic write with Windows-safe fallback when .tmp replace races antivirus."""
+    import os
+    import time
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    clean = _json_safe(payload)
+    text = json.dumps(clean, indent=2, allow_nan=False) + "\n"
+    temporary = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    temporary.write_text(text, encoding="utf-8")
+    last_exc: Exception | None = None
+    for attempt in range(6):
+        try:
+            os.replace(temporary, path)
+            return
+        except FileNotFoundError as exc:
+            # AV / indexer deleted the tmp mid-flight — rewrite and retry.
+            last_exc = exc
+            try:
+                temporary.write_text(text, encoding="utf-8")
+            except OSError:
+                pass
+            time.sleep(0.05 * (attempt + 1))
+        except PermissionError as exc:
+            last_exc = exc
+            time.sleep(0.05 * (attempt + 1))
+        except OSError as exc:
+            last_exc = exc
+            time.sleep(0.05 * (attempt + 1))
+    # Last resort: direct write (still better than crashing the desk).
+    try:
+        path.write_text(text, encoding="utf-8")
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return
+    except OSError:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        if last_exc:
+            raise last_exc
+        raise
