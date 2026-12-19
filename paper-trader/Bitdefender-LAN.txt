@@ -1,0 +1,33 @@
+Paper Trader — Bitdefender Firewall (LAN iPhone + Schwab shadow)
+================================================================
+Live trading stays LOCKED. These rules never unlock broker orders.
+
+A) Command Center (iPhone on home Wi-Fi)
+   1. Bitdefender → Protection → Firewall → Settings → Rules → Add rule
+   2. Application: python.exe (from your Python install) and/or CommandCenter.bat
+   3. Direction: Inbound
+   4. Protocol: TCP
+   5. Local port: 8787
+   6. Networks: Private / Wi-Fi only (not Public)
+   7. Action: Allow
+
+B) Schwab Shadow read path (Phase B)
+   - Allow Outbound HTTPS (443) for python.exe to:
+       api.schwabapi.com
+       api.schwab.com (if used by your app registration)
+   - Desk Market Data toggle stays separate; Shadow never places orders.
+
+C) Do NOT LAN-expose the desk
+   - Paper desk binds 127.0.0.1:8765 only
+   - iPhone uses Command Center on :8787, not the desk port
+
+D) One-click helper
+   PowerShell (Admin recommended):
+     cd "%USERPROFILE%\Documents\Paper Trader"
+     powershell -ExecutionPolicy Bypass -File .\Bitdefender-LAN-Allow.ps1
+
+E) iPhone launch
+   1. Run CommandCenter.bat on the Windows 11 PC
+   2. Note the printed iPhone Wi-Fi URL + QR + PIN
+   3. iPhone Safari → open URL → Share → Add to Home Screen
+   4. Optional away-from-home: Tailscale on PC + iPhone, open http://<tailscale-ip>:8787/

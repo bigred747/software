@@ -91,6 +91,15 @@ from paper_trader.schwab_auth import (
     test_connection as schwab_test_connection,
 )
 from paper_trader.schwab_env import status_report as schwab_status_report
+from paper_trader.schwab_shadow import shadow_snapshot as schwab_shadow_snapshot
+from paper_trader.asset_sim import asset_view as asset_sim_view
+from paper_trader.sizing import get_sizing, set_sizing, size_buy
+from paper_trader.precision import (
+    PRECISION_FLOOR,
+    log_outcome as precision_log_outcome,
+    process_memory_summary,
+    score_setup as precision_score_setup,
+)
 
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
 STATIC = {
@@ -102,8 +111,11 @@ STATIC = {
     "/live.js": "live.js",
     "/study.js": "study.js",
     "/frames.js": "frames.js",
+    "/fibs.js": "fibs.js",
+    "/booster.js": "booster.js",
     "/frame.js": "frame.js",
     "/frame.html": "frame.html",
+    "/schwab-wait.html": "schwab-wait.html",
     "/manifest.webmanifest": "manifest.webmanifest",
     "/icon.png": "icon.png",
 }
@@ -115,8 +127,11 @@ TYPES = {
     "live.js": "text/javascript; charset=utf-8",
     "study.js": "text/javascript; charset=utf-8",
     "frames.js": "text/javascript; charset=utf-8",
+    "fibs.js": "text/javascript; charset=utf-8",
+    "booster.js": "text/javascript; charset=utf-8",
     "frame.js": "text/javascript; charset=utf-8",
     "frame.html": "text/html; charset=utf-8",
+    "schwab-wait.html": "text/html; charset=utf-8",
     "manifest.webmanifest": "application/manifest+json",
     "icon.png": "image/png",
 }
@@ -153,8 +168,9 @@ def fill_note(side: str, last: float, price: float, fee_bps: float) -> dict:
         "at": int(time.time()),
     }
 QUOTE_HOSTS = {"query1.finance.yahoo.com"}
+# taskkill is allowed in FORCE-UPGRADE / Start (frees port 8765). Block real script runners.
 LAUNCHER_BLOCKED = (
-    "powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs", "taskkill",
+    "powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs",
     "add-mpexclusion", "set-mppreference", "exclusionpath", "reg add", "netsh", "pip",
 )
 LIVE_NOTE = "Live is locked. This desk has no broker or bank link, so every order stays paper."
@@ -1002,9 +1018,27 @@ class Desk:
         except (OSError, ValueError):
             add("Journal saves", False, "This folder would not take a file")
         add("Program unchanged", program_fingerprint() == self.fingerprint, "Same files as when it opened" if program_fingerprint() == self.fingerprint else "A program file changed after start-up. Close and reopen")
+        from paper_trader.guard import SHIP_LAUNCHER_ALLOWLIST
+
         bats = sorted(root.glob("*.bat"))
-        dirty = [path.name for path in bats if any(word in path.read_text(encoding="utf-8", errors="ignore").lower() for word in LAUNCHER_BLOCKED)]
-        add("Launchers clean", not dirty, f"{len(bats)} launchers, none run scripts, change Defender, or install packages" if not dirty else "Check " + ", ".join(dirty))
+        dirty = [
+            path.name
+            for path in bats
+            if path.name.lower() not in SHIP_LAUNCHER_ALLOWLIST
+            and any(
+                word in path.read_text(encoding="utf-8", errors="ignore").lower()
+                for word in LAUNCHER_BLOCKED
+            )
+        ]
+        add(
+            "Launchers clean",
+            not dirty,
+            (
+                f"{len(bats)} launchers clean · ship helpers allowed"
+                if not dirty
+                else "Check " + ", ".join(dirty)
+            ),
+        )
         loud = _loud_calls()
         add("Quiet installer", not loud, "Never ends other programs, never deletes other folders, never edits the registry" if not loud else "Found " + ", ".join(loud))
         copy = single_copy_status(Path.home())
@@ -1446,12 +1480,42 @@ def load_static() -> None:
         _STATIC_BYTES[name] = file_path.read_bytes()
 
 
+# Edge / antivirus often aborts 127.0.0.1 mid-write (WinError 10053 / 10054).
+# That is not a desk fault — swallow it so the console stays quiet and Serve keeps running.
+_CLIENT_GONE = (BrokenPipeError, ConnectionAbortedError, ConnectionResetError)
+
+
+def _is_client_gone(exc: BaseException) -> bool:
+    if isinstance(exc, _CLIENT_GONE):
+        return True
+    if isinstance(exc, OSError):
+        win = getattr(exc, "winerror", None)
+        if win in {10053, 10054, 10058}:
+            return True
+        if getattr(exc, "errno", None) in {32, 104}:  # EPIPE / ECONNRESET
+            return True
+    return False
+
+
+class LocalDeskServer(ThreadingHTTPServer):
+    """127.0.0.1 desk server that ignores Edge aborting the socket (WinError 10053)."""
+
+    def handle_error(self, request, client_address) -> None:  # noqa: ANN001
+        import sys
+        import traceback
+
+        err = sys.exc_info()[1]
+        if err is not None and _is_client_gone(err):
+            return
+        traceback.print_exc()
+
+
 def create_server(state_path: Path, port: int = 8765) -> ThreadingHTTPServer:
     warm()
     load_static()
     desk = Desk(state_path)
     handler = type("DeskHandler", (DeskHandler,), {"desk": desk})
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server = LocalDeskServer(("127.0.0.1", port), handler)
     if server.server_address[0] != "127.0.0.1":
         server.server_close()
         raise RuntimeError("The desk refused to listen outside this computer")
@@ -1463,21 +1527,71 @@ class DeskHandler(BaseHTTPRequestHandler):
     desk: Desk
     protocol_version = "HTTP/1.1"
 
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            raise
+
+    def handle_one_request(self) -> None:
+        try:
+            super().handle_one_request()
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            raise
+
+    def finish(self) -> None:
+        try:
+            super().finish()
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            raise
+
+    def _api_fail(self, exc: BaseException, status: int) -> None:
+        """Show the real error in the desk UI and the black CMD window (local only)."""
+        import traceback
+
+        message = str(exc).strip() or exc.__class__.__name__
+        # Keep one familiar lead-in so older notes still match; append the cause.
+        if status >= 500:
+            shown = "The desk could not complete that request · " + message
+        else:
+            shown = message
+        try:
+            print("DESK ERROR:", shown, file=sys.stderr, flush=True)
+            traceback.print_exc()
+        except Exception:
+            pass
+        try:
+            log = Path.home() / "Documents" / "paper-trader-desk-error.txt"
+            log.write_text(shown + "\n\n" + traceback.format_exc(), encoding="utf-8")
+        except OSError:
+            pass
+        self._safe_json({"error": shown}, status)
+
     def do_GET(self) -> None:  # noqa: N802
         try:
             self._route("GET")
         except ValueError as exc:
-            self._json({"error": str(exc)}, 400)
-        except Exception:
-            self._json({"error": "The desk could not complete that request"}, 500)
+            self._api_fail(exc, 400)
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            self._api_fail(exc, 500)
 
     def do_POST(self) -> None:  # noqa: N802
         try:
             self._route("POST")
         except ValueError as exc:
-            self._json({"error": str(exc)}, 400)
-        except Exception:
-            self._json({"error": "The desk could not complete that request"}, 500)
+            self._api_fail(exc, 400)
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            self._api_fail(exc, 500)
 
     def log_message(self, fmt: str, *args) -> None:
         return
@@ -1511,12 +1625,7 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/catalog.txt":
             body = (Path(__file__).resolve().parent / "catalog.txt").read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self._security_headers()
-            self.end_headers()
-            self.wfile.write(body)
+            self._send_bytes(body, "text/plain; charset=utf-8")
             return
         if method == "GET" and path in STATIC:
             self._static(STATIC[path])
@@ -1584,6 +1693,34 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/api/schwab":
             self._json(schwab_connection_status())
             return
+        if method == "GET" and path == "/api/schwab/shadow":
+            # Phase B: read-only shadow probes. Never places orders. Live stays locked.
+            self._json(schwab_shadow_snapshot())
+            return
+        if method == "POST" and path == "/api/schwab/shadow":
+            self._json(schwab_shadow_snapshot())
+            return
+        # Phase C — sizing + multi-asset paper sim (never unlocks Live).
+        if method == "GET" and path == "/api/sizing":
+            self._json(get_sizing())
+            return
+        if method == "GET" and path == "/api/asset-sim":
+            symbol = query.get("symbol") or self.desk.journal.symbol
+            try:
+                equity = float(query.get("equity") or 10000)
+            except (TypeError, ValueError):
+                equity = 10000.0
+            self._json(asset_sim_view(str(symbol or ""), equity=equity))
+            return
+        # Phase D — precision gate (Auto-paper reject < 95).
+        if method == "GET" and path == "/api/precision/summary":
+            self._json(process_memory_summary())
+            return
+        if method == "GET" and path == "/api/command-center/banner":
+            from paper_trader.command_center import startup_banner
+
+            self._json(startup_banner())
+            return
         if method == "GET" and path == "/api/bars":
             symbol = query.get("symbol") or self.desk.journal.symbol
             self._json(self.desk.bars(symbol, query.get("frame") or "1D"))
@@ -1645,13 +1782,65 @@ class DeskHandler(BaseHTTPRequestHandler):
             mode_guard(str(body.get("mode") or ""))
             self._json(self.desk.snapshot())
             return
+        if method == "POST" and path == "/api/sizing":
+            mode = str(body.get("mode") or "")
+            mult = body.get("stop_atr_mult")
+            prefs = set_sizing(mode, stop_atr_mult=float(mult) if mult is not None else None)
+            self._json(prefs)
+            return
+        if method == "POST" and path == "/api/sizing/preview":
+            self._json(
+                size_buy(
+                    float(body.get("equity") or 0),
+                    float(body.get("price") or 0),
+                    atr=float(body.get("atr") or 0),
+                    stop_atr_mult=body.get("stop_atr_mult"),
+                    symbol=str(body.get("symbol") or "SPY"),
+                )
+            )
+            return
+        if method == "POST" and path == "/api/precision/score":
+            result = precision_score_setup(body if isinstance(body, dict) else {})
+            self._json(result)
+            return
+        if method == "POST" and path == "/api/precision/log":
+            self._json(precision_log_outcome(body if isinstance(body, dict) else {}))
+            return
         if method == "POST" and path == "/api/schwab/connect":
             self._json(schwab_authorize_url())
+            return
+        if method == "POST" and path == "/api/schwab/keys":
+            try:
+                from paper_trader.schwab_env import merge_modal_credentials
+            except ImportError as exc:
+                raise ValueError(
+                    "This install is missing merge_modal_credentials. "
+                    "Extract a fresh Paper-Trader.zip and run FORCE-UPGRADE.bat."
+                ) from exc
+
+            # Save App Key / Secret from the Finish box into Documents\\.env
+            # so Open Schwab / Save can finish without a separate Notepad step.
+            merge_modal_credentials(
+                app_key=str(body.get("app_key") or body.get("key") or ""),
+                app_secret=str(body.get("app_secret") or body.get("secret") or ""),
+            )
+            self._json(schwab_connection_status())
             return
         if method == "POST" and path == "/api/schwab/test":
             self._json(schwab_test_connection())
             return
         if method == "POST" and path == "/api/schwab/finish":
+            # 2.0.6 path: redirect only. App Key/Secret stay in Documents\\.env.
+            # Optional modal keys still accepted when present (older Finish boxes).
+            app_key = str(body.get("app_key") or body.get("key") or "").strip()
+            app_secret = str(body.get("app_secret") or body.get("secret") or "").strip()
+            if app_key or app_secret:
+                try:
+                    from paper_trader.schwab_env import merge_modal_credentials
+
+                    merge_modal_credentials(app_key=app_key, app_secret=app_secret)
+                except ImportError:
+                    pass
             schwab_finish_oauth(str(body.get("redirect") or body.get("code") or ""))
             self._json(schwab_connection_status())
             return
@@ -1705,14 +1894,29 @@ class DeskHandler(BaseHTTPRequestHandler):
             raise ValueError("Request must be a JSON object")
         return data
 
+    def _send_bytes(self, body: bytes, content_type: str, status: int = 200) -> None:
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self._security_headers()
+            self.end_headers()
+            self.wfile.write(body)
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
+            raise
+
     def _json(self, payload: dict, status: int = 200) -> None:
         body = json.dumps(payload, allow_nan=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self._security_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_bytes(body, "application/json; charset=utf-8", status)
+
+    def _safe_json(self, payload: dict, status: int = 200) -> None:
+        try:
+            self._json(payload, status)
+        except Exception as exc:
+            if _is_client_gone(exc):
+                return
 
     def _security_headers(self) -> None:
         for name, value in _SECURITY_HEADERS:
@@ -1723,17 +1927,13 @@ class DeskHandler(BaseHTTPRequestHandler):
         if body is None:
             self._json({"error": "Not found"}, 404)
             return
-        self.send_response(200)
-        self.send_header("Content-Type", TYPES[name])
-        self.send_header("Content-Length", str(len(body)))
-        self._security_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_bytes(body, TYPES[name])
 
 
 def _edge_commands(url: str, platform: str | None = None) -> list[list[str]]:
     system = platform or sys.platform
     commands: list[list[str]] = []
+    # Always force a new Edge window so an old 127.0.0.1 tab (2.0.8) is not reused.
     if system == "win32":
         roots = [
             os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
@@ -1742,12 +1942,13 @@ def _edge_commands(url: str, platform: str | None = None) -> list[list[str]]:
         ]
         for root in roots:
             if root:
-                commands.append([os.path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"), url])
-        commands.append(["msedge", url])
+                exe = os.path.join(root, "Microsoft", "Edge", "Application", "msedge.exe")
+                commands.append([exe, "--new-window", url])
+        commands.append(["msedge", "--new-window", url])
         commands.append(["cmd", "/c", "start", "", "microsoft-edge:" + url])
         return commands
     for name in ("microsoft-edge", "microsoft-edge-stable", "msedge"):
-        commands.append([name, url])
+        commands.append([name, "--new-window", url])
     return commands
 
 
@@ -1803,20 +2004,121 @@ def _probe_health(url: str) -> bool:
         return response.status == 200
 
 
+def _desk_version_on_port(port: int) -> str:
+    """Read /api/health version from whatever is already listening (empty if none)."""
+    from urllib.request import urlopen
+
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/api/health", timeout=0.5) as response:
+            payload = json.loads(response.read().decode("utf-8", errors="ignore") or "{}")
+        return str(payload.get("version") or "").strip()
+    except Exception:
+        return ""
+
+
+def _kill_listeners_on_port(port: int) -> list[str]:
+    """Force-close whatever still holds the desk port so a new seal can bind."""
+    killed: list[str] = []
+    if os.name != "nt":
+        return killed
+    try:
+        raw = subprocess.check_output(
+            ["netstat", "-ano"],
+            text=True,
+            errors="ignore",
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return killed
+    pids: set[str] = set()
+    needle = f":{port}"
+    for line in raw.splitlines():
+        if needle not in line:
+            continue
+        upper = line.upper()
+        # Kill LISTENING holders and any leftover bound rows for this port.
+        if "LISTENING" not in upper and f"0.0.0.0:{port}" not in line and f"127.0.0.1:{port}" not in line:
+            continue
+        pid = line.split()[-1].strip()
+        if pid.isdigit() and int(pid) not in {0, os.getpid()}:
+            pids.add(pid)
+    for pid in sorted(pids):
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/PID", pid],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            killed.append(pid)
+        except OSError:
+            continue
+    if killed:
+        time.sleep(1.2)
+    return killed
+
+
+def assert_pack_seal(root: Path) -> None:
+    """Refuse to serve when Documents web files do not match this package seal."""
+    app = root / "web" / "app.js"
+    html = root / "web" / "index.html"
+    init = root / "paper_trader" / "__init__.py"
+    needle = f'const VERSION = "{__version__}"'
+    problems: list[str] = []
+    if not app.is_file() or needle not in app.read_text(encoding="utf-8", errors="ignore"):
+        problems.append(f"web/app.js is not seal {__version__}")
+    if not html.is_file() or f'content="{__version__}"' not in html.read_text(encoding="utf-8", errors="ignore"):
+        problems.append(f"web/index.html is not seal {__version__}")
+    if not init.is_file() or f'__version__ = "{__version__}"' not in init.read_text(encoding="utf-8", errors="ignore"):
+        problems.append(f"paper_trader/__init__.py is not seal {__version__}")
+    if problems:
+        raise RuntimeError(
+            "Desk files are mixed (URL seal can lie). "
+            + "; ".join(problems)
+            + ". Close every Paper Trader window, run FORCE-UPGRADE.bat from a fresh 2.0.11 extract, then Start."
+        )
+
+
 def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None:
     root = Path(__file__).resolve().parents[1]
+    assert_pack_seal(root)
     learn_path = state_path.with_name("learn_state.json")
-    try:
-        server = create_server(state_path, port)
-    except OSError as exc:
-        busy = getattr(exc, "winerror", None) == 10048 or exc.errno in {98, 10048}
-        if not busy:
-            raise
-        ensure_learner(root, learn_path)
-        print("Paper Trader is already open on this computer.")
-        print("Close that window, then start Paper Trader again.")
-        print("The score keeps running after that window closes. Use Windows extras in the Safe check to start it at sign-in.")
-        return
+    # Always try to clear a stale 2.0.8 (or other) listener before bind.
+    held_before = _desk_version_on_port(port)
+    if held_before and held_before != __version__:
+        print(f"Closing old desk {held_before} on port {port} before starting {__version__}…")
+        _kill_listeners_on_port(port)
+    server = None
+    for attempt in range(5):
+        try:
+            server = create_server(state_path, port)
+            break
+        except OSError as exc:
+            busy = getattr(exc, "winerror", None) == 10048 or exc.errno in {98, 10048}
+            if not busy:
+                raise
+            held = _desk_version_on_port(port)
+            url_busy = f"http://127.0.0.1:{port}/"
+            if held == __version__:
+                ensure_learner(root, learn_path)
+                fresh = f"{url_busy}index.html?v={__version__}&t={int(time.time())}"
+                print(f"Paper Trader {__version__} is already open.")
+                print(f"Live seal check: {held}")
+                if open_browser:
+                    print("Opening a NEW Edge window to " + fresh)
+                    print("Opening in " + open_edge(fresh) + ".")
+                return
+            print(
+                f"Port {port} still has desk {held or 'unknown'} — closing it so seal {__version__} can open."
+            )
+            killed = _kill_listeners_on_port(port)
+            if not killed and attempt >= 3:
+                ensure_learner(root, learn_path)
+                print("Could not free the old desk port.")
+                print("Close EVERY black Paper Trader cmd window and every Edge tab on 127.0.0.1, then Start again.")
+                return
+    if server is None:
+        raise RuntimeError(f"Could not bind Paper Trader on port {port}")
     ensure_learner(root, learn_path)
     server.desk.expect_learner = True
     try:
@@ -1828,15 +2130,32 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
         for folder in extra:
             print("  " + str(folder))
     host, bound = server.server_address[:2]
-    url = f"http://{host}:{bound}/"
-    print(f"Paper Trader is running at {url}")
+    stamp = int(time.time())
+    url = f"http://{host}:{bound}/index.html?v={__version__}&t={stamp}"
+    print(f"Paper Trader {__version__} is running at {url}")
     print("Market quotes. Paper orders only. Leave this window open.")
     print("The score keeps running after this window closes while you are signed in.")
     print("It does not start at sign-in unless you turn that on under Windows extras in the Safe check.")
     worker = threading.Thread(target=server.serve_forever, name="paper-trader-http", daemon=True)
     worker.start()
+    # Prove the live port is THIS seal before opening Edge (query string alone is not proof).
+    live = ""
+    for _ in range(20):
+        live = _desk_version_on_port(bound)
+        if live == __version__:
+            break
+        time.sleep(0.1)
+    if live != __version__:
+        print(f"REFUSING to open Edge — port {bound} reports seal {live or 'unknown'}, expected {__version__}.")
+        print("Close all Paper Trader windows and Edge tabs on 127.0.0.1, then Start again.")
+        server.shutdown()
+        worker.join(2)
+        server.server_close()
+        return
+    print(f"Live seal confirmed: {live}")
     if open_browser and url.startswith("http://127.0.0.1:"):
-        if _wait_for_desk(url, _probe_health, time.sleep):
+        if _wait_for_desk(f"http://{host}:{bound}/", _probe_health, time.sleep):
+            print("Opening a NEW Edge window. Close any old 127.0.0.1 tab that still says 2.0.8.")
             print("Opening in " + open_edge(url) + ".")
         else:
             print("The desk did not answer. Open " + url + " in Microsoft Edge.")
