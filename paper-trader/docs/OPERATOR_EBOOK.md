@@ -1,6 +1,6 @@
 # Paper Trader Operator Ebook
 
-Seal 2.1.46. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
+Seal 2.1.47. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
 
 ## Chapter 1: System Architecture and Schwab Connection
 
@@ -109,7 +109,7 @@ A paper buy stores a hard stop, TP1, TP2, and an ATR trail. A later quote throug
 
 Go-live checklist:
 
-1. Confirm the header seal is 2.1.46.
+1. Confirm the header seal is 2.1.47.
 2. Leave the command bar on SHADOW PAPER.
 3. Connect Schwab and confirm the token timer.
 4. Validate paper fills, refusals, and the session pill.
@@ -123,6 +123,8 @@ Go-live checklist:
 3. Schwab Connect fails. Paper quotes still work. Keep the callback URL identical to the Schwab app setting.
 4. Option chain unread. Connect Schwab. A missing chain is not filled with sample greeks.
 5. Market closed. The session pill is the reason a new equity order was refused.
+
+Options Buy and Sell trade calls, put credit spreads, and call credit spreads. A butterfly is buy only. Each strategy uses the best expiration and strike on the real Schwab chain. A call or put Sell closes a long you hold.
 
 Every filled paper stock, ETF, crypto, and option trade writes a lesson on closed bars. A refused order is not a trade. After two closed paper trades that lost more than they won, the next Auto buy waits for a closed-bar buy setup. Manual Buy stays available. The score keeps going while this computer is on and you are signed in. A phone tab pauses when you leave it.
 

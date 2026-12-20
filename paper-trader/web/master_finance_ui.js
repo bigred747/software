@@ -497,7 +497,17 @@
             esc(row.strike) +
             '" data-right="' +
             esc(row.option_type) +
-            '">Buy</button></td><td>' +
+            '">Buy</button></td><td><button type="button" class="opt-sell' +
+            (live && Number(row.bid) > 0 && row.expiration ? "" : " opt-buy-no") +
+            '" data-opt-sell="1" data-symbol="' +
+            esc(result.ticker) +
+            '" data-expiration="' +
+            esc(row.expiration || "") +
+            '" data-strike="' +
+            esc(row.strike) +
+            '" data-right="' +
+            esc(row.option_type) +
+            '">Sell</button></td><td>' +
             (row.strike == null ? "unread" : Number(row.strike).toFixed(2)) +
             "</td><td>" +
             esc(row.expiration || "unread") +
@@ -602,7 +612,17 @@
           esc(row.strike == null ? "" : row.strike) +
           '" data-right="' +
           esc(row.option_type || "CALL") +
-          '">Buy</button></td><td>' +
+          '">Buy</button></td><td><button type="button" class="opt-sell' +
+          (row.expiration && Number(row.bid) > 0 ? "" : " opt-buy-no") +
+          '" data-opt-sell="1" data-symbol="' +
+          esc(row.ticker) +
+          '" data-expiration="' +
+          esc(row.expiration || "") +
+          '" data-strike="' +
+          esc(row.strike == null ? "" : row.strike) +
+          '" data-right="' +
+          esc(row.option_type || "CALL") +
+          '">Sell</button></td><td>' +
           esc(row.ticker) +
           "</td><td>" +
           (row.strike == null ? "unread" : Number(row.strike).toFixed(2)) +
@@ -664,7 +684,9 @@
       if (body && !body._buyBound) {
         body._buyBound = true;
         body.addEventListener("click", (event) => {
-          const button = event.target && event.target.closest ? event.target.closest("[data-opt-buy]") : null;
+          const buy = event.target && event.target.closest ? event.target.closest("[data-opt-buy]") : null;
+          const sell = event.target && event.target.closest ? event.target.closest("[data-opt-sell]") : null;
+          const button = buy || sell;
           if (!button) return;
           const pick = {
             symbol: button.getAttribute("data-symbol"),
@@ -672,7 +694,8 @@
             strike: button.getAttribute("data-strike"),
             structure: button.getAttribute("data-right"),
           };
-          if (typeof root.PaperOptionBuy === "function") root.PaperOptionBuy(pick);
+          if (sell && typeof root.PaperOptionSell === "function") root.PaperOptionSell(pick);
+          else if (typeof root.PaperOptionBuy === "function") root.PaperOptionBuy(pick);
         });
       }
     });

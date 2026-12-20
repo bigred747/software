@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.46">
+  <meta name="paper-build" content="2.1.47">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.46</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.47</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1267,7 +1267,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div id="opt-desk-board" class="readings" aria-label="Options process greens"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Strategy</th><th>Signal</th><th>Strikes</th><th>Why</th></tr></thead>
+            <thead><tr><th>Strategy</th><th>Signal</th><th>Buy</th><th>Sell</th><th>Strikes</th><th>Why</th></tr></thead>
             <tbody id="opt-desk-rows"></tbody>
           </table>
         </div>
@@ -1305,31 +1305,31 @@ AddOrder(Sell, sellFire);</textarea>
         <div id="optf-hero" aria-label="Optimal strike hero"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Buy</th><th>Strike</th><th>Expiry</th><th>DTE</th><th>Type</th><th>Bid</th><th>Ask</th><th>Mny</th><th>OI</th><th>Δ</th><th>Signal</th><th>Reason</th></tr></thead>
+            <thead><tr><th>Buy</th><th>Sell</th><th>Strike</th><th>Expiry</th><th>DTE</th><th>Type</th><th>Bid</th><th>Ask</th><th>Mny</th><th>OI</th><th>Δ</th><th>Signal</th><th>Reason</th></tr></thead>
             <tbody id="optf-ladder-body"></tbody>
           </table>
         </div>
         <div id="opt-scan-board" class="f401k-board" aria-label="Options scanner results"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Buy</th><th>Ticker</th><th>Strike</th><th>Expiry</th><th>DTE</th><th>Ask</th><th>Mode</th><th>Signal</th><th>Why</th></tr></thead>
+            <thead><tr><th>Buy</th><th>Sell</th><th>Ticker</th><th>Strike</th><th>Expiry</th><th>DTE</th><th>Ask</th><th>Mode</th><th>Signal</th><th>Why</th></tr></thead>
             <tbody id="opt-scan-body"></tbody>
           </table>
         </div>
 
         <h3 class="journal-check-head">Best contract per product</h3>
-        <p class="muted">Schwab chain only. A missing chain, greek, or ask stays unread. This desk buys calls and puts only. Manual Buy and Options Auto buy write a Journal row when they fire. Live stays locked. Spreads stay research-only.</p>
+        <p class="muted">Schwab chain only. A missing chain, bid, or ask stays unread. Buy and Sell trade calls, put credit spreads, and call credit spreads. A butterfly is buy only. Each structure uses the best expiration and strike on the real chain. Live stays locked.</p>
         <p id="opt-products-note" class="muted">Option products on this desk: SPY, QQQ, IWM, DIA, NVDA, AAPL, TSLA, AMZN, MSFT, META, AMD, GOOGL, TQQQ, GLD, and the sector ETFs. A product with no Schwab chain stays unread.</p>
         <div class="opt-signal-row" aria-label="Options trade signals">
           <span id="opt-sig-auto-buy" class="opt-signal off">AUTO BUY OFF</span>
           <span id="opt-sig-manual" class="opt-signal off">MANUAL WAIT</span>
         </div>
         <div class="strat-orb-inputs">
-          <label class="confirm"><input id="opt-confirm" type="checkbox"> Confirm paper option buy</label>
+          <label class="confirm"><input id="opt-confirm" type="checkbox"> Confirm paper option buy or sell</label>
           <button id="opt-auto-buy" class="opt-auto" type="button" aria-pressed="false">Options Auto buy</button>
           <button id="opt-auto-pass" class="opt-buy" type="button">Run Options Auto once</button>
         </div>
-        <p id="opt-trade-note" class="muted">Confirm, then Buy on a row. Green Buy has a real Schwab ask. Red Buy stays refused. Outside options hours the buy stays working in Journal. No contract is invented.</p>
+        <p id="opt-trade-note" class="muted">Confirm, then Buy or Sell. A call or put Sell closes a long you hold. Sell opens a credit spread. Buy closes that spread. A butterfly has Buy only. Green means the real Schwab quote is there. Red stays refused. No contract is invented.</p>
         <div class="strat-orb-inputs">
           <label>Broker balance
             <select id="broker-provider">
@@ -1377,7 +1377,7 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="opt-chain-note" class="muted">Chain unread until Schwab answers.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Buy</th><th>Score</th><th>Right</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th></tr></thead>
+            <thead><tr><th>Buy</th><th>Sell</th><th>Score</th><th>Right</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th></tr></thead>
             <tbody id="opt-chain-body"></tbody>
           </table>
         </div>
@@ -2110,30 +2110,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2146"></script>
-  <script src="engine.js?v=2146"></script>
-  <script src="study.js?v=2146"></script>
-  <script src="frames.js?v=2146"></script>
-  <script src="fibs.js?v=2146"></script>
-  <script src="volume_spike_engine.js?v=2146"></script>
-  <script src="volume_spike_ui.js?v=2146"></script>
-  <script src="range_print_engine.js?v=2146"></script>
-  <script src="range_print_ui.js?v=2146"></script>
-  <script src="f401k.js?v=2146"></script>
-  <script src="options_desk.js?v=2146"></script>
-  <script src="master_finance_ui.js?v=2146"></script>
-  <script src="booster.js?v=2146"></script>
-  <script src="desk_tools_engine.js?v=2146"></script>
-  <script src="first_principles_engine.js?v=2146"></script>
-  <script src="future_proof_quant_guard.js?v=2146"></script>
-  <script src="master_elite_engine.js?v=2146"></script>
-  <script src="aegis9_green_signals.js?v=2146"></script>
-  <script src="quant_bridge.js?v=2146"></script>
-  <script src="daily_trade_ledger.js?v=2146"></script>
-  <script src="about_to_fire_radar.js?v=2146"></script>
-  <script src="desk_tools_panel.js?v=2146"></script>
-  <script src="options_tools.js?v=2146"></script>
-  <script src="alerts_ui.js?v=2146"></script>
-  <script src="app.js?v=2146"></script>
+  <script src="live.js?v=2147"></script>
+  <script src="engine.js?v=2147"></script>
+  <script src="study.js?v=2147"></script>
+  <script src="frames.js?v=2147"></script>
+  <script src="fibs.js?v=2147"></script>
+  <script src="volume_spike_engine.js?v=2147"></script>
+  <script src="volume_spike_ui.js?v=2147"></script>
+  <script src="range_print_engine.js?v=2147"></script>
+  <script src="range_print_ui.js?v=2147"></script>
+  <script src="f401k.js?v=2147"></script>
+  <script src="options_desk.js?v=2147"></script>
+  <script src="master_finance_ui.js?v=2147"></script>
+  <script src="booster.js?v=2147"></script>
+  <script src="desk_tools_engine.js?v=2147"></script>
+  <script src="first_principles_engine.js?v=2147"></script>
+  <script src="future_proof_quant_guard.js?v=2147"></script>
+  <script src="master_elite_engine.js?v=2147"></script>
+  <script src="aegis9_green_signals.js?v=2147"></script>
+  <script src="quant_bridge.js?v=2147"></script>
+  <script src="daily_trade_ledger.js?v=2147"></script>
+  <script src="about_to_fire_radar.js?v=2147"></script>
+  <script src="desk_tools_panel.js?v=2147"></script>
+  <script src="options_tools.js?v=2147"></script>
+  <script src="alerts_ui.js?v=2147"></script>
+  <script src="app.js?v=2147"></script>
 </body>
 </html>

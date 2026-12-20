@@ -53,6 +53,21 @@ button.opt-buy.opt-buy-no:hover:not(:disabled) {
   border-color: #ff6b7a;
   color: #2a060c;
 }
+button.opt-sell {
+  min-height: 48px;
+  min-width: 88px;
+  padding: 10px 16px;
+  font-size: 16px;
+  font-weight: 800;
+  background: #ff6b7a;
+  border: 2px solid #ff6b7a;
+  color: #2a060c;
+}
+button.opt-sell.opt-buy-no {
+  background: #5a2430;
+  border-color: #ff6b7a;
+  color: #ffd0d6;
+}
 button.opt-auto[aria-pressed="true"],
 button.opt-auto[aria-pressed="true"]:hover:not(:disabled) {
   background: #3dd68c;

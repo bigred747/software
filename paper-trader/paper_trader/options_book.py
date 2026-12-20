@@ -1,7 +1,7 @@
 """Paper option book. Fills use a real Schwab bid or ask. Missing quotes stay unread.
 
-Shadow paper only. Live option orders are not sent. A spread stays research-only
-until both legs have a real bid and ask and a later seal opens spread fills.
+Shadow paper only. Live option orders are not sent. A spread or butterfly fills
+only when every leg has a real bid and ask. A butterfly is buy-only.
 """
 
 from __future__ import annotations
@@ -67,6 +67,7 @@ def empty_book(start_cash: float) -> dict[str, Any]:
         "fills": [],
         "closed": [],
         "fires": [],
+        "structures": [],
         "next_id": 1,
         "paper_only": True,
         "live_locked": True,
@@ -86,7 +87,7 @@ def load_book(path: Path, start_cash: float) -> dict[str, Any]:
     for key in ("start_cash", "cash", "next_id"):
         if raw.get(key) is not None:
             book[key] = raw[key]
-    for key in ("positions", "working", "fills", "closed", "fires"):
+    for key in ("positions", "working", "fills", "closed", "fires", "structures"):
         rows = raw.get(key)
         book[key] = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
     book["paper_only"] = True
@@ -151,8 +152,9 @@ def record_fire(
     detail: str,
     price: float | None = None,
     now: int | None = None,
+    side: str = "buy",
 ) -> dict[str, Any]:
-    """Journal that a manual or auto paper option buy fired. A refusal still records the time."""
+    """Journal that a manual or auto paper option order fired. A refusal still records the time."""
     stamp = int(now if now is not None else time.time())
     key = ""
     if symbol and expiration and strike and right:
@@ -165,7 +167,7 @@ def record_fire(
         "at": stamp,
         "symbol": str(symbol or "").upper(),
         "label": label,
-        "side": "buy",
+        "side": "sell" if str(side or "").lower() == "sell" else "buy",
         "qty": 1,
         "price": price,
         "pnl": 0.0,
@@ -417,6 +419,29 @@ def work_orders(
     book["working"] = []
     for order in pending:
         key = str(order.get("key") or "")
+        if order.get("structure"):
+            result = place_structure(
+                book,
+                structure=str(order.get("structure") or ""),
+                symbol=str(order.get("symbol") or ""),
+                expiration=str(order.get("expiration") or ""),
+                legs=list(order.get("legs") or []),
+                side=str(order.get("side") or ""),
+                contracts=int(order.get("contracts") or 0),
+                source=str(order.get("source") or "working"),
+                quotes=quotes,
+                session_open=True,
+                now=stamp,
+            )
+            if result.get("ok") and result.get("filled"):
+                filled += 1
+                if isinstance(result.get("fill"), dict):
+                    fills_new.append(result["fill"])
+                notes.append(str(result.get("detail") or ""))
+            else:
+                keep.append(order)
+                notes.append(str(result.get("detail") or "Working option order stayed working."))
+            continue
         contract = quotes.get(key)
         side = str(order.get("side") or "")
         price = quote_side(contract, side) if isinstance(contract, dict) else None
@@ -476,6 +501,25 @@ def mark_positions(book: dict[str, Any], quotes: dict[str, dict[str, Any]]) -> N
 
 def journal_rows(book: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     positions = []
+    for row in book.get("structures") or []:
+        positions.append(
+            {
+                "symbol": row.get("symbol"),
+                "label": row.get("key"),
+                "shares": row.get("contracts"),
+                "entry": row.get("entry_cash"),
+                "last": row.get("last"),
+                "pnl": row.get("pnl"),
+                "current": True,
+                "opened": row.get("opened"),
+                "source": "option " + str(row.get("source") or "manual"),
+                "asset": "option",
+                "expiration": row.get("expiration"),
+                "strike": row.get("strike"),
+                "right": row.get("structure"),
+                "structure": row.get("structure"),
+            }
+        )
     for row in book.get("positions") or []:
         positions.append(
             {
@@ -532,7 +576,7 @@ def journal_rows(book: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
                 "at": row.get("at"),
                 "symbol": row.get("symbol"),
                 "label": row.get("label") or row.get("symbol"),
-                "side": "buy",
+                "side": row.get("side") or "buy",
                 "qty": row.get("qty") or 1,
                 "price": row.get("price"),
                 "pnl": 0.0,
@@ -574,6 +618,198 @@ def _denver(stamp: Any) -> str:
     return when.strftime("%Y-%m-%d %H:%M")
 
 
+def _structure_key(symbol: str, expiration: str, structure: str, strike: float) -> str:
+    return f"{symbol.upper()} {expiration} {structure} {strike:g}"
+
+
+def _leg_quote(quotes: dict[str, dict[str, Any]], symbol: str, leg: dict[str, Any]) -> dict[str, Any] | None:
+    key = contract_key(symbol, str(leg.get("expiration") or ""), float(leg.get("strike") or 0), str(leg.get("right") or ""))
+    row = quotes.get(key)
+    return row if isinstance(row, dict) else None
+
+
+def place_structure(
+    book: dict[str, Any],
+    *,
+    structure: str,
+    symbol: str,
+    expiration: str,
+    legs: list[dict[str, Any]],
+    side: str,
+    contracts: int,
+    source: str,
+    quotes: dict[str, dict[str, Any]],
+    session_open: bool,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Open or close one paper spread or butterfly. Every leg needs a real bid and ask."""
+    name = str(structure or "").upper()
+    side = str(side or "").lower()
+    symbol = str(symbol or "").upper().strip()
+    contracts = int(contracts or 0)
+    stamp = int(now if now is not None else time.time())
+    if name == "CALL_BUTTERFLY" and side != "buy":
+        return {"ok": False, "detail": "Butterflies are buy only. Selling a butterfly is off.", "book": book}
+    if name not in {"PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD", "CALL_BUTTERFLY"}:
+        return {"ok": False, "detail": "That Options structure is not on this desk.", "book": book}
+    if side not in {"buy", "sell"} or not symbol or not expiration or contracts < 1 or not legs:
+        return {"ok": False, "detail": "Structure order is missing a side, expiration, or legs.", "book": book}
+    if name in {"PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD"} and side not in {"buy", "sell"}:
+        return {"ok": False, "detail": "Credit spread side must be buy or sell.", "book": book}
+    strike = float(legs[0].get("strike") or 0)
+    for leg in legs:
+        if name.endswith("CREDIT_SPREAD") and str(leg.get("action") or "") == "sell":
+            strike = float(leg.get("strike") or strike)
+        if name == "CALL_BUTTERFLY" and int(leg.get("qty") or 1) == 2:
+            strike = float(leg.get("strike") or strike)
+    key = _structure_key(symbol, expiration, name, strike)
+    held = next((row for row in book.get("structures") or [] if row.get("key") == key), None)
+    opening = (name == "CALL_BUTTERFLY" and side == "buy" and held is None) or (
+        name.endswith("CREDIT_SPREAD") and side == "sell" and held is None
+    )
+    closing = held is not None and (
+        (name == "CALL_BUTTERFLY" and side == "sell")
+        or (name.endswith("CREDIT_SPREAD") and side == "buy")
+    )
+    if name == "CALL_BUTTERFLY" and side == "sell":
+        return {"ok": False, "detail": "Butterflies are buy only. Selling a butterfly is off.", "book": book}
+    if not opening and not closing:
+        if held is None:
+            return {"ok": False, "detail": "No open paper " + name.replace("_", " ").lower() + " to close.", "book": book}
+        return {"ok": False, "detail": "That paper structure is already open.", "book": book}
+    priced = []
+    for leg in legs:
+        quote = _leg_quote(quotes, symbol, {**leg, "expiration": expiration})
+        action = str(leg.get("action") or "")
+        # Closing reverses each leg.
+        trade_action = action if opening else ("buy" if action == "sell" else "sell")
+        price = quote_side(quote, trade_action) if quote else None
+        if price is None:
+            which = "ask" if trade_action == "buy" else "bid"
+            return {"ok": False, "detail": f"Schwab {which} is unread on a leg. No structure fill was invented.", "book": book}
+        priced.append({**leg, "expiration": expiration, "trade_action": trade_action, "price": price, "qty": int(leg.get("qty") or 1)})
+    if not session_open:
+        order_id = int(book.get("next_id") or 1)
+        book["next_id"] = order_id + 1
+        working = list(book.get("working") or [])
+        working.append(
+            {
+                "id": order_id,
+                "key": key,
+                "symbol": symbol,
+                "expiration": expiration,
+                "strike": strike,
+                "right": name,
+                "side": side,
+                "kind": "market",
+                "contracts": contracts,
+                "source": source,
+                "tif": "DAY",
+                "asset": "option",
+                "structure": name,
+                "legs": legs,
+            }
+        )
+        book["working"] = working
+        return {
+            "ok": True,
+            "filled": False,
+            "detail": f"Paper option order {order_id} is working · options hours closed. Journal lists it under Working orders.",
+            "book": book,
+        }
+    cash_flow = 0.0
+    for leg in priced:
+        signed = -1.0 if leg["trade_action"] == "buy" else 1.0
+        cash_flow += signed * float(leg["price"]) * int(leg["qty"])
+    cash_flow = round(cash_flow * MULTIPLIER * contracts, 4)
+    cash = float(book.get("cash") or 0)
+    if cash_flow < 0 and cash + cash_flow < -1e-9:
+        return {"ok": False, "detail": "Paper option cash cannot cover this structure. Nothing was filled.", "book": book}
+    book["cash"] = round(cash + cash_flow, 4)
+    structures = [row for row in book.get("structures") or [] if row.get("key") != key]
+    pnl = 0.0
+    if opening:
+        structures.append(
+            {
+                "key": key,
+                "symbol": symbol,
+                "expiration": expiration,
+                "strike": strike,
+                "structure": name,
+                "contracts": contracts,
+                "legs": legs,
+                "entry_cash": cash_flow,
+                "opened": stamp,
+                "source": source,
+            }
+        )
+    else:
+        pnl = round(float(held.get("entry_cash") or 0) + cash_flow, 4)
+        closed = list(book.get("closed") or [])
+        closed.append(
+            {
+                "key": key,
+                "symbol": symbol,
+                "entry": held.get("entry_cash"),
+                "exit": cash_flow,
+                "contracts": contracts,
+                "pnl": pnl,
+                "opened": held.get("opened"),
+                "closed": stamp,
+                "why": source,
+            }
+        )
+        book["closed"] = closed[-300:]
+    book["structures"] = structures
+    fill = {
+        "at": stamp,
+        "symbol": symbol,
+        "label": key,
+        "side": side,
+        "qty": contracts,
+        "price": round(abs(cash_flow) / (MULTIPLIER * contracts), 4),
+        "pnl": pnl if not opening else 0.0,
+        "reason": f"option {source}",
+        "asset": "option",
+        "expiration": expiration,
+        "strike": strike,
+        "right": name,
+    }
+    _record_fill(book, fill)
+    return {
+        "ok": True,
+        "filled": True,
+        "detail": f"Paper {name.replace('_', ' ').lower()} {side} filled · {key} · {contracts}",
+        "fill": fill,
+        "book": book,
+    }
+
+
+def mark_structures(book: dict[str, Any], quotes: dict[str, dict[str, Any]]) -> None:
+    for row in book.get("structures") or []:
+        symbol = str(row.get("symbol") or "")
+        expiration = str(row.get("expiration") or "")
+        close_cash = 0.0
+        ready = True
+        for leg in row.get("legs") or []:
+            quote = _leg_quote(quotes, symbol, {**leg, "expiration": expiration})
+            action = str(leg.get("action") or "")
+            trade_action = "buy" if action == "sell" else "sell"
+            price = quote_side(quote, trade_action) if quote else None
+            if price is None:
+                ready = False
+                break
+            signed = -1.0 if trade_action == "buy" else 1.0
+            close_cash += signed * price * int(leg.get("qty") or 1)
+        if not ready:
+            row["last"] = None
+            row["pnl"] = None
+            continue
+        close_cash = round(close_cash * MULTIPLIER * int(row.get("contracts") or 0), 4)
+        row["last"] = close_cash
+        row["pnl"] = round(float(row.get("entry_cash") or 0) + close_cash, 4)
+
+
 def book_equity(book: dict[str, Any]) -> float:
     cash = float(book.get("cash") or 0)
     marked = 0.0
@@ -582,4 +818,10 @@ def book_equity(book: dict[str, Any]) -> float:
         entry = _num(row.get("entry")) or 0.0
         price = last if last is not None else entry
         marked += price * MULTIPLIER * int(row.get("contracts") or 0)
+    for row in book.get("structures") or []:
+        last = _num(row.get("last"))
+        if last is None:
+            marked += 0.0
+        else:
+            marked += last
     return round(cash + marked, 4)

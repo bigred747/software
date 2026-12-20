@@ -100,6 +100,13 @@
         stage.addEventListener("click", function () {
           placeOption(row, "buy");
         });
+        const sell = document.createElement("button");
+        sell.type = "button";
+        sell.className = buyOk ? "opt-sell" : "opt-sell opt-buy-no";
+        sell.textContent = "Sell";
+        sell.addEventListener("click", function () {
+          placeOption(row, "sell");
+        });
         const alertBtn = document.createElement("button");
         alertBtn.type = "button";
         alertBtn.className = "quiet";
@@ -113,6 +120,7 @@
           });
         });
         action.appendChild(stage);
+        action.appendChild(sell);
         action.appendChild(alertBtn);
         tr.appendChild(action);
         [row.score, pick, row.expiration, row.dte, row.strike, row.limit, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.expected_move, row.max_contracts, row.stop, row.tp1, row.tp2].forEach(function (value) {
@@ -169,7 +177,16 @@
         buy.className = buyOk ? "opt-buy" : "opt-buy opt-buy-no";
         buy.textContent = "Buy";
         buy.addEventListener("click", function () { placeOption(pick, "buy"); });
+        const sell = document.createElement("button");
+        sell.type = "button";
+        sell.className = Number(row.bid) > 0 ? "opt-sell" : "opt-sell opt-buy-no";
+        sell.textContent = "Sell";
+        sell.addEventListener("click", function () { placeOption(pick, "sell"); });
+        const sellCell = document.createElement("td");
+        sellCell.className = "opt-trade-cell";
+        sellCell.appendChild(sell);
         action.appendChild(buy);
+        tr.insertBefore(sellCell, tr.firstChild);
         tr.insertBefore(action, tr.firstChild);
       });
       if (note) note.textContent = payload.ok ? rows.length + " contracts. The top score is highlighted. Confirm, then Buy." : (payload.detail || "Chain unread.");
@@ -327,14 +344,14 @@
   async function placeOption(row, side) {
     const note = $("opt-trade-note");
     if (!optionConfirmed()) {
-      if (note) note.textContent = "Confirm first. Every paper option buy needs the second warning.";
+      if (note) note.textContent = "Confirm first. Every paper option buy or sell needs the second warning.";
       return;
     }
-    if (side !== "buy") {
-      if (note) note.textContent = "This desk buys options only. Selling a put or call is off.";
+    if (side !== "buy" && side !== "sell") {
+      if (note) note.textContent = "Side must be buy or sell.";
       return;
     }
-    if (note) note.textContent = "Sending paper option buy for " + row.symbol + ". Live stays locked.";
+    if (note) note.textContent = "Sending paper option " + side + " for " + row.symbol + ". Live stays locked.";
     try {
       const payload = await getJson("/api/options/order", {
         confirmed: true,
@@ -476,6 +493,48 @@
 
   window.PaperOptionBuy = function (row) {
     placeOption(row || {}, "buy");
+  };
+
+  window.PaperOptionSell = function (row) {
+    placeOption(row || {}, "sell");
+  };
+
+  async function placeStructure(row) {
+    const note = $("opt-trade-note");
+    const side = String((row && row.side) || "buy").toLowerCase();
+    const structure = String((row && row.structure) || "");
+    const symbol = String((row && row.symbol) || "SPY").toUpperCase();
+    if (!optionConfirmed()) {
+      if (note) note.textContent = "Confirm first. Every paper option buy or sell needs the second warning.";
+      return;
+    }
+    if (structure === "CALL_BUTTERFLY" && side !== "buy") {
+      if (note) note.textContent = "Butterflies are buy only. Selling a butterfly is off.";
+      return;
+    }
+    if (note) note.textContent = "Choosing the best expiration and strike for " + symbol + " " + structure + ".";
+    try {
+      const payload = await getJson("/api/options/order", {
+        confirmed: true,
+        symbol: symbol,
+        structure: structure,
+        side: side,
+        contracts: 1,
+        kind: "market",
+        source: "manual",
+      });
+      const pick = payload.pick || {};
+      const when = pick.expiration ? " · expiry " + pick.expiration + " · strike " + (pick.strike || "") : "";
+      if (note) note.textContent = (payload.detail || "Paper option order saved in Journal.") + when;
+      await refreshJournal(payload);
+    } catch (err) {
+      if (note) note.textContent = err.message || "Paper option order refused.";
+      await refreshJournal();
+    }
+  }
+
+  window.PaperOptionStructure = function (row) {
+    placeStructure(row || {});
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind);

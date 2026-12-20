@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 
 from paper_trader.broker_balance import broker_balance, paper_balance
-from paper_trader.options_book import empty_book, find_contract, journal_rows, place_order, record_fire, work_orders
+from paper_trader.options_book import contract_key, empty_book, find_contract, journal_rows, place_order, place_structure, record_fire, work_orders
+from paper_trader.options_engine import pick_structure
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -224,6 +225,99 @@ class BrokerBalanceTests(unittest.TestCase):
         self.assertTrue(row["connected"])
         self.assertEqual(row["accountEquity"], 9084.92)
         self.assertNotEqual(row["accountEquity"], 25000)
+
+    def test_credit_spread_and_butterfly_use_real_leg_quotes(self) -> None:
+        def leg(strike, right, bid, ask, expiration="2027-01-15"):
+            return {
+                "symbol": "SPY",
+                "right": right,
+                "expiration": expiration,
+                "strike": strike,
+                "bid": bid,
+                "ask": ask,
+                "dte": 26,
+                "delta": 0.28 if right == "PUT" else 0.50,
+                "open_interest": 500,
+                "volume": 80,
+            }
+
+        chain = [
+            leg(590, "PUT", 1.4, 1.5),
+            leg(580, "PUT", 0.6, 0.7),
+            leg(600, "CALL", 4.0, 4.2),
+            leg(610, "CALL", 2.0, 2.2),
+            leg(620, "CALL", 0.8, 1.0),
+            leg(595, "CALL", 5.5, 5.7),
+            leg(605, "CALL", 3.0, 3.2),
+        ]
+        put_pick = pick_structure(chain, structure="PUT_CREDIT_SPREAD", spot=600)
+        self.assertTrue(put_pick["ok"], put_pick)
+        self.assertEqual(put_pick["expiration"], "2027-01-15")
+        quotes = {contract_key("SPY", row["expiration"], row["strike"], row["right"]): row for row in chain}
+        book = empty_book(10000)
+        opened = place_structure(
+            book,
+            structure="PUT_CREDIT_SPREAD",
+            symbol="SPY",
+            expiration=put_pick["expiration"],
+            legs=put_pick["legs"],
+            side="sell",
+            contracts=1,
+            source="manual",
+            quotes=quotes,
+            session_open=True,
+            now=8,
+        )
+        self.assertTrue(opened["filled"], opened)
+        self.assertGreater(book["cash"], 10000)
+        refused = place_structure(
+            book,
+            structure="CALL_BUTTERFLY",
+            symbol="SPY",
+            expiration="2027-01-15",
+            legs=put_pick["legs"],
+            side="sell",
+            contracts=1,
+            source="manual",
+            quotes=quotes,
+            session_open=True,
+            now=9,
+        )
+        self.assertFalse(refused["ok"])
+        self.assertIn("buy only", refused["detail"])
+        fly = pick_structure(chain, structure="CALL_BUTTERFLY", spot=600)
+        self.assertTrue(fly["ok"], fly)
+        bought = place_structure(
+            book,
+            structure="CALL_BUTTERFLY",
+            symbol="SPY",
+            expiration=fly["expiration"],
+            legs=fly["legs"],
+            side="buy",
+            contracts=1,
+            source="manual",
+            quotes=quotes,
+            session_open=True,
+            now=10,
+        )
+        self.assertTrue(bought["filled"], bought)
+        missing = dict(quotes)
+        missing.pop(next(iter(missing)))
+        unread = place_structure(
+            empty_book(10000),
+            structure="PUT_CREDIT_SPREAD",
+            symbol="SPY",
+            expiration=put_pick["expiration"],
+            legs=put_pick["legs"],
+            side="sell",
+            contracts=1,
+            source="manual",
+            quotes={},
+            session_open=True,
+            now=11,
+        )
+        self.assertFalse(unread["ok"])
+        self.assertIn("unread", unread["detail"])
 
     def test_missing_alpaca_keys_stay_unread(self) -> None:
         os.environ.pop("ALPACA_API_KEY", None)

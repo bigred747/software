@@ -394,10 +394,18 @@
           (r.label === "GREEN" ? "buy" : "sell") +
           '">' +
           r.label +
+          '</td><td><button type="button" class="opt-buy" data-opt-structure="' +
+          escapeHtml(r.strat) +
+          '" data-opt-side="buy">Buy</button></td><td>' +
+          (r.strat === "CALL_BUTTERFLY"
+            ? '<span class="muted">Buy only</span>'
+            : '<button type="button" class="opt-sell" data-opt-structure="' +
+              escapeHtml(r.strat) +
+              '" data-opt-side="sell">Sell</button>') +
+          '</td><td class="muted">' +
+          escapeHtml(r.strikes) +
           "</td><td>" +
           escapeHtml(r.why) +
-          "</td><td class=\"muted\">" +
-          escapeHtml(r.strikes) +
           "</td></tr>"
       )
       .join("");
@@ -407,7 +415,7 @@
     if (!note) return;
     note.textContent =
       data && data.ready
-        ? "Paper options desk · closed-bar MAP + Fisher SOAP research · strategies are GREEN/RED labels only · never places orders."
+        ? "Buy uses the best Schwab expiration and strike. Sell closes a long call or put, or opens a credit spread. Butterflies are buy only."
         : "Live locked · paper research only · load daily bars via fetchFrameBars.";
   }
 
@@ -435,6 +443,20 @@
     if (symEl && !symEl.value) symEl.value = deskState.symbol;
     const runBtn = $("opt-desk-run");
     if (runBtn) runBtn.addEventListener("click", () => runOptionsDesk());
+    const rows = $("opt-desk-rows");
+    if (rows && !rows._tradeBound) {
+      rows._tradeBound = true;
+      rows.addEventListener("click", (event) => {
+        const button = event.target && event.target.closest ? event.target.closest("[data-opt-structure]") : null;
+        if (!button) return;
+        const structure = button.getAttribute("data-opt-structure");
+        const side = button.getAttribute("data-opt-side") || "buy";
+        if (structure === "CALL_BUTTERFLY" && side !== "buy") return;
+        if (typeof root.PaperOptionStructure === "function") {
+          root.PaperOptionStructure({ symbol: readSymbol(), structure: structure, side: side });
+        }
+      });
+    }
     if (symEl) {
       symEl.addEventListener("change", () => runOptionsDesk());
       symEl.addEventListener("keydown", (ev) => {

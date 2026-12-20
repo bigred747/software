@@ -1093,6 +1093,7 @@ class Desk:
         status: str,
         detail: str,
         price: float | None = None,
+        side: str = "buy",
     ) -> None:
         from paper_trader import options_book
 
@@ -1107,6 +1108,7 @@ class Desk:
             status=status,
             detail=detail,
             price=price,
+            side=side,
         )
         self._save_options(book)
 
@@ -1164,25 +1166,52 @@ class Desk:
 
         book = self._load_options()
         quotes = {}
-        for row in list(book.get("positions") or []) + list(book.get("working") or []):
-            key = str(row.get("key") or "")
-            if not key or key in quotes:
+        quote_rows = list(book.get("positions") or []) + list(book.get("working") or [])
+        for row in list(book.get("structures") or []):
+            for leg in row.get("legs") or []:
+                quote_rows.append(
+                    {
+                        "symbol": row.get("symbol"),
+                        "expiration": row.get("expiration"),
+                        "strike": leg.get("strike"),
+                        "right": leg.get("right"),
+                    }
+                )
+        for row in list(book.get("working") or []):
+            for leg in row.get("legs") or []:
+                quote_rows.append(
+                    {
+                        "symbol": row.get("symbol"),
+                        "expiration": row.get("expiration") or leg.get("expiration"),
+                        "strike": leg.get("strike"),
+                        "right": leg.get("right"),
+                    }
+                )
+        for row in quote_rows:
+            symbol = str(row.get("symbol") or "")
+            expiration = str(row.get("expiration") or "")
+            right = str(row.get("right") or "")
+            try:
+                strike = float(row.get("strike") or 0)
+            except (TypeError, ValueError):
                 continue
-            contract = self._option_contract(
-                str(row.get("symbol") or ""),
-                str(row.get("expiration") or ""),
-                float(row.get("strike") or 0),
-                str(row.get("right") or ""),
-            )
+            if not symbol or not expiration or strike <= 0 or right not in {"CALL", "PUT"}:
+                continue
+            key = options_book.contract_key(symbol, expiration, strike, right)
+            if key in quotes:
+                continue
+            contract = self._option_contract(symbol, expiration, strike, right)
             if contract:
                 quotes[key] = contract
         if quotes:
             options_book.mark_positions(book, quotes)
+            options_book.mark_structures(book, quotes)
             opened = any(options_window_open(str(row.get("symbol") or "")) for row in (book.get("working") or []))
             if book.get("working") and opened:
                 worked = options_book.work_orders(book, quotes, session_open=True)
                 book = worked["book"]
                 options_book.mark_positions(book, quotes)
+                options_book.mark_structures(book, quotes)
                 for fill in worked.get("fills_new") or []:
                     self._learn_option_fill(fill)
             self._save_options(book)
@@ -1193,7 +1222,7 @@ class Desk:
             "cash": book.get("cash"),
             "start_cash": book.get("start_cash"),
             "equity": options_book.book_equity(book),
-            "positions": book.get("positions") or [],
+            "positions": list(book.get("positions") or []) + list(book.get("structures") or []),
             "working": book.get("working") or [],
             "fills": list(reversed(book.get("fills") or [])),
             "products": list(options_book.OPTION_PRODUCTS),
@@ -1206,6 +1235,9 @@ class Desk:
         side = str(raw.get("side") or "").lower()
         source = str(raw.get("source") or "manual")
         symbol = str(raw.get("symbol") or "").upper().strip()
+        structure = str(raw.get("structure") or "").upper().strip()
+        if structure in {"PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD", "CALL_BUTTERFLY", "LONG_CALL", "LONG_PUT"}:
+            return self._options_structure_order(raw, structure, side, source, symbol)
         expiration = str(raw.get("expiration") or "")
         right = str(raw.get("right") or "CALL").upper()
         try:
@@ -1213,18 +1245,34 @@ class Desk:
             contracts = int(raw.get("contracts") or 1)
         except (TypeError, ValueError) as exc:
             raise ValueError("Strike or contracts are unread.") from exc
-        if side != "buy":
-            self._record_option_fire(
-                source=source,
-                symbol=symbol,
-                expiration=expiration,
-                strike=strike,
-                right=right,
-                status="refused",
-                detail="This desk buys options only. Selling a put or call is off.",
-            )
-            raise ValueError("This desk buys options only. Selling a put or call is off.")
-        if risk_manager.kill_state(self.kill_path, desk_day()).get("armed"):
+        if side == "sell":
+            held = False
+            book_now = self._load_options()
+            key = ""
+            try:
+                from paper_trader.options_book import contract_key
+
+                key = contract_key(symbol, expiration, strike, right)
+            except (TypeError, ValueError):
+                key = ""
+            for pos in book_now.get("positions") or []:
+                if pos.get("key") == key and int(pos.get("contracts") or 0) >= contracts:
+                    held = True
+            if not held:
+                self._record_option_fire(
+                    source=source,
+                    symbol=symbol,
+                    expiration=expiration,
+                    strike=strike,
+                    right=right,
+                    status="refused",
+                    detail="Sell closes a long call or put you already hold. A naked short is off.",
+                    side="sell",
+                )
+                raise ValueError("Sell closes a long call or put you already hold. A naked short is off.")
+        elif side != "buy":
+            raise ValueError("Side must be buy or sell.")
+        if side == "buy" and risk_manager.kill_state(self.kill_path, desk_day()).get("armed"):
             self._record_option_fire(
                 source=source,
                 symbol=symbol,
@@ -1235,7 +1283,7 @@ class Desk:
                 detail="Kill switch is on. New paper option buys stay stopped for this Denver day.",
             )
             raise ValueError("Kill switch is on. New paper option buys stay stopped for this Denver day.")
-        if self.breaker().get("tripped"):
+        if side == "buy" and self.breaker().get("tripped"):
             self._record_option_fire(
                 source=source,
                 symbol=symbol,
@@ -1302,6 +1350,127 @@ class Desk:
         view = self.options_book_view()
         view["detail"] = result.get("detail")
         view["filled"] = bool(result.get("filled"))
+        return view
+
+    def options_structure(self, symbol: str, structure: str) -> dict:
+        from paper_trader.options_engine import pick_structure
+        from paper_trader.schwab_auth import connection_status
+        from paper_trader.schwab_client import option_chain
+
+        symbol = str(symbol or "").upper().strip()
+        if not connection_status().get("connected"):
+            return {"ok": False, "symbol": symbol, "structure": structure, "reason": "Schwab option chain is unread. Connect Schwab first."}
+        try:
+            chain = option_chain(symbol)
+        except ValueError as exc:
+            return {"ok": False, "symbol": symbol, "structure": structure, "reason": str(exc)}
+        if not chain.get("ok") or not chain.get("spot"):
+            return {"ok": False, "symbol": symbol, "structure": structure, "reason": chain.get("detail") or "Schwab option chain is unread."}
+        picked = pick_structure(list(chain.get("contracts") or []), structure=structure, spot=float(chain["spot"]))
+        picked["symbol"] = symbol
+        picked["spot"] = chain.get("spot")
+        return picked
+
+    def _options_structure_order(self, raw: dict, structure: str, side: str, source: str, symbol: str) -> dict:
+        from paper_trader import options_book
+        from paper_trader.session_guard import options_window_open
+
+        if structure == "CALL_BUTTERFLY" and side != "buy":
+            self._record_option_fire(
+                source=source,
+                symbol=symbol,
+                status="refused",
+                detail="Butterflies are buy only. Selling a butterfly is off.",
+                side="sell",
+            )
+            raise ValueError("Butterflies are buy only. Selling a butterfly is off.")
+        if structure in {"LONG_CALL", "LONG_PUT"}:
+            picked = self.options_structure(symbol, structure)
+            if not picked.get("ok"):
+                detail = str(picked.get("reason") or "Schwab option chain is unread.")
+                self._record_option_fire(source=source, symbol=symbol, status="refused", detail=detail, side=side)
+                raise ValueError(detail)
+            leg = (picked.get("legs") or [{}])[0]
+            raw = dict(raw)
+            raw["expiration"] = picked.get("expiration")
+            raw["strike"] = leg.get("strike") or picked.get("strike")
+            raw["right"] = "PUT" if structure == "LONG_PUT" else "CALL"
+            raw["structure"] = ""
+            return self.options_order(raw)
+        picked = self.options_structure(symbol, structure)
+        if not picked.get("ok"):
+            detail = str(picked.get("reason") or "Schwab option chain is unread.")
+            self._record_option_fire(source=source, symbol=symbol, status="refused", detail=detail, side=side or "buy")
+            raise ValueError(detail)
+        if side == "buy" and structure.endswith("CREDIT_SPREAD"):
+            book = self._load_options()
+            held = next((row for row in book.get("structures") or [] if row.get("symbol") == symbol and row.get("structure") == structure), None)
+            if held is None:
+                detail = "Buy closes a credit spread you already hold. Open a credit spread with Sell."
+                self._record_option_fire(source=source, symbol=symbol, status="refused", detail=detail, side="buy")
+                raise ValueError(detail)
+            picked = {
+                "expiration": held.get("expiration"),
+                "legs": held.get("legs") or [],
+                "strike": held.get("strike"),
+            }
+        if risk_manager.kill_state(self.kill_path, desk_day()).get("armed") and not (
+            side == "buy" and structure.endswith("CREDIT_SPREAD")
+        ):
+            raise ValueError("Kill switch is on. New paper option buys stay stopped for this Denver day.")
+        quotes = {}
+        expiration = str(picked.get("expiration") or "")
+        for leg in picked.get("legs") or []:
+            right = str(leg.get("right") or "")
+            strike = float(leg.get("strike") or 0)
+            key = options_book.contract_key(symbol, expiration, strike, right)
+            contract = self._option_contract(symbol, expiration, strike, right)
+            if contract:
+                quotes[key] = contract
+        book = self._load_options()
+        result = options_book.place_structure(
+            book,
+            structure=structure,
+            symbol=symbol,
+            expiration=expiration,
+            legs=list(picked.get("legs") or []),
+            side=side,
+            contracts=int(raw.get("contracts") or 1),
+            source=source,
+            quotes=quotes,
+            session_open=options_window_open(symbol),
+        )
+        if not result.get("ok"):
+            detail = str(result.get("detail") or "Option order refused.")
+            self._record_option_fire(
+                source=source,
+                symbol=symbol,
+                expiration=expiration,
+                strike=float(picked.get("strike") or 0),
+                right=structure,
+                status="refused",
+                detail=detail,
+                side=side,
+            )
+            raise ValueError(detail)
+        self._save_options(result["book"])
+        self._record_option_fire(
+            source=source,
+            symbol=symbol,
+            expiration=expiration,
+            strike=float(picked.get("strike") or 0),
+            right=structure,
+            status="filled" if result.get("filled") else "working",
+            detail=str(result.get("detail") or ""),
+            price=float(result["fill"]["price"]) if result.get("filled") and result.get("fill") else None,
+            side=side,
+        )
+        if result.get("filled") and isinstance(result.get("fill"), dict):
+            self._learn_option_fill(result["fill"])
+        view = self.options_book_view()
+        view["detail"] = result.get("detail")
+        view["filled"] = bool(result.get("filled"))
+        view["pick"] = picked
         return view
 
     def _learn_option_fill(self, fill: dict) -> None:
@@ -3119,6 +3288,9 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/api/desk/command":
             self._json(self.desk.command_snapshot())
+            return
+        if method == "GET" and path == "/api/options/structure":
+            self._json(self.desk.options_structure(str(query.get("symbol") or "SPY"), str(query.get("structure") or "LONG_CALL")))
             return
         if method == "GET" and path == "/api/options/scan":
             symbols = [part.strip() for part in str(query.get("symbols") or "SPY").split(",") if part.strip()]

@@ -69,6 +69,13 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.47
+
+- Options has Buy and Sell. A call or put Sell closes a long you hold. Sell opens a put credit spread or a call credit spread. Buy closes that spread.
+- A butterfly is buy only. Selling a butterfly is refused.
+- Buy and Sell on a strategy use the best expiration and strike from the real Schwab chain. A missing bid, ask, or chain stays unread.
+- Journal records the buy or sell fire, including a working or refused order.
+
 ## Seal 2.1.46
 
 - Every paper stock, ETF, crypto, and option fill teaches the learn book on closed bars. A refused order is not a trade.

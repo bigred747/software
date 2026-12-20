@@ -436,6 +436,177 @@ def _pick_spread(
     }
 
 
+def _quoted(contract: dict[str, Any]) -> bool:
+    bid = _num(contract.get("bid"))
+    ask = _num(contract.get("ask"))
+    strike = _num(contract.get("strike"))
+    return bool(contract.get("expiration")) and strike is not None and strike > 0 and bid is not None and ask is not None and bid > 0 and ask >= bid
+
+
+def _leg(contract: dict[str, Any], action: str, qty: int = 1) -> dict[str, Any]:
+    return {
+        "expiration": contract.get("expiration"),
+        "strike": _num(contract.get("strike")),
+        "right": str(contract.get("right") or "").upper(),
+        "action": action,
+        "qty": qty,
+        "bid": _num(contract.get("bid")),
+        "ask": _num(contract.get("ask")),
+        "dte": _num(contract.get("dte")),
+    }
+
+
+def _same_expiry(rows: list[dict[str, Any]], expiration: str, right: str) -> list[dict[str, Any]]:
+    want = str(right or "").upper()
+    return [
+        row
+        for row in rows
+        if str(row.get("expiration") or "") == expiration and str(row.get("right") or "").upper() == want and _quoted(row)
+    ]
+
+
+def pick_structure(contracts: list[dict[str, Any]], *, structure: str, spot: float) -> dict[str, Any]:
+    """Choose the best real expiration and strikes for one Options structure.
+
+    Uses only contracts that already have a bid and an ask. A missing chain stays unread.
+    """
+    name = str(structure or "").upper().strip()
+    aliases = {
+        "CALL": "LONG_CALL",
+        "LONG_CALL": "LONG_CALL",
+        "PUT": "LONG_PUT",
+        "LONG_PUT": "LONG_PUT",
+        "PUT_CREDIT": "PUT_CREDIT_SPREAD",
+        "PUT_CREDIT_SPREAD": "PUT_CREDIT_SPREAD",
+        "CALL_CREDIT": "CALL_CREDIT_SPREAD",
+        "CALL_CREDIT_SPREAD": "CALL_CREDIT_SPREAD",
+        "BUTTERFLY": "CALL_BUTTERFLY",
+        "CALL_BUTTERFLY": "CALL_BUTTERFLY",
+    }
+    name = aliases.get(name, name)
+    quoted = [row for row in contracts if isinstance(row, dict) and _quoted(row)]
+    if spot <= 0 or not quoted:
+        return {"ok": False, "structure": name, "reason": "Schwab option chain is unread. No strike was invented."}
+    if name in {"LONG_CALL", "LONG_PUT"}:
+        right = "CALL" if name == "LONG_CALL" else "PUT"
+        picked = select_best(quoted, style="SWING", spot=spot, right=right)
+        if not picked.get("ok"):
+            pool = [row for row in quoted if str(row.get("right") or "").upper() == right]
+            pool.sort(key=lambda row: (abs((_num(row.get("strike")) or 0) - spot), -(_num(row.get("dte")) or 0)))
+            if not pool:
+                return {"ok": False, "structure": name, "reason": picked.get("reason") or "No quoted contract."}
+            best = pool[0]
+            picked = {
+                "ok": True,
+                "structure": right,
+                "expiration": best.get("expiration"),
+                "dte": best.get("dte"),
+                "strike": best.get("strike"),
+                "bid": best.get("bid"),
+                "ask": best.get("ask"),
+                "score": best.get("score"),
+            }
+        picked["structure"] = name
+        picked["legs"] = [_leg({"expiration": picked.get("expiration"), "strike": picked.get("strike"), "right": right, "bid": picked.get("bid"), "ask": picked.get("ask"), "dte": picked.get("dte")}, "buy")]
+        picked["buy_only"] = False
+        return picked
+    if name in {"PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD"}:
+        right = "PUT" if name == "PUT_CREDIT_SPREAD" else "CALL"
+        ranked = rank_contracts([row for row in quoted if str(row.get("right") or "").upper() == right], style="SPREADS")
+        short = None
+        for row in ranked:
+            delta = abs(_num(row.get("delta")) or 0)
+            if row.get("score") is None:
+                continue
+            if delta and not (0.15 <= delta <= 0.40):
+                continue
+            short = row
+            break
+        if short is None:
+            candidates = [row for row in quoted if str(row.get("right") or "").upper() == right]
+            if name == "PUT_CREDIT_SPREAD":
+                candidates = [row for row in candidates if (_num(row.get("strike")) or 0) < spot]
+            else:
+                candidates = [row for row in candidates if (_num(row.get("strike")) or 0) > spot]
+            candidates.sort(key=lambda row: abs((_num(row.get("strike")) or 0) - spot))
+            short = candidates[0] if candidates else None
+        if short is None:
+            return {"ok": False, "structure": name, "reason": "No quoted " + right.lower() + " for the credit spread."}
+        short_strike = _num(short.get("strike")) or 0
+        wings = []
+        for row in _same_expiry(quoted, str(short.get("expiration") or ""), right):
+            strike = _num(row.get("strike")) or 0
+            if name == "PUT_CREDIT_SPREAD" and strike < short_strike:
+                wings.append(row)
+            if name == "CALL_CREDIT_SPREAD" and strike > short_strike:
+                wings.append(row)
+        wings.sort(key=lambda row: abs((_num(row.get("strike")) or 0) - short_strike))
+        if not wings:
+            return {"ok": False, "structure": name, "reason": "The protective wing has no real bid and ask."}
+        wing = wings[0]
+        credit = (_num(short.get("bid")) or 0) - (_num(wing.get("ask")) or 0)
+        if credit <= 0:
+            return {"ok": False, "structure": name, "reason": "The credit is unread or not positive. No spread was invented."}
+        return {
+            "ok": True,
+            "structure": name,
+            "symbol": short.get("symbol"),
+            "expiration": short.get("expiration"),
+            "dte": short.get("dte"),
+            "strike": short_strike,
+            "wing_strike": wing.get("strike"),
+            "credit": round(credit, 4),
+            "score": short.get("score"),
+            "buy_only": False,
+            "legs": [_leg(short, "sell"), _leg(wing, "buy")],
+        }
+    if name == "CALL_BUTTERFLY":
+        calls = [row for row in quoted if str(row.get("right") or "").upper() == "CALL"]
+        by_exp: dict[str, list[dict[str, Any]]] = {}
+        for row in calls:
+            by_exp.setdefault(str(row.get("expiration") or ""), []).append(row)
+        best = None
+        for expiration, rows in by_exp.items():
+            rows = sorted(rows, key=lambda row: _num(row.get("strike")) or 0)
+            strikes = [_num(row.get("strike")) or 0 for row in rows]
+            for index, body in enumerate(rows):
+                body_strike = strikes[index]
+                for left in range(index):
+                    width = body_strike - strikes[left]
+                    if width <= 0:
+                        continue
+                    right_strike = body_strike + width
+                    if right_strike not in strikes:
+                        continue
+                    lower = rows[left]
+                    upper = rows[strikes.index(right_strike)]
+                    debit = (_num(lower.get("ask")) or 0) - 2 * (_num(body.get("bid")) or 0) + (_num(upper.get("ask")) or 0)
+                    if debit <= 0 or debit >= width:
+                        continue
+                    score = abs(body_strike - spot) + debit
+                    candidate = {
+                        "ok": True,
+                        "structure": name,
+                        "symbol": body.get("symbol"),
+                        "expiration": expiration,
+                        "dte": body.get("dte"),
+                        "strike": body_strike,
+                        "wing_strike": width,
+                        "debit": round(debit, 4),
+                        "score": body.get("score"),
+                        "buy_only": True,
+                        "legs": [_leg(lower, "buy"), _leg(body, "sell", 2), _leg(upper, "buy")],
+                        "_rank": score,
+                    }
+                    if best is None or candidate["_rank"] < best["_rank"]:
+                        best = candidate
+        if best is None:
+            return {"ok": False, "structure": name, "reason": "No quoted call butterfly with a real debit."}
+        best.pop("_rank", None)
+        return best
+    return {"ok": False, "structure": name, "reason": "That Options structure is not on this desk."}
+
+
 def parse_schwab_chain(payload: dict[str, Any], symbol: str) -> list[dict[str, Any]]:
     """Flatten a Schwab chain payload. Missing fields stay None."""
     rows: list[dict[str, Any]] = []
