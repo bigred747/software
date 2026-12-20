@@ -69,6 +69,12 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.44
+
+- Options Auto buy and Options Auto sell show GREEN AUTO BUY and GREEN AUTO SELL when they are on.
+- Confirm shows MANUAL GREEN. Buy buttons are large and green. A scored best-contract row shows GREEN.
+- A missing Schwab chain stays UNREAD. No contract is invented.
+
 ## Seal 2.1.43
 
 - Journal lists paper option buys and sells with the stock fills. Why says option manual, option auto buy, or option auto sell.

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.43">
+  <meta name="paper-build" content="2.1.44">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.43</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.44</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1318,11 +1318,16 @@ AddOrder(Sell, sellFire);</textarea>
         <h3 class="journal-check-head">Best contract per product</h3>
         <p class="muted">Schwab chain only. A missing chain, greek, or bid stays unread. Manual Buy and Sell, and Options Auto, write paper option fills into Journal. Live stays locked. Spreads stay research-only.</p>
         <p id="opt-products-note" class="muted">Option products on this desk: SPY, QQQ, IWM, DIA, NVDA, AAPL, TSLA, AMZN, MSFT, META, AMD, GOOGL, TQQQ, GLD, and the sector ETFs. A product with no Schwab chain stays unread.</p>
+        <div class="opt-signal-row" aria-label="Options trade signals">
+          <span id="opt-sig-auto-buy" class="opt-signal off">AUTO BUY OFF</span>
+          <span id="opt-sig-auto-sell" class="opt-signal off">AUTO SELL OFF</span>
+          <span id="opt-sig-manual" class="opt-signal off">MANUAL WAIT</span>
+        </div>
         <div class="strat-orb-inputs">
           <label class="confirm"><input id="opt-confirm" type="checkbox"> Confirm paper option buy or sell</label>
-          <button id="opt-auto-buy" type="button" aria-pressed="false">Options Auto buy</button>
-          <button id="opt-auto-sell" type="button" aria-pressed="false">Options Auto sell</button>
-          <button id="opt-auto-pass" type="button">Run Options Auto once</button>
+          <button id="opt-auto-buy" class="opt-auto" type="button" aria-pressed="false">Options Auto buy</button>
+          <button id="opt-auto-sell" class="opt-auto" type="button" aria-pressed="false">Options Auto sell</button>
+          <button id="opt-auto-pass" class="opt-buy" type="button">Run Options Auto once</button>
         </div>
         <p id="opt-trade-note" class="muted">Confirm, then Buy or Sell on a scored row. Outside options hours the order stays working in Journal until the bid or ask can fill. No contract is invented.</p>
         <div class="strat-orb-inputs">
@@ -1360,7 +1365,7 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="opt-best-note" class="muted">Press Scan best contracts. Confirm, then Buy or Sell. Nothing is sent until you confirm.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Ticker</th><th>Score</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>Move</th><th>Max</th><th>Stop</th><th>TP1</th><th>TP2</th><th></th></tr></thead>
+            <thead><tr><th>Ticker</th><th>Signal</th><th>Score</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>Move</th><th>Max</th><th>Stop</th><th>TP1</th><th>TP2</th><th></th></tr></thead>
             <tbody id="opt-best-body"></tbody>
           </table>
         </div>
@@ -2105,30 +2110,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2143"></script>
-  <script src="engine.js?v=2143"></script>
-  <script src="study.js?v=2143"></script>
-  <script src="frames.js?v=2143"></script>
-  <script src="fibs.js?v=2143"></script>
-  <script src="volume_spike_engine.js?v=2143"></script>
-  <script src="volume_spike_ui.js?v=2143"></script>
-  <script src="range_print_engine.js?v=2143"></script>
-  <script src="range_print_ui.js?v=2143"></script>
-  <script src="f401k.js?v=2143"></script>
-  <script src="options_desk.js?v=2143"></script>
-  <script src="master_finance_ui.js?v=2143"></script>
-  <script src="booster.js?v=2143"></script>
-  <script src="desk_tools_engine.js?v=2143"></script>
-  <script src="first_principles_engine.js?v=2143"></script>
-  <script src="future_proof_quant_guard.js?v=2143"></script>
-  <script src="master_elite_engine.js?v=2143"></script>
-  <script src="aegis9_green_signals.js?v=2143"></script>
-  <script src="quant_bridge.js?v=2143"></script>
-  <script src="daily_trade_ledger.js?v=2143"></script>
-  <script src="about_to_fire_radar.js?v=2143"></script>
-  <script src="desk_tools_panel.js?v=2143"></script>
-  <script src="options_tools.js?v=2143"></script>
-  <script src="alerts_ui.js?v=2143"></script>
-  <script src="app.js?v=2143"></script>
+  <script src="live.js?v=2144"></script>
+  <script src="engine.js?v=2144"></script>
+  <script src="study.js?v=2144"></script>
+  <script src="frames.js?v=2144"></script>
+  <script src="fibs.js?v=2144"></script>
+  <script src="volume_spike_engine.js?v=2144"></script>
+  <script src="volume_spike_ui.js?v=2144"></script>
+  <script src="range_print_engine.js?v=2144"></script>
+  <script src="range_print_ui.js?v=2144"></script>
+  <script src="f401k.js?v=2144"></script>
+  <script src="options_desk.js?v=2144"></script>
+  <script src="master_finance_ui.js?v=2144"></script>
+  <script src="booster.js?v=2144"></script>
+  <script src="desk_tools_engine.js?v=2144"></script>
+  <script src="first_principles_engine.js?v=2144"></script>
+  <script src="future_proof_quant_guard.js?v=2144"></script>
+  <script src="master_elite_engine.js?v=2144"></script>
+  <script src="aegis9_green_signals.js?v=2144"></script>
+  <script src="quant_bridge.js?v=2144"></script>
+  <script src="daily_trade_ledger.js?v=2144"></script>
+  <script src="about_to_fire_radar.js?v=2144"></script>
+  <script src="desk_tools_panel.js?v=2144"></script>
+  <script src="options_tools.js?v=2144"></script>
+  <script src="alerts_ui.js?v=2144"></script>
+  <script src="app.js?v=2144"></script>
 </body>
 </html>

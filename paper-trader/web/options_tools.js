@@ -85,13 +85,19 @@
       (payload.rows || []).forEach(function (row) {
         const tr = document.createElement("tr");
         const pick = row.ok ? (row.structure || "") : (row.reason || "unread");
-        [row.symbol, row.score, pick, row.expiration, row.dte, row.strike, row.limit, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.expected_move, row.max_contracts, row.stop, row.tp1, row.tp2].forEach(function (value) {
-          tr.appendChild(cell(row.ok || value === row.symbol || value === pick ? value : null));
+        const signal = document.createElement("td");
+        signal.className = row.ok ? "opt-green" : "opt-unread";
+        signal.textContent = row.ok ? "GREEN" : "UNREAD";
+        tr.appendChild(cell(row.symbol));
+        tr.appendChild(signal);
+        [row.score, pick, row.expiration, row.dte, row.strike, row.limit, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.expected_move, row.max_contracts, row.stop, row.tp1, row.tp2].forEach(function (value) {
+          tr.appendChild(cell(row.ok || value === pick ? value : null));
         });
         if (row.ok) tr.className = "best-strike";
         const action = document.createElement("td");
         const stage = document.createElement("button");
         stage.type = "button";
+        stage.className = "opt-buy";
         stage.textContent = "Buy";
         stage.disabled = !row.ok || (row.structure !== "CALL" && row.structure !== "PUT");
         stage.addEventListener("click", function () {
@@ -99,7 +105,7 @@
         });
         const sell = document.createElement("button");
         sell.type = "button";
-        sell.className = "quiet";
+        sell.className = "opt-sell";
         sell.textContent = "Sell";
         sell.disabled = !row.ok || (row.structure !== "CALL" && row.structure !== "PUT");
         sell.addEventListener("click", function () {
@@ -166,12 +172,13 @@
         };
         const buy = document.createElement("button");
         buy.type = "button";
+        buy.className = "opt-buy";
         buy.textContent = "Buy";
         buy.disabled = pick.structure !== "CALL" && pick.structure !== "PUT";
         buy.addEventListener("click", function () { placeOption(pick, "buy"); });
         const sell = document.createElement("button");
         sell.type = "button";
-        sell.className = "quiet";
+        sell.className = "opt-sell";
         sell.textContent = "Sell";
         sell.disabled = buy.disabled;
         sell.addEventListener("click", function () { placeOption(pick, "sell"); });
@@ -389,11 +396,33 @@
     }
   }
 
+  function paintOptionSignals() {
+    const buyOn = !!($("opt-auto-buy") && $("opt-auto-buy").getAttribute("aria-pressed") === "true");
+    const sellOn = !!($("opt-auto-sell") && $("opt-auto-sell").getAttribute("aria-pressed") === "true");
+    const manual = optionConfirmed();
+    const buySig = $("opt-sig-auto-buy");
+    const sellSig = $("opt-sig-auto-sell");
+    const manSig = $("opt-sig-manual");
+    if (buySig) {
+      buySig.textContent = buyOn ? "GREEN AUTO BUY" : "AUTO BUY OFF";
+      buySig.className = "opt-signal " + (buyOn ? "on" : "off");
+    }
+    if (sellSig) {
+      sellSig.textContent = sellOn ? "GREEN AUTO SELL" : "AUTO SELL OFF";
+      sellSig.className = "opt-signal " + (sellOn ? "on" : "off");
+    }
+    if (manSig) {
+      manSig.textContent = manual ? "MANUAL GREEN" : "MANUAL WAIT";
+      manSig.className = "opt-signal " + (manual ? "on" : "off");
+    }
+  }
+
   function toggleAuto(id) {
     const button = $(id);
     if (!button) return;
     const on = button.getAttribute("aria-pressed") !== "true";
     button.setAttribute("aria-pressed", on ? "true" : "false");
+    paintOptionSignals();
     const note = $("opt-trade-note");
     if (note) note.textContent = button.textContent + (on ? " on. Confirm, then Run Options Auto once, or leave it on for the next pass." : " off.");
   }
@@ -432,6 +461,9 @@
     if (autoSell) autoSell.addEventListener("click", function () { toggleAuto("opt-auto-sell"); });
     if (autoPass) autoPass.addEventListener("click", runOptionAuto);
     if (balance) balance.addEventListener("click", readBrokerBalance);
+    const confirm = $("opt-confirm");
+    if (confirm) confirm.addEventListener("change", paintOptionSignals);
+    paintOptionSignals();
     setInterval(function () {
       const buy = $("opt-auto-buy");
       const sell = $("opt-auto-sell");

@@ -17,6 +17,32 @@
 .live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }
 #tool-payoff { width: 100%; max-width: 640px; background: #0b0e14; border: 1px solid var(--line); }
 tr.best-strike td { background: #1d3b2a; color: #f3d27a; }
+.opt-signal-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.opt-signal { border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-weight: 700; letter-spacing: 0.02em; }
+.opt-signal.on { background: #1d4d3a; border-color: #3dd68c; color: #3dd68c; }
+.opt-signal.off { background: #121820; color: #8b98a5; }
+button.opt-buy, button.opt-auto {
+  min-height: 42px;
+  min-width: 148px;
+  padding: 8px 14px;
+  font-weight: 800;
+  background: #1d4d3a;
+  border: 2px solid #3dd68c;
+  color: #3dd68c;
+}
+button.opt-buy:disabled { opacity: 0.55; }
+button.opt-auto[aria-pressed="true"] { background: #3dd68c; color: #062016; }
+button.opt-sell {
+  min-height: 42px;
+  min-width: 88px;
+  padding: 8px 14px;
+  font-weight: 800;
+  background: #3a1520;
+  border: 2px solid #ff6b7a;
+  color: #ffb3bc;
+}
+.opt-green { color: #3dd68c; font-weight: 800; }
+.opt-unread { color: #8b98a5; font-weight: 700; }
 #opt-best-body td, #opt-chain-body td { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #desk-kill { margin-left: auto; }
 #ebook-pdf { text-decoration: none; }

@@ -1,6 +1,6 @@
 # Paper Trader Operator Ebook
 
-Seal 2.1.43. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
+Seal 2.1.44. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
 
 ## Chapter 1: System Architecture and Schwab Connection
 
@@ -86,7 +86,7 @@ Options Tools use the numbers you type: payoff curve, sliders for underlying mov
 Use Windows 11 PowerShell. Do not paste secrets into chat.
 
 1. Close Edge tabs on `127.0.0.1`.
-2. Extract the computer zip to `Downloads\Paper-Trader-2143`.
+2. Extract the computer zip to `Downloads\Paper-Trader-2144`.
 3. Open that folder and run `.\INSTALL.bat`.
 4. Start with `.\Start-Paper-Trader.bat` from `Documents\Paper Trader`.
 
@@ -109,7 +109,7 @@ A paper buy stores a hard stop, TP1, TP2, and an ATR trail. A later quote throug
 
 Go-live checklist:
 
-1. Confirm the header seal is 2.1.43.
+1. Confirm the header seal is 2.1.44.
 2. Leave the command bar on SHADOW PAPER.
 3. Connect Schwab and confirm the token timer.
 4. Validate paper fills, refusals, and the session pill.

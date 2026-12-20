@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.42">
+  <meta name="paper-build" content="2.1.44">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -34,6 +34,32 @@
 .live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }
 #tool-payoff { width: 100%; max-width: 640px; background: #0b0e14; border: 1px solid var(--line); }
 tr.best-strike td { background: #1d3b2a; color: #f3d27a; }
+.opt-signal-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.opt-signal { border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-weight: 700; letter-spacing: 0.02em; }
+.opt-signal.on { background: #1d4d3a; border-color: #3dd68c; color: #3dd68c; }
+.opt-signal.off { background: #121820; color: #8b98a5; }
+button.opt-buy, button.opt-auto {
+  min-height: 42px;
+  min-width: 148px;
+  padding: 8px 14px;
+  font-weight: 800;
+  background: #1d4d3a;
+  border: 2px solid #3dd68c;
+  color: #3dd68c;
+}
+button.opt-buy:disabled { opacity: 0.55; }
+button.opt-auto[aria-pressed="true"] { background: #3dd68c; color: #062016; }
+button.opt-sell {
+  min-height: 42px;
+  min-width: 88px;
+  padding: 8px 14px;
+  font-weight: 800;
+  background: #3a1520;
+  border: 2px solid #ff6b7a;
+  color: #ffb3bc;
+}
+.opt-green { color: #3dd68c; font-weight: 800; }
+.opt-unread { color: #8b98a5; font-weight: 700; }
 #opt-best-body td, #opt-chain-body td { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #desk-kill { margin-left: auto; }
 #ebook-pdf { text-decoration: none; }
@@ -2589,7 +2615,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.42</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.44</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3886,7 +3912,34 @@ AddOrder(Sell, sellFire);</textarea>
         </div>
 
         <h3 class="journal-check-head">Best contract per product</h3>
-        <p class="muted">Schwab chain only. A missing chain, greek, or bid stays unread. Stage Order stays shadow paper until Live is on.</p>
+        <p class="muted">Schwab chain only. A missing chain, greek, or bid stays unread. Manual Buy and Sell, and Options Auto, write paper option fills into Journal. Live stays locked. Spreads stay research-only.</p>
+        <p id="opt-products-note" class="muted">Option products on this desk: SPY, QQQ, IWM, DIA, NVDA, AAPL, TSLA, AMZN, MSFT, META, AMD, GOOGL, TQQQ, GLD, and the sector ETFs. A product with no Schwab chain stays unread.</p>
+        <div class="opt-signal-row" aria-label="Options trade signals">
+          <span id="opt-sig-auto-buy" class="opt-signal off">AUTO BUY OFF</span>
+          <span id="opt-sig-auto-sell" class="opt-signal off">AUTO SELL OFF</span>
+          <span id="opt-sig-manual" class="opt-signal off">MANUAL WAIT</span>
+        </div>
+        <div class="strat-orb-inputs">
+          <label class="confirm"><input id="opt-confirm" type="checkbox"> Confirm paper option buy or sell</label>
+          <button id="opt-auto-buy" class="opt-auto" type="button" aria-pressed="false">Options Auto buy</button>
+          <button id="opt-auto-sell" class="opt-auto" type="button" aria-pressed="false">Options Auto sell</button>
+          <button id="opt-auto-pass" class="opt-buy" type="button">Run Options Auto once</button>
+        </div>
+        <p id="opt-trade-note" class="muted">Confirm, then Buy or Sell on a scored row. Outside options hours the order stays working in Journal until the bid or ask can fill. No contract is invented.</p>
+        <div class="strat-orb-inputs">
+          <label>Broker balance
+            <select id="broker-provider">
+              <option>PAPER</option>
+              <option>SCHWAB</option>
+              <option>ALPACA</option>
+              <option>TRADIER</option>
+              <option>IBKR</option>
+              <option>COINBASE</option>
+            </select>
+          </label>
+          <button id="broker-balance-run" type="button">Read balance</button>
+        </div>
+        <p id="broker-balance-note" class="muted">Paper balance is this desk's real paper equity. A missing broker key stays unread. Nothing is invented.</p>
         <div class="strat-orb-inputs">
           <label>Style
             <select id="opt-style">
@@ -3902,13 +3955,13 @@ AddOrder(Sell, sellFire);</textarea>
               <option>PUT</option>
             </select>
           </label>
-          <label>Watchlist<input id="opt-best-list" value="SPY,QQQ,IWM,NVDA,AAPL" style="min-width:220px"></label>
+          <label>Watchlist<input id="opt-best-list" value="SPY,QQQ,IWM,DIA,NVDA,AAPL,TSLA,AMZN,MSFT,META,AMD,GOOGL,TQQQ,GLD,SMH,VGT,ARKW,SPMO,COPX,ARKQ,MGK,CIBR,UGA,AIRR,GRID" style="min-width:220px"></label>
           <button id="opt-best-run" type="button">Scan best contracts</button>
         </div>
-        <p id="opt-best-note" class="muted">Press Scan best contracts. Nothing is sent until you stage an order.</p>
+        <p id="opt-best-note" class="muted">Press Scan best contracts. Confirm, then Buy or Sell. Nothing is sent until you confirm.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Ticker</th><th>Score</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>Move</th><th>Max</th><th>Stop</th><th>TP1</th><th>TP2</th><th></th></tr></thead>
+            <thead><tr><th>Ticker</th><th>Signal</th><th>Score</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>Move</th><th>Max</th><th>Stop</th><th>TP1</th><th>TP2</th><th></th></tr></thead>
             <tbody id="opt-best-body"></tbody>
           </table>
         </div>
@@ -3920,7 +3973,7 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="opt-chain-note" class="muted">Chain unread until Schwab answers.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Score</th><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th></tr></thead>
+            <thead><tr><th>Score</th><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th><th></th></tr></thead>
             <tbody id="opt-chain-body"></tbody>
           </table>
         </div>
@@ -3957,7 +4010,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Today's check</h2>
         </div>
-        <p id="journal-check-note" class="muted">Open Journal each day. Buy names come from Fire 5 / today's best (held back while Tide Alert is on). Fire pins carry Gate Print + Fire Precision. Lane Align and Range Seat tag each name for desk review. Strat Health (Strategies) holds Auto buys when a strategy is Incubating or Soft. Sell names are open paper longs with an Edge exit. Go Long 5 on Markets is review-only pressure under Tide (not Fire 5) — this desk does not short. Tap a product to review the chart. Auto still asks Yes before any paper fill. Paper only. Not a forecast.</p>
+        <p id="journal-check-note" class="muted">Journal lists stock fills and paper option fills. Why says option manual, option auto buy, or option auto sell. Open Journal each day. Buy names come from Fire 5 / today's best (held back while Tide Alert is on). Fire pins carry Gate Print + Fire Precision. Lane Align and Range Seat tag each name for desk review. Strat Health (Strategies) holds Auto buys when a strategy is Incubating or Soft. Sell names are open paper longs with an Edge exit. Go Long 5 on Markets is review-only pressure under Tide (not Fire 5) — this desk does not short. Tap a product to review the chart. Auto still asks Yes before any paper fill. Paper only. Not a forecast.</p>
         <h3 class="journal-check-head">Week Board</h3>
         <p id="week-board-note" class="muted">This Denver week’s Fire names plus Lane Align · Range Seat · Tide. Review only — not a second Fire 5 list. Paper only. Not a forecast.</p>
         <div id="week-board" class="pins" aria-label="Week Board"></div>
@@ -3998,7 +4051,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Market</th><th>Shares</th><th>Entry</th><th>Last</th><th>Open P/L</th><th>Opened by</th><th></th></tr>
+              <tr><th>Market</th><th>Shares / contracts</th><th>Entry</th><th>Last</th><th>Open P/L</th><th>Opened by</th><th></th></tr>
             </thead>
             <tbody id="positions-body"></tbody>
           </table>
@@ -4018,7 +4071,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares</th><th>Price</th><th>Why</th><th>Result</th><th></th></tr>
+              <tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares / contracts</th><th>Price</th><th>Why</th><th>Result</th><th></th></tr>
             </thead>
             <tbody id="fills-body"></tbody>
           </table>
@@ -18258,7 +18311,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.42";
+  const VERSION = "2.1.44";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -22211,17 +22264,31 @@ AddOrder(Sell, sellFire);</textarea>
       (payload.rows || []).forEach(function (row) {
         const tr = document.createElement("tr");
         const pick = row.ok ? (row.structure || "") : (row.reason || "unread");
-        [row.symbol, row.score, pick, row.expiration, row.dte, row.strike, row.limit, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.expected_move, row.max_contracts, row.stop, row.tp1, row.tp2].forEach(function (value) {
-          tr.appendChild(cell(row.ok || value === row.symbol || value === pick ? value : null));
+        const signal = document.createElement("td");
+        signal.className = row.ok ? "opt-green" : "opt-unread";
+        signal.textContent = row.ok ? "GREEN" : "UNREAD";
+        tr.appendChild(cell(row.symbol));
+        tr.appendChild(signal);
+        [row.score, pick, row.expiration, row.dte, row.strike, row.limit, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.expected_move, row.max_contracts, row.stop, row.tp1, row.tp2].forEach(function (value) {
+          tr.appendChild(cell(row.ok || value === pick ? value : null));
         });
         if (row.ok) tr.className = "best-strike";
         const action = document.createElement("td");
         const stage = document.createElement("button");
         stage.type = "button";
-        stage.textContent = "Stage Order";
-        stage.disabled = !row.ok;
+        stage.className = "opt-buy";
+        stage.textContent = "Buy";
+        stage.disabled = !row.ok || (row.structure !== "CALL" && row.structure !== "PUT");
         stage.addEventListener("click", function () {
-          if (note) note.textContent = "Staged " + row.symbol + " " + (row.structure || "") + " at limit " + row.limit + ". Shadow paper stays the default. Send stays on Trade.";
+          placeOption(row, "buy");
+        });
+        const sell = document.createElement("button");
+        sell.type = "button";
+        sell.className = "opt-sell";
+        sell.textContent = "Sell";
+        sell.disabled = !row.ok || (row.structure !== "CALL" && row.structure !== "PUT");
+        sell.addEventListener("click", function () {
+          placeOption(row, "sell");
         });
         const alertBtn = document.createElement("button");
         alertBtn.type = "button";
@@ -22236,12 +22303,13 @@ AddOrder(Sell, sellFire);</textarea>
           });
         });
         action.appendChild(stage);
+        action.appendChild(sell);
         action.appendChild(alertBtn);
         tr.appendChild(action);
         if (body) body.appendChild(tr);
       });
       const picked = (payload.rows || []).some(function (row) { return row.ok; });
-      if (note) note.textContent = picked ? "Best contracts use the Schwab chain. Stage does not send an order." : "Schwab option chain is unread. No contract was invented.";
+      if (note) note.textContent = picked ? "Best contracts use the Schwab chain. Buy and Sell write a paper option fill into Journal." : "Schwab option chain is unread. No contract was invented.";
     } catch (err) {
       if (note) note.textContent = err.message || "Best-contract scan did not answer.";
     }
@@ -22268,7 +22336,36 @@ AddOrder(Sell, sellFire);</textarea>
         });
         if (body) body.appendChild(tr);
       });
-      if (note) note.textContent = payload.ok ? rows.length + " contracts. The top score is highlighted." : (payload.detail || "Chain unread.");
+      rows.forEach(function (row) {
+        const tr = body && body.children[rows.indexOf(row)];
+        if (!tr) return;
+        const action = document.createElement("td");
+        const symbol = ($("opt-chain-symbol") && $("opt-chain-symbol").value) || row.symbol || "SPY";
+        const pick = {
+          symbol: String(symbol).toUpperCase(),
+          expiration: row.expiration,
+          strike: row.strike,
+          structure: String(row.right || "").toUpperCase(),
+          stop: row.stop,
+          tp1: row.tp1,
+        };
+        const buy = document.createElement("button");
+        buy.type = "button";
+        buy.className = "opt-buy";
+        buy.textContent = "Buy";
+        buy.disabled = pick.structure !== "CALL" && pick.structure !== "PUT";
+        buy.addEventListener("click", function () { placeOption(pick, "buy"); });
+        const sell = document.createElement("button");
+        sell.type = "button";
+        sell.className = "opt-sell";
+        sell.textContent = "Sell";
+        sell.disabled = buy.disabled;
+        sell.addEventListener("click", function () { placeOption(pick, "sell"); });
+        action.appendChild(buy);
+        action.appendChild(sell);
+        tr.appendChild(action);
+      });
+      if (note) note.textContent = payload.ok ? rows.length + " contracts. The top score is highlighted. Confirm, then Buy or Sell." : (payload.detail || "Chain unread.");
     } catch (err) {
       if (note) note.textContent = err.message || "Chain unread.";
     }
@@ -22381,6 +22478,153 @@ AddOrder(Sell, sellFire);</textarea>
     });
   }
 
+  function optionConfirmed() {
+    const box = $("opt-confirm");
+    return !!(box && box.checked);
+  }
+
+  function recordOptionFills(payload) {
+    if (!window.dailyTradeLedger || typeof dailyTradeLedger.recordFill !== "function") return;
+    (payload && payload.fills ? payload.fills : []).forEach(function (fill) {
+      if (!fill || fill.asset !== "option" || !(Number(fill.price) > 0)) return;
+      dailyTradeLedger.recordFill({
+        ticker: fill.label || fill.symbol,
+        side: fill.side,
+        price: fill.price,
+        at: fill.at,
+        qty: fill.qty,
+        pnl: fill.pnl,
+        reason: fill.reason || "option",
+        strategy: "options",
+      });
+    });
+  }
+
+  async function refreshJournal(payload) {
+    try {
+      const paper = await getJson("/api/paper");
+      recordOptionFills(paper && paper.book ? paper.book : payload);
+      if (typeof render === "function") render(paper);
+      if (typeof refreshDailyLedgerPanel === "function") refreshDailyLedgerPanel();
+    } catch (err) {
+      /* Journal refresh is best-effort after the option fill is already saved. */
+    }
+  }
+
+  async function placeOption(row, side) {
+    const note = $("opt-trade-note");
+    if (!optionConfirmed()) {
+      if (note) note.textContent = "Confirm first. Every paper option buy and sell needs the second warning.";
+      return;
+    }
+    if (note) note.textContent = "Sending paper option " + side + " for " + row.symbol + ". Live stays locked.";
+    try {
+      const payload = await getJson("/api/options/order", {
+        confirmed: true,
+        symbol: row.symbol,
+        expiration: row.expiration,
+        strike: row.strike,
+        right: row.structure,
+        side: side,
+        contracts: 1,
+        kind: "market",
+        source: "manual",
+        stop: row.stop,
+        tp1: row.tp1,
+      });
+      if (note) note.textContent = payload.detail || "Paper option order saved in Journal.";
+      await refreshJournal(payload);
+    } catch (err) {
+      if (note) note.textContent = err.message || "Paper option order refused.";
+    }
+  }
+
+  function watchSymbols() {
+    const raw = ($("opt-best-list") && $("opt-best-list").value) || "";
+    return raw.split(",").map(function (part) { return part.trim().toUpperCase(); }).filter(Boolean);
+  }
+
+  async function runOptionAuto() {
+    const note = $("opt-trade-note");
+    const buy = $("opt-auto-buy");
+    const sell = $("opt-auto-sell");
+    const buyOn = !!(buy && buy.getAttribute("aria-pressed") === "true");
+    const sellOn = !!(sell && sell.getAttribute("aria-pressed") === "true");
+    if (!buyOn && !sellOn) {
+      if (note) note.textContent = "Turn Options Auto buy or Options Auto sell on first.";
+      return;
+    }
+    if (!optionConfirmed()) {
+      if (note) note.textContent = "Confirm first. Options Auto still asks the second warning.";
+      return;
+    }
+    if (note) note.textContent = "Options Auto is reading Schwab chains. Missing chains stay unread.";
+    try {
+      const payload = await getJson("/api/options/auto", {
+        confirmed: true,
+        buy: buyOn,
+        sell: sellOn,
+        symbols: watchSymbols(),
+        style: ($("opt-style") && $("opt-style").value) || "AUTO",
+        right: ($("opt-right") && $("opt-right").value) || "CALL",
+      });
+      if (note) note.textContent = payload.detail || "Options Auto pass finished.";
+      await refreshJournal(payload);
+    } catch (err) {
+      if (note) note.textContent = err.message || "Options Auto did not answer.";
+    }
+  }
+
+  function paintOptionSignals() {
+    const buyOn = !!($("opt-auto-buy") && $("opt-auto-buy").getAttribute("aria-pressed") === "true");
+    const sellOn = !!($("opt-auto-sell") && $("opt-auto-sell").getAttribute("aria-pressed") === "true");
+    const manual = optionConfirmed();
+    const buySig = $("opt-sig-auto-buy");
+    const sellSig = $("opt-sig-auto-sell");
+    const manSig = $("opt-sig-manual");
+    if (buySig) {
+      buySig.textContent = buyOn ? "GREEN AUTO BUY" : "AUTO BUY OFF";
+      buySig.className = "opt-signal " + (buyOn ? "on" : "off");
+    }
+    if (sellSig) {
+      sellSig.textContent = sellOn ? "GREEN AUTO SELL" : "AUTO SELL OFF";
+      sellSig.className = "opt-signal " + (sellOn ? "on" : "off");
+    }
+    if (manSig) {
+      manSig.textContent = manual ? "MANUAL GREEN" : "MANUAL WAIT";
+      manSig.className = "opt-signal " + (manual ? "on" : "off");
+    }
+  }
+
+  function toggleAuto(id) {
+    const button = $(id);
+    if (!button) return;
+    const on = button.getAttribute("aria-pressed") !== "true";
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    paintOptionSignals();
+    const note = $("opt-trade-note");
+    if (note) note.textContent = button.textContent + (on ? " on. Confirm, then Run Options Auto once, or leave it on for the next pass." : " off.");
+  }
+
+  async function readBrokerBalance() {
+    const note = $("broker-balance-note");
+    const provider = ($("broker-provider") && $("broker-provider").value) || "PAPER";
+    if (note) note.textContent = "Reading " + provider + " balance.";
+    try {
+      const payload = await getJson("/api/broker/balance?provider=" + encodeURIComponent(provider));
+      if (!payload.connected) {
+        if (note) note.textContent = (payload.error || "Balance unread.") + " Nothing was invented.";
+        return;
+      }
+      const equity = payload.accountEquity == null ? "unread" : payload.accountEquity;
+      const cash = payload.cashBalance == null ? "unread" : payload.cashBalance;
+      const buying = payload.buyingPower == null ? "unread" : payload.buyingPower;
+      if (note) note.textContent = provider + " · equity " + equity + " · cash " + cash + " · buying power " + buying + " · " + (payload.currency || "USD");
+    } catch (err) {
+      if (note) note.textContent = err.message || "Balance unread.";
+    }
+  }
+
   function bind() {
     const best = $("opt-best-run");
     const chain = $("opt-chain-run");
@@ -22388,6 +22632,24 @@ AddOrder(Sell, sellFire);</textarea>
     if (best) best.addEventListener("click", scanBest);
     if (chain) chain.addEventListener("click", loadChain);
     if (tools) tools.addEventListener("click", runTools);
+    const autoBuy = $("opt-auto-buy");
+    const autoSell = $("opt-auto-sell");
+    const autoPass = $("opt-auto-pass");
+    const balance = $("broker-balance-run");
+    if (autoBuy) autoBuy.addEventListener("click", function () { toggleAuto("opt-auto-buy"); });
+    if (autoSell) autoSell.addEventListener("click", function () { toggleAuto("opt-auto-sell"); });
+    if (autoPass) autoPass.addEventListener("click", runOptionAuto);
+    if (balance) balance.addEventListener("click", readBrokerBalance);
+    const confirm = $("opt-confirm");
+    if (confirm) confirm.addEventListener("change", paintOptionSignals);
+    paintOptionSignals();
+    setInterval(function () {
+      const buy = $("opt-auto-buy");
+      const sell = $("opt-auto-sell");
+      const buyOn = !!(buy && buy.getAttribute("aria-pressed") === "true");
+      const sellOn = !!(sell && sell.getAttribute("aria-pressed") === "true");
+      if ((buyOn || sellOn) && optionConfirmed()) runOptionAuto();
+    }, 60000);
     [["tool-move", "tool-move-num"], ["tool-days", "tool-days-num"], ["tool-ivshift", "tool-ivshift-num"]].forEach(function (pair) {
       const slider = $(pair[0]);
       const box = $(pair[1]);
@@ -22696,7 +22958,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.42";
+const VERSION = "2.1.44";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -24820,7 +25082,7 @@ async function loadPhoneBars(symbol, params, fresh) {
   return PaperEngine.view(state.session);
 }
 
-const CONFIRM_PATHS = ["/api/paper/trade", "/api/paper/ticket", "/api/paper/halt"];
+const CONFIRM_PATHS = ["/api/paper/trade", "/api/paper/ticket", "/api/paper/halt", "/api/options/order", "/api/options/auto", "/api/options/cancel"];
 const CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning, even from Auto.";
 
 async function paperCall(path, body) {
@@ -26776,7 +27038,7 @@ function render(paper) {
     fillNode.textContent = "Last fill: " + state.lastFill.text;
     fillNode.classList.add("on");
   }
-  fillTrades($("journal-body"), paper.trades || []);
+  fillTrades($("journal-body"), (paper.trades || []).concat((paper.book && paper.book.option_closed) || []));
   renderResult(paper);
   renderEdge();
   scheduleEdgeFrames();
@@ -29756,15 +30018,38 @@ function renderBook(paper) {
     const row = document.createElement("tr");
     const tone = item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "";
     addCells(row, [
-      item.symbol + (item.current ? "" : " · saved"),
-      Number(item.shares).toFixed(4),
+      (item.label || item.symbol) + (item.current ? "" : " · saved"),
+      item.asset === "option" ? String(item.shares) : Number(item.shares).toFixed(4),
       item.entry != null ? formatPrice(item.entry) : "—",
       item.last != null ? formatPrice(item.last) : "—",
       { text: moneyText(item.pnl), cls: tone },
-      (item.source === "replay" ? "History replay" : "Your fill or Auto") + (item.opened ? " · " + item.opened : ""),
+      (item.asset === "option" ? String(item.source || "option") : item.source === "replay" ? "History replay" : "Your fill or Auto") + (item.opened ? " · " + item.opened : ""),
       "",
     ]);
     if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
+    if (item.asset === "option") {
+      const sell = document.createElement("button");
+      sell.type = "button";
+      sell.className = "quiet";
+      sell.textContent = "Sell";
+      sell.addEventListener("click", () => withBusy(async () => {
+        const next = await paperCall("/api/options/order", {
+          confirmed: true,
+          symbol: item.symbol,
+          expiration: item.expiration,
+          strike: item.strike,
+          right: item.right,
+          side: "sell",
+          contracts: item.shares,
+          kind: "market",
+          source: "manual",
+        });
+        $("status").textContent = next.detail || "Paper option sell saved in Journal.";
+        const paper = await getJSON("/api/paper");
+        render(paper);
+      }));
+      row.lastChild.appendChild(sell);
+    }
     positions.appendChild(row);
   });
   if (!book.positions.length) {
@@ -29789,12 +30074,19 @@ function renderBook(paper) {
       ]);
       const actions = document.createElement("span");
       actions.className = "row-actions";
-      if (order.symbol) actions.appendChild(openChartButton(order.symbol));
+      if (order.underlying || order.symbol) actions.appendChild(openChartButton(order.underlying || order.symbol));
       const cancel = document.createElement("button");
       cancel.type = "button";
       cancel.className = "quiet";
       cancel.textContent = "Cancel";
       cancel.addEventListener("click", () => withBusy(async () => {
+        if (order.asset === "option") {
+          await paperCall("/api/options/cancel", { id: order.option_id, confirmed: true });
+          const paper = await getJSON("/api/paper");
+          render(paper);
+          $("status").textContent = "Canceled working option order " + order.id + ".";
+          return;
+        }
         const next = await paperCall("/api/paper/cancel", { id: order.id, symbol: order.symbol });
         render(next);
         $("status").textContent = "Canceled working paper order " + order.id + " on " + (order.symbol || "this market") + ".";
@@ -29815,9 +30107,9 @@ function renderBook(paper) {
     const why = item.process ? (item.reason || "trade") + " · " + item.process : (item.reason || "trade");
     addCells(row, [
       denverStamp(item.at),
-      item.symbol,
+      item.label || item.symbol,
       { text: item.side === "buy" ? "Buy" : "Sell", cls: item.side === "buy" ? "up" : "down" },
-      Number(item.qty).toFixed(4),
+      item.asset === "option" ? String(item.qty) : Number(item.qty).toFixed(4),
       formatPrice(item.price),
       why,
       item.side === "sell" ? { text: moneyText(item.pnl), cls: tone } : "—",
