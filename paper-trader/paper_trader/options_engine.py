@@ -1,8 +1,9 @@
-"""Multi-style option selection from a real chain. Missing greeks stay unread.
+"""Multi-factor strike scoring from a real chain. Missing greeks stay unread.
 
 Liquidity gate: open interest at least 250, daily volume at least 50, and
-bid-ask spread no wider than 8% of mid. Contracts that fail stay rejected.
-This module never invents a chain, a greek, or an implied volatility.
+bid-ask spread no wider than 8% of mid. A passing contract is then scored
+0-100 from volume and open interest, delta, gamma, theta, and vega.
+This module never invents a chain, a greek, an IV rank, or a volatility.
 """
 
 from __future__ import annotations
@@ -79,7 +80,7 @@ def choose_style(
     return "SWING"
 
 
-def _style_window(style: str) -> tuple[int, int, float, float]:
+def style_window(style: str) -> tuple[int, int, float, float]:
     if style == "SCALP":
         return 1, 5, 0.50, 0.60
     if style == "SWING":
@@ -106,6 +107,106 @@ def _score_single(contract: dict[str, Any], low: float, high: float) -> float | 
     return abs(mag - target)
 
 
+def vol_oi_ratio(contract: dict[str, Any]) -> float | None:
+    oi = _num(contract.get("open_interest"))
+    volume = _num(contract.get("volume"))
+    if oi is None or volume is None or oi <= 0:
+        return None
+    return volume / oi
+
+
+def strike_quality(
+    contract: dict[str, Any],
+    *,
+    style: str,
+    iv_rank: float | None = None,
+    gamma_peak: float | None = None,
+) -> dict[str, Any] | None:
+    """Score one liquid contract from 0 to 100. Missing greeks return None."""
+    if liquidity_reason(contract):
+        return None
+    delta = _num(contract.get("delta"))
+    gamma = _num(contract.get("gamma"))
+    theta = _num(contract.get("theta"))
+    vega = _num(contract.get("vega"))
+    mid = _mid(contract)
+    oi = _num(contract.get("open_interest"))
+    volume = _num(contract.get("volume"))
+    bid = _num(contract.get("bid"))
+    ask = _num(contract.get("ask"))
+    if None in (delta, gamma, theta, vega, mid, oi, volume, bid, ask) or mid <= 0:
+        return None
+    spread = (ask - bid) / mid
+    ratio = volume / oi if oi else 0.0
+    depth = (
+        min(1.0, oi / 1000.0)
+        + min(1.0, volume / 500.0)
+        + max(0.0, 1.0 - spread / MAX_SPREAD_FRAC)
+        + min(1.0, ratio / 0.25)
+    ) / 4.0
+    _dte_lo, _dte_hi, delta_lo, delta_hi = style_window(style if style in {"SCALP", "SWING", "SPREADS"} else "SWING")
+    target = (delta_lo + delta_hi) / 2.0
+    delta_score = max(0.0, 1.0 - abs(abs(delta) - target) / 0.25)
+    gamma_eff = abs(gamma) / mid
+    peak = gamma_peak if gamma_peak and gamma_peak > 0 else gamma_eff
+    gamma_score = min(1.0, gamma_eff / peak) if peak > 0 else 0.0
+    burn = abs(theta) / mid
+    burn_score = max(0.0, 1.0 - burn / 0.20)
+    ratio_dt = abs(delta / theta) if theta else 0.0
+    theta_score = (burn_score + min(1.0, ratio_dt / 15.0)) / 2.0
+    vega_eff = abs(vega) / mid
+    if iv_rank is None:
+        vega_score = 0.5
+        vega_note = "IV rank unread"
+    elif iv_rank < 35 and style != "SPREADS":
+        vega_score = min(1.0, vega_eff / 0.15)
+        vega_note = "IV rank under 35 favors higher vega"
+    elif iv_rank > 50 or style == "SPREADS":
+        vega_score = 0.85 if style == "SPREADS" else max(0.0, 1.0 - vega_eff / 0.15)
+        vega_note = "High IV rank favors a spread"
+    else:
+        vega_score = 0.6
+        vega_note = "IV rank between 35 and 50"
+    total = 100.0 * (0.25 * depth + 0.25 * delta_score + 0.20 * gamma_score + 0.15 * theta_score + 0.15 * vega_score)
+    return {
+        "score": round(total, 2),
+        "depth": round(depth * 100.0, 2),
+        "delta_score": round(delta_score * 100.0, 2),
+        "gamma_score": round(gamma_score * 100.0, 2),
+        "theta_score": round(theta_score * 100.0, 2),
+        "vega_score": round(vega_score * 100.0, 2),
+        "vol_oi": round(ratio, 4),
+        "vega_note": vega_note,
+        "iv_rank": iv_rank,
+    }
+
+
+def rank_contracts(
+    contracts: list[dict[str, Any]],
+    *,
+    style: str,
+    iv_rank: float | None = None,
+) -> list[dict[str, Any]]:
+    """Attach a strike score. Contracts that fail the gate or lack greeks stay unscored."""
+    peak = 0.0
+    for contract in contracts:
+        mid = _mid(contract)
+        gamma = _num(contract.get("gamma"))
+        if mid and gamma is not None and not liquidity_reason(contract):
+            peak = max(peak, abs(gamma) / mid)
+    ranked: list[dict[str, Any]] = []
+    for contract in contracts:
+        row = dict(contract)
+        scored = strike_quality(contract, style=style, iv_rank=iv_rank, gamma_peak=peak or None)
+        if scored:
+            row.update(scored)
+        else:
+            row["score"] = None
+        ranked.append(row)
+    ranked.sort(key=lambda item: (item.get("score") is None, -(item.get("score") or 0)))
+    return ranked
+
+
 def select_best(
     contracts: list[dict[str, Any]],
     *,
@@ -118,7 +219,7 @@ def select_best(
 ) -> dict[str, Any]:
     """Pick one liquid contract or spread. Returns ok False when nothing qualifies."""
     chosen_style = style if style in {"SCALP", "SWING", "SPREADS"} else "SWING"
-    dte_lo, dte_hi, delta_lo, delta_hi = _style_window(chosen_style)
+    dte_lo, dte_hi, delta_lo, delta_hi = style_window(chosen_style)
     want = "PUT" if str(right).upper() == "PUT" else "CALL"
     rejected = 0
     pool: list[dict[str, Any]] = []
@@ -138,7 +239,7 @@ def select_best(
     if chosen_style == "SPREADS":
         picked = _pick_spread(pool, spot, iv_rank, equity, risk_pct)
     else:
-        picked = _pick_single(pool, chosen_style, delta_lo, delta_hi, spot, equity, risk_pct)
+        picked = _pick_single(pool, chosen_style, delta_lo, delta_hi, spot, equity, risk_pct, iv_rank)
     if not picked:
         return {
             "ok": False,
@@ -172,17 +273,20 @@ def _pick_single(
     spot: float,
     equity: float,
     risk_pct: float,
+    iv_rank: float | None = None,
 ) -> dict[str, Any] | None:
+    ranked = rank_contracts(pool, style=style, iv_rank=iv_rank)
     best = None
-    best_score = None
-    for contract in pool:
-        score = _score_single(contract, delta_lo, delta_hi)
-        if score is None:
+    quality = None
+    for contract in ranked:
+        if _score_single(contract, delta_lo, delta_hi) is None:
             continue
-        if best_score is None or score < best_score:
-            best = contract
-            best_score = score
-    if best is None:
+        if contract.get("score") is None:
+            continue
+        best = contract
+        quality = contract
+        break
+    if best is None or quality is None:
         return None
     mid = _mid(best)
     if mid is None or mid <= 0:
@@ -215,11 +319,23 @@ def _pick_single(
         "iv": iv,
         "open_interest": _num(best.get("open_interest")),
         "volume": _num(best.get("volume")),
+        "vol_oi": quality.get("vol_oi"),
+        "score": quality.get("score"),
+        "score_parts": {
+            "depth": quality.get("depth"),
+            "delta": quality.get("delta_score"),
+            "gamma": quality.get("gamma_score"),
+            "theta": quality.get("theta_score"),
+            "vega": quality.get("vega_score"),
+        },
         "expected_move": move,
         "breakeven": breakeven,
         "stop_pct": -stop_frac,
         "tp1_pct": tp1,
         "tp2_pct": tp2,
+        "stop": round(mid * (1.0 - stop_frac), 4),
+        "tp1": round(mid * (1.0 + tp1), 4),
+        "tp2": round(mid * (1.0 + tp2), 4),
         "max_contracts": _max_contracts(mid, equity, risk_pct, stop_frac),
         "risk_reward": (reward / risk) if risk else None,
     }
@@ -238,14 +354,13 @@ def _pick_spread(
     puts = [row for row in pool if str(row.get("right") or "").upper() == "PUT"]
     book = puts if credit else calls
     short = None
-    short_score = None
-    for contract in book:
-        score = _score_single(contract, 0.25, 0.30) if credit else _score_single(contract, 0.55, 0.65)
-        if score is None:
+    ranked = rank_contracts(book, style="SPREADS" if credit else "SWING", iv_rank=iv_rank)
+    for contract in ranked:
+        band = (0.25, 0.30) if credit else (0.55, 0.65)
+        if _score_single(contract, band[0], band[1]) is None or contract.get("score") is None:
             continue
-        if short_score is None or score < short_score:
-            short = contract
-            short_score = score
+        short = contract
+        break
     if short is None:
         return None
     short_strike = _num(short.get("strike"))
@@ -301,10 +416,20 @@ def _pick_spread(
         "bid": _num(short.get("bid")),
         "ask": _num(short.get("ask")),
         "delta": _num(short.get("delta")),
+        "gamma": _num(short.get("gamma")),
+        "theta": _num(short.get("theta")),
+        "vega": _num(short.get("vega")),
+        "open_interest": _num(short.get("open_interest")),
+        "volume": _num(short.get("volume")),
+        "vol_oi": short.get("vol_oi"),
+        "score": short.get("score"),
         "iv": iv,
         "expected_move": expected_move(spot, iv, dte) if iv and spot else None,
         "breakeven": breakeven,
         "max_loss": max_loss,
+        "stop": round(max_loss, 4),
+        "tp1": round(premium * 0.50, 4),
+        "tp2": round(premium * 0.80, 4),
         "max_contracts": contracts,
         "risk_reward": (premium / max_loss) if max_loss else None,
         "credit": credit,

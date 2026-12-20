@@ -69,6 +69,14 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.40
+
+- Best contract per product scores each liquid strike from 0 to 100 using volume and open interest, delta, gamma, theta, and vega.
+- The matrix and chain viewer show that score with volume, open interest, and the greeks. The highest scored strike is highlighted.
+- Options Tools use sliders and show modeled greeks, cones, and a PoP estimate from the numbers you enter.
+- Send Test Alert names score, volume, open interest, and greeks as unread. Send Alert on a scored row includes the real chain fields.
+- A missing greek or unread IV rank stays unread. No contract is invented.
+
 ## Seal 2.1.39
 
 - 23/5 session guard blocks weekend and maintenance equity orders and forces limit-only outside the core session.

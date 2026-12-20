@@ -2594,9 +2594,26 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/api/options/chain":
             symbol = str(query.get("symbol") or "SPY").upper()
             try:
+                from paper_trader.options_engine import choose_style, rank_contracts, style_window
                 from paper_trader.schwab_client import option_chain
 
-                self._json(option_chain(symbol))
+                chain = option_chain(symbol)
+                requested = str(query.get("style") or "AUTO").strip().upper()
+                style = choose_style(requested)
+                ranked = rank_contracts(list(chain.get("contracts") or []), style=style)
+                if requested not in {"", "AUTO", "AUTO_SELECT"}:
+                    dte_lo, dte_hi, _delta_lo, _delta_hi = style_window(style)
+                    ranked = [
+                        row
+                        for row in ranked
+                        if row.get("dte") is None or (dte_lo <= float(row.get("dte")) <= dte_hi)
+                    ]
+                chain["contracts"] = ranked
+                scored = [row for row in chain["contracts"] if row.get("score") is not None]
+                chain["best_score"] = scored[0].get("score") if scored else None
+                chain["style"] = style
+                chain["iv_rank"] = None
+                self._json(chain)
             except ValueError as exc:
                 self._json({"ok": False, "symbol": symbol, "contracts": [], "detail": str(exc)})
             return
@@ -2617,6 +2634,18 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "POST" and path == "/api/alerts/test":
             self._json(alert_dispatcher.send_test())
+            return
+        if method == "POST" and path == "/api/alerts/options":
+            text = (
+                f"{body.get('symbol') or ''} {body.get('structure') or ''} "
+                f"score {body.get('score')} strike {body.get('strike')} "
+                f"exp {body.get('expiration')} limit {body.get('limit')} "
+                f"vol {body.get('volume')} OI {body.get('open_interest')} "
+                f"delta {body.get('delta')} gamma {body.get('gamma')} "
+                f"theta {body.get('theta')} vega {body.get('vega')}. "
+                "Shadow paper. No order was sent."
+            )
+            self._json(alert_dispatcher.enqueue("options", {"title": "Options strike", "text": text, "tone": "prespike", "symbol": body.get("symbol")}))
             return
         if method == "GET" and path == "/api/ebook.md":
             self._file_download(Path(__file__).resolve().parents[1] / "docs" / "OPERATOR_EBOOK.md", "text/markdown; charset=utf-8")

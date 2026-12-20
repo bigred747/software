@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.39">
+  <meta name="paper-build" content="2.1.40">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -33,6 +33,8 @@
 .live-modal[hidden] { display: none; }
 .live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }
 #tool-payoff { width: 100%; max-width: 640px; background: #0b0e14; border: 1px solid var(--line); }
+tr.best-strike td { background: #1d3b2a; color: #f3d27a; }
+#opt-best-body td, #opt-chain-body td { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #desk-kill { margin-left: auto; }
 #ebook-pdf { text-decoration: none; }
 #alert-log td { font-variant-numeric: tabular-nums; }
@@ -2587,7 +2589,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.39</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.40</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3906,7 +3908,7 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="opt-best-note" class="muted">Press Scan best contracts. Nothing is sent until you stage an order.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Ticker</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>IV</th><th>Move</th><th>Max</th><th></th></tr></thead>
+            <thead><tr><th>Ticker</th><th>Score</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>Move</th><th>Max</th><th>Stop</th><th>TP1</th><th>TP2</th><th></th></tr></thead>
             <tbody id="opt-best-body"></tbody>
           </table>
         </div>
@@ -3918,7 +3920,7 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="opt-chain-note" class="muted">Chain unread until Schwab answers.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th><th>OI</th></tr></thead>
+            <thead><tr><th>Score</th><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th></tr></thead>
             <tbody id="opt-chain-body"></tbody>
           </table>
         </div>
@@ -3932,9 +3934,13 @@ AddOrder(Sell, sellFire);</textarea>
           <label>Wing<input id="tool-wing" type="number" step="0.01" value="105"></label>
           <label>DTE<input id="tool-dte" type="number" value="21"></label>
           <label>IV %<input id="tool-iv" type="number" value="20"></label>
-          <label>Move %<input id="tool-move" type="number" value="0"></label>
-          <label>Days forward<input id="tool-days" type="number" value="0"></label>
-          <label>IV shift %<input id="tool-ivshift" type="number" value="0"></label>
+          <label>Move %<input id="tool-move" type="range" min="-20" max="20" value="0"><input id="tool-move-num" type="number" value="0"></label>
+          <label>Days forward<input id="tool-days" type="range" min="0" max="45" value="0"><input id="tool-days-num" type="number" value="0"></label>
+          <label>IV shift %<input id="tool-ivshift" type="range" min="-20" max="20" value="0"><input id="tool-ivshift-num" type="number" value="0"></label>
+          <label>Δ<input id="tool-delta" type="number" step="0.01" value="0.55"></label>
+          <label>Γ<input id="tool-gamma" type="number" step="0.001" value="0.04"></label>
+          <label>Θ<input id="tool-theta" type="number" step="0.01" value="-0.05"></label>
+          <label>Vega<input id="tool-vega" type="number" step="0.01" value="0.12"></label>
           <label>Equity<input id="tool-equity" type="number" value="10000"></label>
           <label>Stop loss<input id="tool-stop" type="number" step="0.01" value="0.50"></label>
           <button id="tool-run" type="button">Run options tools</button>
@@ -18252,7 +18258,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.39";
+  const VERSION = "2.1.40";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -22202,9 +22208,10 @@ AddOrder(Sell, sellFire);</textarea>
       (payload.rows || []).forEach(function (row) {
         const tr = document.createElement("tr");
         const pick = row.ok ? (row.structure || "") : (row.reason || "unread");
-        [row.symbol, pick, row.expiration, row.dte, row.strike, row.limit, row.iv, row.expected_move, row.max_contracts].forEach(function (value) {
+        [row.symbol, row.score, pick, row.expiration, row.dte, row.strike, row.limit, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.expected_move, row.max_contracts, row.stop, row.tp1, row.tp2].forEach(function (value) {
           tr.appendChild(cell(row.ok || value === row.symbol || value === pick ? value : null));
         });
+        if (row.ok) tr.className = "best-strike";
         const action = document.createElement("td");
         const stage = document.createElement("button");
         stage.type = "button";
@@ -22217,9 +22224,10 @@ AddOrder(Sell, sellFire);</textarea>
         alertBtn.type = "button";
         alertBtn.className = "quiet";
         alertBtn.textContent = "Send Alert";
+        alertBtn.disabled = !row.ok;
         alertBtn.addEventListener("click", function () {
-          getJson("/api/alerts/test", { confirmed: true }).then(function () {
-            if (note) note.textContent = "Alert queued for " + row.symbol + ". No order was sent.";
+          getJson("/api/alerts/options", row).then(function () {
+            if (note) note.textContent = "Alert queued for " + row.symbol + " with score, volume, open interest, and greeks. No order was sent.";
           }).catch(function (err) {
             if (note) note.textContent = err.message;
           });
@@ -22242,17 +22250,22 @@ AddOrder(Sell, sellFire);</textarea>
     const symbol = ($("opt-chain-symbol") && $("opt-chain-symbol").value) || "SPY";
     if (note) note.textContent = "Loading " + symbol + " chain.";
     try {
-      const payload = await getJson("/api/options/chain?symbol=" + encodeURIComponent(symbol));
+      const style = ($("opt-style") && $("opt-style").value) || "AUTO";
+      const payload = await getJson("/api/options/chain?symbol=" + encodeURIComponent(symbol) + "&style=" + encodeURIComponent(style));
       if (body) body.replaceChildren();
-      const rows = (payload.contracts || []).slice(0, 40);
-      rows.forEach(function (row) {
+      const want = ($("opt-right") && $("opt-right").value) || "";
+      const rows = (payload.contracts || []).filter(function (row) {
+        return !want || String(row.right || "").toUpperCase() === String(want).toUpperCase();
+      }).slice(0, 40);
+      rows.forEach(function (row, index) {
         const tr = document.createElement("tr");
-        [row.right, row.expiration, row.strike, row.bid, row.ask, row.delta, row.gamma, row.theta, row.vega, row.iv, row.open_interest].forEach(function (value) {
+        if (index === 0 && row.score != null) tr.className = "best-strike";
+        [row.score, row.right, row.expiration, row.strike, row.bid, row.ask, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.iv].forEach(function (value) {
           tr.appendChild(cell(value));
         });
         if (body) body.appendChild(tr);
       });
-      if (note) note.textContent = payload.ok ? rows.length + " contracts. Top rows only." : (payload.detail || "Chain unread.");
+      if (note) note.textContent = payload.ok ? rows.length + " contracts. The top score is highlighted." : (payload.detail || "Chain unread.");
     } catch (err) {
       if (note) note.textContent = err.message || "Chain unread.";
     }
@@ -22291,6 +22304,10 @@ AddOrder(Sell, sellFire);</textarea>
     const move = num("tool-move") / 100;
     const days = num("tool-days");
     const ivShift = num("tool-ivshift") / 100;
+    const delta0 = num("tool-delta");
+    const gamma0 = num("tool-gamma");
+    const theta0 = num("tool-theta");
+    const vega0 = num("tool-vega");
     const equity = num("tool-equity");
     const stop = num("tool-stop");
     drawPayoff(spot, strike, premium, wing);
@@ -22301,7 +22318,9 @@ AddOrder(Sell, sellFire);</textarea>
     const timeValue = Math.max(0, premium - Math.max(0, spot - strike)) * Math.sqrt(left / Math.max(dte, 1));
     const greeks = $("tool-greeks");
     if (greeks) {
-      greeks.textContent = "Entered-value model · spot " + shiftedSpot.toFixed(2) + " · DTE left " + left.toFixed(0) + " · IV " + (shiftedIv * 100).toFixed(1) + "% · modeled premium " + (intrinsic + timeValue).toFixed(2) + ". Schwab greeks stay on the chain.";
+      const modeled = intrinsic + timeValue * (shiftedIv / Math.max(iv, 0.01));
+      const delta1 = Math.max(-1, Math.min(1, delta0 + gamma0 * (shiftedSpot - spot)));
+      greeks.textContent = "Entered-value model · price " + modeled.toFixed(2) + " · Δ " + delta1.toFixed(3) + " · Γ " + gamma0.toFixed(3) + " · Θ " + (theta0 * Math.sqrt(Math.max(left, 0) / Math.max(dte, 1))).toFixed(3) + " · Vega " + (vega0 * (left / Math.max(dte, 1))).toFixed(3) + ". These are the entered greeks shifted by the sliders. Schwab greeks stay on the chain.";
     }
     const riskCash = equity * 0.01;
     const per = stop * 100;
@@ -22311,7 +22330,8 @@ AddOrder(Sell, sellFire);</textarea>
     const move1 = spot * iv * Math.sqrt(Math.max(dte, 0) / 365);
     const cone = $("tool-move-note");
     if (cone) {
-      cone.textContent = "Expected move · 1-SD " + move1.toFixed(2) + " · 2-SD " + (move1 * 2).toFixed(2) + " · call breakeven " + (strike + premium).toFixed(2) + ".";
+      const pop = Math.max(0, Math.min(100, Math.abs(delta0) * 100));
+      cone.textContent = "Expected move · 1-SD " + move1.toFixed(2) + " · 2-SD " + (move1 * 2).toFixed(2) + " · call breakeven " + (strike + premium).toFixed(2) + " · PoP estimate from entered delta " + pop.toFixed(0) + "%. This PoP is not a Schwab probability.";
     }
     const note = $("tool-note");
     if (note) note.textContent = "Tools used the entered numbers. No order was sent.";
@@ -22365,6 +22385,19 @@ AddOrder(Sell, sellFire);</textarea>
     if (best) best.addEventListener("click", scanBest);
     if (chain) chain.addEventListener("click", loadChain);
     if (tools) tools.addEventListener("click", runTools);
+    [["tool-move", "tool-move-num"], ["tool-days", "tool-days-num"], ["tool-ivshift", "tool-ivshift-num"]].forEach(function (pair) {
+      const slider = $(pair[0]);
+      const box = $(pair[1]);
+      if (!slider || !box) return;
+      slider.addEventListener("input", function () {
+        box.value = slider.value;
+        runTools();
+      });
+      box.addEventListener("input", function () {
+        slider.value = box.value;
+        runTools();
+      });
+    });
     bindLive();
     refreshCommand();
     setInterval(refreshCommand, 15000);
@@ -22660,7 +22693,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.39";
+const VERSION = "2.1.40";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
