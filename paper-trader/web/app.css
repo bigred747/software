@@ -2397,6 +2397,38 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 #fibs-entry-body td.buy { color: #3ddc97; font-weight: 700; }
 #fibs-entry-body td.sell { color: #ff6b7a; font-weight: 700; }
 #fibs-entry-body td.wait { color: var(--muted); }
+.qvs-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.qvs-kpis div {
+  background: var(--panel-ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+}
+.qvs-kpis .k { display: block; color: var(--muted); font-size: 11px; }
+.qvs-kpis strong { display: block; margin-top: 2px; font-size: 13px; }
+.qvs-safety {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.qvs-safety label { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
+.qvs-safety input[type="number"] { width: 84px; }
+.qvs-chart-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #070b10;
+  padding: 6px;
+  margin: 8px 0;
+}
+.qvs-chart-box canvas { width: 100%; height: 460px; display: block; background: #070b10; }
+.qvs-scan-row { cursor: pointer; }
 .fibs-chart-box {
   border: 1px solid var(--line); border-radius: var(--radius);
   background: #070b10; padding: 6px; margin: 8px 0;

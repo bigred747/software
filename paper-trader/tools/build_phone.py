@@ -76,6 +76,10 @@ def build() -> Path:
     fibs = (web / "fibs.js").read_text(encoding="utf-8") if (web / "fibs.js").exists() else ""
     if fibs:
         html = inline(html, "fibs.js", fibs)
+    spike_engine = (web / "volume_spike_engine.js").read_text(encoding="utf-8")
+    spike_ui = (web / "volume_spike_ui.js").read_text(encoding="utf-8")
+    html = inline(html, "volume_spike_engine.js", spike_engine)
+    html = inline(html, "volume_spike_ui.js", spike_ui)
     f401k = (web / "f401k.js").read_text(encoding="utf-8")
     options_desk = (web / "options_desk.js").read_text(encoding="utf-8")
     master_finance = (web / "master_finance_ui.js").read_text(encoding="utf-8")
@@ -102,6 +106,8 @@ def build() -> Path:
         "engine.js",
         "study.js",
         "frames.js",
+        "volume_spike_engine.js",
+        "volume_spike_ui.js",
         "f401k.js",
         "options_desk.js",
         "master_finance_ui.js",

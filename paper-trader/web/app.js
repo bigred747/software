@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.31";
+const VERSION = "2.1.32";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -17505,6 +17505,9 @@ function showDock(name, opts) {
     renderForecast();
     if (!(state.forecast && state.forecast.at) && !(state.forecast && state.forecast.busy)) runForecast();
   }
+  if (name === "quants") {
+    if (window.VolumeSpikeUI && typeof VolumeSpikeUI.open === "function") VolumeSpikeUI.open();
+  }
   if (name === "productscan") {
     ensureCatalog().catch(() => {});
     renderProductScan();
@@ -17849,6 +17852,36 @@ if (chartBack) {
 
 const signalSum = $("signal-sum");
 if (signalSum) signalSum.addEventListener("click", () => showDock("signals"));
+
+window.PaperDeskQuants = {
+  symbol: function () {
+    return typeof stickyDeskSymbol === "function" ? stickyDeskSymbol() : (state.paper && state.paper.symbol) || "";
+  },
+  loadBars: function (symbol) {
+    return sqDaily(symbol);
+  },
+  pins: function () {
+    return typeof readPins === "function" ? readPins() : [];
+  },
+  choose: function (symbol) {
+    chooseSymbol(symbol, { source: "quants" });
+  },
+  forming: function (symbol, bars) {
+    const crypto = /-USD$|-USDT$|-USDC$/i.test(String(symbol || ""));
+    return !!(window.PaperFrames && typeof PaperFrames.liveBar === "function" && PaperFrames.liveBar(bars, crypto));
+  },
+  breaker: function () {
+    return typeof breakerState === "function" ? breakerState() : { tripped: false };
+  },
+  cash: function () {
+    const paper = state.paper || {};
+    const cash = Number(paper.cash);
+    if (Number.isFinite(cash) && cash > 0) return cash;
+    const equity = Number(paper.equity);
+    return Number.isFinite(equity) && equity > 0 ? equity : 10000;
+  },
+};
+if (window.VolumeSpikeUI && typeof VolumeSpikeUI.bind === "function") VolumeSpikeUI.bind();
 
 document.querySelectorAll(".dock-tab").forEach((button) => {
   button.addEventListener("click", () => showDock(button.dataset.dock));
