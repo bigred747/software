@@ -80,6 +80,22 @@
     );
   }
 
+  function rangeRead() {
+    const math = root.RangePrintEngine;
+    if (!math || !ui.bars.length) return null;
+    return math.analyze(ui.bars, { forming: formingFlag(ui.symbol, ui.bars) });
+  }
+
+  function rangeAt(range, index, forming) {
+    if (!range || !range.rows || !range.rows.length) return null;
+    for (let i = 0; i < range.rows.length; i += 1) {
+      if (range.rows[i].index === index) return range.rows[i];
+    }
+    // Forming bar does not get its own locked range. Hold the last closed band.
+    if (forming && range.last && index > range.last.index) return range.last;
+    return null;
+  }
+
   function drawChart(analysis) {
     const canvas = $("qvs-chart");
     if (!canvas || !canvas.getContext || !analysis || !analysis.rows.length) return;
@@ -90,20 +106,27 @@
     ctx.fillStyle = "#070b10";
     ctx.fillRect(0, 0, width, height);
     const rows = analysis.rows.slice(-90);
+    const range = rangeRead();
+    const forming = formingFlag(ui.symbol, ui.bars);
     const priceH = Math.floor(height * 0.68);
     const flowTop = priceH + 8;
     const flowH = height - flowTop - 8;
     const padL = 8;
-    const padR = 8;
+    const padR = 62;
     const slot = (width - padL - padR) / rows.length;
     let hi = -Infinity;
     let lo = Infinity;
     rows.forEach((row) => {
       hi = Math.max(hi, row.high, row.bbUpper || row.high, row.vwap || row.high);
       lo = Math.min(lo, row.low, row.bbLower || row.low, row.vwap || row.low);
+      const band = rangeAt(range, row.index, forming);
+      if (band) {
+        hi = Math.max(hi, band.upper);
+        lo = Math.min(lo, band.lower);
+      }
     });
     if (!(hi > lo)) return;
-    const yPrice = (price) => 10 + ((hi - price) / (hi - lo)) * (priceH - 20);
+    const yPrice = (price) => 18 + ((hi - price) / (hi - lo)) * (priceH - 28);
     rows.forEach((row, i) => {
       const x = padL + i * slot;
       if (row.squeeze) {
@@ -131,6 +154,49 @@
     strokeSeries("bbUpper", "#6ea8ff");
     strokeSeries("bbLower", "#6ea8ff");
     strokeSeries("vwap", "#e2b15a");
+    const bandPts = rows.map((row, i) => {
+      const band = rangeAt(range, row.index, forming && i === rows.length - 1);
+      return band ? { i: i, upper: band.upper, lower: band.lower, state: band.state, locked: !(forming && i === rows.length - 1) } : null;
+    });
+    if (bandPts.some(Boolean)) {
+      ctx.fillStyle = "rgba(226, 177, 90, 0.16)";
+      ctx.beginPath();
+      let started = false;
+      bandPts.forEach((pt) => {
+        if (!pt) return;
+        const x = padL + pt.i * slot + slot / 2;
+        if (!started) {
+          ctx.moveTo(x, yPrice(pt.upper));
+          started = true;
+        } else ctx.lineTo(x, yPrice(pt.upper));
+      });
+      for (let i = bandPts.length - 1; i >= 0; i -= 1) {
+        const pt = bandPts[i];
+        if (!pt) continue;
+        ctx.lineTo(padL + pt.i * slot + slot / 2, yPrice(pt.lower));
+      }
+      ctx.closePath();
+      ctx.fill();
+      function strokeBand(key) {
+        ctx.strokeStyle = "#f0c36a";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        let on = false;
+        bandPts.forEach((pt) => {
+          if (!pt) return;
+          const x = padL + pt.i * slot + slot / 2;
+          if (!on) {
+            ctx.moveTo(x, yPrice(pt[key]));
+            on = true;
+          } else ctx.lineTo(x, yPrice(pt[key]));
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      strokeBand("upper");
+      strokeBand("lower");
+    }
     rows.forEach((row, i) => {
       const x = padL + i * slot + slot / 2;
       const up = row.close >= row.open;
@@ -165,7 +231,32 @@
         ctx.arc(x, row.liveAlert === "BUY" ? yPrice(row.low) + 10 : yPrice(row.high) - 10, 3.5, 0, Math.PI * 2);
         ctx.fill();
       }
+      const band = bandPts[i];
+      if (band && band.locked && band.state === "breach") {
+        ctx.fillStyle = row.close >= band.upper ? "#f0c36a" : "#c9a0ff";
+        ctx.beginPath();
+        ctx.moveTo(x, yPrice(row.close) - 5);
+        ctx.lineTo(x + 4, yPrice(row.close));
+        ctx.lineTo(x, yPrice(row.close) + 5);
+        ctx.lineTo(x - 4, yPrice(row.close));
+        ctx.closePath();
+        ctx.fill();
+      }
     });
+    const lastBand = range && range.last;
+    if (lastBand) {
+      ctx.fillStyle = "#f0c36a";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(fmt(lastBand.upper, 2), width - padR + 6, yPrice(lastBand.upper) + 3);
+      ctx.fillText(fmt(lastBand.lower, 2), width - padR + 6, yPrice(lastBand.lower) + 3);
+      ctx.fillStyle = "#9fb0c0";
+      ctx.fillText("range", width - padR + 6, 14);
+    }
+    ctx.fillStyle = "#9fb0c0";
+    ctx.font = "11px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("Gold dashes: locked closed-bar range. Diamonds: closed outside that range.", padL, 12);
 
     let volMax = 1;
     let cvdMin = Infinity;

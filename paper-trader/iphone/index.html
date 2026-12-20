@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.32">
+  <meta name="paper-build" content="2.1.33">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1172,7 +1172,10 @@ button.quiet { background: transparent; }
   border: 1px solid var(--line);
   background: var(--panel-ink);
   color: var(--text);
+  font: inherit;
+  text-align: left;
 }
+button.desk-clear-chip { cursor: pointer; }
 .desk-clear-chip .k { font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .desk-clear-chip .v { font-size: 12px; font-weight: 720; }
 .desk-clear-chip.vwap { background: var(--fast-deep); border-color: #3a6aaa; }
@@ -2562,7 +2565,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.32</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.33</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2746,7 +2749,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <div class="desk-clear-chip breadth"><span class="k">VOLD</span><span class="v">No feed</span></div>
           <div class="desk-clear-chip breadth"><span class="k">VIX</span><span class="v">No feed</span></div>
         </div>
-        <p class="chart-tools-label desk-clear-label">Desk boxes</p>
+        <p class="chart-tools-label desk-clear-label" id="desk-clear-label">Desk boxes</p>
         <div id="desk-clear" class="desk-clear" aria-label="Desk clear read">
           <div class="desk-clear-chip vwap"><span class="k">VWAP D</span><span class="v">—</span></div>
           <div class="desk-clear-chip vwap"><span class="k">VWAP W</span><span class="v">—</span></div>
@@ -2783,6 +2786,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="quants">Quants & Volume Spikes</button>
+          <button type="button" data-open-dock="rangeprint">Range Print</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
           <button type="button" data-open-dock="squeeze">Squeeze scan</button>
@@ -3042,6 +3046,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <button type="button" class="dock-tab" data-dock="fibs">Fibs</button>
         <button type="button" class="dock-tab" data-dock="cycle">Cycle Desk</button>
         <button type="button" class="dock-tab" data-dock="quants">Quants & Volume Spikes</button>
+        <button type="button" class="dock-tab" data-dock="rangeprint">Range Print</button>
         <button type="button" class="dock-tab" data-dock="forecast">Forecaster</button>
         <button type="button" class="dock-tab" data-dock="internals">Internals</button>
         <button type="button" class="dock-tab" data-dock="frames">Timeframes</button>
@@ -3062,13 +3067,13 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <p class="muted">Open a page full-screen. Use Back on that page to return here, then Markets · Chart · Trade · Tools below (or Back to desk).</p>
         <p id="tools-ticker-lead" class="muted">Seven Tools boxes follow the ticker you click. GREEN is a closed-bar bullish read on that ticker. RED is wait, mixed, bearish, or unread. Paper only. Live locked.</p>
         <div id="tools-ticker-boxes" class="desk-clear tools-ticker-boxes" aria-label="Seven Tools boxes for the clicked ticker">
-          <div class="desk-clear-chip" data-tool-box="lean"><span class="k">Lean Book</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="latch"><span class="k">Latch Desk</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="big4"><span class="k">big4indicator</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></div>
+          <button type="button" class="desk-clear-chip" data-tool-box="lean" data-open-dock="leanbook"><span class="k">Lean Book</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="latch" data-open-dock="latchdesk"><span class="k">Latch Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="cycle" data-open-dock="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="forecast" data-open-dock="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="fibs" data-open-dock="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="big4" data-open-dock="readings"><span class="k">big4indicator</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="frames" data-open-dock="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></button>
         </div>
         <div id="tools-index" class="study-pages tools-index" aria-label="Tools index">
           <button type="button" data-open-dock="f401k">Master 401k</button>
@@ -3081,6 +3086,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
           <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="quants">Quants & Volume Spikes</button>
+          <button type="button" data-open-dock="rangeprint">Range Print</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
           <button type="button" data-open-dock="squeeze">Squeeze scan</button>
@@ -4117,7 +4123,7 @@ AddOrder(Sell, sellFire);</textarea>
         </div>
         <p id="qvs-note" class="muted">Open this tab to read the active ticker. Missing quotes stay blank.</p>
         <div class="qvs-chart-box"><canvas id="qvs-chart" width="920" height="460" aria-label="Volume spike chart"></canvas></div>
-        <p class="muted">Green ▲ BUY and red ▼ SELL lock on closed bars. Blue bands are the squeeze bands. Gold line is VWAP. Lower pane is volume colored by z-score, with the CVD line.</p>
+        <p class="muted">Green ▲ BUY and red ▼ SELL lock on closed bars. Blue bands are the squeeze bands. Gold line is VWAP. Gold dashes are the locked closed-bar range. A diamond marks a closed bar that finished outside that range. A forming bar can sit outside and does not move the range. Lower pane is volume colored by z-score, with the CVD line.</p>
         <h3 class="journal-check-head">Pre-spike scanner</h3>
         <p id="qvs-scan-note" class="muted">Watched markets, sorted by pre-spike readiness. Click a row to load that ticker.</p>
         <div class="table-wrap">
@@ -4132,6 +4138,38 @@ AddOrder(Sell, sellFire);</textarea>
           <table>
             <thead><tr><th>Time</th><th>Ticker</th><th>Side</th><th>RVOL</th><th>Z</th><th>Entry</th><th>Slip</th><th>Paper PnL</th></tr></thead>
             <tbody id="qvs-audit-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="dock-page" data-dock-page="rangeprint">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Range Print</h2>
+        </div>
+        <p class="muted">This desk's own range read. It measures how far the ticker has actually been moving on closed bars, then checks the latest closed move against that range. The range is not a direction and not a forecast. A forming bar can be noted and does not lock. If no implied volatility is supplied, the implied row stays unread. Paper only. Live locked.</p>
+        <div class="qvs-kpis" aria-label="Range Print readings">
+          <div><span class="k">Market</span><strong id="rp-symbol">—</strong></div>
+          <div><span class="k">State</span><strong id="rp-state">Waiting</strong></div>
+          <div><span class="k">Regime</span><strong id="rp-regime">Waiting</strong></div>
+          <div><span class="k">Range</span><strong id="rp-range">—</strong></div>
+          <div><span class="k">Used</span><strong id="rp-used">—</strong></div>
+          <div><span class="k">Score</span><strong id="rp-score">—</strong></div>
+        </div>
+        <p id="rp-implied" class="muted">No implied feed</p>
+        <div class="strat-orb-inputs">
+          <button id="rp-load" type="button">Load open market</button>
+          <button id="rp-scan" type="button">Scan watched markets</button>
+        </div>
+        <p id="rp-note" class="muted">Open this tab to read the active ticker. Missing quotes stay blank.</p>
+        <div class="qvs-chart-box"><canvas id="rp-chart" width="920" height="360" aria-label="Range Print chart"></canvas></div>
+        <p class="muted">The band is the locked closed-bar range. Dots mark closed bars that finished outside that range. Green is above the band. Red is below it.</p>
+        <h3 class="journal-check-head">Range scan</h3>
+        <p id="rp-scan-note" class="muted">Watched markets, sorted by Range Print score.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Market</th><th>Score</th><th>State</th><th>Regime</th><th>Used</th></tr></thead>
+            <tbody id="rp-scan-body"></tbody>
           </table>
         </div>
       </div>
@@ -4288,13 +4326,13 @@ AddOrder(Sell, sellFire);</textarea>
         <p class="muted">All desk signals in one place, plus Booster pace control. Safe · Balanced · Boost · Max, or Auto (slows when Auto is on / soft / busy; speeds when the desk is calm). Never unlocks Live. Never invents quotes. Paper only.</p>
         <p id="signals-ticker-lead" class="muted">Seven Tools boxes follow the ticker you click. GREEN is a closed-bar bullish read on that ticker. RED is wait, mixed, bearish, or unread.</p>
         <div id="signals-ticker-boxes" class="desk-clear tools-ticker-boxes" aria-label="Seven Tools boxes for the clicked ticker">
-          <div class="desk-clear-chip" data-tool-box="lean"><span class="k">Lean Book</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="latch"><span class="k">Latch Desk</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="big4"><span class="k">big4indicator</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></div>
+          <button type="button" class="desk-clear-chip" data-tool-box="lean" data-open-dock="leanbook"><span class="k">Lean Book</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="latch" data-open-dock="latchdesk"><span class="k">Latch Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="cycle" data-open-dock="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="forecast" data-open-dock="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="fibs" data-open-dock="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="big4" data-open-dock="readings"><span class="k">big4indicator</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="frames" data-open-dock="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></button>
         </div>
         <section class="booster-panel" aria-label="Desk booster">
           <h3>Booster</h3>
@@ -4459,7 +4497,7 @@ AddOrder(Sell, sellFire);</textarea>
     <div class="modal-card">
       <h2 id="schwab-modal-title">Finish Schwab connect</h2>
       <p id="schwab-modal-signal" class="schwab-modal-signal bad" aria-live="polite">Schwab · OFF</p>
-      <p class="breaker-note">Same as 2.0.6: keys stay in <code>.env</code>. Connect opens Schwab. After sign-in, paste the full <code>https://127.0.0.1/?code=...</code> address here, then Save. Signal turns green when linked.</p>
+      <p class="breaker-note">This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on. Live stays locked.</p>
       <label for="schwab-redirect">Paste code / redirect URL</label>
       <textarea id="schwab-redirect" rows="4" placeholder="https://127.0.0.1/?code=..." autocomplete="off" spellcheck="false"></textarea>
       <p id="schwab-modal-note" class="modal-warn"></p>
@@ -14698,6 +14736,22 @@ AddOrder(Sell, sellFire);</textarea>
     );
   }
 
+  function rangeRead() {
+    const math = root.RangePrintEngine;
+    if (!math || !ui.bars.length) return null;
+    return math.analyze(ui.bars, { forming: formingFlag(ui.symbol, ui.bars) });
+  }
+
+  function rangeAt(range, index, forming) {
+    if (!range || !range.rows || !range.rows.length) return null;
+    for (let i = 0; i < range.rows.length; i += 1) {
+      if (range.rows[i].index === index) return range.rows[i];
+    }
+    // Forming bar does not get its own locked range. Hold the last closed band.
+    if (forming && range.last && index > range.last.index) return range.last;
+    return null;
+  }
+
   function drawChart(analysis) {
     const canvas = $("qvs-chart");
     if (!canvas || !canvas.getContext || !analysis || !analysis.rows.length) return;
@@ -14708,20 +14762,27 @@ AddOrder(Sell, sellFire);</textarea>
     ctx.fillStyle = "#070b10";
     ctx.fillRect(0, 0, width, height);
     const rows = analysis.rows.slice(-90);
+    const range = rangeRead();
+    const forming = formingFlag(ui.symbol, ui.bars);
     const priceH = Math.floor(height * 0.68);
     const flowTop = priceH + 8;
     const flowH = height - flowTop - 8;
     const padL = 8;
-    const padR = 8;
+    const padR = 62;
     const slot = (width - padL - padR) / rows.length;
     let hi = -Infinity;
     let lo = Infinity;
     rows.forEach((row) => {
       hi = Math.max(hi, row.high, row.bbUpper || row.high, row.vwap || row.high);
       lo = Math.min(lo, row.low, row.bbLower || row.low, row.vwap || row.low);
+      const band = rangeAt(range, row.index, forming);
+      if (band) {
+        hi = Math.max(hi, band.upper);
+        lo = Math.min(lo, band.lower);
+      }
     });
     if (!(hi > lo)) return;
-    const yPrice = (price) => 10 + ((hi - price) / (hi - lo)) * (priceH - 20);
+    const yPrice = (price) => 18 + ((hi - price) / (hi - lo)) * (priceH - 28);
     rows.forEach((row, i) => {
       const x = padL + i * slot;
       if (row.squeeze) {
@@ -14749,6 +14810,49 @@ AddOrder(Sell, sellFire);</textarea>
     strokeSeries("bbUpper", "#6ea8ff");
     strokeSeries("bbLower", "#6ea8ff");
     strokeSeries("vwap", "#e2b15a");
+    const bandPts = rows.map((row, i) => {
+      const band = rangeAt(range, row.index, forming && i === rows.length - 1);
+      return band ? { i: i, upper: band.upper, lower: band.lower, state: band.state, locked: !(forming && i === rows.length - 1) } : null;
+    });
+    if (bandPts.some(Boolean)) {
+      ctx.fillStyle = "rgba(226, 177, 90, 0.16)";
+      ctx.beginPath();
+      let started = false;
+      bandPts.forEach((pt) => {
+        if (!pt) return;
+        const x = padL + pt.i * slot + slot / 2;
+        if (!started) {
+          ctx.moveTo(x, yPrice(pt.upper));
+          started = true;
+        } else ctx.lineTo(x, yPrice(pt.upper));
+      });
+      for (let i = bandPts.length - 1; i >= 0; i -= 1) {
+        const pt = bandPts[i];
+        if (!pt) continue;
+        ctx.lineTo(padL + pt.i * slot + slot / 2, yPrice(pt.lower));
+      }
+      ctx.closePath();
+      ctx.fill();
+      function strokeBand(key) {
+        ctx.strokeStyle = "#f0c36a";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        let on = false;
+        bandPts.forEach((pt) => {
+          if (!pt) return;
+          const x = padL + pt.i * slot + slot / 2;
+          if (!on) {
+            ctx.moveTo(x, yPrice(pt[key]));
+            on = true;
+          } else ctx.lineTo(x, yPrice(pt[key]));
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      strokeBand("upper");
+      strokeBand("lower");
+    }
     rows.forEach((row, i) => {
       const x = padL + i * slot + slot / 2;
       const up = row.close >= row.open;
@@ -14783,7 +14887,32 @@ AddOrder(Sell, sellFire);</textarea>
         ctx.arc(x, row.liveAlert === "BUY" ? yPrice(row.low) + 10 : yPrice(row.high) - 10, 3.5, 0, Math.PI * 2);
         ctx.fill();
       }
+      const band = bandPts[i];
+      if (band && band.locked && band.state === "breach") {
+        ctx.fillStyle = row.close >= band.upper ? "#f0c36a" : "#c9a0ff";
+        ctx.beginPath();
+        ctx.moveTo(x, yPrice(row.close) - 5);
+        ctx.lineTo(x + 4, yPrice(row.close));
+        ctx.lineTo(x, yPrice(row.close) + 5);
+        ctx.lineTo(x - 4, yPrice(row.close));
+        ctx.closePath();
+        ctx.fill();
+      }
     });
+    const lastBand = range && range.last;
+    if (lastBand) {
+      ctx.fillStyle = "#f0c36a";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(fmt(lastBand.upper, 2), width - padR + 6, yPrice(lastBand.upper) + 3);
+      ctx.fillText(fmt(lastBand.lower, 2), width - padR + 6, yPrice(lastBand.lower) + 3);
+      ctx.fillStyle = "#9fb0c0";
+      ctx.fillText("range", width - padR + 6, 14);
+    }
+    ctx.fillStyle = "#9fb0c0";
+    ctx.font = "11px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("Gold dashes: locked closed-bar range. Diamonds: closed outside that range.", padL, 12);
 
     let volMax = 1;
     let cvdMin = Infinity;
@@ -15045,6 +15174,449 @@ AddOrder(Sell, sellFire);</textarea>
   }
 
   root.VolumeSpikeUI = { bind: bind, open: open, state: ui };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+</script>
+  <script>
+/* Range Print — this desk's own closed-bar range read.
+ * Measures how far price has actually been moving, then checks the latest
+ * closed move against that range. The range is not a direction and not a forecast.
+ * A forming bar can be noted and never locks. Missing bars stay unread.
+ * Paper only. Live locked. Never invents a quote or an implied volatility.
+ */
+(function (root) {
+  "use strict";
+
+  const PARAMS = {
+    horizon: 5,
+    shortLook: 20,
+    longLook: 60,
+    stretch: 0.85,
+    coil: 0.8,
+    expand: 1.25,
+    volumeLook: 20,
+    volumeConfirm: 1.5,
+    minBars: 66,
+  };
+
+  function finite(value) {
+    return typeof value === "number" && Number.isFinite(value);
+  }
+
+  function num(value) {
+    const n = Number(value);
+    return finite(n) ? n : null;
+  }
+
+  function closedBars(bars, forming) {
+    const rows = Array.isArray(bars) ? bars.slice() : [];
+    if (forming && rows.length) return rows.slice(0, -1);
+    return rows;
+  }
+
+  function stdev(values) {
+    if (!values || values.length < 2) return null;
+    let sum = 0;
+    for (let i = 0; i < values.length; i += 1) sum += values[i];
+    const mean = sum / values.length;
+    let acc = 0;
+    for (let i = 0; i < values.length; i += 1) {
+      const d = values[i] - mean;
+      acc += d * d;
+    }
+    return Math.sqrt(acc / (values.length - 1));
+  }
+
+  function logReturns(closes, endIndex, count) {
+    if (endIndex < count || count < 2) return null;
+    const out = [];
+    for (let i = endIndex - count + 1; i <= endIndex; i += 1) {
+      const prev = closes[i - 1];
+      const cur = closes[i];
+      if (!(prev > 0) || !(cur > 0)) return null;
+      out.push(Math.log(cur / prev));
+    }
+    return out;
+  }
+
+  function realizedVol(closes, endIndex, count) {
+    const rets = logReturns(closes, endIndex, count);
+    if (!rets) return null;
+    const sd = stdev(rets);
+    if (!(sd > 0)) return null;
+    return sd * Math.sqrt(252);
+  }
+
+  function smaVolume(bars, endIndex, length) {
+    if (endIndex + 1 < length) return null;
+    let sum = 0;
+    for (let i = endIndex - length + 1; i <= endIndex; i += 1) {
+      const vol = num(bars[i] && bars[i].volume);
+      if (vol == null || vol < 0) return null;
+      sum += vol;
+    }
+    return sum / length;
+  }
+
+  function bandAt(bars, closes, index, horizon) {
+    const anchor = index - horizon;
+    if (anchor < PARAMS.longLook) return null;
+    const shortVol = realizedVol(closes, anchor, PARAMS.shortLook);
+    const longVol = realizedVol(closes, anchor, PARAMS.longLook);
+    const anchorClose = closes[anchor];
+    if (!(shortVol > 0) || !(longVol > 0) || !(anchorClose > 0)) return null;
+    const range = anchorClose * shortVol * Math.sqrt(horizon / 252);
+    if (!(range > 0)) return null;
+    const close = closes[index];
+    const move = close - anchorClose;
+    const utilization = Math.abs(move) / range;
+    let state = "inside";
+    if (close > anchorClose + range || close < anchorClose - range) state = "breach";
+    else if (utilization >= PARAMS.stretch) state = "stretched";
+    const coil = shortVol / longVol;
+    let regime = "steady";
+    if (coil <= PARAMS.coil) regime = "coiled";
+    else if (coil >= PARAMS.expand) regime = "expanding";
+    const avgVol = smaVolume(bars, index, PARAMS.volumeLook);
+    const lastVol = num(bars[index] && bars[index].volume);
+    const rvol = avgVol && avgVol > 0 && lastVol != null ? lastVol / avgVol : null;
+    return {
+      index: index,
+      anchor: anchor,
+      anchorClose: anchorClose,
+      close: close,
+      shortVol: shortVol,
+      longVol: longVol,
+      range: range,
+      upper: anchorClose + range,
+      lower: anchorClose - range,
+      move: move,
+      utilization: utilization,
+      state: state,
+      regime: regime,
+      coil: coil,
+      rvol: rvol,
+      structure: move > 0 ? "up" : move < 0 ? "down" : "flat",
+    };
+  }
+
+  function scoreOf(row) {
+    if (!row) return 0;
+    let score = 35;
+    if (row.regime === "coiled") score += 25;
+    if (row.regime === "expanding") score += 8;
+    if (row.state === "stretched") score += 12;
+    if (row.state === "breach") score += 18;
+    if (row.state === "breach" && row.rvol != null && row.rvol >= PARAMS.volumeConfirm) score += 15;
+    if (row.utilization != null && row.utilization >= 1.4) score += 5;
+    return Math.max(0, Math.min(100, Math.round(score)));
+  }
+
+  function impliedCompare(close, horizon, impliedVol) {
+    const iv = num(impliedVol);
+    if (!(close > 0) || !(iv > 0) || iv > 5) {
+      return { ready: false, detail: "No implied feed" };
+    }
+    const priced = close * iv * Math.sqrt(horizon / 365);
+    return {
+      ready: true,
+      priced: priced,
+      detail: "Implied range from the supplied volatility. Not invented.",
+    };
+  }
+
+  function analyze(bars, opts) {
+    const options = opts || {};
+    const forming = !!options.forming;
+    const horizon = Number(options.horizon) > 0 ? Math.floor(Number(options.horizon)) : PARAMS.horizon;
+    const closed = closedBars(bars, forming);
+    const closes = closed.map(function (bar) {
+      return num(bar && bar.close);
+    });
+    if (closed.length < PARAMS.minBars || closes.some(function (value) { return !(value > 0); })) {
+      return {
+        ready: false,
+        detail: "Need " + PARAMS.minBars + " closed bars. Missing bars stay unread.",
+        rows: [],
+        last: null,
+        forming: null,
+        implied: { ready: false, detail: "No implied feed" },
+        score: 0,
+      };
+    }
+    const rows = [];
+    for (let i = 0; i < closed.length; i += 1) {
+      const row = bandAt(closed, closes, i, horizon);
+      if (row) rows.push(row);
+    }
+    const last = rows.length ? rows[rows.length - 1] : null;
+    let formingNote = null;
+    if (forming && Array.isArray(bars) && bars.length && last) {
+      const liveClose = num(bars[bars.length - 1] && bars[bars.length - 1].close);
+      if (liveClose != null) {
+        const outside = liveClose > last.upper || liveClose < last.lower;
+        formingNote = {
+          close: liveClose,
+          outside: outside,
+          detail: outside
+            ? "Forming bar is outside the locked range. Not locked."
+            : "Forming bar is still inside the locked range. Not locked.",
+        };
+      }
+    }
+    const implied = impliedCompare(last ? last.close : null, horizon, options.impliedVol);
+    return {
+      ready: !!last,
+      detail: last
+        ? "Closed-bar range from realized movement. Not a direction. Not a forecast."
+        : "Range unread.",
+      horizon: horizon,
+      rows: rows,
+      last: last,
+      forming: formingNote,
+      implied: implied,
+      score: scoreOf(last),
+      state: last ? last.state : "unread",
+      regime: last ? last.regime : "unread",
+    };
+  }
+
+  function readinessOf(bars, opts) {
+    const analysis = analyze(bars, opts);
+    const last = analysis.last;
+    return {
+      ready: analysis.ready,
+      score: analysis.score,
+      state: analysis.state,
+      regime: analysis.regime,
+      utilization: last ? last.utilization : null,
+      range: last ? last.range : null,
+      rvol: last ? last.rvol : null,
+      structure: last ? last.structure : "",
+    };
+  }
+
+  const api = {
+    PARAMS: PARAMS,
+    analyze: analyze,
+    readinessOf: readinessOf,
+  };
+  root.RangePrintEngine = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+</script>
+  <script>
+/* Range Print tab. Closed bars only. Paper only. Live locked. */
+(function (root) {
+  "use strict";
+
+  const ui = { bound: false, busy: false, symbol: "", analysis: null, scan: [] };
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function desk() {
+    return root.PaperDeskQuants || null;
+  }
+
+  function engine() {
+    return root.RangePrintEngine || null;
+  }
+
+  function fmt(value, digits) {
+    if (value == null || !Number.isFinite(Number(value))) return "—";
+    return Number(value).toFixed(digits == null ? 2 : digits);
+  }
+
+  function setText(id, text) {
+    const node = $(id);
+    if (node) node.textContent = text;
+  }
+
+  function formingFlag(symbol, bars) {
+    const bridge = desk();
+    if (bridge && typeof bridge.forming === "function") return !!bridge.forming(symbol, bars);
+    return false;
+  }
+
+  function paint(analysis) {
+    const last = analysis && analysis.last;
+    setText("rp-symbol", ui.symbol || "—");
+    setText("rp-state", analysis && analysis.ready ? analysis.state : "Waiting");
+    setText("rp-regime", analysis && analysis.ready ? analysis.regime : "Waiting");
+    setText("rp-range", last ? fmt(last.range, 2) : "—");
+    setText("rp-used", last ? fmt(last.utilization * 100, 0) + "%" : "—");
+    setText("rp-score", analysis && analysis.ready ? String(analysis.score) : "—");
+    setText("rp-implied", analysis && analysis.implied ? analysis.implied.detail : "No implied feed");
+    setText(
+      "rp-note",
+      analysis && analysis.ready
+        ? (analysis.forming && analysis.forming.detail) || analysis.detail
+        : (analysis && analysis.detail) || "Open this tab to read the active ticker."
+    );
+    root.RangePrintLast = analysis && analysis.ready
+      ? {
+          symbol: ui.symbol,
+          state: analysis.state,
+          regime: analysis.regime,
+          score: analysis.score,
+          range: last.range,
+          utilization: last.utilization,
+        }
+      : null;
+    draw(analysis);
+  }
+
+  function draw(analysis) {
+    const canvas = $("rp-chart");
+    if (!canvas || !canvas.getContext || !analysis || !analysis.rows || !analysis.rows.length) return;
+    const ctx = canvas.getContext("2d");
+    const rows = analysis.rows.slice(-80);
+    const width = canvas.width;
+    const height = canvas.height;
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = "#070b10";
+    ctx.fillRect(0, 0, width, height);
+    let hi = -Infinity;
+    let lo = Infinity;
+    rows.forEach(function (row) {
+      hi = Math.max(hi, row.close, row.upper);
+      lo = Math.min(lo, row.close, row.lower);
+    });
+    if (!(hi > lo)) return;
+    const pad = 12;
+    const slot = (width - pad * 2) / rows.length;
+    const y = function (price) {
+      return pad + ((hi - price) / (hi - lo)) * (height - pad * 2);
+    };
+    ctx.fillStyle = "rgba(110, 168, 255, 0.12)";
+    ctx.beginPath();
+    rows.forEach(function (row, i) {
+      const x = pad + i * slot + slot / 2;
+      if (i === 0) ctx.moveTo(x, y(row.upper));
+      else ctx.lineTo(x, y(row.upper));
+    });
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const x = pad + i * slot + slot / 2;
+      ctx.lineTo(x, y(rows[i].lower));
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#d7e2ee";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    rows.forEach(function (row, i) {
+      const x = pad + i * slot + slot / 2;
+      if (i === 0) ctx.moveTo(x, y(row.close));
+      else ctx.lineTo(x, y(row.close));
+    });
+    ctx.stroke();
+    rows.forEach(function (row, i) {
+      if (row.state !== "breach") return;
+      const x = pad + i * slot + slot / 2;
+      ctx.fillStyle = row.close >= row.upper ? "#3dcc8a" : "#e06b6b";
+      ctx.beginPath();
+      ctx.arc(x, y(row.close), 3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function paintScan() {
+    const body = $("rp-scan-body");
+    if (!body) return;
+    body.innerHTML = "";
+    ui.scan.forEach(function (row, index) {
+      const tr = document.createElement("tr");
+      tr.innerHTML =
+        "<td>" + (index + 1) + "</td><td>" + row.symbol + "</td><td>" + row.score +
+        "</td><td>" + row.state + "</td><td>" + row.regime + "</td><td>" +
+        (row.utilization == null ? "—" : fmt(row.utilization * 100, 0) + "%") + "</td>";
+      tr.addEventListener("click", function () {
+        const bridge = desk();
+        if (bridge && typeof bridge.choose === "function") bridge.choose(row.symbol);
+        load(row.symbol);
+      });
+      body.appendChild(tr);
+    });
+  }
+
+  async function load(symbol) {
+    const bridge = desk();
+    const math = engine();
+    if (!bridge || !math || ui.busy) return;
+    const sym = String(symbol || bridge.symbol() || "").trim();
+    if (!sym) {
+      setText("rp-note", "No ticker is open.");
+      return;
+    }
+    ui.busy = true;
+    ui.symbol = sym;
+    setText("rp-symbol", sym);
+    setText("rp-note", "Reading closed bars for " + sym + ".");
+    try {
+      const bars = await bridge.loadBars(sym);
+      ui.analysis = math.analyze(bars || [], { forming: formingFlag(sym, bars || []) });
+      paint(ui.analysis);
+    } catch (error) {
+      ui.analysis = null;
+      paint(null);
+      setText("rp-note", String((error && error.message) || "Quote did not answer. No price was invented."));
+    }
+    ui.busy = false;
+  }
+
+  async function scan() {
+    const bridge = desk();
+    const math = engine();
+    if (!bridge || !math) return;
+    const pins = (bridge.pins && bridge.pins()) || [];
+    const symbols = [];
+    pins.forEach(function (pin) {
+      const sym = String((pin && (pin.symbol || pin)) || "").trim();
+      if (sym && symbols.indexOf(sym) < 0) symbols.push(sym);
+    });
+    if (ui.symbol && symbols.indexOf(ui.symbol) < 0) symbols.unshift(ui.symbol);
+    setText("rp-scan-note", "Scanning " + symbols.length + " watched markets on closed bars.");
+    const rows = [];
+    for (let i = 0; i < symbols.length; i += 1) {
+      const sym = symbols[i];
+      try {
+        const bars = await bridge.loadBars(sym);
+        const read = math.readinessOf(bars || [], { forming: formingFlag(sym, bars || []) });
+        rows.push({
+          symbol: sym,
+          score: read.ready ? read.score : 0,
+          state: read.ready ? read.state : "unread",
+          regime: read.ready ? read.regime : "unread",
+          utilization: read.utilization,
+        });
+      } catch (error) {
+        rows.push({ symbol: sym, score: 0, state: "unread", regime: "unread", utilization: null });
+      }
+    }
+    rows.sort(function (a, b) { return b.score - a.score; });
+    ui.scan = rows;
+    paintScan();
+    setText("rp-scan-note", rows.length ? "Sorted by Range Print score. Click a row to open that ticker." : "No watched markets.");
+  }
+
+  function open() {
+    const bridge = desk();
+    load(bridge && bridge.symbol ? bridge.symbol() : "");
+  }
+
+  function bind() {
+    if (ui.bound) return;
+    ui.bound = true;
+    const loadBtn = $("rp-load");
+    const scanBtn = $("rp-scan");
+    if (loadBtn) loadBtn.addEventListener("click", function () { open(); });
+    if (scanBtn) scanBtn.addEventListener("click", function () { scan(); });
+  }
+
+  root.RangePrintUI = { bind: bind, open: open, load: load, scan: scan };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 </script>
@@ -17314,7 +17886,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.32";
+  const VERSION = "2.1.33";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -21360,7 +21932,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.32";
+const VERSION = "2.1.33";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -25134,6 +25706,7 @@ function syncSchwabLoginUrl() {
 }
 
 async function startSchwabConnect() {
+  throw new Error("This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on.");
   // Prefer desk .env authorize URL; else App Key from Finish / local store.
   if (!state.offline) {
     try {
@@ -27108,8 +27681,61 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
       });
       if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
     }
+    retargetOpenDockTab(sym);
   } catch (error) {
     /* Retarget is best-effort — never invent quotes. */
+  }
+}
+
+function retargetOpenDockTab(sym) {
+  const on = document.querySelector(".dock-page.on");
+  const dock = on && on.getAttribute("data-dock-page");
+  if (!dock || dock === "home") {
+    paintToolsTickerBoxes();
+    return;
+  }
+  // The open tab has to reload the ticker just clicked. Leaving it on the prior name is a stale box.
+  if (dock === "quants" && window.VolumeSpikeUI && typeof VolumeSpikeUI.open === "function") {
+    VolumeSpikeUI.open();
+    return;
+  }
+  if (dock === "rangeprint" && window.RangePrintUI && typeof RangePrintUI.open === "function") {
+    RangePrintUI.open();
+    return;
+  }
+  if (dock === "optionsdesk") {
+    if ($("opt-desk-symbol")) $("opt-desk-symbol").value = sym;
+    if ($("optf_ticker")) $("optf_ticker").value = sym;
+    try {
+      if (window.PaperOptionsDesk && typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.runOptions === "function") MasterFinanceUI.runOptions();
+    } catch (error) {
+      /* Options stay fail closed. */
+    }
+    return;
+  }
+  if (dock === "fibs" && window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+    if ($("fibs-symbol")) $("fibs-symbol").value = sym;
+    PaperFibs.runFibsPage({ skipScan: true, forceBars: true, quiet: true });
+    return;
+  }
+  if (dock === "backtest" && !state.backtestBusy && typeof runBacktestReport === "function") {
+    state.backtestBusy = true;
+    if ($("backtest-summary")) $("backtest-summary").textContent = "Replaying " + sym + " history…";
+    runBacktestReport()
+      .catch((error) => {
+        if ($("backtest-summary")) $("backtest-summary").textContent = error && error.message ? error.message : "Backtest did not finish.";
+      })
+      .finally(() => {
+        state.backtestBusy = false;
+      });
+    return;
+  }
+  if (dock === "strategies" && typeof loadOrb === "function" && !state.orbBusy) {
+    state.orbBusy = true;
+    loadOrb().finally(() => {
+      state.orbBusy = false;
+    });
   }
 }
 
@@ -35497,11 +36123,26 @@ function paintClearEdgeArrows(ctx, marks, dropped, bars, y, pad, slot, priceBott
   ctx.restore();
 }
 
+function deskBoxDock(label) {
+  const name = String(label || "").toLowerCase();
+  if (name.indexOf("big4") >= 0) return "readings";
+  if (name.indexOf("lean") >= 0) return "leanbook";
+  if (name.indexOf("cycle") >= 0) return "cycle";
+  if (name.indexOf("lane") >= 0 || name.indexOf("seat") >= 0 || name.indexOf("stage") >= 0) return "frames";
+  if (name.indexOf("vwap") >= 0 || name.indexOf("bol") >= 0) return "quants";
+  return "";
+}
+
 function paintChipRow(node, chips) {
   if (!node) return;
   node.replaceChildren();
   chips.forEach((chip) => {
-    const box = document.createElement("div");
+    const dock = chip.dock || deskBoxDock(chip.k);
+    const box = document.createElement(dock ? "button" : "div");
+    if (dock) {
+      box.type = "button";
+      box.dataset.openDock = dock;
+    }
     box.className = "desk-clear-chip" + (chip.kind ? " " + chip.kind : "");
     const key = document.createElement("span");
     key.className = "k";
@@ -35632,8 +36273,11 @@ async function loadBreadth() {
 function paintDeskClear(history) {
   const node = $("desk-clear");
   if (!node) return;
+  const label = $("desk-clear-label");
+  const labelSym = stickyDeskSymbol();
+  if (label) label.textContent = labelSym ? labelSym + " · Desk boxes" : "Desk boxes";
   const read = typeof PaperFrames !== "undefined" && PaperFrames.deskClearRead ? PaperFrames.deskClearRead(history || []) : null;
-  const symbol = (state.paper && state.paper.symbol) || "";
+  const symbol = stickyDeskSymbol() || (state.paper && state.paper.symbol) || "";
   const lane = symbol ? readLaneAlign(symbol, history || seenBars()) : null;
   const seat =
     history && history.length && typeof PaperFrames !== "undefined" && PaperFrames.rangeSeat
@@ -37068,8 +37712,8 @@ async function runSchwabConnect() {
     openSchwabAuthorize(authorizeUrl, popup);
     openSchwabModal(
       state.offline
-        ? "Schwab window opened. After sign-in, paste the https://127.0.0.1/?code=... URL here."
-        : "Browser opened to Schwab. After sign-in, paste the https://127.0.0.1 redirect URL below and Save."
+        ? "This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on."
+        : "This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on."
     );
     $("status").textContent = "Schwab window opened. Paste the redirect URL to finish.";
     if ($("schwab-note")) $("schwab-note").textContent = "Schwab window opened. Finish with the redirect URL, then press Test.";
@@ -37353,9 +37997,13 @@ if ($("schwab-modal-cancel")) {
 
 if ($("schwab-modal-save")) {
   $("schwab-modal-save").addEventListener("click", () => withBusy(async () => {
+    const phoneOff = "This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on.";
+    if ($("schwab-modal-note")) $("schwab-modal-note").textContent = phoneOff;
+    $("status").textContent = phoneOff;
+    return;
     const redirect = $("schwab-redirect").value.trim();
     if (!redirect) {
-      const message = "Paste the full https://127.0.0.1/?code=... URL after Schwab sign-in.";
+      const message = "This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on.";
       if ($("schwab-modal-note")) $("schwab-modal-note").textContent = message;
       $("status").textContent = message;
       return;
@@ -38686,6 +39334,9 @@ function showDock(name, opts) {
   if (name === "quants") {
     if (window.VolumeSpikeUI && typeof VolumeSpikeUI.open === "function") VolumeSpikeUI.open();
   }
+  if (name === "rangeprint") {
+    if (window.RangePrintUI && typeof RangePrintUI.open === "function") RangePrintUI.open();
+  }
   if (name === "productscan") {
     ensureCatalog().catch(() => {});
     renderProductScan();
@@ -39060,17 +39711,19 @@ window.PaperDeskQuants = {
   },
 };
 if (window.VolumeSpikeUI && typeof VolumeSpikeUI.bind === "function") VolumeSpikeUI.bind();
+if (window.RangePrintUI && typeof RangePrintUI.bind === "function") RangePrintUI.bind();
 
 document.querySelectorAll(".dock-tab").forEach((button) => {
   button.addEventListener("click", () => showDock(button.dataset.dock));
 });
 
-document.querySelectorAll("[data-open-dock]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const name = button.dataset.openDock;
-    showDock(name);
-    $("status").textContent = "Opened " + (button.textContent || name) + ".";
-  });
+document.addEventListener("click", (event) => {
+  const button = event.target && event.target.closest ? event.target.closest("[data-open-dock]") : null;
+  if (!button) return;
+  const name = button.dataset.openDock;
+  if (!name) return;
+  showDock(name);
+  if ($("status")) $("status").textContent = "Opened " + (button.textContent || name).replace(/\s+/g, " ").trim() + ".";
 });
 
 document.querySelectorAll(".dock-back").forEach((button) => {

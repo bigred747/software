@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.32";
+const VERSION = "2.1.33";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -5930,8 +5930,61 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
       });
       if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
     }
+    retargetOpenDockTab(sym);
   } catch (error) {
     /* Retarget is best-effort — never invent quotes. */
+  }
+}
+
+function retargetOpenDockTab(sym) {
+  const on = document.querySelector(".dock-page.on");
+  const dock = on && on.getAttribute("data-dock-page");
+  if (!dock || dock === "home") {
+    paintToolsTickerBoxes();
+    return;
+  }
+  // The open tab has to reload the ticker just clicked. Leaving it on the prior name is a stale box.
+  if (dock === "quants" && window.VolumeSpikeUI && typeof VolumeSpikeUI.open === "function") {
+    VolumeSpikeUI.open();
+    return;
+  }
+  if (dock === "rangeprint" && window.RangePrintUI && typeof RangePrintUI.open === "function") {
+    RangePrintUI.open();
+    return;
+  }
+  if (dock === "optionsdesk") {
+    if ($("opt-desk-symbol")) $("opt-desk-symbol").value = sym;
+    if ($("optf_ticker")) $("optf_ticker").value = sym;
+    try {
+      if (window.PaperOptionsDesk && typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.runOptions === "function") MasterFinanceUI.runOptions();
+    } catch (error) {
+      /* Options stay fail closed. */
+    }
+    return;
+  }
+  if (dock === "fibs" && window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+    if ($("fibs-symbol")) $("fibs-symbol").value = sym;
+    PaperFibs.runFibsPage({ skipScan: true, forceBars: true, quiet: true });
+    return;
+  }
+  if (dock === "backtest" && !state.backtestBusy && typeof runBacktestReport === "function") {
+    state.backtestBusy = true;
+    if ($("backtest-summary")) $("backtest-summary").textContent = "Replaying " + sym + " history…";
+    runBacktestReport()
+      .catch((error) => {
+        if ($("backtest-summary")) $("backtest-summary").textContent = error && error.message ? error.message : "Backtest did not finish.";
+      })
+      .finally(() => {
+        state.backtestBusy = false;
+      });
+    return;
+  }
+  if (dock === "strategies" && typeof loadOrb === "function" && !state.orbBusy) {
+    state.orbBusy = true;
+    loadOrb().finally(() => {
+      state.orbBusy = false;
+    });
   }
 }
 
@@ -14319,11 +14372,26 @@ function paintClearEdgeArrows(ctx, marks, dropped, bars, y, pad, slot, priceBott
   ctx.restore();
 }
 
+function deskBoxDock(label) {
+  const name = String(label || "").toLowerCase();
+  if (name.indexOf("big4") >= 0) return "readings";
+  if (name.indexOf("lean") >= 0) return "leanbook";
+  if (name.indexOf("cycle") >= 0) return "cycle";
+  if (name.indexOf("lane") >= 0 || name.indexOf("seat") >= 0 || name.indexOf("stage") >= 0) return "frames";
+  if (name.indexOf("vwap") >= 0 || name.indexOf("bol") >= 0) return "quants";
+  return "";
+}
+
 function paintChipRow(node, chips) {
   if (!node) return;
   node.replaceChildren();
   chips.forEach((chip) => {
-    const box = document.createElement("div");
+    const dock = chip.dock || deskBoxDock(chip.k);
+    const box = document.createElement(dock ? "button" : "div");
+    if (dock) {
+      box.type = "button";
+      box.dataset.openDock = dock;
+    }
     box.className = "desk-clear-chip" + (chip.kind ? " " + chip.kind : "");
     const key = document.createElement("span");
     key.className = "k";
@@ -14454,8 +14522,11 @@ async function loadBreadth() {
 function paintDeskClear(history) {
   const node = $("desk-clear");
   if (!node) return;
+  const label = $("desk-clear-label");
+  const labelSym = stickyDeskSymbol();
+  if (label) label.textContent = labelSym ? labelSym + " · Desk boxes" : "Desk boxes";
   const read = typeof PaperFrames !== "undefined" && PaperFrames.deskClearRead ? PaperFrames.deskClearRead(history || []) : null;
-  const symbol = (state.paper && state.paper.symbol) || "";
+  const symbol = stickyDeskSymbol() || (state.paper && state.paper.symbol) || "";
   const lane = symbol ? readLaneAlign(symbol, history || seenBars()) : null;
   const seat =
     history && history.length && typeof PaperFrames !== "undefined" && PaperFrames.rangeSeat
@@ -17508,6 +17579,9 @@ function showDock(name, opts) {
   if (name === "quants") {
     if (window.VolumeSpikeUI && typeof VolumeSpikeUI.open === "function") VolumeSpikeUI.open();
   }
+  if (name === "rangeprint") {
+    if (window.RangePrintUI && typeof RangePrintUI.open === "function") RangePrintUI.open();
+  }
   if (name === "productscan") {
     ensureCatalog().catch(() => {});
     renderProductScan();
@@ -17882,17 +17956,19 @@ window.PaperDeskQuants = {
   },
 };
 if (window.VolumeSpikeUI && typeof VolumeSpikeUI.bind === "function") VolumeSpikeUI.bind();
+if (window.RangePrintUI && typeof RangePrintUI.bind === "function") RangePrintUI.bind();
 
 document.querySelectorAll(".dock-tab").forEach((button) => {
   button.addEventListener("click", () => showDock(button.dataset.dock));
 });
 
-document.querySelectorAll("[data-open-dock]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const name = button.dataset.openDock;
-    showDock(name);
-    $("status").textContent = "Opened " + (button.textContent || name) + ".";
-  });
+document.addEventListener("click", (event) => {
+  const button = event.target && event.target.closest ? event.target.closest("[data-open-dock]") : null;
+  if (!button) return;
+  const name = button.dataset.openDock;
+  if (!name) return;
+  showDock(name);
+  if ($("status")) $("status").textContent = "Opened " + (button.textContent || name).replace(/\s+/g, " ").trim() + ".";
 });
 
 document.querySelectorAll(".dock-back").forEach((button) => {

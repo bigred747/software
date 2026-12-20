@@ -8,6 +8,46 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def phone_schwab_off(html: str) -> str:
+    """Phone copies stay off Schwab. The computer desk keeps its own Connect path."""
+    html = html.replace(
+        "Same as 2.0.6: keys stay in <code>.env</code>. Connect opens Schwab. After sign-in, paste the full <code>https://127.0.0.1/?code=...</code> address here, then Save. Signal turns green when linked.",
+        "This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on. Live stays locked.",
+    )
+    html = html.replace(
+        "Schwab window opened. After sign-in, paste the https://127.0.0.1/?code=... URL here.",
+        "This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on.",
+    )
+    html = html.replace(
+        "Browser opened to Schwab. After sign-in, paste the https://127.0.0.1 redirect URL below and Save.",
+        "This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on.",
+    )
+    html = html.replace(
+        "Paste the full https://127.0.0.1/?code=... URL after Schwab sign-in.",
+        "This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on.",
+    )
+    needle = "async function startSchwabConnect() {"
+    if needle in html and "does not save a pasted Schwab login" not in html.split(needle, 1)[1][:240]:
+        html = html.replace(
+            needle,
+            needle
+            + '\n  throw new Error("This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on.");',
+            1,
+        )
+    save = 'const redirect = $("schwab-redirect").value.trim();'
+    if save in html:
+        html = html.replace(
+            save,
+            'const phoneOff = "This phone app does not save a pasted Schwab login. Paper trading and public quotes stay on.";\n'
+            '    if ($("schwab-modal-note")) $("schwab-modal-note").textContent = phoneOff;\n'
+            '    $("status").textContent = phoneOff;\n'
+            "    return;\n"
+            "    const redirect = $(\"schwab-redirect\").value.trim();",
+            1,
+        )
+    return html
+
+
 def build() -> Path:
     web = ROOT / "web"
     html = (web / "index.html").read_text(encoding="utf-8")
@@ -80,6 +120,10 @@ def build() -> Path:
     spike_ui = (web / "volume_spike_ui.js").read_text(encoding="utf-8")
     html = inline(html, "volume_spike_engine.js", spike_engine)
     html = inline(html, "volume_spike_ui.js", spike_ui)
+    range_engine = (web / "range_print_engine.js").read_text(encoding="utf-8")
+    range_ui = (web / "range_print_ui.js").read_text(encoding="utf-8")
+    html = inline(html, "range_print_engine.js", range_engine)
+    html = inline(html, "range_print_ui.js", range_ui)
     f401k = (web / "f401k.js").read_text(encoding="utf-8")
     options_desk = (web / "options_desk.js").read_text(encoding="utf-8")
     master_finance = (web / "master_finance_ui.js").read_text(encoding="utf-8")
@@ -101,6 +145,7 @@ def build() -> Path:
         html = inline(html, "about_to_fire_radar.js", about_fire)
     html = inline(html, "desk_tools_panel.js", desk_panel)
     html = inline(html, "app.js", app)
+    html = phone_schwab_off(html)
     for name in (
         "live.js",
         "engine.js",
@@ -108,6 +153,8 @@ def build() -> Path:
         "frames.js",
         "volume_spike_engine.js",
         "volume_spike_ui.js",
+        "range_print_engine.js",
+        "range_print_ui.js",
         "f401k.js",
         "options_desk.js",
         "master_finance_ui.js",

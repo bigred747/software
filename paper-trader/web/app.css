@@ -1155,7 +1155,10 @@ button.quiet { background: transparent; }
   border: 1px solid var(--line);
   background: var(--panel-ink);
   color: var(--text);
+  font: inherit;
+  text-align: left;
 }
+button.desk-clear-chip { cursor: pointer; }
 .desk-clear-chip .k { font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .desk-clear-chip .v { font-size: 12px; font-weight: 720; }
 .desk-clear-chip.vwap { background: var(--fast-deep); border-color: #3a6aaa; }
