@@ -6,7 +6,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.41";
+  const VERSION = "2.1.42";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -714,6 +714,9 @@
       // Missing Safe report is NOT green — Processes 3/4 need the report.
       const safeOk = !!(hooks.safe && hooks.safe.safe === true);
       const ok = safeOk && toolsOk && processOk;
+      if (typeof hooks.scanAlive === "function" && !hooks.scanAlive()) {
+        return this.state;
+      }
       this.state.deskGreen = ok
         ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
         : !hooks.safe

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.41">
+  <meta name="paper-build" content="2.1.42">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2589,7 +2589,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.41</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.42</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -18258,7 +18258,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.41";
+  const VERSION = "2.1.42";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -18966,6 +18966,9 @@ AddOrder(Sell, sellFire);</textarea>
       // Missing Safe report is NOT green — Processes 3/4 need the report.
       const safeOk = !!(hooks.safe && hooks.safe.safe === true);
       const ok = safeOk && toolsOk && processOk;
+      if (typeof hooks.scanAlive === "function" && !hooks.scanAlive()) {
+        return this.state;
+      }
       this.state.deskGreen = ok
         ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
         : !hooks.safe
@@ -22693,7 +22696,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.41";
+const VERSION = "2.1.42";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -24347,7 +24350,21 @@ function deskChartSync() {
   };
 }
 
+function clearStaleBreakerBlock() {
+  if (breakerState().tripped) return;
+  const engineReason = window.deskEngine && deskEngine.state ? String(deskEngine.state.autoBlockReason || "") : "";
+  const reason = String(state.autoBlockReason || engineReason || "");
+  if (reason.indexOf("Breaker tripped") === -1 && reason.indexOf("Daily breaker") === -1) return;
+  state.autoBlockReason = "";
+  if (state.strat && String(state.strat.note || "").indexOf("Breaker") !== -1) state.strat.note = "";
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.autoBlockReason = "";
+    if (typeof deskEngine._persist === "function") deskEngine._persist(true);
+  }
+}
+
 function refreshDeskToolsPanel() {
+  clearStaleBreakerBlock();
   // Publish Fib / Big 4 / sticky sync even when the Tools panel is not mounted yet.
   if (window.deskEngine) {
     try {
@@ -24498,11 +24515,16 @@ async function runDeskGreenScan() {
 
     if (window.deskEngine && typeof deskEngine.pressScan === "function") {
       if (deskEngine.isScanning) deskEngine.isScanning = false;
+      const scanSeq = (state.deskScanSeq || 0) + 1;
+      state.deskScanSeq = scanSeq;
       await withTimeout(
         deskEngine.pressScan({
           runSafe: runSafeStep,
           refreshSignals: refreshSignalsStep,
           fetchToolsScan: fetchToolsStep,
+          scanAlive: function () {
+            return state.deskScanSeq === scanSeq;
+          },
           get safe() {
             return state.safe;
           },
@@ -24521,7 +24543,7 @@ async function runDeskGreenScan() {
               : String(state.schwab.detail || "not connected")
             : "not connected",
         }),
-        25000,
+        70000,
         "Press Scan"
       );
     } else {
@@ -24617,12 +24639,16 @@ async function runDeskGreenScan() {
       paintDeskToolsFallbackPanel();
     }
   } catch (error) {
+    state.deskScanSeq = (state.deskScanSeq || 0) + 1;
     syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-error"));
     state.deskGreen = {
       ok: false,
       detail: "Desk green scan failed · " + (error && error.message ? error.message : "unknown"),
       at: Date.now(),
     };
+    if (window.deskEngine && deskEngine.state) {
+      deskEngine.state.deskGreen = state.deskGreen.detail;
+    }
     if (final) {
       final.textContent = state.deskGreen.detail;
       final.className = "scorecard-bias down";
@@ -25725,6 +25751,7 @@ function renderBreaker() {
   const note = $("breaker-note");
   if (!box || !note) return;
   const breaker = breakerState();
+  clearStaleBreakerBlock();
   const drop = Number(breaker.drop_pct || BREAKER_DROP * 100);
   const risk =
     window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode

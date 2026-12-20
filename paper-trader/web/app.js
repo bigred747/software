@@ -183,7 +183,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.41";
+const VERSION = "2.1.42";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -1837,7 +1837,21 @@ function deskChartSync() {
   };
 }
 
+function clearStaleBreakerBlock() {
+  if (breakerState().tripped) return;
+  const engineReason = window.deskEngine && deskEngine.state ? String(deskEngine.state.autoBlockReason || "") : "";
+  const reason = String(state.autoBlockReason || engineReason || "");
+  if (reason.indexOf("Breaker tripped") === -1 && reason.indexOf("Daily breaker") === -1) return;
+  state.autoBlockReason = "";
+  if (state.strat && String(state.strat.note || "").indexOf("Breaker") !== -1) state.strat.note = "";
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.autoBlockReason = "";
+    if (typeof deskEngine._persist === "function") deskEngine._persist(true);
+  }
+}
+
 function refreshDeskToolsPanel() {
+  clearStaleBreakerBlock();
   // Publish Fib / Big 4 / sticky sync even when the Tools panel is not mounted yet.
   if (window.deskEngine) {
     try {
@@ -1988,11 +2002,16 @@ async function runDeskGreenScan() {
 
     if (window.deskEngine && typeof deskEngine.pressScan === "function") {
       if (deskEngine.isScanning) deskEngine.isScanning = false;
+      const scanSeq = (state.deskScanSeq || 0) + 1;
+      state.deskScanSeq = scanSeq;
       await withTimeout(
         deskEngine.pressScan({
           runSafe: runSafeStep,
           refreshSignals: refreshSignalsStep,
           fetchToolsScan: fetchToolsStep,
+          scanAlive: function () {
+            return state.deskScanSeq === scanSeq;
+          },
           get safe() {
             return state.safe;
           },
@@ -2011,7 +2030,7 @@ async function runDeskGreenScan() {
               : String(state.schwab.detail || "not connected")
             : "not connected",
         }),
-        25000,
+        70000,
         "Press Scan"
       );
     } else {
@@ -2107,12 +2126,16 @@ async function runDeskGreenScan() {
       paintDeskToolsFallbackPanel();
     }
   } catch (error) {
+    state.deskScanSeq = (state.deskScanSeq || 0) + 1;
     syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-error"));
     state.deskGreen = {
       ok: false,
       detail: "Desk green scan failed · " + (error && error.message ? error.message : "unknown"),
       at: Date.now(),
     };
+    if (window.deskEngine && deskEngine.state) {
+      deskEngine.state.deskGreen = state.deskGreen.detail;
+    }
     if (final) {
       final.textContent = state.deskGreen.detail;
       final.className = "scorecard-bias down";
@@ -3215,6 +3238,7 @@ function renderBreaker() {
   const note = $("breaker-note");
   if (!box || !note) return;
   const breaker = breakerState();
+  clearStaleBreakerBlock();
   const drop = Number(breaker.drop_pct || BREAKER_DROP * 100);
   const risk =
     window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode

@@ -69,6 +69,11 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.42
+
+- Press Scan waited only 25 seconds, while the Safe check alone may take 20 seconds. The scan now waits up to 70 seconds, and a late finish cannot paint DESK GREEN after a timeout.
+- A saved "Breaker tripped" auto block is cleared when the paper breaker is armed again.
+
 ## Seal 2.1.41
 
 - Windows embeddable Python has no tzdata package. Quotes and the 23/5 session guard now load the packaged America/New_York zone, the same path the rest of the desk already uses.
