@@ -112,6 +112,7 @@ def pick(home: Path | None = None, *, min_seal: tuple[int, ...] = MIN_SEAL) -> P
     for path in ranked:
         if internal_version(path) >= min_seal:
             return path
+    # Nothing new enough — still return the highest seal so the caller can warn.
     return ranked[0]
 
 
