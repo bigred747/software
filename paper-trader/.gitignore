@@ -3,6 +3,8 @@ __pycache__/
 .env
 schwab_tokens.json
 paper_state.json
+options_book.json
+paper_book.json
 learn_state.json
 learn_watch.json
 learn.lock

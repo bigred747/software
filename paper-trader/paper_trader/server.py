@@ -280,7 +280,7 @@ def _url_host(url: str) -> str:
     return urlparse(url.replace("{symbol}", "X")).hostname or ""
 
 
-CONFIRM_PATHS = frozenset({"/api/paper/trade", "/api/paper/ticket", "/api/paper/halt"})
+CONFIRM_PATHS = frozenset({"/api/paper/trade", "/api/paper/ticket", "/api/paper/halt", "/api/options/order", "/api/options/auto", "/api/options/cancel"})
 CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning, even from Auto."
 
 LOUD_CALLS = ("task" + "kill", "os." + "kill(", "winreg", "schtasks", "rmtree(", "Terminate" + "Process")
@@ -380,6 +380,7 @@ class Desk:
         self.bracket_path = state_path.with_name("brackets.json")
         self.reconcile_path = state_path.with_name("schwab_reconcile.json")
         self.shelf_path = state_path.with_name("paper_book.json")
+        self.options_path = state_path.with_name("options_book.json")
         self.fingerprint = program_fingerprint()
         self.expect_learner = False
         self.ticket_fills: list[dict] = []
@@ -978,9 +979,308 @@ class Desk:
                         "source": self._position_source(shelf_journal.get("fills", [])),
                     }
                 )
+        option_rows = self._option_journal_rows()
+        positions.extend(option_rows["positions"])
+        working.extend(option_rows["working"])
+        fills.extend(option_rows["fills"])
+        option_closed = option_rows.get("closed") or []
+        if option_rows["positions"] or option_rows["working"] or option_rows["fills"] or option_closed:
+            markets += 1
+            for row in option_closed:
+                try:
+                    total += float(row.get("pnl") or 0)
+                except (TypeError, ValueError):
+                    pass
         fills.sort(key=lambda item: -int(item.get("at") or 0))
         working.sort(key=lambda item: (str(item.get("symbol") or ""), str(item.get("id") or "")))
-        return {"positions": positions, "working": working, "fills": fills[:300], "markets": markets, "total_pnl": total}
+        return {
+            "positions": positions,
+            "working": working,
+            "fills": fills[:300],
+            "option_closed": option_closed,
+            "markets": markets,
+            "total_pnl": total,
+        }
+
+    def _option_start_cash(self) -> float:
+        view = view_journal(self.journal)
+        try:
+            equity = float(view.get("equity") or 0)
+        except (TypeError, ValueError):
+            equity = 0.0
+        return equity if equity > 0 else float(self.journal.params.cash or 0)
+
+    def _load_options(self) -> dict:
+        from paper_trader import options_book
+
+        return options_book.load_book(self.options_path, self._option_start_cash())
+
+    def _save_options(self, book: dict) -> None:
+        from paper_trader import options_book
+
+        options_book.save_book(self.options_path, book)
+
+    def _option_journal_rows(self) -> dict:
+        from paper_trader import options_book
+
+        return options_book.journal_rows(self._load_options())
+
+    def _option_contract(self, symbol: str, expiration: str, strike: float, right: str) -> dict | None:
+        from paper_trader.options_book import find_contract
+        from paper_trader.schwab_auth import connection_status
+        from paper_trader.schwab_client import option_chain
+
+        if not connection_status().get("connected"):
+            return None
+        try:
+            chain = option_chain(symbol)
+        except ValueError:
+            return None
+        if not chain.get("ok"):
+            return None
+        return find_contract(list(chain.get("contracts") or []), expiration, strike, right)
+
+    def _flatten_options(self, reason: str) -> None:
+        """Close paper option positions on kill when the Schwab bid is real. Never invent an exit."""
+        from paper_trader import options_book
+
+        book = self._load_options()
+        book["working"] = []
+        for pos in list(book.get("positions") or []):
+            contract = self._option_contract(
+                str(pos.get("symbol") or ""),
+                str(pos.get("expiration") or ""),
+                float(pos.get("strike") or 0),
+                str(pos.get("right") or ""),
+            )
+            result = options_book.place_order(
+                book,
+                symbol=str(pos.get("symbol") or ""),
+                expiration=str(pos.get("expiration") or ""),
+                strike=float(pos.get("strike") or 0),
+                right=str(pos.get("right") or ""),
+                side="sell",
+                contracts=int(pos.get("contracts") or 0),
+                kind="market",
+                limit=None,
+                source="kill · " + reason,
+                contract=contract,
+                session_open=True,
+            )
+            if result.get("ok"):
+                book = result["book"]
+        self._save_options(book)
+
+    def options_book_view(self) -> dict:
+        from paper_trader import options_book
+        from paper_trader.session_guard import options_window_open
+
+        book = self._load_options()
+        quotes = {}
+        for row in list(book.get("positions") or []) + list(book.get("working") or []):
+            key = str(row.get("key") or "")
+            if not key or key in quotes:
+                continue
+            contract = self._option_contract(
+                str(row.get("symbol") or ""),
+                str(row.get("expiration") or ""),
+                float(row.get("strike") or 0),
+                str(row.get("right") or ""),
+            )
+            if contract:
+                quotes[key] = contract
+        if quotes:
+            options_book.mark_positions(book, quotes)
+            opened = any(options_window_open(str(row.get("symbol") or "")) for row in (book.get("working") or []))
+            if book.get("working") and opened:
+                worked = options_book.work_orders(book, quotes, session_open=True)
+                book = worked["book"]
+                options_book.mark_positions(book, quotes)
+            self._save_options(book)
+        return {
+            "ok": True,
+            "paper_only": True,
+            "live_locked": True,
+            "cash": book.get("cash"),
+            "start_cash": book.get("start_cash"),
+            "equity": options_book.book_equity(book),
+            "positions": book.get("positions") or [],
+            "working": book.get("working") or [],
+            "fills": list(reversed(book.get("fills") or [])),
+            "products": list(options_book.OPTION_PRODUCTS),
+        }
+
+    def options_order(self, raw: dict) -> dict:
+        from paper_trader import options_book
+        from paper_trader.session_guard import options_window_open
+
+        side = str(raw.get("side") or "").lower()
+        if side == "buy" and risk_manager.kill_state(self.kill_path, desk_day()).get("armed"):
+            raise ValueError("Kill switch is on. New paper option buys stay stopped for this Denver day.")
+        if side == "buy" and self.breaker().get("tripped"):
+            raise ValueError("Breaker is tripped. New paper option buys stay stopped.")
+        symbol = str(raw.get("symbol") or "").upper().strip()
+        expiration = str(raw.get("expiration") or "")
+        right = str(raw.get("right") or "CALL").upper()
+        try:
+            strike = float(raw.get("strike") or 0)
+            contracts = int(raw.get("contracts") or 1)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Strike or contracts are unread.") from exc
+        kind = str(raw.get("kind") or "market").lower()
+        limit = raw.get("limit")
+        source = str(raw.get("source") or "manual")
+        contract = self._option_contract(symbol, expiration, strike, right)
+        book = self._load_options()
+        result = options_book.place_order(
+            book,
+            symbol=symbol,
+            expiration=expiration,
+            strike=strike,
+            right=right,
+            side=side,
+            contracts=contracts,
+            kind=kind,
+            limit=float(limit) if limit not in (None, "") else None,
+            source=source,
+            contract=contract,
+            session_open=options_window_open(symbol),
+            stop=raw.get("stop"),
+            tp1=raw.get("tp1"),
+        )
+        if not result.get("ok"):
+            raise ValueError(str(result.get("detail") or "Option order refused."))
+        saved = result["book"]
+        self._save_options(saved)
+        view = self.options_book_view()
+        view["detail"] = result.get("detail")
+        view["filled"] = bool(result.get("filled"))
+        return view
+
+    def options_cancel(self, raw: dict) -> dict:
+        from paper_trader import options_book
+
+        try:
+            order_id = int(raw.get("id") or 0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Option order id is unread.") from exc
+        book = self._load_options()
+        result = options_book.cancel_working(book, order_id)
+        if not result.get("ok"):
+            raise ValueError(str(result.get("detail") or "Cancel refused."))
+        self._save_options(result["book"])
+        view = self.options_book_view()
+        view["detail"] = result.get("detail")
+        return view
+
+    def options_auto(self, raw: dict) -> dict:
+        """One Auto pass: sell open paper options at stop or TP1, then buy one contract per flat product."""
+        from paper_trader.options_engine import choose_style, select_best
+        from paper_trader.schwab_auth import connection_status
+        from paper_trader.schwab_client import option_chain
+
+        if not raw.get("buy") and not raw.get("sell"):
+            view = self.options_book_view()
+            view["detail"] = "Options Auto is off."
+            return view
+        symbols = [str(item).upper().strip() for item in (raw.get("symbols") or []) if str(item).strip()]
+        if not symbols:
+            from paper_trader.options_book import OPTION_PRODUCTS
+
+            symbols = list(OPTION_PRODUCTS)
+        right = str(raw.get("right") or "CALL").upper()
+        style = choose_style(str(raw.get("style") or "AUTO"))
+        notes: list[str] = []
+        book_view = self.options_book_view()
+        if raw.get("sell"):
+            for pos in list(book_view.get("positions") or []):
+                bid = pos.get("last")
+                stop = pos.get("stop")
+                tp1 = pos.get("tp1")
+                entry = pos.get("entry")
+                if bid is None or entry is None:
+                    notes.append(f"{pos.get('key')} bid unread · sell waits")
+                    continue
+                hit_stop = stop is not None and float(bid) <= float(stop)
+                hit_tp = tp1 is not None and float(bid) >= float(tp1)
+                # If the opening scan did not store stop/TP, sell when bid is back through entry by the style stop later.
+                if not hit_stop and not hit_tp:
+                    continue
+                try:
+                    sold = self.options_order(
+                        {
+                            "symbol": pos.get("symbol"),
+                            "expiration": pos.get("expiration"),
+                            "strike": pos.get("strike"),
+                            "right": pos.get("right"),
+                            "side": "sell",
+                            "contracts": pos.get("contracts") or 1,
+                            "kind": "market",
+                            "source": "auto sell",
+                            "confirmed": True,
+                        }
+                    )
+                    notes.append(str(sold.get("detail") or "auto sell"))
+                except ValueError as exc:
+                    notes.append(str(exc))
+        if raw.get("buy"):
+            held = {str(row.get("symbol") or "") for row in (self.options_book_view().get("positions") or [])}
+            if not connection_status().get("connected"):
+                notes.append("Schwab option chain is unread. Connect Schwab first.")
+            else:
+                equity = float(self.options_book_view().get("equity") or 0)
+                for symbol in symbols[:32]:
+                    if symbol in held:
+                        continue
+                    try:
+                        chain = option_chain(symbol)
+                    except ValueError as exc:
+                        notes.append(f"{symbol}: {exc}")
+                        continue
+                    if not chain.get("ok") or not chain.get("spot"):
+                        notes.append(f"{symbol}: Schwab option chain is unread.")
+                        continue
+                    pick = select_best(
+                        list(chain.get("contracts") or []),
+                        style=style if style != "SPREADS" else "SWING",
+                        spot=float(chain["spot"]),
+                        right=right,
+                        equity=equity,
+                    )
+                    if not pick.get("ok") or str(pick.get("structure") or "") not in {"CALL", "PUT"}:
+                        notes.append(f"{symbol}: {pick.get('reason') or 'no single-leg pick'}")
+                        continue
+                    try:
+                        bought = self.options_order(
+                            {
+                                "symbol": symbol,
+                                "expiration": pick.get("expiration"),
+                                "strike": pick.get("strike"),
+                                "right": pick.get("structure") or right,
+                                "side": "buy",
+                                "contracts": 1,
+                                "kind": "market",
+                                "source": "auto buy",
+                                "stop": pick.get("stop"),
+                                "tp1": pick.get("tp1"),
+                                "confirmed": True,
+                            }
+                        )
+                        # Store stop and TP1 from the same scan on the new position.
+                        book = self._load_options()
+                        for pos in book.get("positions") or []:
+                            if pos.get("symbol") == symbol and pos.get("stop") is None:
+                                pos["stop"] = pick.get("stop")
+                                pos["tp1"] = pick.get("tp1")
+                        self._save_options(book)
+                        notes.append(str(bought.get("detail") or "auto buy"))
+                        held.add(symbol)
+                    except ValueError as exc:
+                        notes.append(f"{symbol}: {exc}")
+        view = self.options_book_view()
+        view["detail"] = " · ".join(notes) if notes else "Options Auto found no paper fill this pass."
+        view["notes"] = notes
+        return view
 
     def command_snapshot(self) -> dict:
         from paper_trader.schwab_auth import connection_status, live_armed
@@ -1271,6 +1571,7 @@ class Desk:
         if held:
             payload["fill"] = fill_note("sell", last, fill_price(last, "sell"), self.journal.params.fee_bps)
         payload["breaker"] = breaker_view(data, day)
+        self._flatten_options(reason)
         payload["book"] = self.account_book(payload)
         risk_manager.set_kill(True, reason, path=self.kill_path, day=desk_day())
         try:
@@ -2589,7 +2890,21 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/api/options/scan":
             symbols = [part.strip() for part in str(query.get("symbols") or "SPY").split(",") if part.strip()]
-            self._json(self.desk.options_scan(symbols[:8], str(query.get("style") or "AUTO"), str(query.get("right") or "CALL")))
+            self._json(self.desk.options_scan(symbols[:32], str(query.get("style") or "AUTO"), str(query.get("right") or "CALL")))
+            return
+        if method == "GET" and path == "/api/options/book":
+            self._json(self.desk.options_book_view())
+            return
+        if method == "GET" and path == "/api/broker/balance":
+            from paper_trader.broker_balance import broker_balance
+
+            paper = view_journal(self.desk.journal)
+            self._json(
+                broker_balance(
+                    str(query.get("provider") or "PAPER"),
+                    paper={"equity": paper.get("equity"), "cash": paper.get("cash"), "start": paper.get("start_cash")},
+                )
+            )
             return
         if method == "GET" and path == "/api/options/chain":
             symbol = str(query.get("symbol") or "SPY").upper()
@@ -2664,6 +2979,15 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "POST" and path == "/api/paper/halt":
             self._json(self.desk.halt())
+            return
+        if method == "POST" and path == "/api/options/order":
+            self._json(self.desk.options_order(body))
+            return
+        if method == "POST" and path == "/api/options/cancel":
+            self._json(self.desk.options_cancel(body))
+            return
+        if method == "POST" and path == "/api/options/auto":
+            self._json(self.desk.options_auto(body))
             return
         if method == "POST" and path == "/api/paper/reset":
             self._json(self.desk.reset(body))

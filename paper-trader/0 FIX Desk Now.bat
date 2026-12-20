@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title Paper Trader FIX Desk Now
 echo.
 echo ============================================================
-echo  Paper Trader 2.1.42 — FIX desk now
+echo  Paper Trader 2.1.43 — FIX desk now
 echo  Updates Documents\Paper Trader only. No OLD folders.
 echo ============================================================
 echo.
@@ -72,8 +72,8 @@ set "CHECK="
 if exist "!DEST!\VERSION" set /p CHECK=<"!DEST!\VERSION"
 echo.
 echo Documents\Paper Trader VERSION: !CHECK!
-if /I not "!CHECK!"=="2.1.42" (
-  echo Still not 2.1.42. Close locks and run 0 FIX Desk Now.bat again.
+if /I not "!CHECK!"=="2.1.43" (
+  echo Still not 2.1.43. Close locks and run 0 FIX Desk Now.bat again.
   pause
   exit /b 1
 )
@@ -82,7 +82,7 @@ findstr /C:"data-dock=\"f401k\">Master 401k" "!DEST!\web\index.html" >nul
 if errorlevel 1 (
   echo STOP — web\index.html still has no Master 401k tab.
   echo You upgraded from an OLD zip in Downloads.
-  echo Delete every Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.42.zip,
+  echo Delete every Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.43.zip,
   echo Extract All, then run this bat from THAT new folder.
   pause
   exit /b 1
@@ -102,7 +102,7 @@ echo Tools tabs verified: Master 401k + Options are in web\index.html
   echo call "Start-Paper-Trader.bat"
 )
 
-echo SUCCESS — starting 2.1.42 from Documents only...
+echo SUCCESS — starting 2.1.43 from Documents only...
 echo Close EVERY old Edge tab on 127.0.0.1 first so you are not looking at a cached page.
 start "" "!DEST!\Start-Paper-Trader.bat"
 exit /b 0

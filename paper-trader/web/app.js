@@ -183,7 +183,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.42";
+const VERSION = "2.1.43";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -2307,7 +2307,7 @@ async function loadPhoneBars(symbol, params, fresh) {
   return PaperEngine.view(state.session);
 }
 
-const CONFIRM_PATHS = ["/api/paper/trade", "/api/paper/ticket", "/api/paper/halt"];
+const CONFIRM_PATHS = ["/api/paper/trade", "/api/paper/ticket", "/api/paper/halt", "/api/options/order", "/api/options/auto", "/api/options/cancel"];
 const CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning, even from Auto.";
 
 async function paperCall(path, body) {
@@ -4262,7 +4262,7 @@ function render(paper) {
     fillNode.textContent = "Last fill: " + state.lastFill.text;
     fillNode.classList.add("on");
   }
-  fillTrades($("journal-body"), paper.trades || []);
+  fillTrades($("journal-body"), (paper.trades || []).concat((paper.book && paper.book.option_closed) || []));
   renderResult(paper);
   renderEdge();
   scheduleEdgeFrames();
@@ -7242,15 +7242,38 @@ function renderBook(paper) {
     const row = document.createElement("tr");
     const tone = item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "";
     addCells(row, [
-      item.symbol + (item.current ? "" : " · saved"),
-      Number(item.shares).toFixed(4),
+      (item.label || item.symbol) + (item.current ? "" : " · saved"),
+      item.asset === "option" ? String(item.shares) : Number(item.shares).toFixed(4),
       item.entry != null ? formatPrice(item.entry) : "—",
       item.last != null ? formatPrice(item.last) : "—",
       { text: moneyText(item.pnl), cls: tone },
-      (item.source === "replay" ? "History replay" : "Your fill or Auto") + (item.opened ? " · " + item.opened : ""),
+      (item.asset === "option" ? String(item.source || "option") : item.source === "replay" ? "History replay" : "Your fill or Auto") + (item.opened ? " · " + item.opened : ""),
       "",
     ]);
     if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
+    if (item.asset === "option") {
+      const sell = document.createElement("button");
+      sell.type = "button";
+      sell.className = "quiet";
+      sell.textContent = "Sell";
+      sell.addEventListener("click", () => withBusy(async () => {
+        const next = await paperCall("/api/options/order", {
+          confirmed: true,
+          symbol: item.symbol,
+          expiration: item.expiration,
+          strike: item.strike,
+          right: item.right,
+          side: "sell",
+          contracts: item.shares,
+          kind: "market",
+          source: "manual",
+        });
+        $("status").textContent = next.detail || "Paper option sell saved in Journal.";
+        const paper = await getJSON("/api/paper");
+        render(paper);
+      }));
+      row.lastChild.appendChild(sell);
+    }
     positions.appendChild(row);
   });
   if (!book.positions.length) {
@@ -7275,12 +7298,19 @@ function renderBook(paper) {
       ]);
       const actions = document.createElement("span");
       actions.className = "row-actions";
-      if (order.symbol) actions.appendChild(openChartButton(order.symbol));
+      if (order.underlying || order.symbol) actions.appendChild(openChartButton(order.underlying || order.symbol));
       const cancel = document.createElement("button");
       cancel.type = "button";
       cancel.className = "quiet";
       cancel.textContent = "Cancel";
       cancel.addEventListener("click", () => withBusy(async () => {
+        if (order.asset === "option") {
+          await paperCall("/api/options/cancel", { id: order.option_id, confirmed: true });
+          const paper = await getJSON("/api/paper");
+          render(paper);
+          $("status").textContent = "Canceled working option order " + order.id + ".";
+          return;
+        }
         const next = await paperCall("/api/paper/cancel", { id: order.id, symbol: order.symbol });
         render(next);
         $("status").textContent = "Canceled working paper order " + order.id + " on " + (order.symbol || "this market") + ".";
@@ -7301,9 +7331,9 @@ function renderBook(paper) {
     const why = item.process ? (item.reason || "trade") + " · " + item.process : (item.reason || "trade");
     addCells(row, [
       denverStamp(item.at),
-      item.symbol,
+      item.label || item.symbol,
       { text: item.side === "buy" ? "Buy" : "Sell", cls: item.side === "buy" ? "up" : "down" },
-      Number(item.qty).toFixed(4),
+      item.asset === "option" ? String(item.qty) : Number(item.qty).toFixed(4),
       formatPrice(item.price),
       why,
       item.side === "sell" ? { text: moneyText(item.pnl), cls: tone } : "—",
