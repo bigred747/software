@@ -69,6 +69,11 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.41
+
+- Windows embeddable Python has no tzdata package. Quotes and the 23/5 session guard now load the packaged America/New_York zone, the same path the rest of the desk already uses.
+- A missing system zone no longer stops install with `No module named 'tzdata'`.
+
 ## Seal 2.1.40
 
 - Best contract per product scores each liquid strike from 0 to 100 using volume and open interest, delta, gamma, theta, and vega.

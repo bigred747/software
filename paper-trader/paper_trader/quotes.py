@@ -8,17 +8,17 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from paper_trader.model import Bar, validate_bars
 from paper_trader.samples import market_row
+from paper_trader.zones import zone
 
 _CACHE: dict[tuple[str, str, str], tuple[float, dict]] = {}
 _LOCK = threading.Lock()
 _REAL_LOAD_BARS = None
 QUOTE_STALE_SEC = 120
 QUOTE_CLOSE_MAX_SEC = 5 * 24 * 3600
-_NEW_YORK = ZoneInfo("America/New_York")
+_NEW_YORK = zone("America/New_York")
 # Short TTL keeps the open chart fresh in RTH without hammering the feed on every click.
 _TTL = 6.0
 _URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval={interval}&range={span}&includePrePost=false"

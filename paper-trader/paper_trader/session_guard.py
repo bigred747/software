@@ -10,9 +10,10 @@ from __future__ import annotations
 
 from datetime import datetime, time, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
 
-NEW_YORK = ZoneInfo("America/New_York")
+from paper_trader.zones import zone
+
+NEW_YORK = zone("America/New_York")
 INDEX_ETF_OPTIONS = frozenset({"SPY", "QQQ", "IWM"})
 CORE_OPEN = time(9, 30)
 CORE_CLOSE = time(16, 0)

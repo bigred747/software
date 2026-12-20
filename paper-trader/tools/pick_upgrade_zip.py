@@ -14,7 +14,7 @@ from pathlib import Path
 # Refuse to auto-pick desks older than this (1.10.40 was Rick's last known-good open).
 MIN_SEAL = (1, 10, 40)
 # Prefer the known-good keep seal over mid seals that otherwise win by number.
-KEEP_SEAL = (2,1,40)
+KEEP_SEAL = (2,1,41)
 
 
 def version_key(text: str) -> tuple[int, ...]:
