@@ -144,6 +144,8 @@ def build() -> Path:
     if about_fire:
         html = inline(html, "about_to_fire_radar.js", about_fire)
     html = inline(html, "desk_tools_panel.js", desk_panel)
+    options_tools = (web / "options_tools.js").read_text(encoding="utf-8")
+    html = inline(html, "options_tools.js", options_tools)
     alerts_ui = (web / "alerts_ui.js").read_text(encoding="utf-8")
     html = inline(html, "alerts_ui.js", alerts_ui)
     html = inline(html, "app.js", app)
@@ -170,6 +172,7 @@ def build() -> Path:
         "daily_trade_ledger.js",
         "about_to_fire_radar.js",
         "desk_tools_panel.js",
+        "options_tools.js",
         "alerts_ui.js",
         "app.js",
         "app.css",

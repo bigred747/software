@@ -1,4 +1,4 @@
-const INSTITUTIONAL_CONTROLS = ["desk-kill", "alert-test", "alert-refresh"];
+const INSTITUTIONAL_CONTROLS = ["desk-kill", "alert-test", "alert-refresh", "cmd-live", "live-modal-next", "live-modal-cancel", "opt-best-run", "opt-chain-run", "tool-run"];
 const state = {
   market: null,
   paper: null,
@@ -183,7 +183,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.38";
+const VERSION = "2.1.39";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";

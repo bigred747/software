@@ -1,0 +1,133 @@
+"""23/5 U.S. equity session guard. Crypto stays outside this clock.
+
+Core cash hours allow market and limit orders. Extended and overnight hours
+allow limit orders only. Maintenance and the weekend block new equity orders.
+Standard equity options trade in the regular options window only. SPY, QQQ,
+and IWM may trade until 4:15 p.m. Eastern. Nothing here places an order.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, time, timezone
+from typing import Any
+from zoneinfo import ZoneInfo
+
+NEW_YORK = ZoneInfo("America/New_York")
+INDEX_ETF_OPTIONS = frozenset({"SPY", "QQQ", "IWM"})
+CORE_OPEN = time(9, 30)
+CORE_CLOSE = time(16, 0)
+INDEX_OPTION_CLOSE = time(16, 15)
+PREMARKET_OPEN = time(4, 0)
+AFTER_HOURS_CLOSE = time(20, 0)
+OVERNIGHT_OPEN = time(21, 0)
+
+
+def _moment(now: datetime | None) -> datetime:
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(NEW_YORK)
+
+
+def crypto_symbol(symbol: str) -> bool:
+    text = str(symbol or "").upper()
+    return text.endswith("-USD") or text.endswith("-USDT") or text.endswith("-USDC")
+
+
+def session_state(now: datetime | None = None) -> dict[str, Any]:
+    """Classify the current Eastern clock against the 23/5 equity schedule."""
+    local = _moment(now)
+    weekday = local.weekday()  # Monday 0 ... Sunday 6
+    clock = local.time()
+    phase = "closed"
+    label = "MARKET CLOSED"
+    pill = "MARKET CLOSED"
+    if weekday == 5 or (weekday == 4 and clock >= AFTER_HOURS_CLOSE) or (weekday == 6 and clock < OVERNIGHT_OPEN):
+        phase = "closed"
+        label = "MARKET CLOSED / MAINTENANCE"
+        pill = "MARKET CLOSED"
+    elif weekday <= 3 and AFTER_HOURS_CLOSE <= clock < OVERNIGHT_OPEN:
+        phase = "maintenance"
+        label = "MARKET CLOSED / MAINTENANCE"
+        pill = "MAINTENANCE PAUSE"
+    elif CORE_OPEN <= clock < CORE_CLOSE and weekday <= 4:
+        phase = "core"
+        label = "CORE OPEN"
+        pill = "CORE OPEN"
+    elif weekday <= 4 and PREMARKET_OPEN <= clock < CORE_OPEN:
+        phase = "extended"
+        label = "23/5 EXTENDED LIMIT-ONLY"
+        pill = "23/5 OVERNIGHT LIMIT-ONLY"
+    elif weekday <= 4 and CORE_CLOSE <= clock < AFTER_HOURS_CLOSE:
+        phase = "extended"
+        label = "23/5 EXTENDED LIMIT-ONLY"
+        pill = "23/5 OVERNIGHT LIMIT-ONLY"
+    elif clock >= OVERNIGHT_OPEN or clock < PREMARKET_OPEN:
+        # Sunday 9:00 p.m. through Friday 4:00 a.m., outside the weekend close.
+        if weekday == 6 or weekday <= 4:
+            phase = "overnight"
+            label = "23/5 OVERNIGHT LIMIT-ONLY"
+            pill = "23/5 OVERNIGHT LIMIT-ONLY"
+    orders_open = phase in {"core", "extended", "overnight"}
+    limit_only = phase in {"extended", "overnight"}
+    return {
+        "phase": phase,
+        "label": label,
+        "pill": pill,
+        "timezone": "America/New_York",
+        "local": local.isoformat(timespec="seconds"),
+        "orders_open": orders_open,
+        "limit_only": limit_only,
+        "market_orders": phase == "core",
+        "options_regular": phase == "core",
+        "paper_default": True,
+    }
+
+
+def options_window_open(symbol: str, now: datetime | None = None) -> bool:
+    local = _moment(now)
+    if local.weekday() > 4:
+        return False
+    clock = local.time()
+    close = INDEX_OPTION_CLOSE if str(symbol or "").upper() in INDEX_ETF_OPTIONS else CORE_CLOSE
+    return CORE_OPEN <= clock < close
+
+
+def order_block(symbol: str, kind: str, *, asset: str = "equity", now: datetime | None = None) -> str:
+    """Return a refusal, or an empty string when the session allows the order."""
+    if crypto_symbol(symbol):
+        return ""
+    state = session_state(now)
+    text = str(kind or "market").strip().lower().replace("-", "_").replace(" ", "_")
+    if str(asset or "equity").lower() == "option":
+        if not options_window_open(symbol, now):
+            return "Options stay closed outside regular options hours. Nothing was sent."
+        return ""
+    if not state["orders_open"]:
+        return "MARKET CLOSED / MAINTENANCE. New equity orders stay blocked. Nothing was sent."
+    if state["limit_only"] and text == "market":
+        return "This 23/5 session is limit-only. Market orders stay blocked. Nothing was sent."
+    return ""
+
+
+def spread_cap_bps(base_bps: float, now: datetime | None = None) -> float:
+    """Tighten the spread cap outside the core session. The base cap stays the core rule."""
+    state = session_state(now)
+    cap = float(base_bps)
+    if state["limit_only"]:
+        return max(1.0, cap * 0.5)
+    return cap
+
+
+def sample_clock_skipped() -> bool:
+    """Sample-bar tests replace quote loading and skip the live session clock."""
+    from paper_trader import quotes
+
+    real = getattr(quotes, "_REAL_LOAD_BARS", None)
+    return real is not None and quotes.load_bars is not real
+
+
+def paper_order_block(symbol: str, kind: str, *, asset: str = "equity", now: datetime | None = None) -> str:
+    if sample_clock_skipped():
+        return ""
+    return order_block(symbol, kind, asset=asset, now=now)

@@ -71,7 +71,7 @@ def stamp(version: str) -> None:
     )
     replace_file(
         ROOT / "web" / "index.html",
-        r'(src="(?:live|engine|study|frames|fibs|volume_spike_engine|volume_spike_ui|range_print_engine|range_print_ui|alerts_ui|f401k|options_desk|master_finance_ui|booster|desk_tools_engine|first_principles_engine|future_proof_quant_guard|master_elite_engine|aegis9_green_signals|quant_bridge|daily_trade_ledger|about_to_fire_radar|desk_tools_panel|app)\.js)\?v=[^"]*"',
+        r'(src="(?:live|engine|study|frames|fibs|volume_spike_engine|volume_spike_ui|range_print_engine|range_print_ui|alerts_ui|options_tools|f401k|options_desk|master_finance_ui|booster|desk_tools_engine|first_principles_engine|future_proof_quant_guard|master_elite_engine|aegis9_green_signals|quant_bridge|daily_trade_ledger|about_to_fire_radar|desk_tools_panel|app)\.js)\?v=[^"]*"',
         rf'\1?v={tag}"',
     )
     replace_file(ROOT / "paper_trader" / "install.py", r'KEEP_VERSION = "[^"]*"', f'KEEP_VERSION = "{version}"')
@@ -234,7 +234,14 @@ _ZIP_SKIP_NAMES = {
     "order_ids.json",
     "alerts_log.jsonl",
     "risk_prefs.json",
+    "risk_week.json",
+    "quants_loss.json",
+    "brackets.json",
+    "schwab_reconcile.json",
+    "schwab_token.json",
+    "live_orders.json",
 }
+# secrets/ is a directory skip below
 _ZIP_SKIP_DIR_NAMES = {
     "__pycache__",
     ".git",
@@ -243,6 +250,8 @@ _ZIP_SKIP_DIR_NAMES = {
     ".pytest_cache",
     "artifacts",  # never nest download zips inside the bot pack
     "runtime",  # copied from previous full zip (Windows python.exe bundle)
+    "secrets",
+    "logs",
 }
 
 
@@ -259,6 +268,8 @@ def _zip_skip_path(rel: Path) -> bool:
     if name in _ZIP_SKIP_NAMES:
         return True
     if name.endswith((".pyc", ".pyo", ".tmp", ".zip")):
+        return True
+    if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
         return True
     # Old slim companion notes — never nest inside the pack.
     if name.startswith("Paper-Trader-") and name.endswith("-slim.txt"):
