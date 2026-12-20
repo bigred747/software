@@ -167,6 +167,7 @@ def stamp(version: str) -> None:
                 f'set "KEEP_SEAL={version}"\n',
                 1,
             )
+        start_text = re.sub(r"echo keep=\([^)]*\)", f"echo keep={keep_tuple}", start_text)
         start_text = re.sub(r"Paper-Trader-\d+\.\d+\.\d+\.zip", f"Paper-Trader-{version}.zip", start_text)
         start_text = re.sub(r"need \d+\.\d+\.\d+ with Master 401k", f"need {version} with Master 401k", start_text)
         start_text = re.sub(r"seal \d+\.\d+\.\d+ with Master 401k", f"seal {version} with Master 401k", start_text)
@@ -221,6 +222,8 @@ _ZIP_SKIP_NAMES = {
     ".env",
     "schwab_tokens.json",
     "paper_state.json",
+    "paper_book.json",
+    "options_book.json",
     "learn_state.json",
     "learn_watch.json",
     "learn.lock",

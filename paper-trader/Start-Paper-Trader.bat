@@ -69,11 +69,11 @@ rem Build a tiny picker in TEMP so we do not need tools\ from the incomplete zip
 >> "%TEMP%\paper-trader-pick-zip.py" echo     except Exception:
 >> "%TEMP%\paper-trader-pick-zip.py" echo         return False
 >> "%TEMP%\paper-trader-pick-zip.py" echo if not rows: print("NONE"); raise SystemExit(1)
->> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,1,42)
+>> "%TEMP%\paper-trader-pick-zip.py" echo keep=(2,1,43)
 >> "%TEMP%\paper-trader-pick-zip.py" echo best = max(rows, key=lambda p: (1 if ver(p)==keep else 0, 1 if finance(p) else 0, ver(p), 0 if "-slim" in p.name.lower() else 1, p.stat().st_mtime))
 >> "%TEMP%\paper-trader-pick-zip.py" echo print(best)
 >> "%TEMP%\paper-trader-pick-zip.py" echo v=ver(best)
->> "%TEMP%\paper-trader-pick-zip.py" echo raise SystemExit(0 if v==keep and finance(best) else (2 if v ^< (1,10,40) else 3))
+>> "%TEMP%\paper-trader-pick-zip.py" echo raise SystemExit(0 if v^>=keep and finance(best) else (2 if v ^< (1,10,40) else 3))
 
 if exist "%~dp0tools\pick_upgrade_zip.py" (
   call :RunPy "%~dp0tools\pick_upgrade_zip.py" > "%TEMP%\paper-trader-pick.txt" 2> "%TEMP%\paper-trader-pick-err.txt"
