@@ -90,11 +90,8 @@
         signal.textContent = row.ok ? "GREEN" : "UNREAD";
         tr.appendChild(cell(row.symbol));
         tr.appendChild(signal);
-        [row.score, pick, row.expiration, row.dte, row.strike, row.limit, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.expected_move, row.max_contracts, row.stop, row.tp1, row.tp2].forEach(function (value) {
-          tr.appendChild(cell(row.ok || value === pick ? value : null));
-        });
-        if (row.ok) tr.className = "best-strike";
         const action = document.createElement("td");
+        action.className = "opt-trade-cell";
         const stage = document.createElement("button");
         stage.type = "button";
         stage.className = "opt-buy";
@@ -127,6 +124,10 @@
         action.appendChild(sell);
         action.appendChild(alertBtn);
         tr.appendChild(action);
+        [row.score, pick, row.expiration, row.dte, row.strike, row.limit, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.expected_move, row.max_contracts, row.stop, row.tp1, row.tp2].forEach(function (value) {
+          tr.appendChild(cell(row.ok || value === pick ? value : null));
+        });
+        if (row.ok) tr.className = "best-strike";
         if (body) body.appendChild(tr);
       });
       const picked = (payload.rows || []).some(function (row) { return row.ok; });
@@ -161,6 +162,7 @@
         const tr = body && body.children[rows.indexOf(row)];
         if (!tr) return;
         const action = document.createElement("td");
+        action.className = "opt-trade-cell";
         const symbol = ($("opt-chain-symbol") && $("opt-chain-symbol").value) || row.symbol || "SPY";
         const pick = {
           symbol: String(symbol).toUpperCase(),
@@ -184,7 +186,7 @@
         sell.addEventListener("click", function () { placeOption(pick, "sell"); });
         action.appendChild(buy);
         action.appendChild(sell);
-        tr.appendChild(action);
+        tr.insertBefore(action, tr.firstChild);
       });
       if (note) note.textContent = payload.ok ? rows.length + " contracts. The top score is highlighted. Confirm, then Buy or Sell." : (payload.detail || "Chain unread.");
     } catch (err) {
