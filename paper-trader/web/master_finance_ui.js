@@ -185,103 +185,23 @@
     };
   }
 
-  function localOption(form) {
-    const ticker = String(form.ticker || "SPY").toUpperCase();
-    const spot = Number(form.underlying_price || form.price || 450) || 450;
-    const iv = Number(form.iv || 0.18);
-    const dte = Number(form.dte || 35);
-    const mode = String(form.strategy_mode || "Cash-Secured Put");
-    const seller = mode === "Covered Call" || mode === "Cash-Secured Put";
-    const cls = productClass(ticker);
-    const band = deltaBand(cls, seller);
-    const move = spot * iv * Math.sqrt(Math.max(dte, 1) / 365);
-    const inc = Number(form.strike_increment || 5) || 5;
-    const optType = mode === "Cash-Secured Put" || mode === "Bear Put Spread" ? "PUT" : "CALL";
-    const rec =
-      Math.round((seller ? (optType === "PUT" ? spot - move : spot + move) : spot) / inc) * inc;
-    const earnings = Number(form.earnings_days || 60);
-    const account = Number(form.account_value || 250000);
-    const risk = Number(form.max_risk_pct || 0.02);
-    const ladder = [];
-    for (let i = -7; i <= 7; i++) {
-      const k = Math.round((spot + i * inc) / inc) * inc;
-      const edge = Math.min(0.09, 0.01 + 0.005 * Math.abs(i));
-      const theo = Math.max(0.05, move * 0.55 * Math.exp(-Math.abs(k - spot) / Math.max(move, 0.01)));
-      const bid = theo * (1 - edge / 2);
-      const ask = theo * (1 + edge / 2);
-      const mid = (bid + ask) / 2;
-      const spread = mid ? (ask - bid) / mid : 0;
-      const oi = Math.max(80, 2800 - Math.abs(i) * 180);
-      const x = (spot - k) / Math.max(spot * iv * Math.sqrt(dte / 365), 1e-6);
-      let delta = 1 / (1 + Math.exp(-x));
-      if (optType === "PUT") delta = delta - 1;
-      const absD = Math.abs(delta);
-      const sizeOk = k * 100 <= account * risk * 10;
-      const maxSp = cls === "LEVERAGED" ? 0.04 : 0.05;
-      const deltaOk = absD >= band[0] && absD <= band[1];
-      const earnOk = earnings > dte;
-      const dteOk = cls !== "LEVERAGED" || (dte >= 21 && dte <= 45);
-      let signal;
-      let reason;
-      if (spread <= maxSp + 1e-9 && oi >= 500 && deltaOk && earnOk && sizeOk && dteOk) {
-        signal = "GREEN: Optimal Strike";
-        reason = "Tight Spread | High OI | Δ Fit | Events Clear";
-      } else {
-        const fail =
-          spread > maxSp
-            ? "Wide Spread"
-            : oi < 500
-              ? "Low Liquidity"
-              : !earnOk
-                ? "Earnings Risk"
-                : !deltaOk
-                  ? "Delta Outside Band"
-                  : !sizeOk
-                    ? "Capital Exceeds Account Max Risk %"
-                    : "DTE Outside 21–45 Window";
-        signal = "RED: Avoid — " + fail;
-        reason = "RED: " + fail;
-      }
-      ladder.push({
-        strike: k,
-        option_type: optType,
-        moneyness: Math.abs(k - spot) / spot <= 0.005 ? "ATM" : k < spot === (optType === "CALL") ? "ITM" : "OTM",
-        mid: mid,
-        spread_pct: spread,
-        open_interest: oi,
-        delta: delta,
-        annualized_roc: (mid / k) * (365 / Math.max(dte, 1)),
-        signal: signal,
-        reason: reason,
-        pop: seller ? 1 - absD : absD,
-        liquidity_score: Math.max(0, 1 - spread / maxSp),
-        expected_value: mid * 100 * (seller ? 1 - absD : absD),
-        product_class: cls,
-      });
-    }
-    const green = ladder.filter((r) => String(r.signal).indexOf("GREEN") === 0).length;
+  function unreadOption(form, detail) {
+    const ticker = String((form && form.ticker) || "SPY").toUpperCase();
     return {
       tool: "master_option_finder",
       ticker: ticker,
-      product_class: cls,
-      strategy_mode: mode,
-      option_type: optType,
-      inputs: { underlying_price: spot, iv: iv, dte: dte },
-      expected_move: { one_sd: move, upper: spot + move, lower: spot - move },
-      recommendation: {
-        strike: rec,
-        breakeven: optType === "CALL" ? rec + move * 0.2 : rec - move * 0.2,
-        pop: seller ? 1 - (band[0] + band[1]) / 2 : (band[0] + band[1]) / 2,
-        max_profit: move * 40,
-        max_loss: Math.max(rec * 100 - move * 40, move * 40),
-        annualized_roc: 0.25,
-        algorithm: cls,
-      },
-      ladder: ladder,
-      green_signals_count: green,
-      chain_source: "offline_fallback",
-      source: "offline",
+      chain_source: "unread",
+      ladder: [],
+      green_signals_count: 0,
+      recommendation: {},
+      inputs: { underlying_price: null, dte: Number((form && form.dte) || 35) },
+      detail: detail || "Schwab option chain is unread. No strike was invented.",
+      live_locked: true,
     };
+  }
+
+  function localOption(form) {
+    return unreadOption(form, "Strike engine needs the desk and a Schwab chain. No strike was invented.");
   }
 
   function localOptScan(form) {
@@ -289,27 +209,23 @@
       .split(",")
       .map((s) => s.trim().toUpperCase())
       .filter(Boolean);
-    const rows = [];
-    list.forEach((ticker) => {
-      const one = localOption(Object.assign({}, form, { ticker: ticker, underlying_price: undefined }));
-      one.ladder.forEach((leg) => {
-        rows.push(Object.assign({ ticker: ticker, strategy_mode: form.strategy_mode || "Cash-Secured Put" }, leg));
-      });
-    });
-    rows.sort((a, b) => {
-      const ga = String(a.signal).indexOf("GREEN") === 0 ? 1 : 0;
-      const gb = String(b.signal).indexOf("GREEN") === 0 ? 1 : 0;
-      return gb - ga || (b.expected_value || 0) - (a.expected_value || 0);
-    });
-    const top = rows.slice(0, 40);
-    const green = top.filter((r) => String(r.signal).indexOf("GREEN") === 0).length;
+    const rows = list.map((ticker) => ({
+      ticker: ticker,
+      strike: null,
+      expiration: "",
+      dte: null,
+      ask: null,
+      strategy_mode: "Long Call / Put",
+      signal: "RED: Avoid — Chain or price unread",
+      reason: "Schwab chain is unread. No contract was invented.",
+      buy_ok: false,
+    }));
     return {
-      tool: "options_scanner",
       tickers_scanned: list.length,
-      rows: top,
-      green_rows: green,
-      red_rows: top.length - green,
-      source: "offline",
+      green_rows: 0,
+      red_rows: rows.length,
+      rows: rows,
+      chain_source: "unread",
     };
   }
 
@@ -515,7 +431,8 @@
       dte: Number(($("optf_dte") || {}).value || 35),
       account_value: Number(($("optf_account") || {}).value || 250000),
       max_risk_pct: Number(($("optf_risk") || {}).value || 2) / 100,
-      strategy_mode: String(($("optf_mode") || {}).value || "Cash-Secured Put"),
+      strategy_mode: "Long Call / Put",
+      right: String(($("optf_right") || {}).value || ($("opt-right") || {}).value || "CALL").toUpperCase(),
       earnings_days: Number(($("optf_earnings") || {}).value || 60),
       ex_div_days: Number(($("optf_exdiv") || {}).value || 90),
       strike_increment: Number(($("optf_inc") || {}).value || 5),
@@ -535,8 +452,17 @@
         "<div><span>Product class</span><strong>" +
         esc(result.product_class || rec.algorithm || "—") +
         "</strong></div>" +
+        "<div><span>Underlying</span><strong>" +
+        money(result.inputs && result.inputs.underlying_price) +
+        "</strong></div>" +
         "<div><span>Recommended strike</span><strong>" +
         money(rec.strike) +
+        "</strong></div>" +
+        "<div><span>Expiry</span><strong>" +
+        esc(result.expiration || "unread") +
+        "</strong></div>" +
+        "<div><span>Days of expiration</span><strong>" +
+        (result.dte == null || result.dte === "" ? "unread" : String(result.dte)) +
         "</strong></div>" +
         "<div><span>Breakeven</span><strong>" +
         money(rec.breakeven) +
@@ -553,28 +479,42 @@
         "</div>";
     }
     if (ladder) {
+      const live = result.chain_source === "live";
       ladder.innerHTML = (result.ladder || [])
         .map((row) => {
           const green = String(row.signal || "").indexOf("GREEN") === 0;
+          const buyOk = live && row.buy_ok && Number(row.ask) > 0 && row.expiration;
           return (
             "<tr style=\"background:" +
             (green ? "#D4EDDA" : "#F8D7DA") +
-            '"><td>' +
-            Number(row.strike).toFixed(2) +
+            '"><td><button type="button" class="opt-buy' +
+            (buyOk ? "" : " opt-buy-no") +
+            '" data-opt-buy="1" data-symbol="' +
+            esc(result.ticker) +
+            '" data-expiration="' +
+            esc(row.expiration || "") +
+            '" data-strike="' +
+            esc(row.strike) +
+            '" data-right="' +
+            esc(row.option_type) +
+            '">Buy</button></td><td>' +
+            (row.strike == null ? "unread" : Number(row.strike).toFixed(2)) +
+            "</td><td>" +
+            esc(row.expiration || "unread") +
+            "</td><td>" +
+            (row.dte == null || row.dte === "" ? "unread" : row.dte) +
             "</td><td>" +
             esc(row.option_type) +
             "</td><td>" +
+            (row.bid == null ? "unread" : Number(row.bid).toFixed(2)) +
+            "</td><td>" +
+            (row.ask == null ? "unread" : Number(row.ask).toFixed(2)) +
+            "</td><td>" +
             esc(row.moneyness) +
             "</td><td>" +
-            Number(row.mid).toFixed(2) +
+            (row.open_interest == null ? "unread" : row.open_interest) +
             "</td><td>" +
-            pct(row.spread_pct) +
-            "</td><td>" +
-            row.open_interest +
-            "</td><td>" +
-            Number(row.delta).toFixed(2) +
-            "</td><td>" +
-            pct(row.annualized_roc) +
+            (row.delta == null ? "unread" : Number(row.delta).toFixed(2)) +
             "</td><td>" +
             badge(row.signal) +
             "</td><td class=\"tiny\">" +
@@ -583,18 +523,32 @@
           );
         })
         .join("");
+      if (!(result.ladder || []).length) {
+        ladder.innerHTML =
+          '<tr><td colspan="12">' +
+          esc(result.detail || "Schwab option chain is unread. No strike was invented.") +
+          "</td></tr>";
+      }
     }
     if (note) {
       note.textContent =
         result.ticker +
         " · " +
         (result.product_class || "") +
+        " · " +
+        (result.inputs && result.inputs.underlying_price != null
+          ? "last " + Number(result.inputs.underlying_price).toFixed(2)
+          : "price unread") +
+        " · expiry " +
+        (result.expiration || "unread") +
+        " · DTE " +
+        (result.dte == null ? "unread" : result.dte) +
         " · GREEN " +
         result.green_signals_count +
         "/" +
         (result.ladder || []).length +
         " · " +
-        (result.chain_source || result.source || "live") +
+        (result.chain_source || result.source || "unread") +
         " · Live locked";
     }
   }
@@ -606,6 +560,8 @@
     const result = await callOrLocal("/api/tools/option-finder", form, localOption);
     if ($("optf_price") && result.inputs && result.inputs.underlying_price) {
       $("optf_price").value = Number(result.inputs.underlying_price).toFixed(2);
+    } else if ($("optf_price") && !(result.inputs && result.inputs.underlying_price)) {
+      $("optf_price").value = "";
     }
     renderOptions(result);
     root.MasterFinanceUI.lastOptions = result;
@@ -632,23 +588,32 @@
     body.innerHTML = (result.rows || [])
       .map((row) => {
         const green = String(row.signal || "").indexOf("GREEN") === 0;
+        const buyOk = row.buy_ok && Number(row.ask) > 0 && row.expiration;
         return (
           "<tr style=\"background:" +
           (green ? "#D4EDDA" : "#F8D7DA") +
-          '"><td>' +
+          '"><td><button type="button" class="opt-buy' +
+          (buyOk ? "" : " opt-buy-no") +
+          '" data-opt-buy="1" data-symbol="' +
+          esc(row.ticker) +
+          '" data-expiration="' +
+          esc(row.expiration || "") +
+          '" data-strike="' +
+          esc(row.strike == null ? "" : row.strike) +
+          '" data-right="' +
+          esc(row.option_type || "CALL") +
+          '">Buy</button></td><td>' +
           esc(row.ticker) +
           "</td><td>" +
-          esc(row.product_class) +
+          (row.strike == null ? "unread" : Number(row.strike).toFixed(2)) +
           "</td><td>" +
-          Number(row.strike).toFixed(2) +
+          esc(row.expiration || "unread") +
+          "</td><td>" +
+          (row.dte == null || row.dte === "" ? "unread" : row.dte) +
+          "</td><td>" +
+          (row.ask == null ? "unread" : Number(row.ask).toFixed(2)) +
           "</td><td>" +
           esc(row.strategy_mode) +
-          "</td><td>" +
-          pct(row.pop) +
-          "</td><td>" +
-          pct(row.annualized_roc) +
-          "</td><td>" +
-          Number(row.liquidity_score || 0).toFixed(2) +
           "</td><td>" +
           badge(row.signal) +
           "</td><td class=\"tiny\">" +
@@ -694,6 +659,23 @@
       runK._bound = true;
       runK.addEventListener("click", () => runK401Scan());
     }
+    ["optf-ladder-body", "opt-scan-body"].forEach((id) => {
+      const body = $(id);
+      if (body && !body._buyBound) {
+        body._buyBound = true;
+        body.addEventListener("click", (event) => {
+          const button = event.target && event.target.closest ? event.target.closest("[data-opt-buy]") : null;
+          if (!button) return;
+          const pick = {
+            symbol: button.getAttribute("data-symbol"),
+            expiration: button.getAttribute("data-expiration"),
+            strike: button.getAttribute("data-strike"),
+            structure: button.getAttribute("data-right"),
+          };
+          if (typeof root.PaperOptionBuy === "function") root.PaperOptionBuy(pick);
+        });
+      }
+    });
     const runOpt = $("optf_run");
     if (runOpt && !runOpt._bound) {
       runOpt._bound = true;

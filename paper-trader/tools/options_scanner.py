@@ -85,6 +85,9 @@ def scan_options(
     strike_increment: float | None = None,
     green_only: bool = False,
     top_n: int = 40,
+    chains: dict[str, list[dict[str, Any]]] | None = None,
+    live_only: bool = False,
+    right: str = "CALL",
 ) -> dict[str, Any]:
     """Scan watchlist; return ranked rows with GREEN/RED per strike/ticker."""
     tickers = [str(t).upper().strip() for t in (watchlist or DEFAULT_WATCHLIST) if str(t).strip()]
@@ -95,7 +98,53 @@ def scan_options(
     per_ticker: list[dict[str, Any]] = []
 
     for ticker in tickers:
-        px = _ref_price(ticker, prices)
+        live_chain = None
+        if live_only:
+            px = float((prices or {}).get(ticker) or 0)
+            live_chain = list((chains or {}).get(ticker) or [])
+            if px <= 0 or not live_chain:
+                per_ticker.append(
+                    {
+                        "ticker": ticker,
+                        "product_class": product_class(ticker),
+                        "price": px if px > 0 else None,
+                        "iv": None,
+                        "recommended_strike": None,
+                        "pop": None,
+                        "annualized_roc": None,
+                        "green_signals_count": 0,
+                        "signal": "RED: Avoid — Chain or price unread",
+                        "delta_band": {},
+                    }
+                )
+                rows.append(
+                    {
+                        "ticker": ticker,
+                        "product_class": product_class(ticker),
+                        "strike": None,
+                        "option_type": str(right or "CALL").upper(),
+                        "strategy_mode": strategy_mode,
+                        "mid": None,
+                        "spread_pct": None,
+                        "open_interest": None,
+                        "delta": None,
+                        "pop": None,
+                        "annualized_roc": None,
+                        "liquidity_score": 0,
+                        "expected_value": 0,
+                        "iv_rank": iv_rank,
+                        "signal": "RED: Avoid — Chain or price unread",
+                        "reason": "Schwab chain or underlying price is unread. No contract was invented.",
+                        "expiration": "",
+                        "dte": None,
+                        "ask": None,
+                        "bid": None,
+                        "buy_ok": False,
+                    }
+                )
+                continue
+        else:
+            px = _ref_price(ticker, prices)
         iv = _ref_iv(ticker, iv_map)
         inc = float(strike_increment) if strike_increment else (1.0 if px < 50 else 5.0 if px < 500 else 10.0)
         result = find_optimal_option_strike(
@@ -110,6 +159,8 @@ def scan_options(
             earnings_days=earnings_days,
             ex_div_days=ex_div_days,
             strike_increment=inc,
+            chain=live_chain,
+            right=right,
         )
         rec = result["recommendation"]
         green_n = result["green_signals_count"]
@@ -149,6 +200,11 @@ def scan_options(
                     "iv_rank": iv_rank,
                     "signal": leg["signal"],
                     "reason": leg["reason"],
+                    "expiration": leg.get("expiration") or "",
+                    "dte": leg.get("dte"),
+                    "ask": leg.get("ask"),
+                    "bid": leg.get("bid"),
+                    "buy_ok": bool(leg.get("buy_ok")),
                 }
             )
 

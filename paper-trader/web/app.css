@@ -47,6 +47,12 @@ button.opt-buy:hover:not(:disabled) {
   color: #062016;
 }
 button.opt-buy:disabled { opacity: 0.7; background: #1d4d3a; color: #9fe7c0; border-color: #3dd68c; }
+button.opt-buy.opt-buy-no,
+button.opt-buy.opt-buy-no:hover:not(:disabled) {
+  background: #ff6b7a;
+  border-color: #ff6b7a;
+  color: #2a060c;
+}
 button.opt-auto[aria-pressed="true"],
 button.opt-auto[aria-pressed="true"]:hover:not(:disabled) {
   background: #3dd68c;

@@ -53,6 +53,9 @@ class StrikeRow:
     pop: float = 0.0
     liquidity_score: float = 0.0
     expected_value: float = 0.0
+    expiration: str = ""
+    dte: int = 0
+    buy_ok: bool = False
 
 
 def product_class(ticker: str) -> str:
@@ -276,6 +279,7 @@ def find_optimal_option_strike(
     skew_25d: float = 0.05,
     strike_increment: float = 5.0,
     chain: Iterable[dict[str, Any]] | None = None,
+    right: str = "CALL",
 ) -> dict[str, Any]:
     """Select optimal strike and score a ±15% ladder with GREEN/RED signals."""
     spot = float(underlying_price)
@@ -294,11 +298,16 @@ def find_optimal_option_strike(
     ) else "Cash-Secured Put"
     seller = mode in SELLER_MODES
 
+    want_right = str(right or "CALL").upper()
+    if want_right not in {"CALL", "PUT"}:
+        want_right = "CALL"
     if mode == "Bear Put Spread":
         opt_type = "PUT"
     elif mode == "Cash-Secured Put":
         opt_type = "PUT"
-    elif mode in CALL_MODES or mode == "Long Call / Put":
+    elif mode == "Long Call / Put":
+        opt_type = want_right
+    elif mode in CALL_MODES:
         opt_type = "CALL"
     else:
         opt_type = "PUT"
@@ -318,7 +327,8 @@ def find_optimal_option_strike(
         strike_increment=strike_increment,
     )
 
-    if chain:
+    live_chain = chain is not None
+    if live_chain:
         rows_in = list(chain)
     else:
         rows_in = []
@@ -362,8 +372,13 @@ def find_optimal_option_strike(
         )
         theta = float(raw.get("theta") if raw.get("theta") is not None else -(mid / max(dte, 1)))
         row_iv = float(raw.get("iv") if raw.get("iv") is not None else iv)
+        expiration = str(raw.get("expiration") or "")
+        try:
+            row_dte = int(raw.get("dte") if raw.get("dte") is not None else dte)
+        except (TypeError, ValueError):
+            row_dte = int(dte)
         be = k + mid if typ == "CALL" else k - mid
-        roc = (mid / k) * (365 / max(dte, 1)) if k else 0.0
+        roc = (mid / k) * (365 / max(row_dte, 1)) if k else 0.0
         abs_d = abs(delta)
         pop = (1.0 - abs_d) if seller else abs_d
         liq = _liquidity_score(spread, oi, vol, max_sp)
@@ -378,13 +393,16 @@ def find_optimal_option_strike(
             delta=delta,
             earnings_days=int(earnings_days),
             ex_div_days=int(ex_div_days),
-            dte=int(dte),
+            dte=int(row_dte),
             strike=k,
             mid=mid,
             dividend_amount=float(dividend_amount),
             account_value=float(account_value),
             max_risk_pct=float(max_risk_pct),
         )
+        if live_chain and (ask <= 0 or not expiration):
+            sig = "RED: Avoid — Ask or expiration unread"
+            reason = "RED: Schwab ask or expiration unread. No contract was invented."
         ladder.append(
             StrikeRow(
                 strike=round(k, 2),
@@ -407,6 +425,9 @@ def find_optimal_option_strike(
                 pop=round(pop, 4),
                 liquidity_score=liq,
                 expected_value=round(ev, 2),
+                expiration=expiration,
+                dte=int(row_dte),
+                buy_ok=bool(live_chain and ask > 0 and expiration and typ in {"CALL", "PUT"}),
             )
         )
 
@@ -477,7 +498,11 @@ def find_optimal_option_strike(
         "ladder": [asdict(r) for r in ladder],
         "green_signals_count": green_count,
         "best_ladder_annualized_roc": round(best_roc, 6),
-        "chain_source": "live" if chain is not None else "synthetic_fallback",
+        "chain_source": ("live" if chain else "unread") if live_chain else "synthetic_fallback",
+        "expiration": next((r.expiration for r in ladder if r.expiration), ""),
+        "dte": next((r.dte for r in ladder if r.dte), int(dte)),
+        "paper_only": True,
+        "live_locked": True,
     }
 
 

@@ -66,6 +66,7 @@ def empty_book(start_cash: float) -> dict[str, Any]:
         "working": [],
         "fills": [],
         "closed": [],
+        "fires": [],
         "next_id": 1,
         "paper_only": True,
         "live_locked": True,
@@ -85,7 +86,7 @@ def load_book(path: Path, start_cash: float) -> dict[str, Any]:
     for key in ("start_cash", "cash", "next_id"):
         if raw.get(key) is not None:
             book[key] = raw[key]
-    for key in ("positions", "working", "fills", "closed"):
+    for key in ("positions", "working", "fills", "closed", "fires"):
         rows = raw.get(key)
         book[key] = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
     book["paper_only"] = True
@@ -136,6 +137,49 @@ def _record_fill(book: dict[str, Any], fill: dict[str, Any]) -> None:
     fills = list(book.get("fills") or [])
     fills.append(fill)
     book["fills"] = fills[-500:]
+
+
+def record_fire(
+    book: dict[str, Any],
+    *,
+    source: str,
+    symbol: str,
+    expiration: str = "",
+    strike: float = 0,
+    right: str = "",
+    status: str,
+    detail: str,
+    price: float | None = None,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Journal that a manual or auto paper option buy fired. A refusal still records the time."""
+    stamp = int(now if now is not None else time.time())
+    key = ""
+    if symbol and expiration and strike and right:
+        key = contract_key(symbol, expiration, float(strike), right)
+    label = key or str(symbol or "OPTIONS").upper()
+    why = f"option {source} fired · {status}"
+    if detail:
+        why += " · " + str(detail)
+    row = {
+        "at": stamp,
+        "symbol": str(symbol or "").upper(),
+        "label": label,
+        "side": "buy",
+        "qty": 1,
+        "price": price,
+        "pnl": 0.0,
+        "reason": why,
+        "asset": "option",
+        "status": status,
+        "expiration": expiration,
+        "strike": strike,
+        "right": right,
+    }
+    fires = list(book.get("fires") or [])
+    fires.append(row)
+    book["fires"] = fires[-500:]
+    return row
 
 
 def place_order(
@@ -357,9 +401,16 @@ def work_orders(
 ) -> dict[str, Any]:
     """Fill working option orders only when the session is open and the quote is real."""
     if not session_open:
-        return {"ok": True, "filled": 0, "book": book, "detail": "Options hours are closed. Working option orders stay working."}
+        return {
+            "ok": True,
+            "filled": 0,
+            "fills_new": [],
+            "book": book,
+            "detail": "Options hours are closed. Working option orders stay working.",
+        }
     stamp = int(now if now is not None else time.time())
     filled = 0
+    fills_new: list[dict[str, Any]] = []
     keep: list[dict[str, Any]] = []
     notes: list[str] = []
     pending = list(book.get("working") or [])
@@ -394,12 +445,20 @@ def work_orders(
         )
         if result.get("ok") and result.get("filled"):
             filled += 1
+            if isinstance(result.get("fill"), dict):
+                fills_new.append(result["fill"])
             notes.append(str(result.get("detail") or ""))
         else:
             keep.append(order)
             notes.append(str(result.get("detail") or "Working option order stayed working."))
     book["working"] = keep
-    return {"ok": True, "filled": filled, "book": book, "detail": " · ".join(notes) if notes else "No working option order filled."}
+    return {
+        "ok": True,
+        "filled": filled,
+        "fills_new": fills_new,
+        "book": book,
+        "detail": " · ".join(notes) if notes else "No working option order filled.",
+    }
 
 
 def mark_positions(book: dict[str, Any], quotes: dict[str, dict[str, Any]]) -> None:
@@ -449,6 +508,7 @@ def journal_rows(book: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
                 "tif": row.get("tif") or "DAY",
                 "asset": "option",
                 "option_id": row.get("id"),
+                "source": row.get("source") or "manual",
             }
         )
     fills = []
@@ -462,6 +522,20 @@ def journal_rows(book: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
                 "qty": row.get("qty"),
                 "price": row.get("price"),
                 "pnl": row.get("pnl"),
+                "reason": row.get("reason"),
+                "asset": "option",
+            }
+        )
+    for row in reversed(list(book.get("fires") or [])):
+        fills.append(
+            {
+                "at": row.get("at"),
+                "symbol": row.get("symbol"),
+                "label": row.get("label") or row.get("symbol"),
+                "side": "buy",
+                "qty": row.get("qty") or 1,
+                "price": row.get("price"),
+                "pnl": 0.0,
                 "reason": row.get("reason"),
                 "asset": "option",
             }

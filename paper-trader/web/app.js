@@ -183,7 +183,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.44";
+const VERSION = "2.1.46";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -7252,27 +7252,10 @@ function renderBook(paper) {
     ]);
     if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
     if (item.asset === "option") {
-      const sell = document.createElement("button");
-      sell.type = "button";
-      sell.className = "quiet";
-      sell.textContent = "Sell";
-      sell.addEventListener("click", () => withBusy(async () => {
-        const next = await paperCall("/api/options/order", {
-          confirmed: true,
-          symbol: item.symbol,
-          expiration: item.expiration,
-          strike: item.strike,
-          right: item.right,
-          side: "sell",
-          contracts: item.shares,
-          kind: "market",
-          source: "manual",
-        });
-        $("status").textContent = next.detail || "Paper option sell saved in Journal.";
-        const paper = await getJSON("/api/paper");
-        render(paper);
-      }));
-      row.lastChild.appendChild(sell);
+      const hold = document.createElement("span");
+      hold.className = "muted";
+      hold.textContent = "Held";
+      row.lastChild.appendChild(hold);
     }
     positions.appendChild(row);
   });
@@ -8625,14 +8608,45 @@ function writeFillLearn(book) {
 }
 
 function fillTimingNote() {
-  const timing = (state.fillLearn && state.fillLearn.timing) || readFillLearn().timing || {};
+  const timing = fillLearnTiming();
   if (timing.note) return String(timing.note);
   if (timing.prefer_fire) return "Paper fills prefer Ready · Aim · Fire buys. Closed bars only. Not a forecast.";
   return "";
 }
 
+function fillLearnTiming() {
+  const local = (state.fillLearn && state.fillLearn.timing) || readFillLearn().timing || {};
+  const server = state.learnBook && state.learnBook.timing;
+  const timing = server && typeof server === "object" ? Object.assign({}, server) : Object.assign({}, local);
+  if (local.hold_auto) timing.hold_auto = true;
+  return timing;
+}
+
+function closedBarSetup() {
+  const symbol = state.paper && state.paper.symbol;
+  const row = symbol && state.learnBook && state.learnBook.symbols ? state.learnBook.symbols[symbol] : null;
+  if (row && row.setup) return String(row.setup);
+  try {
+    const bars = typeof seenBars === "function" ? seenBars() : [];
+    if (bars.length && window.PaperFrames && typeof PaperFrames.lesson === "function") {
+      const lesson = PaperFrames.lesson(bars);
+      if (lesson && lesson.setup) return String(lesson.setup);
+    }
+  } catch (error) {
+    return "";
+  }
+  return "";
+}
+
+function fillLearnHold() {
+  const timing = fillLearnTiming();
+  if (!timing.hold_auto) return "";
+  if (closedBarSetup() === "buy") return "";
+  return "Fill learn: closed paper trades lost more than they won. Auto buy waits for a closed-bar buy setup.";
+}
+
 function preferFireFromFills() {
-  const timing = (state.fillLearn && state.fillLearn.timing) || readFillLearn().timing || {};
+  const timing = fillLearnTiming();
   if (typeof timing.prefer_fire === "boolean") return timing.prefer_fire;
   const buy = timing.buy || {};
   const sell = timing.sell || {};
@@ -8679,14 +8693,20 @@ function learnFromPaperFill(paper) {
     if (event.stage === "fire") row.fire = (Number(row.fire) || 0) + 1;
   }
   timing[key] = row;
-  const buyStats = timing.buy || {};
-  const sellStats = timing.sell || {};
-  timing.prefer_fire =
-    (Number(sellStats.wins) || 0) > 0 && (Number(buyStats.setup_buys) || 0) > 0
-      ? true
-      : (Number(buyStats.count) || 0) >= 3 && (Number(buyStats.setup_buys) || 0) >= Math.max(1, Math.floor((Number(buyStats.count) || 0) / 2))
-        ? true
-        : (Number(buyStats.fire) || 0) > 0;
+  const opens = Object.assign({}, book.open_fills || {});
+  const closed = Object.assign({ count: 0, wins: 0, losses: 0 }, timing.closed || {});
+  if (event.side === "buy") {
+    opens[event.symbol] = { setup: event.setup || "", at: event.at };
+  } else {
+    closed.count = (Number(closed.count) || 0) + 1;
+    if (event.pnl > 0) closed.wins = (Number(closed.wins) || 0) + 1;
+    else closed.losses = (Number(closed.losses) || 0) + 1;
+    delete opens[event.symbol];
+  }
+  timing.closed = closed;
+  book.open_fills = opens;
+  timing.hold_auto = (Number(closed.count) || 0) >= 2 && (Number(closed.losses) || 0) > (Number(closed.wins) || 0);
+  timing.prefer_fire = !!timing.hold_auto;
   timing.note =
     "Learned paper " +
     event.side +
@@ -8694,8 +8714,10 @@ function learnFromPaperFill(paper) {
     event.symbol +
     (event.stage ? " · " + event.stage : "") +
     ". " +
-    (timing.prefer_fire ? "Prefer Ready · Aim · Fire for the next precise buy. " : "Gathering fill timing. ") +
-    "Closed bars only. Not a forecast.";
+    (timing.hold_auto
+      ? "Closed paper trades lost more than they won. Next Auto buy waits for a closed-bar buy setup. "
+      : "Closed bars only. ") +
+    "Not a forecast.";
   book.timing = timing;
   book.updated = Date.now();
   writeFillLearn(book);
@@ -8703,6 +8725,16 @@ function learnFromPaperFill(paper) {
   learnTouchNote = timing.note;
   refreshLearnSignal();
   nudgeLearn("fills", [paper.symbol]);
+  getJSON("/api/learn")
+    .then((fresh) => {
+      if (!fresh) return;
+      state.learnBook = fresh;
+      if (fresh.timing) {
+        state.fillLearn = Object.assign(readFillLearn(), { timing: fresh.timing, fills: fresh.fills || [] });
+        writeFillLearn(state.fillLearn);
+      }
+    })
+    .catch(() => {});
   recordDailyLedgerFromFill(paper, event, edge);
   return event;
 }
@@ -8871,9 +8903,12 @@ function deskLearnPages() {
     "latchdesk",
     "f401k",
     "optionsdesk",
+    "quants",
+    "rangeprint",
     "journal",
     "backtest",
     "signals",
+    "alerts",
   ].forEach(push);
   document.querySelectorAll(".dock-tab[data-dock]").forEach((button) => push(button.dataset.dock));
   document.querySelectorAll(".tabbar [data-tab]").forEach((button) => push(button.dataset.tab));
@@ -9305,6 +9340,9 @@ function autoEntryChecklist(bars, row) {
   const ddOk = !breaker.tripped && !(riskMem && riskMem.riskMode === "BREAKER_LOCKED");
   if (!ddOk) reasons.push("Auto Blocked: Daily breaker / risk lock");
   if (!paperOn || !liveLocked) reasons.push("Auto Blocked: Paper · On + Live · Locked required");
+  const holdNote = fillLearnHold();
+  const holdOk = !holdNote;
+  if (holdNote) reasons.push("Auto Blocked: " + holdNote);
 
   const ok =
     confirmed &&
@@ -9318,7 +9356,8 @@ function autoEntryChecklist(bars, row) {
     kalmanAlign &&
     ddOk &&
     paperOn &&
-    liveLocked;
+    liveLocked &&
+    holdOk;
 
   return {
     ok: ok,
@@ -9446,6 +9485,12 @@ async function autoTrade() {
     const heldBack = internalsGate(state.paper.symbol);
     if (heldBack) {
       state.strat.note = row.name + " wanted a buy. Skipped: " + heldBack;
+      renderAutoNote();
+      return state.strat.note;
+    }
+    const holdNote = fillLearnHold();
+    if (holdNote) {
+      state.strat.note = holdNote;
       renderAutoNote();
       return state.strat.note;
     }

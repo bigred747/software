@@ -69,6 +69,21 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.46
+
+- Every paper stock, ETF, crypto, and option fill teaches the learn book on closed bars. A refused order is not a trade.
+- A closed paper trade records the win or loss against the buy setup and rule. After two closed trades that lost more than they won, the next Auto buy waits for a closed-bar buy setup.
+- Background learning covers every desk tab, including Quants & Volume Spikes, Range Print, and Notifications & Alerts.
+- Opening the desk restarts the score if an older learner is missing a shipped page.
+- The score keeps going while the computer is on and you are signed in. A phone tab pauses when you leave it. Closed bars only.
+
+## Seal 2.1.45
+
+- Strike engine uses the real underlying price and the Schwab chain. A missing price or chain stays unread. The ladder is not filled from 450.
+- Each strike, scanner, best-contract, and chain row has a Buy button. Green Buy has a real Schwab ask. Red Buy is refused. Strike, expiry, and days of expiration show on the row.
+- This desk buys calls and puts only. Sell and Options Auto sell are off.
+- Journal records when a manual buy or an Options Auto buy fired, including a working order or a refused unread fire.
+
 ## Seal 2.1.44
 
 - Options Auto buy and Options Auto sell show GREEN AUTO BUY and GREEN AUTO SELL when they are on.

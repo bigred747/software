@@ -1,8 +1,15 @@
 import os
+import sys
 import unittest
+from pathlib import Path
 
 from paper_trader.broker_balance import broker_balance, paper_balance
-from paper_trader.options_book import empty_book, find_contract, place_order, work_orders
+from paper_trader.options_book import empty_book, find_contract, journal_rows, place_order, record_fire, work_orders
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.master_option_finder import find_optimal_option_strike
 
 
 def contract(**extra):
@@ -103,6 +110,8 @@ class OptionsBookTests(unittest.TestCase):
         key = book["working"][0]["key"]
         worked = work_orders(book, {key: contract()}, session_open=True, now=4)
         self.assertEqual(worked["filled"], 1)
+        self.assertEqual(len(worked.get("fills_new") or []), 1)
+        self.assertEqual(worked["fills_new"][0]["symbol"], "SPY")
         self.assertEqual(book["working"], [])
         self.assertEqual(book["fills"][0]["reason"], "option auto buy")
 
@@ -131,11 +140,82 @@ class OptionsBookTests(unittest.TestCase):
         self.assertEqual(book["positions"][0]["stop"], 1.4)
         self.assertEqual(book["positions"][0]["tp1"], 3.0)
 
+    def test_fire_lands_in_journal_even_when_refused(self) -> None:
+        book = empty_book(10000)
+        record_fire(
+            book,
+            source="manual",
+            symbol="AMZN",
+            expiration="2027-01-15",
+            strike=265,
+            right="CALL",
+            status="working",
+            detail="options hours closed",
+            price=4.2,
+            now=10,
+        )
+        record_fire(
+            book,
+            source="auto buy",
+            symbol="AMZN",
+            status="refused",
+            detail="Schwab option chain is unread.",
+            now=11,
+        )
+        rows = journal_rows(book)
+        reasons = [row["reason"] for row in rows["fills"]]
+        self.assertTrue(any(reason.startswith("option manual fired · working") for reason in reasons))
+        self.assertTrue(any(reason.startswith("option auto buy fired · refused") for reason in reasons))
+        self.assertEqual(book["fills"], [])
+
     def test_find_contract_requires_the_same_strike(self) -> None:
         found = find_contract([contract()], "2026-12-22", 600, "CALL")
         missing = find_contract([contract()], "2026-12-22", 605, "CALL")
         self.assertIsNotNone(found)
         self.assertIsNone(missing)
+
+
+class StrikeEngineTests(unittest.TestCase):
+    def test_live_chain_keeps_expiry_and_real_strike(self) -> None:
+        chain = [
+            {
+                "strike": 265,
+                "type": "CALL",
+                "bid": 4.0,
+                "ask": 4.2,
+                "oi": 800,
+                "volume": 200,
+                "delta": 0.58,
+                "expiration": "2027-01-15",
+                "dte": 26,
+            }
+        ]
+        out = find_optimal_option_strike(
+            ticker="AMZN",
+            underlying_price=264.38,
+            dte=26,
+            strategy_mode="Long Call / Put",
+            chain=chain,
+            right="CALL",
+        )
+        self.assertEqual(out["chain_source"], "live")
+        self.assertEqual(out["expiration"], "2027-01-15")
+        self.assertEqual(out["dte"], 26)
+        self.assertEqual(out["ladder"][0]["strike"], 265)
+        self.assertTrue(out["ladder"][0]["buy_ok"])
+        self.assertNotEqual(out["inputs"]["underlying_price"], 450)
+
+    def test_empty_chain_stays_unread(self) -> None:
+        out = find_optimal_option_strike(
+            ticker="AMZN",
+            underlying_price=264.38,
+            strategy_mode="Long Call / Put",
+            chain=[],
+            right="PUT",
+        )
+        self.assertEqual(out["chain_source"], "unread")
+        self.assertEqual(out["ladder"], [])
+        self.assertEqual(out["option_type"], "PUT")
 
 
 class BrokerBalanceTests(unittest.TestCase):
