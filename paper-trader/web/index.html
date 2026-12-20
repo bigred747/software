@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.42">
+  <meta name="paper-build" content="2.1.43">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.42</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.43</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1316,7 +1316,29 @@ AddOrder(Sell, sellFire);</textarea>
         </div>
 
         <h3 class="journal-check-head">Best contract per product</h3>
-        <p class="muted">Schwab chain only. A missing chain, greek, or bid stays unread. Stage Order stays shadow paper until Live is on.</p>
+        <p class="muted">Schwab chain only. A missing chain, greek, or bid stays unread. Manual Buy and Sell, and Options Auto, write paper option fills into Journal. Live stays locked. Spreads stay research-only.</p>
+        <p id="opt-products-note" class="muted">Option products on this desk: SPY, QQQ, IWM, DIA, NVDA, AAPL, TSLA, AMZN, MSFT, META, AMD, GOOGL, TQQQ, GLD, and the sector ETFs. A product with no Schwab chain stays unread.</p>
+        <div class="strat-orb-inputs">
+          <label class="confirm"><input id="opt-confirm" type="checkbox"> Confirm paper option buy or sell</label>
+          <button id="opt-auto-buy" type="button" aria-pressed="false">Options Auto buy</button>
+          <button id="opt-auto-sell" type="button" aria-pressed="false">Options Auto sell</button>
+          <button id="opt-auto-pass" type="button">Run Options Auto once</button>
+        </div>
+        <p id="opt-trade-note" class="muted">Confirm, then Buy or Sell on a scored row. Outside options hours the order stays working in Journal until the bid or ask can fill. No contract is invented.</p>
+        <div class="strat-orb-inputs">
+          <label>Broker balance
+            <select id="broker-provider">
+              <option>PAPER</option>
+              <option>SCHWAB</option>
+              <option>ALPACA</option>
+              <option>TRADIER</option>
+              <option>IBKR</option>
+              <option>COINBASE</option>
+            </select>
+          </label>
+          <button id="broker-balance-run" type="button">Read balance</button>
+        </div>
+        <p id="broker-balance-note" class="muted">Paper balance is this desk's real paper equity. A missing broker key stays unread. Nothing is invented.</p>
         <div class="strat-orb-inputs">
           <label>Style
             <select id="opt-style">
@@ -1332,10 +1354,10 @@ AddOrder(Sell, sellFire);</textarea>
               <option>PUT</option>
             </select>
           </label>
-          <label>Watchlist<input id="opt-best-list" value="SPY,QQQ,IWM,NVDA,AAPL" style="min-width:220px"></label>
+          <label>Watchlist<input id="opt-best-list" value="SPY,QQQ,IWM,DIA,NVDA,AAPL,TSLA,AMZN,MSFT,META,AMD,GOOGL,TQQQ,GLD,SMH,VGT,ARKW,SPMO,COPX,ARKQ,MGK,CIBR,UGA,AIRR,GRID" style="min-width:220px"></label>
           <button id="opt-best-run" type="button">Scan best contracts</button>
         </div>
-        <p id="opt-best-note" class="muted">Press Scan best contracts. Nothing is sent until you stage an order.</p>
+        <p id="opt-best-note" class="muted">Press Scan best contracts. Confirm, then Buy or Sell. Nothing is sent until you confirm.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Ticker</th><th>Score</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>Move</th><th>Max</th><th>Stop</th><th>TP1</th><th>TP2</th><th></th></tr></thead>
@@ -1350,7 +1372,7 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="opt-chain-note" class="muted">Chain unread until Schwab answers.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Score</th><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th></tr></thead>
+            <thead><tr><th>Score</th><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th><th></th></tr></thead>
             <tbody id="opt-chain-body"></tbody>
           </table>
         </div>
@@ -1387,7 +1409,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Today's check</h2>
         </div>
-        <p id="journal-check-note" class="muted">Open Journal each day. Buy names come from Fire 5 / today's best (held back while Tide Alert is on). Fire pins carry Gate Print + Fire Precision. Lane Align and Range Seat tag each name for desk review. Strat Health (Strategies) holds Auto buys when a strategy is Incubating or Soft. Sell names are open paper longs with an Edge exit. Go Long 5 on Markets is review-only pressure under Tide (not Fire 5) — this desk does not short. Tap a product to review the chart. Auto still asks Yes before any paper fill. Paper only. Not a forecast.</p>
+        <p id="journal-check-note" class="muted">Journal lists stock fills and paper option fills. Why says option manual, option auto buy, or option auto sell. Open Journal each day. Buy names come from Fire 5 / today's best (held back while Tide Alert is on). Fire pins carry Gate Print + Fire Precision. Lane Align and Range Seat tag each name for desk review. Strat Health (Strategies) holds Auto buys when a strategy is Incubating or Soft. Sell names are open paper longs with an Edge exit. Go Long 5 on Markets is review-only pressure under Tide (not Fire 5) — this desk does not short. Tap a product to review the chart. Auto still asks Yes before any paper fill. Paper only. Not a forecast.</p>
         <h3 class="journal-check-head">Week Board</h3>
         <p id="week-board-note" class="muted">This Denver week’s Fire names plus Lane Align · Range Seat · Tide. Review only — not a second Fire 5 list. Paper only. Not a forecast.</p>
         <div id="week-board" class="pins" aria-label="Week Board"></div>
@@ -1428,7 +1450,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Market</th><th>Shares</th><th>Entry</th><th>Last</th><th>Open P/L</th><th>Opened by</th><th></th></tr>
+              <tr><th>Market</th><th>Shares / contracts</th><th>Entry</th><th>Last</th><th>Open P/L</th><th>Opened by</th><th></th></tr>
             </thead>
             <tbody id="positions-body"></tbody>
           </table>
@@ -1448,7 +1470,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares</th><th>Price</th><th>Why</th><th>Result</th><th></th></tr>
+              <tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares / contracts</th><th>Price</th><th>Why</th><th>Result</th><th></th></tr>
             </thead>
             <tbody id="fills-body"></tbody>
           </table>
@@ -2083,30 +2105,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2142"></script>
-  <script src="engine.js?v=2142"></script>
-  <script src="study.js?v=2142"></script>
-  <script src="frames.js?v=2142"></script>
-  <script src="fibs.js?v=2142"></script>
-  <script src="volume_spike_engine.js?v=2142"></script>
-  <script src="volume_spike_ui.js?v=2142"></script>
-  <script src="range_print_engine.js?v=2142"></script>
-  <script src="range_print_ui.js?v=2142"></script>
-  <script src="f401k.js?v=2142"></script>
-  <script src="options_desk.js?v=2142"></script>
-  <script src="master_finance_ui.js?v=2142"></script>
-  <script src="booster.js?v=2142"></script>
-  <script src="desk_tools_engine.js?v=2142"></script>
-  <script src="first_principles_engine.js?v=2142"></script>
-  <script src="future_proof_quant_guard.js?v=2142"></script>
-  <script src="master_elite_engine.js?v=2142"></script>
-  <script src="aegis9_green_signals.js?v=2142"></script>
-  <script src="quant_bridge.js?v=2142"></script>
-  <script src="daily_trade_ledger.js?v=2142"></script>
-  <script src="about_to_fire_radar.js?v=2142"></script>
-  <script src="desk_tools_panel.js?v=2142"></script>
-  <script src="options_tools.js?v=2142"></script>
-  <script src="alerts_ui.js?v=2142"></script>
-  <script src="app.js?v=2142"></script>
+  <script src="live.js?v=2143"></script>
+  <script src="engine.js?v=2143"></script>
+  <script src="study.js?v=2143"></script>
+  <script src="frames.js?v=2143"></script>
+  <script src="fibs.js?v=2143"></script>
+  <script src="volume_spike_engine.js?v=2143"></script>
+  <script src="volume_spike_ui.js?v=2143"></script>
+  <script src="range_print_engine.js?v=2143"></script>
+  <script src="range_print_ui.js?v=2143"></script>
+  <script src="f401k.js?v=2143"></script>
+  <script src="options_desk.js?v=2143"></script>
+  <script src="master_finance_ui.js?v=2143"></script>
+  <script src="booster.js?v=2143"></script>
+  <script src="desk_tools_engine.js?v=2143"></script>
+  <script src="first_principles_engine.js?v=2143"></script>
+  <script src="future_proof_quant_guard.js?v=2143"></script>
+  <script src="master_elite_engine.js?v=2143"></script>
+  <script src="aegis9_green_signals.js?v=2143"></script>
+  <script src="quant_bridge.js?v=2143"></script>
+  <script src="daily_trade_ledger.js?v=2143"></script>
+  <script src="about_to_fire_radar.js?v=2143"></script>
+  <script src="desk_tools_panel.js?v=2143"></script>
+  <script src="options_tools.js?v=2143"></script>
+  <script src="alerts_ui.js?v=2143"></script>
+  <script src="app.js?v=2143"></script>
 </body>
 </html>

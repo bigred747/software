@@ -1,6 +1,6 @@
 # Paper Trader Operator Ebook
 
-Seal 2.1.42. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
+Seal 2.1.43. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
 
 ## Chapter 1: System Architecture and Schwab Connection
 
@@ -75,7 +75,7 @@ A passing contract with delta, gamma, theta, vega, and mid gets a Strike Quality
 
 The desk keeps only strikes inside the style delta band, then picks the highest score. The matrix shows score, call or put or spread, expiration, DTE, strike, limit, volume, open interest, delta, gamma, theta, vega, 1-SD expected move, max contracts, stop, TP1, and TP2. Send Alert queues that breakdown. It does not place an order.
 
-The limit is the mid. Expected move is `spot * IV * sqrt(DTE / 365)`. Max contracts use 1% of paper equity and the style stop. Stage Order records the pick on the page. It does not send an order.
+The limit is the mid. Expected move is `spot * IV * sqrt(DTE / 365)`. Max contracts use 1% of paper equity and the style stop. Confirm, then Buy or Sell on a scored call or put. That paper fill uses the Schwab ask to buy and the Schwab bid to sell, and Journal lists it. Options Auto buy and Options Auto sell walk the option products on the watchlist. A missing chain stays unread. Spreads stay research-only. Live option orders stay locked. Broker balance reads the real paper equity, or Schwab and the other brokers when their keys are set. A missing key stays unread.
 
 The Schwab chain viewer ranks the loaded contracts and highlights the highest score in gold on green. A contract that fails the liquidity gate, or that is missing a greek, shows score unread.
 
@@ -86,7 +86,7 @@ Options Tools use the numbers you type: payoff curve, sliders for underlying mov
 Use Windows 11 PowerShell. Do not paste secrets into chat.
 
 1. Close Edge tabs on `127.0.0.1`.
-2. Extract the computer zip to `Downloads\Paper-Trader-2142`.
+2. Extract the computer zip to `Downloads\Paper-Trader-2143`.
 3. Open that folder and run `.\INSTALL.bat`.
 4. Start with `.\Start-Paper-Trader.bat` from `Documents\Paper Trader`.
 
@@ -109,7 +109,7 @@ A paper buy stores a hard stop, TP1, TP2, and an ATR trail. A later quote throug
 
 Go-live checklist:
 
-1. Confirm the header seal is 2.1.42.
+1. Confirm the header seal is 2.1.43.
 2. Leave the command bar on SHADOW PAPER.
 3. Connect Schwab and confirm the token timer.
 4. Validate paper fills, refusals, and the session pill.

@@ -92,10 +92,18 @@
         const action = document.createElement("td");
         const stage = document.createElement("button");
         stage.type = "button";
-        stage.textContent = "Stage Order";
-        stage.disabled = !row.ok;
+        stage.textContent = "Buy";
+        stage.disabled = !row.ok || (row.structure !== "CALL" && row.structure !== "PUT");
         stage.addEventListener("click", function () {
-          if (note) note.textContent = "Staged " + row.symbol + " " + (row.structure || "") + " at limit " + row.limit + ". Shadow paper stays the default. Send stays on Trade.";
+          placeOption(row, "buy");
+        });
+        const sell = document.createElement("button");
+        sell.type = "button";
+        sell.className = "quiet";
+        sell.textContent = "Sell";
+        sell.disabled = !row.ok || (row.structure !== "CALL" && row.structure !== "PUT");
+        sell.addEventListener("click", function () {
+          placeOption(row, "sell");
         });
         const alertBtn = document.createElement("button");
         alertBtn.type = "button";
@@ -110,12 +118,13 @@
           });
         });
         action.appendChild(stage);
+        action.appendChild(sell);
         action.appendChild(alertBtn);
         tr.appendChild(action);
         if (body) body.appendChild(tr);
       });
       const picked = (payload.rows || []).some(function (row) { return row.ok; });
-      if (note) note.textContent = picked ? "Best contracts use the Schwab chain. Stage does not send an order." : "Schwab option chain is unread. No contract was invented.";
+      if (note) note.textContent = picked ? "Best contracts use the Schwab chain. Buy and Sell write a paper option fill into Journal." : "Schwab option chain is unread. No contract was invented.";
     } catch (err) {
       if (note) note.textContent = err.message || "Best-contract scan did not answer.";
     }
@@ -142,7 +151,35 @@
         });
         if (body) body.appendChild(tr);
       });
-      if (note) note.textContent = payload.ok ? rows.length + " contracts. The top score is highlighted." : (payload.detail || "Chain unread.");
+      rows.forEach(function (row) {
+        const tr = body && body.children[rows.indexOf(row)];
+        if (!tr) return;
+        const action = document.createElement("td");
+        const symbol = ($("opt-chain-symbol") && $("opt-chain-symbol").value) || row.symbol || "SPY";
+        const pick = {
+          symbol: String(symbol).toUpperCase(),
+          expiration: row.expiration,
+          strike: row.strike,
+          structure: String(row.right || "").toUpperCase(),
+          stop: row.stop,
+          tp1: row.tp1,
+        };
+        const buy = document.createElement("button");
+        buy.type = "button";
+        buy.textContent = "Buy";
+        buy.disabled = pick.structure !== "CALL" && pick.structure !== "PUT";
+        buy.addEventListener("click", function () { placeOption(pick, "buy"); });
+        const sell = document.createElement("button");
+        sell.type = "button";
+        sell.className = "quiet";
+        sell.textContent = "Sell";
+        sell.disabled = buy.disabled;
+        sell.addEventListener("click", function () { placeOption(pick, "sell"); });
+        action.appendChild(buy);
+        action.appendChild(sell);
+        tr.appendChild(action);
+      });
+      if (note) note.textContent = payload.ok ? rows.length + " contracts. The top score is highlighted. Confirm, then Buy or Sell." : (payload.detail || "Chain unread.");
     } catch (err) {
       if (note) note.textContent = err.message || "Chain unread.";
     }
@@ -255,6 +292,131 @@
     });
   }
 
+  function optionConfirmed() {
+    const box = $("opt-confirm");
+    return !!(box && box.checked);
+  }
+
+  function recordOptionFills(payload) {
+    if (!window.dailyTradeLedger || typeof dailyTradeLedger.recordFill !== "function") return;
+    (payload && payload.fills ? payload.fills : []).forEach(function (fill) {
+      if (!fill || fill.asset !== "option" || !(Number(fill.price) > 0)) return;
+      dailyTradeLedger.recordFill({
+        ticker: fill.label || fill.symbol,
+        side: fill.side,
+        price: fill.price,
+        at: fill.at,
+        qty: fill.qty,
+        pnl: fill.pnl,
+        reason: fill.reason || "option",
+        strategy: "options",
+      });
+    });
+  }
+
+  async function refreshJournal(payload) {
+    try {
+      const paper = await getJson("/api/paper");
+      recordOptionFills(paper && paper.book ? paper.book : payload);
+      if (typeof render === "function") render(paper);
+      if (typeof refreshDailyLedgerPanel === "function") refreshDailyLedgerPanel();
+    } catch (err) {
+      /* Journal refresh is best-effort after the option fill is already saved. */
+    }
+  }
+
+  async function placeOption(row, side) {
+    const note = $("opt-trade-note");
+    if (!optionConfirmed()) {
+      if (note) note.textContent = "Confirm first. Every paper option buy and sell needs the second warning.";
+      return;
+    }
+    if (note) note.textContent = "Sending paper option " + side + " for " + row.symbol + ". Live stays locked.";
+    try {
+      const payload = await getJson("/api/options/order", {
+        confirmed: true,
+        symbol: row.symbol,
+        expiration: row.expiration,
+        strike: row.strike,
+        right: row.structure,
+        side: side,
+        contracts: 1,
+        kind: "market",
+        source: "manual",
+        stop: row.stop,
+        tp1: row.tp1,
+      });
+      if (note) note.textContent = payload.detail || "Paper option order saved in Journal.";
+      await refreshJournal(payload);
+    } catch (err) {
+      if (note) note.textContent = err.message || "Paper option order refused.";
+    }
+  }
+
+  function watchSymbols() {
+    const raw = ($("opt-best-list") && $("opt-best-list").value) || "";
+    return raw.split(",").map(function (part) { return part.trim().toUpperCase(); }).filter(Boolean);
+  }
+
+  async function runOptionAuto() {
+    const note = $("opt-trade-note");
+    const buy = $("opt-auto-buy");
+    const sell = $("opt-auto-sell");
+    const buyOn = !!(buy && buy.getAttribute("aria-pressed") === "true");
+    const sellOn = !!(sell && sell.getAttribute("aria-pressed") === "true");
+    if (!buyOn && !sellOn) {
+      if (note) note.textContent = "Turn Options Auto buy or Options Auto sell on first.";
+      return;
+    }
+    if (!optionConfirmed()) {
+      if (note) note.textContent = "Confirm first. Options Auto still asks the second warning.";
+      return;
+    }
+    if (note) note.textContent = "Options Auto is reading Schwab chains. Missing chains stay unread.";
+    try {
+      const payload = await getJson("/api/options/auto", {
+        confirmed: true,
+        buy: buyOn,
+        sell: sellOn,
+        symbols: watchSymbols(),
+        style: ($("opt-style") && $("opt-style").value) || "AUTO",
+        right: ($("opt-right") && $("opt-right").value) || "CALL",
+      });
+      if (note) note.textContent = payload.detail || "Options Auto pass finished.";
+      await refreshJournal(payload);
+    } catch (err) {
+      if (note) note.textContent = err.message || "Options Auto did not answer.";
+    }
+  }
+
+  function toggleAuto(id) {
+    const button = $(id);
+    if (!button) return;
+    const on = button.getAttribute("aria-pressed") !== "true";
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    const note = $("opt-trade-note");
+    if (note) note.textContent = button.textContent + (on ? " on. Confirm, then Run Options Auto once, or leave it on for the next pass." : " off.");
+  }
+
+  async function readBrokerBalance() {
+    const note = $("broker-balance-note");
+    const provider = ($("broker-provider") && $("broker-provider").value) || "PAPER";
+    if (note) note.textContent = "Reading " + provider + " balance.";
+    try {
+      const payload = await getJson("/api/broker/balance?provider=" + encodeURIComponent(provider));
+      if (!payload.connected) {
+        if (note) note.textContent = (payload.error || "Balance unread.") + " Nothing was invented.";
+        return;
+      }
+      const equity = payload.accountEquity == null ? "unread" : payload.accountEquity;
+      const cash = payload.cashBalance == null ? "unread" : payload.cashBalance;
+      const buying = payload.buyingPower == null ? "unread" : payload.buyingPower;
+      if (note) note.textContent = provider + " · equity " + equity + " · cash " + cash + " · buying power " + buying + " · " + (payload.currency || "USD");
+    } catch (err) {
+      if (note) note.textContent = err.message || "Balance unread.";
+    }
+  }
+
   function bind() {
     const best = $("opt-best-run");
     const chain = $("opt-chain-run");
@@ -262,6 +424,21 @@
     if (best) best.addEventListener("click", scanBest);
     if (chain) chain.addEventListener("click", loadChain);
     if (tools) tools.addEventListener("click", runTools);
+    const autoBuy = $("opt-auto-buy");
+    const autoSell = $("opt-auto-sell");
+    const autoPass = $("opt-auto-pass");
+    const balance = $("broker-balance-run");
+    if (autoBuy) autoBuy.addEventListener("click", function () { toggleAuto("opt-auto-buy"); });
+    if (autoSell) autoSell.addEventListener("click", function () { toggleAuto("opt-auto-sell"); });
+    if (autoPass) autoPass.addEventListener("click", runOptionAuto);
+    if (balance) balance.addEventListener("click", readBrokerBalance);
+    setInterval(function () {
+      const buy = $("opt-auto-buy");
+      const sell = $("opt-auto-sell");
+      const buyOn = !!(buy && buy.getAttribute("aria-pressed") === "true");
+      const sellOn = !!(sell && sell.getAttribute("aria-pressed") === "true");
+      if ((buyOn || sellOn) && optionConfirmed()) runOptionAuto();
+    }, 60000);
     [["tool-move", "tool-move-num"], ["tool-days", "tool-days-num"], ["tool-ivshift", "tool-ivshift-num"]].forEach(function (pair) {
       const slider = $(pair[0]);
       const box = $(pair[1]);

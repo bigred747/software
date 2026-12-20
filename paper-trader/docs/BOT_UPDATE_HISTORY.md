@@ -69,6 +69,15 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.43
+
+- Journal lists paper option buys and sells with the stock fills. Why says option manual, option auto buy, or option auto sell.
+- Options Buy and Sell use the real Schwab ask and bid. A missing bid, ask, or chain stays unread. No contract is invented.
+- Options Auto buy and Options Auto sell walk the desk option products. One contract per product. Spreads stay research-only.
+- Outside options hours, a paper option order stays working in Journal until it can fill.
+- Broker balance reads Paper, Schwab, Alpaca, Tradier, IBKR, or Coinbase. A missing key stays unread. Paper balance is the desk equity, not a sample 25000.
+- Live option orders stay locked. Shadow paper stays the default.
+
 ## Seal 2.1.42
 
 - Press Scan waited only 25 seconds, while the Safe check alone may take 20 seconds. The scan now waits up to 70 seconds, and a late finish cannot paint DESK GREEN after a timeout.
