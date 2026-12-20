@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.34">
+  <meta name="paper-build" content="2.1.35">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.34</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.35</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1397,7 +1397,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Home</button>
           <h2>Fibs Lab</h2>
         </div>
-        <p class="muted">Own Tools page (not on the main Chart). Thinkorswim retracements + extensions. Auto pivot Fibs on every timeframe (1m · 5m · 15m · 30m · 1h · 4h · 1D · 1W · 1M · 1Q). Manual lets you click two candles. ★ marks confluence near the last close. Hooks into Signals · Booster · open market. This Fibs Lab desk stays separate from your working bot.</p>
+        <p class="muted">Own Tools page (not on the main Chart). Thinkorswim retracements + extensions. Auto pivot Fibs on every timeframe (1m · 5m · 15m · 30m · 1h · 4h · 1D · 1W · 1M · 1Q). Candles use the Big 4 colors: green bull, gray mixed, red bear. Zoom in and Zoom out change how many closed bars the Fib graph shows. Manual lets you click two candles. ★ marks confluence near the last close. Hooks into Signals · Booster · open market. This Fibs Lab desk stays separate from your working bot.</p>
         <div class="strat-orb-inputs">
           <label for="fibs-symbol">Market</label>
           <input id="fibs-symbol" maxlength="16" value="AMD" autocomplete="off">
@@ -1437,6 +1437,11 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="fibs-note" class="muted">Press Draw Fibs — Auto scans every timeframe and the best precise entry signals BUY or SELL. Changing a timeframe reloads that window's Fib prices immediately.</p>
         <p id="fibs-forecast" class="fibs-forecast wait" data-call="WAIT" aria-live="polite">Change timeframe to refresh Fib prices for this market.</p>
         <p id="fibs-banner" class="fibs-banner" aria-live="polite">Waiting for AMD…</p>
+        <div class="zoom-bar" aria-label="Fib chart zoom">
+          <button id="fibs-zoom-in" type="button">Zoom in</button>
+          <button id="fibs-zoom-out" type="button">Zoom out</button>
+          <span id="fibs-zoom-label" class="muted">120 bars</span>
+        </div>
         <div class="fibs-chart-box"><canvas id="fibs-chart" width="800" height="400" aria-label="Fibonacci chart"></canvas></div>
         <section class="scorecard-panel" aria-label="Best Fib entry by timeframe">
           <h3>Best entry by timeframe</h3>
@@ -1962,28 +1967,28 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2134"></script>
-  <script src="engine.js?v=2134"></script>
-  <script src="study.js?v=2134"></script>
-  <script src="frames.js?v=2134"></script>
-  <script src="fibs.js?v=2134"></script>
-  <script src="volume_spike_engine.js?v=2134"></script>
-  <script src="volume_spike_ui.js?v=2134"></script>
-  <script src="range_print_engine.js?v=2134"></script>
-  <script src="range_print_ui.js?v=2134"></script>
-  <script src="f401k.js?v=2134"></script>
-  <script src="options_desk.js?v=2134"></script>
-  <script src="master_finance_ui.js?v=2134"></script>
-  <script src="booster.js?v=2134"></script>
-  <script src="desk_tools_engine.js?v=2134"></script>
-  <script src="first_principles_engine.js?v=2134"></script>
-  <script src="future_proof_quant_guard.js?v=2134"></script>
-  <script src="master_elite_engine.js?v=2134"></script>
-  <script src="aegis9_green_signals.js?v=2134"></script>
-  <script src="quant_bridge.js?v=2134"></script>
-  <script src="daily_trade_ledger.js?v=2134"></script>
-  <script src="about_to_fire_radar.js?v=2134"></script>
-  <script src="desk_tools_panel.js?v=2134"></script>
-  <script src="app.js?v=2134"></script>
+  <script src="live.js?v=2135"></script>
+  <script src="engine.js?v=2135"></script>
+  <script src="study.js?v=2135"></script>
+  <script src="frames.js?v=2135"></script>
+  <script src="fibs.js?v=2135"></script>
+  <script src="volume_spike_engine.js?v=2135"></script>
+  <script src="volume_spike_ui.js?v=2135"></script>
+  <script src="range_print_engine.js?v=2135"></script>
+  <script src="range_print_ui.js?v=2135"></script>
+  <script src="f401k.js?v=2135"></script>
+  <script src="options_desk.js?v=2135"></script>
+  <script src="master_finance_ui.js?v=2135"></script>
+  <script src="booster.js?v=2135"></script>
+  <script src="desk_tools_engine.js?v=2135"></script>
+  <script src="first_principles_engine.js?v=2135"></script>
+  <script src="future_proof_quant_guard.js?v=2135"></script>
+  <script src="master_elite_engine.js?v=2135"></script>
+  <script src="aegis9_green_signals.js?v=2135"></script>
+  <script src="quant_bridge.js?v=2135"></script>
+  <script src="daily_trade_ledger.js?v=2135"></script>
+  <script src="about_to_fire_radar.js?v=2135"></script>
+  <script src="desk_tools_panel.js?v=2135"></script>
+  <script src="app.js?v=2135"></script>
 </body>
 </html>

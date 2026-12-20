@@ -38,7 +38,53 @@
     bound: false,
     forecast: null, // last TF price forecast { frame, levels, call, entry }
     scan: null,
+    zoom: 3, // 120 bars, the Fib chart's prior window. Same stops as the desk chart.
   };
+
+  function fibZoomView(bars) {
+    const frames = root.PaperFrames;
+    if (frames && typeof frames.zoomBars === "function") return frames.zoomBars(bars, fibState.zoom);
+    const count = bars ? bars.length : 0;
+    const size = Math.min(count, 120);
+    const start = Math.max(0, count - size);
+    return { bars: (bars || []).slice(start), start, size, stop: 3, atMin: size <= 30 || start === 0, atMax: size >= count };
+  }
+
+  function paintFibZoom(count) {
+    const view = fibZoomView(new Array(Math.max(0, count || 0)));
+    const inn = $("fibs-zoom-in");
+    const out = $("fibs-zoom-out");
+    const label = $("fibs-zoom-label");
+    if (inn) inn.disabled = !!view.atMin;
+    if (out) out.disabled = !!view.atMax;
+    if (label) label.textContent = view.size ? view.size + " bars" : "";
+  }
+
+  function stepFibZoom(direction) {
+    const last = fibState.last;
+    const count = last && last.bars ? last.bars.length : 0;
+    const frames = root.PaperFrames;
+    if (frames && typeof frames.zoomStep === "function") {
+      fibState.zoom = frames.zoomStep(fibState.zoom, direction, count);
+    } else {
+      const stops = [30, 50, 80, 120, 180, 260, 400, 700];
+      const next = Math.max(0, Math.min(stops.length - 1, Number(fibState.zoom) + direction));
+      fibState.zoom = next;
+    }
+    if (last && last.bars && last.swing) {
+      paintFibChart($("fibs-chart"), last.bars, last.swing, last.symbol, last.frame);
+    }
+    paintFibZoom(count);
+  }
+
+  function big4CandleTone(mode, up) {
+    if (mode === "fire-bull") return { tone: "#00e676", rim: "#00c853" };
+    if (mode === "bull") return { tone: "#3ddc97", rim: "#1fae78" };
+    if (mode === "fire-bear") return { tone: "#ff1744", rim: "#d50000" };
+    if (mode === "bear") return { tone: "#c7505a", rim: "#9e3b45" };
+    if (mode === "chop" || mode === "mixed") return { tone: "#9aa6b2", rim: "#6b7785" };
+    return up ? { tone: "#3ddc97", rim: "#1fae78" } : { tone: "#ff4d4d", rim: "#d63b4a" };
+  }
 
   function fibCacheKey(symbol, frameId) {
     return String(symbol || "").trim().toUpperCase() + "|" + String(frameId || "1D");
@@ -667,8 +713,17 @@
     const width = cssW;
     const height = cssH;
     ctx.clearRect(0, 0, width, height);
-    const view = bars.slice(-120);
-    const dropped = bars.length - view.length;
+    const zoomed = fibZoomView(bars);
+    const view = zoomed.bars;
+    const dropped = zoomed.start;
+    fibState.zoom = zoomed.stop;
+    paintFibZoom(bars.length);
+    const crypto = /-USD$|-USDT$|-USDC$/i.test(String(symbol || ""));
+    const big4 =
+      root.PaperFrames && typeof root.PaperFrames.big4Candles === "function"
+        ? root.PaperFrames.big4Candles(bars, { crypto })
+        : null;
+    const modes = big4 && Array.isArray(big4.modes) ? big4.modes.slice(dropped, dropped + view.length) : null;
     let low = Math.min(...view.map((b) => Number(b.low)).filter((n) => Number.isFinite(n)));
     let high = Math.max(...view.map((b) => Number(b.high)).filter((n) => Number.isFinite(n)));
     if (!(high > low)) {
@@ -721,21 +776,28 @@
     view.forEach((bar, index) => {
       const x = xAt(index);
       const up = Number(bar.close) >= Number(bar.open);
-      ctx.strokeStyle = up ? "#3ddc97" : "#ff6b7a";
-      ctx.fillStyle = up ? "rgba(61,220,151,0.45)" : "rgba(255,107,122,0.45)";
-      ctx.lineWidth = 1;
+      const paint = big4CandleTone(modes ? modes[index] : "", up);
+      const bodyW = Math.max(2.4, slot * 0.56);
+      ctx.strokeStyle = paint.tone;
+      ctx.lineWidth = Math.max(1.2, Math.min(2.4, slot * 0.18));
       ctx.beginPath();
       ctx.moveTo(x, y(Number(bar.high)));
       ctx.lineTo(x, y(Number(bar.low)));
       ctx.stroke();
       const top = y(Math.max(Number(bar.open), Number(bar.close)));
       const bot = y(Math.min(Number(bar.open), Number(bar.close)));
-      ctx.fillRect(x - Math.max(1.2, slot * 0.28), top, Math.max(2.4, slot * 0.56), Math.max(1, bot - top));
+      const bodyH = Math.max(1, bot - top);
+      ctx.fillStyle = paint.tone;
+      ctx.fillRect(x - bodyW / 2, top, bodyW, bodyH);
+      ctx.strokeStyle = paint.rim;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - bodyW / 2 + 0.5, top + 0.5, Math.max(1, bodyW - 1), Math.max(1, bodyH - 1));
     });
 
-    // Mark swing anchors
+    // Mark swing anchors only when that candle is inside the zoom window.
     const mark = (index, price, color, tag) => {
-      const vi = Math.max(0, Math.min(view.length - 1, index - dropped));
+      const vi = index - dropped;
+      if (vi < 0 || vi >= view.length) return;
       const x = xAt(vi);
       const yy = y(price);
       ctx.fillStyle = color;
@@ -749,16 +811,18 @@
     mark(swing.highAt != null ? swing.highAt : swing.to, swing.high, "#f5f7fa", "H");
     mark(swing.lowAt != null ? swing.lowAt : swing.from, swing.low, "#94a3b8", "L");
 
-    const a = Math.max(0, Math.min(view.length - 1, swing.from - dropped));
-    const b = Math.max(0, Math.min(view.length - 1, swing.to - dropped));
-    ctx.strokeStyle = "rgba(232,238,245,0.55)";
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(xAt(a), y(swing.upswing ? swing.low : swing.high));
-    ctx.lineTo(xAt(b), y(swing.upswing ? swing.high : swing.low));
-    ctx.stroke();
-    ctx.setLineDash([]);
+    const a = swing.from - dropped;
+    const b = swing.to - dropped;
+    if (a >= 0 && a < view.length && b >= 0 && b < view.length) {
+      ctx.strokeStyle = "rgba(232,238,245,0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(xAt(a), y(swing.upswing ? swing.low : swing.high));
+      ctx.lineTo(xAt(b), y(swing.upswing ? swing.high : swing.low));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     const conf = fibConfluence(swing, bars, rows);
     rows.forEach((row) => {
@@ -786,7 +850,7 @@
     ctx.fillStyle = "#e8eef5";
     ctx.font = "700 15px Segoe UI, sans-serif";
     const method = swing.method === "manual" ? "manual anchors" : swing.method === "pivot" ? "pivot swing" : "range swing";
-    ctx.fillText((symbol || "AMD") + " · " + (frameId || "1D") + " · " + method, padLeft, 18);
+    ctx.fillText((symbol || "AMD") + " · " + (frameId || "1D") + " · " + method + " · Big 4 candles", padLeft, 18);
 
     if (fibState.mode === "manual" && fibState.pick) {
       ctx.fillStyle = "#fbbf24";
@@ -1264,6 +1328,22 @@
       canvas.dataset.fibClickBound = "1";
       canvas.style.cursor = "crosshair";
       canvas.addEventListener("click", onFibChartClick);
+      canvas.addEventListener(
+        "wheel",
+        (event) => {
+          event.preventDefault();
+          stepFibZoom(event.deltaY > 0 ? 1 : -1);
+        },
+        { passive: false }
+      );
+    }
+    if ($("fibs-zoom-in") && !$("fibs-zoom-in").dataset.bound) {
+      $("fibs-zoom-in").dataset.bound = "1";
+      $("fibs-zoom-in").addEventListener("click", () => stepFibZoom(-1));
+    }
+    if ($("fibs-zoom-out") && !$("fibs-zoom-out").dataset.bound) {
+      $("fibs-zoom-out").dataset.bound = "1";
+      $("fibs-zoom-out").addEventListener("click", () => stepFibZoom(1));
     }
     const frames = $("fibs-frames");
     if (frames && !frames.dataset.fibFrameBound) {
