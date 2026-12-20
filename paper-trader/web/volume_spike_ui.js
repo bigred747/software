@@ -13,7 +13,39 @@
     autoTrade: false,
     maxNotional: 1000,
     lossPct: 5,
+    zoom: 2,
+    shown: 0,
   };
+
+  function qvsZoomStop() {
+    if (root.deskGraphZoom && typeof root.deskGraphZoom.get === "function") {
+      const stop = root.deskGraphZoom.get();
+      if (Number.isFinite(Number(stop))) ui.zoom = Math.round(Number(stop));
+    }
+    return ui.zoom;
+  }
+
+  function paintQvsZoom(count) {
+    const frames = root.PaperFrames;
+    const view = frames && typeof frames.zoomBars === "function"
+      ? frames.zoomBars(new Array(Math.max(0, count || 0)), qvsZoomStop())
+      : { size: Math.min(count || 0, 80), atMin: true, atMax: true };
+    const inn = $("qvs-zoom-in");
+    const out = $("qvs-zoom-out");
+    const label = $("qvs-zoom-label");
+    if (inn) inn.disabled = !!view.atMin;
+    if (out) out.disabled = !!view.atMax;
+    if (label) label.textContent = view.size ? view.size + " bars" : "";
+  }
+
+  function stepQvsZoom(direction) {
+    const count = ui.analysis && ui.analysis.rows ? ui.analysis.rows.length : 0;
+    const frames = root.PaperFrames;
+    if (frames && typeof frames.zoomStep === "function") ui.zoom = frames.zoomStep(qvsZoomStop(), direction, count);
+    if (root.deskGraphZoom && typeof root.deskGraphZoom.set === "function") root.deskGraphZoom.set(ui.zoom);
+    if (ui.analysis) drawChart(ui.analysis);
+    else paintQvsZoom(count);
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -105,7 +137,12 @@
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = "#070b10";
     ctx.fillRect(0, 0, width, height);
-    const rows = analysis.rows.slice(-90);
+    const zoomed = root.PaperFrames && typeof root.PaperFrames.zoomBars === "function"
+      ? root.PaperFrames.zoomBars(analysis.rows, qvsZoomStop())
+      : { bars: analysis.rows.slice(-90), size: Math.min(90, analysis.rows.length) };
+    const rows = zoomed.bars;
+    ui.shown = rows.length;
+    paintQvsZoom(analysis.rows.length);
     const range = rangeRead();
     const forming = formingFlag(ui.symbol, ui.bars);
     const priceH = Math.floor(height * 0.68);
@@ -501,6 +538,15 @@
     if (load) load.addEventListener("click", () => loadSymbol(desk() && desk().symbol()));
     if (scan) scan.addEventListener("click", () => scanWatched());
     if (replayBtn) replayBtn.addEventListener("click", () => runReplay());
+    if ($("qvs-zoom-in")) $("qvs-zoom-in").addEventListener("click", () => stepQvsZoom(-1));
+    if ($("qvs-zoom-out")) $("qvs-zoom-out").addEventListener("click", () => stepQvsZoom(1));
+    const chart = $("qvs-chart");
+    if (chart) {
+      chart.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        stepQvsZoom(event.deltaY > 0 ? 1 : -1);
+      }, { passive: false });
+    }
     if (auto) auto.addEventListener("change", onAutoChange);
     if (live) {
       live.addEventListener("click", () => {

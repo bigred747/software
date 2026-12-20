@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.35">
+  <meta name="paper-build" content="2.1.36">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2565,7 +2565,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.35</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.36</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -4127,6 +4127,11 @@ AddOrder(Sell, sellFire);</textarea>
           <button id="qvs-replay" type="button">Run Backtest Replay</button>
         </div>
         <p id="qvs-note" class="muted">Open this tab to read the active ticker. Missing quotes stay blank.</p>
+        <div class="zoom-bar" aria-label="Quants chart zoom">
+          <button id="qvs-zoom-in" type="button">Zoom in</button>
+          <button id="qvs-zoom-out" type="button">Zoom out</button>
+          <span id="qvs-zoom-label" class="muted">80 bars</span>
+        </div>
         <div class="qvs-chart-box"><canvas id="qvs-chart" width="920" height="460" aria-label="Volume spike chart"></canvas></div>
         <p class="muted">Green ▲ BUY and red ▼ SELL lock on closed bars. Blue bands are the squeeze bands. Gold line is VWAP. Gold dashes are the locked closed-bar range. A diamond marks a closed bar that finished outside that range. A forming bar can sit outside and does not move the range. Lower pane is volume colored by z-score, with the CVD line.</p>
         <h3 class="journal-check-head">Pre-spike scanner</h3>
@@ -4670,7 +4675,9 @@ AddOrder(Sell, sellFire);</textarea>
 
   async function pull(url, lane) {
     // Wait outside the quote gate. Waiting inside it lets Cycle/Forecaster/scanner block the Fib windows.
-    if (lane !== "frame") {
+    // Chart clicks use lane "chart" and do not wait for the ten-window hold.
+    // Background scans still wait so Fib windows can finish.
+    if (lane !== "frame" && lane !== "chart") {
       while (frameHold > 0) await new Promise((resolve) => setTimeout(resolve, 40));
     }
     return oneQuote(async () => {
@@ -5132,14 +5139,14 @@ AddOrder(Sell, sellFire);</textarea>
     }
   }
 
-  async function daily(symbol, category, barsOnly) {
+  async function daily(symbol, category, barsOnly, lane) {
     if (!crypto(symbol, category)) {
-      if (barsOnly) return cnbcBars(symbol, category, "1D", 800, false);
-      return cnbcDaily(symbol, category);
+      if (barsOnly) return cnbcBars(symbol, category, "1D", 800, false, lane);
+      return cnbcDaily(symbol, category, undefined, lane);
     }
-    const bars = await candles(symbol, "1D", false);
+    const bars = await candles(symbol, "1D", false, lane);
     if (barsOnly) return bars;
-    return withLastTrade(symbol, bars);
+    return withLastTrade(symbol, bars, lane);
   }
 
   async function frame(symbol, category, frameId) {
@@ -12915,9 +12922,18 @@ AddOrder(Sell, sellFire);</textarea>
     zoom: 3, // 120 bars, the Fib chart's prior window. Same stops as the desk chart.
   };
 
+  function lockedGraphZoom() {
+    if (root.deskGraphZoom && typeof root.deskGraphZoom.get === "function") {
+      const stop = root.deskGraphZoom.get();
+      if (Number.isFinite(Number(stop))) fibState.zoom = Math.round(Number(stop));
+    }
+    return fibState.zoom;
+  }
+
   function fibZoomView(bars) {
     const frames = root.PaperFrames;
-    if (frames && typeof frames.zoomBars === "function") return frames.zoomBars(bars, fibState.zoom);
+    const stop = lockedGraphZoom();
+    if (frames && typeof frames.zoomBars === "function") return frames.zoomBars(bars, stop);
     const count = bars ? bars.length : 0;
     const size = Math.min(count, 120);
     const start = Math.max(0, count - size);
@@ -12939,12 +12955,13 @@ AddOrder(Sell, sellFire);</textarea>
     const count = last && last.bars ? last.bars.length : 0;
     const frames = root.PaperFrames;
     if (frames && typeof frames.zoomStep === "function") {
-      fibState.zoom = frames.zoomStep(fibState.zoom, direction, count);
+      fibState.zoom = frames.zoomStep(lockedGraphZoom(), direction, count);
     } else {
       const stops = [30, 50, 80, 120, 180, 260, 400, 700];
       const next = Math.max(0, Math.min(stops.length - 1, Number(fibState.zoom) + direction));
       fibState.zoom = next;
     }
+    if (root.deskGraphZoom && typeof root.deskGraphZoom.set === "function") root.deskGraphZoom.set(fibState.zoom);
     if (last && last.bars && last.swing) {
       paintFibChart($("fibs-chart"), last.bars, last.swing, last.symbol, last.frame);
     }
@@ -14754,7 +14771,39 @@ AddOrder(Sell, sellFire);</textarea>
     autoTrade: false,
     maxNotional: 1000,
     lossPct: 5,
+    zoom: 2,
+    shown: 0,
   };
+
+  function qvsZoomStop() {
+    if (root.deskGraphZoom && typeof root.deskGraphZoom.get === "function") {
+      const stop = root.deskGraphZoom.get();
+      if (Number.isFinite(Number(stop))) ui.zoom = Math.round(Number(stop));
+    }
+    return ui.zoom;
+  }
+
+  function paintQvsZoom(count) {
+    const frames = root.PaperFrames;
+    const view = frames && typeof frames.zoomBars === "function"
+      ? frames.zoomBars(new Array(Math.max(0, count || 0)), qvsZoomStop())
+      : { size: Math.min(count || 0, 80), atMin: true, atMax: true };
+    const inn = $("qvs-zoom-in");
+    const out = $("qvs-zoom-out");
+    const label = $("qvs-zoom-label");
+    if (inn) inn.disabled = !!view.atMin;
+    if (out) out.disabled = !!view.atMax;
+    if (label) label.textContent = view.size ? view.size + " bars" : "";
+  }
+
+  function stepQvsZoom(direction) {
+    const count = ui.analysis && ui.analysis.rows ? ui.analysis.rows.length : 0;
+    const frames = root.PaperFrames;
+    if (frames && typeof frames.zoomStep === "function") ui.zoom = frames.zoomStep(qvsZoomStop(), direction, count);
+    if (root.deskGraphZoom && typeof root.deskGraphZoom.set === "function") root.deskGraphZoom.set(ui.zoom);
+    if (ui.analysis) drawChart(ui.analysis);
+    else paintQvsZoom(count);
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -14846,7 +14895,12 @@ AddOrder(Sell, sellFire);</textarea>
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = "#070b10";
     ctx.fillRect(0, 0, width, height);
-    const rows = analysis.rows.slice(-90);
+    const zoomed = root.PaperFrames && typeof root.PaperFrames.zoomBars === "function"
+      ? root.PaperFrames.zoomBars(analysis.rows, qvsZoomStop())
+      : { bars: analysis.rows.slice(-90), size: Math.min(90, analysis.rows.length) };
+    const rows = zoomed.bars;
+    ui.shown = rows.length;
+    paintQvsZoom(analysis.rows.length);
     const range = rangeRead();
     const forming = formingFlag(ui.symbol, ui.bars);
     const priceH = Math.floor(height * 0.68);
@@ -15242,6 +15296,15 @@ AddOrder(Sell, sellFire);</textarea>
     if (load) load.addEventListener("click", () => loadSymbol(desk() && desk().symbol()));
     if (scan) scan.addEventListener("click", () => scanWatched());
     if (replayBtn) replayBtn.addEventListener("click", () => runReplay());
+    if ($("qvs-zoom-in")) $("qvs-zoom-in").addEventListener("click", () => stepQvsZoom(-1));
+    if ($("qvs-zoom-out")) $("qvs-zoom-out").addEventListener("click", () => stepQvsZoom(1));
+    const chart = $("qvs-chart");
+    if (chart) {
+      chart.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        stepQvsZoom(event.deltaY > 0 ? 1 : -1);
+      }, { passive: false });
+    }
     if (auto) auto.addEventListener("change", onAutoChange);
     if (live) {
       live.addEventListener("click", () => {
@@ -15558,7 +15621,10 @@ AddOrder(Sell, sellFire);</textarea>
     const canvas = $("rp-chart");
     if (!canvas || !canvas.getContext || !analysis || !analysis.rows || !analysis.rows.length) return;
     const ctx = canvas.getContext("2d");
-    const rows = analysis.rows.slice(-80);
+    const stop = root.deskGraphZoom && typeof root.deskGraphZoom.get === "function" ? root.deskGraphZoom.get() : 2;
+    const rows = root.PaperFrames && typeof root.PaperFrames.zoomBars === "function"
+      ? root.PaperFrames.zoomBars(analysis.rows, stop).bars
+      : analysis.rows.slice(-80);
     const width = canvas.width;
     const height = canvas.height;
     ctx.clearRect(0, 0, width, height);
@@ -17971,7 +18037,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.35";
+  const VERSION = "2.1.36";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -22017,7 +22083,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.35";
+const VERSION = "2.1.36";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -25917,6 +25983,7 @@ function stepZoom(which, direction) {
   }
   const count = seenBars().length;
   state.zoom = PaperFrames.zoomStep(state.zoom, direction, count);
+  saveZoomLock();
   redrawStudies();
   paintZoom(count);
 }
@@ -27582,6 +27649,19 @@ function paintToolsTickerBoxes() {
   const sym = stickyDeskSymbol();
   const bars = stickyClosedBars();
   const hosts = [$("tools-ticker-boxes"), $("signals-ticker-boxes")];
+  // A click renames the boxes before the new bars land. Do not keep the previous ticker's read under the new name.
+  if (sym && !bars.length) {
+    hosts.forEach((host) => {
+      ["lean", "latch", "cycle", "forecast", "fibs", "big4", "frames"].forEach((key) => {
+        paintToolChip(host, key, sym, false, "opening");
+      });
+    });
+    const lead = $("tools-ticker-lead");
+    if (lead) lead.textContent = sym + " · opening closed bars for the seven Tools boxes. Paper only. Live locked.";
+    const signalLead = $("signals-ticker-lead");
+    if (signalLead) signalLead.textContent = sym + " · opening closed bars for the seven Tools boxes.";
+    return;
+  }
   const lean = state.lean && state.lean.open;
   const latch = state.latch && state.latch.open;
   const cycle = state.cycle && state.cycle.open;
@@ -27910,7 +27990,7 @@ function chooseSymbol(symbol, opts) {
       if (same) {
         if (state.offline && state.session) {
           const row = state.catalog.find((item) => item.symbol === sym);
-          const bars = await PaperLive.daily(sym, row ? row.category : "");
+          const bars = await PaperLive.daily(sym, row ? row.category : "", false, "chart");
           if (signal && signal.aborted) return;
           if (state.switchToken !== token || chartHeld() !== sym) return;
           PaperEngine.replaceBars(state.session, bars);
@@ -27941,7 +28021,7 @@ function chooseSymbol(symbol, opts) {
       state.ruler = null;
       if (state.offline) {
         const row = state.catalog.find((item) => item.symbol === sym);
-        const bars = await PaperLive.daily(sym, row ? row.category : "");
+        const bars = await PaperLive.daily(sym, row ? row.category : "", false, "chart");
         if (signal && signal.aborted) return;
         if (state.switchToken !== token || chartHeld() !== sym) return;
         openOfflineSession(sym, bars, formParams(), false);
@@ -36031,6 +36111,42 @@ const LAYERS = [
 ];
 // Bump key so phone picks up always-on big4 gray candle paint.
 const LAYERS_KEY = "paperTraderLayers75";
+const LAYERS_OPEN_KEY = "paperTraderLayersOpen";
+const ZOOM_LOCK_KEY = "paperTraderZoomLock";
+
+function readZoomLock() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ZOOM_LOCK_KEY) || "null");
+    if (saved && Number.isFinite(Number(saved.chart))) return Math.round(Number(saved.chart));
+  } catch (error) {
+    /* Keep the desk default until the next zoom click. */
+  }
+  return null;
+}
+
+function saveZoomLock() {
+  try {
+    localStorage.setItem(ZOOM_LOCK_KEY, JSON.stringify({ chart: state.zoom }));
+  } catch (error) {
+    /* The zoom still holds for this page. */
+  }
+}
+
+function graphZoomStop() {
+  return state.zoom;
+}
+
+function setGraphZoom(stop) {
+  const parsed = Number(stop);
+  state.zoom = Number.isFinite(parsed) ? Math.round(parsed) : state.zoom;
+  saveZoomLock();
+  return state.zoom;
+}
+
+window.deskGraphZoom = {
+  get: graphZoomStop,
+  set: setGraphZoom,
+};
 
 function readLayers() {
   const chosen = {};
@@ -36047,8 +36163,6 @@ function readLayers() {
   } catch (error) {
     /* The clean view stays. */
   }
-  // Desk chart always keeps big4indicator green / gray / red paint.
-  chosen.big4 = true;
   return chosen;
 }
 
@@ -39966,15 +40080,33 @@ function bindZoom(canvas, which) {
   if (button) button.addEventListener("click", () => stepZoom(which, direction));
 });
 const layersToggle = $("layers-toggle");
+function paintLayersOpen(open) {
+  const panel = $("layers");
+  if (panel) panel.hidden = !open;
+  if (layersToggle) layersToggle.setAttribute("aria-expanded", open ? "true" : "false");
+}
 if (layersToggle) {
   layersToggle.addEventListener("click", () => {
     const panel = $("layers");
-    const open = panel.hidden;
-    panel.hidden = !open;
-    layersToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    const open = !!(panel && panel.hidden);
+    paintLayersOpen(open);
+    try {
+      localStorage.setItem(LAYERS_OPEN_KEY, open ? "1" : "0");
+    } catch (error) {
+      /* The panel still holds this click. */
+    }
     requestAnimationFrame(() => drawCandles());
   });
 }
+const lockedZoom = readZoomLock();
+if (lockedZoom != null) state.zoom = lockedZoom;
+let layersOpen = false;
+try {
+  layersOpen = localStorage.getItem(LAYERS_OPEN_KEY) === "1";
+} catch (error) {
+  layersOpen = false;
+}
+paintLayersOpen(layersOpen);
 state.layers = readLayers();
 paintLayers();
 bindZoom($("candles"), "chart");
@@ -40153,12 +40285,14 @@ function openStudiesWindow(focus) {
   const out = win.document.getElementById("out");
   if (inn) inn.addEventListener("click", () => {
     state.zoom = PaperFrames.zoomStep(state.zoom, -1, seenBars().length);
+    saveZoomLock();
     paintZoom(seenBars().length);
     redrawStudies();
     paint();
   });
   if (out) out.addEventListener("click", () => {
     state.zoom = PaperFrames.zoomStep(state.zoom, 1, seenBars().length);
+    saveZoomLock();
     paintZoom(seenBars().length);
     redrawStudies();
     paint();

@@ -64,7 +64,10 @@
     const canvas = $("rp-chart");
     if (!canvas || !canvas.getContext || !analysis || !analysis.rows || !analysis.rows.length) return;
     const ctx = canvas.getContext("2d");
-    const rows = analysis.rows.slice(-80);
+    const stop = root.deskGraphZoom && typeof root.deskGraphZoom.get === "function" ? root.deskGraphZoom.get() : 2;
+    const rows = root.PaperFrames && typeof root.PaperFrames.zoomBars === "function"
+      ? root.PaperFrames.zoomBars(analysis.rows, stop).bars
+      : analysis.rows.slice(-80);
     const width = canvas.width;
     const height = canvas.height;
     ctx.clearRect(0, 0, width, height);

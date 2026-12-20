@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.35">
+  <meta name="paper-build" content="2.1.36">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.35</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.36</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1581,6 +1581,11 @@ AddOrder(Sell, sellFire);</textarea>
           <button id="qvs-replay" type="button">Run Backtest Replay</button>
         </div>
         <p id="qvs-note" class="muted">Open this tab to read the active ticker. Missing quotes stay blank.</p>
+        <div class="zoom-bar" aria-label="Quants chart zoom">
+          <button id="qvs-zoom-in" type="button">Zoom in</button>
+          <button id="qvs-zoom-out" type="button">Zoom out</button>
+          <span id="qvs-zoom-label" class="muted">80 bars</span>
+        </div>
         <div class="qvs-chart-box"><canvas id="qvs-chart" width="920" height="460" aria-label="Volume spike chart"></canvas></div>
         <p class="muted">Green ▲ BUY and red ▼ SELL lock on closed bars. Blue bands are the squeeze bands. Gold line is VWAP. Gold dashes are the locked closed-bar range. A diamond marks a closed bar that finished outside that range. A forming bar can sit outside and does not move the range. Lower pane is volume colored by z-score, with the CVD line.</p>
         <h3 class="journal-check-head">Pre-spike scanner</h3>
@@ -1967,28 +1972,28 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2135"></script>
-  <script src="engine.js?v=2135"></script>
-  <script src="study.js?v=2135"></script>
-  <script src="frames.js?v=2135"></script>
-  <script src="fibs.js?v=2135"></script>
-  <script src="volume_spike_engine.js?v=2135"></script>
-  <script src="volume_spike_ui.js?v=2135"></script>
-  <script src="range_print_engine.js?v=2135"></script>
-  <script src="range_print_ui.js?v=2135"></script>
-  <script src="f401k.js?v=2135"></script>
-  <script src="options_desk.js?v=2135"></script>
-  <script src="master_finance_ui.js?v=2135"></script>
-  <script src="booster.js?v=2135"></script>
-  <script src="desk_tools_engine.js?v=2135"></script>
-  <script src="first_principles_engine.js?v=2135"></script>
-  <script src="future_proof_quant_guard.js?v=2135"></script>
-  <script src="master_elite_engine.js?v=2135"></script>
-  <script src="aegis9_green_signals.js?v=2135"></script>
-  <script src="quant_bridge.js?v=2135"></script>
-  <script src="daily_trade_ledger.js?v=2135"></script>
-  <script src="about_to_fire_radar.js?v=2135"></script>
-  <script src="desk_tools_panel.js?v=2135"></script>
-  <script src="app.js?v=2135"></script>
+  <script src="live.js?v=2136"></script>
+  <script src="engine.js?v=2136"></script>
+  <script src="study.js?v=2136"></script>
+  <script src="frames.js?v=2136"></script>
+  <script src="fibs.js?v=2136"></script>
+  <script src="volume_spike_engine.js?v=2136"></script>
+  <script src="volume_spike_ui.js?v=2136"></script>
+  <script src="range_print_engine.js?v=2136"></script>
+  <script src="range_print_ui.js?v=2136"></script>
+  <script src="f401k.js?v=2136"></script>
+  <script src="options_desk.js?v=2136"></script>
+  <script src="master_finance_ui.js?v=2136"></script>
+  <script src="booster.js?v=2136"></script>
+  <script src="desk_tools_engine.js?v=2136"></script>
+  <script src="first_principles_engine.js?v=2136"></script>
+  <script src="future_proof_quant_guard.js?v=2136"></script>
+  <script src="master_elite_engine.js?v=2136"></script>
+  <script src="aegis9_green_signals.js?v=2136"></script>
+  <script src="quant_bridge.js?v=2136"></script>
+  <script src="daily_trade_ledger.js?v=2136"></script>
+  <script src="about_to_fire_radar.js?v=2136"></script>
+  <script src="desk_tools_panel.js?v=2136"></script>
+  <script src="app.js?v=2136"></script>
 </body>
 </html>
