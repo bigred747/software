@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.33";
+const VERSION = "2.1.34";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -3576,6 +3576,10 @@ async function bootOffline() {
   const bars = found.bars;
   openOfflineSession(found.symbol, bars, { fee_bps: 5 }, false);
   state.paper = PaperEngine.view(state.session);
+  // Boxes read stickyClosedBars(), which stays empty until state.market matches the ticker.
+  // Binding before that left Lean Book, Latch Desk, and Forecaster on "waiting" for the boot ticker.
+  state.market = PaperEngine.market(state.session);
+  stampQuote((state.session && state.session.bars) || bars);
   if (found.symbol) {
     holdChart(openSymbol);
     if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
@@ -3599,6 +3603,7 @@ async function bootOffline() {
   fillForm(state.paper.params);
   state.market = PaperEngine.market(state.session);
   stampQuote((state.session && state.session.bars) || bars);
+  if (openSymbol) bindActiveTickerToOpenBoxes(openSymbol);
   // Phone Private path never called loadMarket — run Desk EMA Fire before first paint.
   rerunStudy();
   render(state.paper);
@@ -17713,7 +17718,9 @@ function showDock(name, opts) {
     renderReadings();
   }
   if (name === "home" || name === "signals") {
-    paintToolsTickerBoxes();
+    // Signals used to paint the seven boxes from whatever Lean/Latch/Forecaster last stored.
+    // On the boot ticker that store was still empty, so the row stayed on waiting.
+    refreshStickyToolBoxes();
   }
   if (name === "backtest" && !skipRun && !state.backtestBusy) {
     state.backtestBusy = true;
