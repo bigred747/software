@@ -1,10 +1,10 @@
 # Paper Trader Operator Ebook
 
-Seal 2.1.37. Paper only. Live locked. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
+Seal 2.1.38. Paper stays the default. Live Trading sends a real Schwab order only after you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
 
 ## Chapter 1: System Architecture and Institutional Edge
 
-Paper Trader is a local paper desk. It listens on `127.0.0.1:8765`. Orders stay on the paper account. The desk has no broker or bank link.
+Paper Trader is a local desk. It listens on `127.0.0.1:8765`. Paper is the default. Live Trading can send a Schwab stock or ETF order only after Schwab Connect, Live Trading on, and Confirm.
 
 A new paper buy now passes the risk firewall in `paper_trader/risk_manager.py` before `Desk.trade` or `Desk.place` records it. The firewall checks:
 
@@ -44,7 +44,7 @@ Open Tools, then Quants and Volume Spikes. Press Load open market. Green BUY and
 Use Windows 11 PowerShell or the desk batch files. Do not paste secrets into chat.
 
 1. Close Edge tabs on `127.0.0.1`.
-2. Extract `Paper-Trader-2.1.37.zip` to `Downloads\Paper-Trader-2137`.
+2. Extract `Paper-Trader-2.1.38.zip` to `Downloads\Paper-Trader-2138`.
 3. Open that folder and run `.\INSTALL.bat`.
 4. Start with `.\Start-Paper-Trader.bat` from `Documents\Paper Trader`.
 
@@ -67,7 +67,7 @@ After editing `Documents\Paper Trader\.env`, restart the desk. Open Tools, Notif
 
 ## Chapter 4: Step-by-Step Daily Operating Routine
 
-1. Confirm the header seal is 2.1.37.
+1. Confirm the header seal is 2.1.38.
 2. Press Paper. Leave Live locked. Leave Quants Paper auto-trade unchecked.
 3. Wait for a real quote time. If the chart says the quote feed did not answer, reload that market. Do not type a price.
 4. Replay the open market with Run full backtest, or Tools, Backtest.
@@ -83,7 +83,7 @@ Position size uses account equity, risk per trade, and the ATR stop. The shipped
 
 Example: equity 10000, risk 1%, ATR 2, stop multiple 1.5. Stop distance is 3. Risk cash is 100. Raw shares are 100 / 3. The 18% notional cap can reduce that share count further.
 
-New paper buys stop when daily drawdown reaches 2%, weekly drawdown reaches 5%, or consecutive losses reach 3. The desk breaker still sells all at a 5% Denver-day drop.
+New buys stop when daily drawdown reaches 2%, weekly drawdown reaches 5% from the Denver-week start equity, consecutive losses reach 3, the Quants daily loss percent is hit, or the quote is stale. Crypto and the cash session need a quote no older than 2 minutes. After the cash close, a stock paper buy may use that session close for up to 5 days. The Quants Daily loss circuit breaker defaults to 5% and can trip the desk stop sooner. Paper stays the default. Live Trading sends a real Schwab stock or ETF order only after you turn it on and Confirm. A restart turns Live off. Auto stays paper.
 
 Emergency stop:
 
@@ -96,7 +96,7 @@ There is no Live switch that sends real money. Real-money trading stays in the b
 
 ## Chapter 6: Troubleshooting and Cloud Deployment Guide
 
-1. Old seal or the desk will not open. Close Edge tabs on `127.0.0.1`, run `.\CHECK-SEAL.bat`, then `.\FORCE-UPGRADE.bat` from the 2.1.37 extract. Port 8765 must be free.
+1. Old seal or the desk will not open. Close Edge tabs on `127.0.0.1`, run `.\CHECK-SEAL.bat`, then `.\FORCE-UPGRADE.bat` from the 2.1.38 extract. Port 8765 must be free.
 2. Quote feed did not answer. Wait and reload. Crypto exchange feeds and the stock quote feed can fail separately. A missing quote stays blank.
 3. Schwab Connect fails. Paper quotes still work. Keep `SCHWAB_CALLBACK_URL=https://127.0.0.1`. Run `.\Doctor.bat` if the desk will not open.
 

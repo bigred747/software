@@ -30,6 +30,9 @@ class ServerTests(unittest.TestCase):
 
         self._quotes = quotes.load_bars
         quotes.load_bars = lambda symbol, refresh=False: load_symbol(symbol)
+        from paper_trader.schwab_auth import set_live_trading
+
+        set_live_trading(False, confirmed=True)
         self.folder = tempfile.TemporaryDirectory()
         state = Path(self.folder.name) / "paper_state.json"
         self.server = create_server(state, 0)
@@ -41,6 +44,9 @@ class ServerTests(unittest.TestCase):
         from paper_trader import quotes
 
         quotes.load_bars = self._quotes
+        from paper_trader.schwab_auth import set_live_trading
+
+        set_live_trading(False, confirmed=True)
         self.server.shutdown()
         self.server.server_close()
         self.folder.cleanup()
@@ -423,7 +429,7 @@ class ServerTests(unittest.TestCase):
     def test_live_stays_locked_and_sell_all_answers(self) -> None:
         status, raw = self.open("/api/paper/mode", "POST", {"mode": "live"})
         self.assertEqual(status, 400)
-        self.assertIn(b"Live is locked", raw)
+        self.assertIn(b"Live is off", raw)
         status, raw = self.open("/api/paper/halt", "POST", {"confirmed": True})
         self.assertEqual(status, 200)
         payload = json.loads(raw)
@@ -553,7 +559,7 @@ class ServerTests(unittest.TestCase):
             self.assertIn(name, names)
         live = next(item for item in report["items"] if item["name"] == "Live locked")
         self.assertTrue(live["ok"])
-        self.assertIn("cannot arm", live["detail"])
+        self.assertIn("Live locked until you turn Live Trading on", live["detail"])
         scripts = next(item for item in report["items"] if item["name"] == "Foreign scripts refused")
         self.assertTrue(scripts["ok"])
         schwab = next(item for item in report["items"] if item["name"] == "Schwab credentials")

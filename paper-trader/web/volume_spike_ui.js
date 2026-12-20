@@ -86,6 +86,14 @@
     ui.lossPct = Number.isFinite(lossVal) && lossVal > 0 ? lossVal : 5;
     if (maxNode) maxNode.value = String(ui.maxNotional);
     if (lossNode) lossNode.value = String(ui.lossPct);
+    saveLossStop(ui.lossPct);
+  }
+
+  function saveLossStop(pct) {
+    const bridge = desk();
+    if (bridge && typeof bridge.saveLoss === "function") {
+      Promise.resolve(bridge.saveLoss(pct)).catch(function () {});
+    }
   }
 
   function formingFlag(symbol, bars) {
@@ -486,6 +494,7 @@
     const result = root.VolumeSpikeEngine.replay(closed, {
       cash: cash > 0 ? cash : 10000,
       maxNotional: ui.maxNotional,
+      lossPct: ui.lossPct,
     });
     ui.audit = result.fills.map((fill) => ({
       date: fill.date,
@@ -550,9 +559,10 @@
     if (auto) auto.addEventListener("change", onAutoChange);
     if (live) {
       live.addEventListener("click", () => {
-        setText("qvs-mode", "Live is locked. This desk has no broker link. Orders stay paper.");
+        setText("qvs-mode", "Live locked until you turn Live Trading on. Orders stay paper.");
       });
     }
+    if ($("qvs-loss")) $("qvs-loss").addEventListener("change", () => readControls());
   }
 
   function open() {

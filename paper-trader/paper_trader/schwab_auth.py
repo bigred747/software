@@ -21,6 +21,8 @@ from paper_trader.schwab_env import (
 
 INSTALL_ROOT = Path(__file__).resolve().parents[1]
 TOKEN_PATH = INSTALL_ROOT / "schwab_tokens.json"
+# Session only. A desk restart returns to paper. Disk never restores this flag.
+_LIVE_ARMED = False
 
 AUTH_URL = "https://api.schwabapi.com/v1/oauth/authorize"
 TOKEN_URL = "https://api.schwabapi.com/v1/oauth/token"
@@ -463,17 +465,26 @@ def set_market_data(enabled: bool, path: Path | None = None) -> dict[str, Any]:
     return save_store(store, path)
 
 
+def live_armed() -> bool:
+    return bool(_LIVE_ARMED)
+
+
 def set_live_trading(enabled: bool, *, confirmed: bool = False, path: Path | None = None) -> dict[str, Any]:
-    """Live Trading stays locked off. Enabling is refused; only disarm is allowed."""
-    del confirmed  # kept for API shape; ON is never allowed
-    if enabled:
-        raise ValueError(
-            "Live Trading is locked. This desk stays paper only. No broker orders. "
-            "Use your broker's own app for real money."
-        )
+    """Arm live orders only after an explicit confirm. Restart clears the arm."""
+    global _LIVE_ARMED
     store = load_store(path)
     store["live_trading"] = False
-    return save_store(store, path)
+    save_store(store, path)
+    if not enabled:
+        _LIVE_ARMED = False
+        return connection_status(path)
+    if not confirmed:
+        raise ValueError("Confirm first. Live Trading sends real Schwab orders.")
+    status = connection_status(path)
+    if not status.get("connected"):
+        raise ValueError("Connect Schwab before turning Live Trading on.")
+    _LIVE_ARMED = True
+    return connection_status(path)
 
 
 def disconnect(path: Path | None = None) -> dict[str, Any]:
@@ -485,7 +496,7 @@ def _detail_for(store: dict[str, Any], connected: bool, credentials: bool) -> st
         bits = ["connected"]
         if store.get("market_data"):
             bits.append("market data on")
-        bits.append("Live locked · paper only")
+        bits.append("Live on · real orders" if _LIVE_ARMED else "Live locked · paper default")
         return " · ".join(bits)
     if store.get("last_error"):
         return "not connected · " + str(store["last_error"])
@@ -512,10 +523,11 @@ def connection_status(path: Path | None = None) -> dict[str, Any]:
     store = ensure_session(path)
     connected = bool(store.get("access_token") and int(store.get("expires_at") or 0) > int(time.time()))
     dirty = False
-    # Max Safe: clear any stale Live preference so the flag can never stick on.
+    # Disk never keeps Live armed. The session flag is the only unlock.
     if store.get("live_trading"):
         store["live_trading"] = False
         dirty = True
+    armed = bool(_LIVE_ARMED) and connected
     if not connected and store.get("market_data"):
         store["market_data"] = False
         dirty = True
@@ -540,14 +552,14 @@ def connection_status(path: Path | None = None) -> dict[str, Any]:
         "connected": connected,
         "credentials": credentials,
         "market_data": bool(store.get("market_data")) and connected,
-        "live_trading": False,
+        "live_trading": armed,
         "env_path": str(ENV_PATH),
         "token_path": str(path or TOKEN_PATH),
         "callback": _callback_url(),
         "app_key_hint": _app_key_hint() if credentials else "",
-        "live_orders": False,
-        "paper_default": True,
-        "live_locked": True,
+        "live_orders": armed,
+        "paper_default": not armed,
+        "live_locked": not armed,
         "refresh": refresh,
         "vault": vault,
     }

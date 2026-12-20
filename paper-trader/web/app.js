@@ -183,7 +183,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.37";
+const VERSION = "2.1.38";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -258,6 +258,37 @@ function quoteIsStale() {
   const asOf = state.market && Number(state.market.as_of);
   if (!(asOf > 0)) return true;
   return Date.now() / 1000 - asOf > 90;
+}
+
+function buyQuoteBlockReason() {
+  const symbol = String((state.paper && state.paper.symbol) || (state.market && state.market.symbol) || "");
+  const asOf = state.market && Number(state.market.as_of);
+  if (!(asOf > 0)) return "The quote time is missing. Paper buy waits for a fresh quote.";
+  const age = Date.now() / 1000 - asOf;
+  if (age <= 120) return "";
+  const crypto = /-USD$|-USDT$|-USDC$/i.test(symbol);
+  if (crypto || deskRthOpen()) return "The quote is stale. Paper buy waits for a fresh quote.";
+  if (age > 5 * 24 * 3600) return "The quote is stale. Paper buy waits for a fresh quote.";
+  return "";
+}
+
+function buyRefusalReason() {
+  if ((state.side || "buy") !== "buy") return "";
+  const risk = (state.paper && state.paper.risk) || state.risk;
+  if (risk && risk.ok === false && risk.reasons && risk.reasons[0]) return String(risk.reasons[0]);
+  return buyQuoteBlockReason();
+}
+
+function refreshBuyRefusal() {
+  if (state.offline) {
+    paintTicketPreview();
+    return;
+  }
+  getJSON("/api/risk").then((risk) => {
+    state.risk = risk;
+    if (state.paper) state.paper.risk = risk;
+    paintTicketPreview();
+  }).catch(() => paintTicketPreview());
 }
 
 function ensurePaperBooster() {
@@ -1547,7 +1578,7 @@ function ensureDeskEngine() {
 }
 
 const DESK_PROCESS_NAMES = [
-  "Paper Mode & Live Lock",
+  "Paper default & Live gate",
   "5% Daily Circuit Breaker",
   "Artex File/Trade Block",
   "Foreign Bots Firewall",
@@ -1607,8 +1638,9 @@ function evaluateProcessesLocal(toolsScan) {
     safeItems.find((item) => item && String(item.name || "") === name) ||
     safeItems.find((item) => item && new RegExp(name, "i").test(String(item.name || "")));
   // Desk defaults to paper + live locked when paper view has not hydrated yet.
-  const paperOn = !paper || (paper.mode !== "live" && paper.paper !== false);
-  const liveLocked = !paper || paper.mode !== "live";
+  const paperOn = !paper || paper.paper !== false;
+  const liveOn = !!(state.schwab && state.schwab.live_trading);
+  const liveLocked = !liveOn;
   const safePassed = !!(safe && safe.safe === true);
   const breaker = findSafe("Circuit breaker") || findSafe("breaker");
   const artex = findSafe("Artex") || findSafe("Artex blocked");
@@ -1652,7 +1684,7 @@ function evaluateProcessesLocal(toolsScan) {
   const forecastOk = (forecast && forecast.ok) || !!(frames && frames.marketForecastRead);
   const poolOk = pool ? !!pool.ok : true;
   const checks = [
-    [paperOn && liveLocked, "Paper · On · Live · Locked"],
+    [paperOn, liveOn ? "Live on · real Schwab orders · confirm each send" : "Paper · On · Live locked until turned on"],
     [breakerOk, breaker && breaker.detail ? String(breaker.detail) : "Armed at 5%/day"],
     [
       !!safe && artexOk,
@@ -2267,6 +2299,10 @@ async function paperCall(path, body) {
   if (path === "/api/paper/ticket") {
     await loadPhoneBars(state.session.symbol, state.session.params, false);
     if (params.side === "buy" && breakerState().tripped) throw new Error(BREAKER_STOP);
+    if (params.side === "buy") {
+      const stale = buyQuoteBlockReason();
+      if (stale) throw new Error(stale);
+    }
     return PaperEngine.place(state.session, params, PAPER_SLIP_BPS, denverDay());
   }
   if (path === "/api/paper/cancel") {
@@ -3057,7 +3093,7 @@ function fillText(paper) {
   return verb + " at " + formatPrice(fill.price) + " · last trade " + formatPrice(fill.quote) + " · " + Number(fill.slip_bps) + " bps slippage · " + Number(fill.fee_bps) + " bps fee · " + denverClock(fill.at) + ".";
 }
 const BREAKER_STOP = "The circuit breaker is on. Buys stop until tomorrow. Sells still work.";
-const LIVE_NOTE = "Live is locked. This desk has no broker or bank link, so every order stays paper.";
+const LIVE_NOTE = "Live locked until you turn Live Trading on. Paper stays the default. A restart returns to paper.";
 
 function denverDay(when) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(when || new Date());
@@ -3786,11 +3822,13 @@ function paintSchwabButtons(status) {
     market.textContent = status && status.market_data ? "Market Data on" : "Market Data";
   }
   if (live) {
-    // Max Safe: Live Trading button stays visible but cannot arm — only confirms the lock.
-    live.disabled = false;
-    live.setAttribute("aria-pressed", "false");
-    live.textContent = "Live locked";
+    const armed = !!(status && status.live_trading);
+    live.disabled = !linked && !armed;
+    live.setAttribute("aria-pressed", armed ? "true" : "false");
+    live.textContent = armed ? "Live on" : "Live Trading";
   }
+  const send = $("send");
+  if (send) send.textContent = status && status.live_trading ? "Send live order" : "Send paper order";
   if (!note) return;
   const refresh = status && status.refresh ? status.refresh : null;
   const refreshBit =
@@ -3799,15 +3837,17 @@ function paintSchwabButtons(status) {
       : "";
   if (!creds) {
     note.textContent =
-      "Schwab keys missing — put SCHWAB_APP_KEY / SCHWAB_APP_SECRET in .env (or Credential Manager), then Connect. Live locked.";
+      "Schwab keys missing — put SCHWAB_APP_KEY / SCHWAB_APP_SECRET in .env (or Credential Manager), then Connect. Live locked until you turn it on.";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
-      : "Paper stays the default. Live locked. Press Connect for the Schwab window, then Test.";
+      : "Paper stays the default. Press Connect for the Schwab window, then Test. Live stays locked until you turn it on.";
+  } else if (status.live_trading) {
+    note.textContent = "Live on. Send places a real Schwab order after Confirm. Auto stays paper. Kill switch turns Live off." + refreshBit;
   } else if (status.market_data) {
-    note.textContent = "Market Data on · Live locked · paper only." + refreshBit;
+    note.textContent = "Market Data on · Paper default · Live locked until you turn Live Trading on." + refreshBit;
   } else {
-    note.textContent = "Connected · Market Data off · Live locked · paper only. Press Test anytime." + refreshBit;
+    note.textContent = "Connected · Paper default · Live locked until you turn Live Trading on. Press Test anytime." + refreshBit;
   }
 }
 
@@ -4173,6 +4213,7 @@ function render(paper) {
   renderQuote(paper);
   paintPositionChip(paper);
   paintTicketPreview();
+  refreshBuyRefusal();
   syncDeskInternals();
   syncDeskStatus();
   if ($("int-body") && (state.int.result || state.int.desk)) renderInternals();
@@ -5418,6 +5459,9 @@ function paintTicketPreview() {
       " · stop ATR×" +
       stopMult +
       ". Cash all-in banned. Nothing goes to a broker.";
+    const refusal = buyRefusalReason();
+    if (refusal) node.textContent = "Buy blocked · " + refusal;
+    else if (state.schwab && state.schwab.live_trading) node.textContent = "Live buy · whole shares · real Schwab order after Confirm. " + node.textContent;
     return;
   }
   const shares = Number(paper.shares) || 0;
@@ -10020,6 +10064,7 @@ async function runSafe(manual) {
     const report = await fetchSafeReport();
     state.safe = report;
     paintSafeReport(report, !!manual);
+    if (typeof syncDeskMatricesNow === "function") syncDeskMatricesNow(state.toolsScan);
     return report;
   } catch (error) {
     const fail = {
@@ -15630,8 +15675,17 @@ setSide("buy");
 
 $("send").addEventListener("click", () => withBusy(async () => {
   if (!$("confirm").checked) {
-    $("status").textContent = "Check Confirm and Send, then send the paper order.";
+    $("status").textContent = state.schwab && state.schwab.live_trading
+      ? "Check Confirm and Send, then send the live order."
+      : "Check Confirm and Send, then send the paper order.";
     return;
+  }
+  if ((state.side || "buy") === "buy") {
+    const refusal = buyRefusalReason();
+    if (refusal) {
+      $("status").textContent = refusal;
+      return;
+    }
   }
   const kind = $("kind").value;
   const ticket = {
@@ -16350,17 +16404,24 @@ $("schwab-market").addEventListener("click", () => withBusy(async () => {
 }));
 
 $("schwab-live").addEventListener("click", () => withBusy(async () => {
-  // Max Safe: refuse arming. Clear any stale preference, then report Live locked.
-  try {
-    if (state.schwab && state.schwab.live_trading) {
-      const status = await postJSON("/api/schwab/live-trading", { enabled: false, confirmed: true });
-      paintSchwabButtons(status);
-      await loadSignals();
+  const turnOn = !(state.schwab && state.schwab.live_trading);
+  if (turnOn) {
+    const ok = window.confirm("Turn Live Trading on? The next confirmed Send places a real Schwab order. Paper stays the default until you do this. A restart turns Live off.");
+    if (!ok) {
+      $("status").textContent = "Live stayed off. Orders stay paper.";
+      return;
     }
-  } catch (error) {
-    /* disarm may 400 when already off — still locked */
   }
-  $("status").textContent = LIVE_NOTE + " Schwab Live Trading cannot arm on this desk. Paper only.";
+  try {
+    const status = await postJSON("/api/schwab/live-trading", { enabled: turnOn, confirmed: true });
+    paintSchwabButtons(status);
+    await loadSignals();
+    $("status").textContent = turnOn
+      ? "Live Trading is on. Confirm and Send places a real Schwab stock or ETF order. Crypto stays paper."
+      : "Live Trading is off. Orders stay paper.";
+  } catch (error) {
+    $("status").textContent = error.message || LIVE_NOTE;
+  }
 }));
 
 $("quote").addEventListener("click", () => {
@@ -18002,6 +18063,13 @@ window.PaperDeskQuants = {
   },
   breaker: function () {
     return typeof breakerState === "function" ? breakerState() : { tripped: false };
+  },
+  saveLoss: function (pct) {
+    if (state.offline) {
+      try { localStorage.setItem("paper_trader_quants_loss", String(pct)); } catch (error) {}
+      return Promise.resolve({ ok: true, loss_pct: pct });
+    }
+    return post("/api/risk/loss", { loss_pct: pct });
   },
   cash: function () {
     const paper = state.paper || {};

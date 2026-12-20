@@ -417,6 +417,8 @@
     const params = analysis.params;
     const startCash = num(opts && opts.cash) > 0 ? num(opts.cash) : 10000;
     const maxNotional = num(opts && opts.maxNotional) > 0 ? num(opts.maxNotional) : startCash;
+    const lossPct = num(opts && opts.lossPct) > 0 ? num(opts.lossPct) : 0;
+    let stopped = false;
     const slip = params.slipBps / 10000;
     const fee = params.feeBps / 10000;
     let cash = startCash;
@@ -424,6 +426,20 @@
     let entry = 0;
     const fills = [];
     analysis.arrows.forEach((row) => {
+      const mark = row.close > 0 ? row.close : 0;
+      const equityNow = cash + shares * mark;
+      if (lossPct > 0 && startCash > 0 && equityNow <= startCash * (1 - lossPct / 100)) stopped = true;
+      if (stopped && shares > 0 && row.close > 0) {
+        const price = row.close * (1 - slip);
+        const proceeds = shares * price * (1 - fee);
+        const pnl = proceeds - shares * entry;
+        cash += proceeds;
+        fills.push({ date: row.date, side: "SELL", price: price, shares: shares, rvol: row.rvol, z: row.z, slipBps: params.slipBps, pnl: pnl });
+        shares = 0;
+        entry = 0;
+        return;
+      }
+      if (stopped) return;
       if (row.arrow === "BUY" && shares <= 0 && row.close > 0) {
         const price = row.close * (1 + slip);
         const budget = Math.min(cash, maxNotional);

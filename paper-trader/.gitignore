@@ -17,3 +17,6 @@ risk_kill.json
 order_ids.json
 alerts_log.jsonl
 risk_prefs.json
+risk_week.json
+quants_loss.json
+live_orders.json

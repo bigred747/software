@@ -8,12 +8,17 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from paper_trader.model import Bar, validate_bars
 from paper_trader.samples import market_row
 
 _CACHE: dict[tuple[str, str, str], tuple[float, dict]] = {}
 _LOCK = threading.Lock()
+_REAL_LOAD_BARS = None
+QUOTE_STALE_SEC = 120
+QUOTE_CLOSE_MAX_SEC = 5 * 24 * 3600
+_NEW_YORK = ZoneInfo("America/New_York")
 # Short TTL keeps the open chart fresh in RTH without hammering the feed on every click.
 _TTL = 6.0
 _URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval={interval}&range={span}&includePrePost=false"
@@ -48,6 +53,62 @@ def yahoo_symbol(symbol: str) -> str:
     return symbol
 
 
+def cash_session_open(now: datetime | None = None) -> bool:
+    """US cash session, 9:30–16:00 America/New_York, weekdays."""
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    local = moment.astimezone(_NEW_YORK)
+    if local.weekday() >= 5:
+        return False
+    mins = local.hour * 60 + local.minute
+    return 9 * 60 + 30 <= mins < 16 * 60
+
+
+def crypto_symbol(symbol: str) -> bool:
+    text = str(symbol or "").upper()
+    return text.endswith("-USD") or text.endswith("-USDT") or text.endswith("-USDC")
+
+
+def quote_as_of(symbol: str, refresh: bool = False) -> int:
+    """Unix time of the newest published price. Never invents a time."""
+    payload = fetch_frame(symbol, "1D", refresh=refresh)
+    try:
+        return int(payload.get("as_of") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def stale_buy_reason(symbol: str, as_of: int, now: float | None = None) -> str:
+    """Refuse a paper buy when the live quote time is missing or too old.
+
+    Crypto and the US cash session need a quote no older than 120 seconds.
+    After the cash close, the session close may fill a stock paper buy for up
+    to 5 days. A missing quote time is refused. Sells are not checked here.
+    """
+    if not as_of or as_of <= 0:
+        return "The quote time is missing. Paper buy waits for a fresh quote."
+    age = (time.time() if now is None else float(now)) - float(as_of)
+    if age <= QUOTE_STALE_SEC:
+        return ""
+    if crypto_symbol(symbol) or cash_session_open():
+        return "The quote is stale. Paper buy waits for a fresh quote."
+    if age > QUOTE_CLOSE_MAX_SEC:
+        return "The quote is stale. Paper buy waits for a fresh quote."
+    return ""
+
+
+def buy_quote_block(symbol: str, refresh: bool = True) -> str:
+    """Live quote gate for a paper buy. Sample-bar tests replace load_bars and skip this clock."""
+    if _REAL_LOAD_BARS is not None and load_bars is not _REAL_LOAD_BARS:
+        return ""
+    try:
+        as_of = quote_as_of(symbol, refresh=refresh)
+    except ValueError as exc:
+        return str(exc) or "The quote feed did not answer. Paper buy waits for a fresh quote."
+    return stale_buy_reason(symbol, as_of)
+
+
 def load_bars(symbol: str, refresh: bool = False) -> list[Bar]:
     payload = fetch_frame(symbol, "1D", refresh=refresh)
     bars = [
@@ -58,6 +119,9 @@ def load_bars(symbol: str, refresh: bool = False) -> list[Bar]:
         raise ValueError(f"The quote for {symbol} does not have enough daily bars yet")
     validate_bars(bars)
     return bars
+
+
+_REAL_LOAD_BARS = load_bars
 
 
 def ping() -> str:
