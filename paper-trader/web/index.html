@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.32">
+  <meta name="paper-build" content="2.1.33">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.32</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.33</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -203,7 +203,7 @@
           <div class="desk-clear-chip breadth"><span class="k">VOLD</span><span class="v">No feed</span></div>
           <div class="desk-clear-chip breadth"><span class="k">VIX</span><span class="v">No feed</span></div>
         </div>
-        <p class="chart-tools-label desk-clear-label">Desk boxes</p>
+        <p class="chart-tools-label desk-clear-label" id="desk-clear-label">Desk boxes</p>
         <div id="desk-clear" class="desk-clear" aria-label="Desk clear read">
           <div class="desk-clear-chip vwap"><span class="k">VWAP D</span><span class="v">—</span></div>
           <div class="desk-clear-chip vwap"><span class="k">VWAP W</span><span class="v">—</span></div>
@@ -240,6 +240,7 @@
           <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="quants">Quants & Volume Spikes</button>
+          <button type="button" data-open-dock="rangeprint">Range Print</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
           <button type="button" data-open-dock="squeeze">Squeeze scan</button>
@@ -499,6 +500,7 @@
         <button type="button" class="dock-tab" data-dock="fibs">Fibs</button>
         <button type="button" class="dock-tab" data-dock="cycle">Cycle Desk</button>
         <button type="button" class="dock-tab" data-dock="quants">Quants & Volume Spikes</button>
+        <button type="button" class="dock-tab" data-dock="rangeprint">Range Print</button>
         <button type="button" class="dock-tab" data-dock="forecast">Forecaster</button>
         <button type="button" class="dock-tab" data-dock="internals">Internals</button>
         <button type="button" class="dock-tab" data-dock="frames">Timeframes</button>
@@ -519,13 +521,13 @@
         <p class="muted">Open a page full-screen. Use Back on that page to return here, then Markets · Chart · Trade · Tools below (or Back to desk).</p>
         <p id="tools-ticker-lead" class="muted">Seven Tools boxes follow the ticker you click. GREEN is a closed-bar bullish read on that ticker. RED is wait, mixed, bearish, or unread. Paper only. Live locked.</p>
         <div id="tools-ticker-boxes" class="desk-clear tools-ticker-boxes" aria-label="Seven Tools boxes for the clicked ticker">
-          <div class="desk-clear-chip" data-tool-box="lean"><span class="k">Lean Book</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="latch"><span class="k">Latch Desk</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="big4"><span class="k">big4indicator</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></div>
+          <button type="button" class="desk-clear-chip" data-tool-box="lean" data-open-dock="leanbook"><span class="k">Lean Book</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="latch" data-open-dock="latchdesk"><span class="k">Latch Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="cycle" data-open-dock="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="forecast" data-open-dock="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="fibs" data-open-dock="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="big4" data-open-dock="readings"><span class="k">big4indicator</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="frames" data-open-dock="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></button>
         </div>
         <div id="tools-index" class="study-pages tools-index" aria-label="Tools index">
           <button type="button" data-open-dock="f401k">Master 401k</button>
@@ -538,6 +540,7 @@
           <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
           <button type="button" data-open-dock="quants">Quants & Volume Spikes</button>
+          <button type="button" data-open-dock="rangeprint">Range Print</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
           <button type="button" data-open-dock="squeeze">Squeeze scan</button>
@@ -1574,7 +1577,7 @@ AddOrder(Sell, sellFire);</textarea>
         </div>
         <p id="qvs-note" class="muted">Open this tab to read the active ticker. Missing quotes stay blank.</p>
         <div class="qvs-chart-box"><canvas id="qvs-chart" width="920" height="460" aria-label="Volume spike chart"></canvas></div>
-        <p class="muted">Green ▲ BUY and red ▼ SELL lock on closed bars. Blue bands are the squeeze bands. Gold line is VWAP. Lower pane is volume colored by z-score, with the CVD line.</p>
+        <p class="muted">Green ▲ BUY and red ▼ SELL lock on closed bars. Blue bands are the squeeze bands. Gold line is VWAP. Gold dashes are the locked closed-bar range. A diamond marks a closed bar that finished outside that range. A forming bar can sit outside and does not move the range. Lower pane is volume colored by z-score, with the CVD line.</p>
         <h3 class="journal-check-head">Pre-spike scanner</h3>
         <p id="qvs-scan-note" class="muted">Watched markets, sorted by pre-spike readiness. Click a row to load that ticker.</p>
         <div class="table-wrap">
@@ -1589,6 +1592,38 @@ AddOrder(Sell, sellFire);</textarea>
           <table>
             <thead><tr><th>Time</th><th>Ticker</th><th>Side</th><th>RVOL</th><th>Z</th><th>Entry</th><th>Slip</th><th>Paper PnL</th></tr></thead>
             <tbody id="qvs-audit-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="dock-page" data-dock-page="rangeprint">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Range Print</h2>
+        </div>
+        <p class="muted">This desk's own range read. It measures how far the ticker has actually been moving on closed bars, then checks the latest closed move against that range. The range is not a direction and not a forecast. A forming bar can be noted and does not lock. If no implied volatility is supplied, the implied row stays unread. Paper only. Live locked.</p>
+        <div class="qvs-kpis" aria-label="Range Print readings">
+          <div><span class="k">Market</span><strong id="rp-symbol">—</strong></div>
+          <div><span class="k">State</span><strong id="rp-state">Waiting</strong></div>
+          <div><span class="k">Regime</span><strong id="rp-regime">Waiting</strong></div>
+          <div><span class="k">Range</span><strong id="rp-range">—</strong></div>
+          <div><span class="k">Used</span><strong id="rp-used">—</strong></div>
+          <div><span class="k">Score</span><strong id="rp-score">—</strong></div>
+        </div>
+        <p id="rp-implied" class="muted">No implied feed</p>
+        <div class="strat-orb-inputs">
+          <button id="rp-load" type="button">Load open market</button>
+          <button id="rp-scan" type="button">Scan watched markets</button>
+        </div>
+        <p id="rp-note" class="muted">Open this tab to read the active ticker. Missing quotes stay blank.</p>
+        <div class="qvs-chart-box"><canvas id="rp-chart" width="920" height="360" aria-label="Range Print chart"></canvas></div>
+        <p class="muted">The band is the locked closed-bar range. Dots mark closed bars that finished outside that range. Green is above the band. Red is below it.</p>
+        <h3 class="journal-check-head">Range scan</h3>
+        <p id="rp-scan-note" class="muted">Watched markets, sorted by Range Print score.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Market</th><th>Score</th><th>State</th><th>Regime</th><th>Used</th></tr></thead>
+            <tbody id="rp-scan-body"></tbody>
           </table>
         </div>
       </div>
@@ -1745,13 +1780,13 @@ AddOrder(Sell, sellFire);</textarea>
         <p class="muted">All desk signals in one place, plus Booster pace control. Safe · Balanced · Boost · Max, or Auto (slows when Auto is on / soft / busy; speeds when the desk is calm). Never unlocks Live. Never invents quotes. Paper only.</p>
         <p id="signals-ticker-lead" class="muted">Seven Tools boxes follow the ticker you click. GREEN is a closed-bar bullish read on that ticker. RED is wait, mixed, bearish, or unread.</p>
         <div id="signals-ticker-boxes" class="desk-clear tools-ticker-boxes" aria-label="Seven Tools boxes for the clicked ticker">
-          <div class="desk-clear-chip" data-tool-box="lean"><span class="k">Lean Book</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="latch"><span class="k">Latch Desk</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="big4"><span class="k">big4indicator</span><span class="v">Waiting</span></div>
-          <div class="desk-clear-chip" data-tool-box="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></div>
+          <button type="button" class="desk-clear-chip" data-tool-box="lean" data-open-dock="leanbook"><span class="k">Lean Book</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="latch" data-open-dock="latchdesk"><span class="k">Latch Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="cycle" data-open-dock="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="forecast" data-open-dock="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="fibs" data-open-dock="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="big4" data-open-dock="readings"><span class="k">big4indicator</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="frames" data-open-dock="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></button>
         </div>
         <section class="booster-panel" aria-label="Desk booster">
           <h3>Booster</h3>
@@ -1927,26 +1962,28 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2132"></script>
-  <script src="engine.js?v=2132"></script>
-  <script src="study.js?v=2132"></script>
-  <script src="frames.js?v=2132"></script>
-  <script src="fibs.js?v=2132"></script>
-  <script src="volume_spike_engine.js?v=2132"></script>
-  <script src="volume_spike_ui.js?v=2132"></script>
-  <script src="f401k.js?v=2132"></script>
-  <script src="options_desk.js?v=2132"></script>
-  <script src="master_finance_ui.js?v=2132"></script>
-  <script src="booster.js?v=2132"></script>
-  <script src="desk_tools_engine.js?v=2132"></script>
-  <script src="first_principles_engine.js?v=2132"></script>
-  <script src="future_proof_quant_guard.js?v=2132"></script>
-  <script src="master_elite_engine.js?v=2132"></script>
-  <script src="aegis9_green_signals.js?v=2132"></script>
-  <script src="quant_bridge.js?v=2132"></script>
-  <script src="daily_trade_ledger.js?v=2132"></script>
-  <script src="about_to_fire_radar.js?v=2132"></script>
-  <script src="desk_tools_panel.js?v=2132"></script>
-  <script src="app.js?v=2132"></script>
+  <script src="live.js?v=2133"></script>
+  <script src="engine.js?v=2133"></script>
+  <script src="study.js?v=2133"></script>
+  <script src="frames.js?v=2133"></script>
+  <script src="fibs.js?v=2133"></script>
+  <script src="volume_spike_engine.js?v=2133"></script>
+  <script src="volume_spike_ui.js?v=2133"></script>
+  <script src="range_print_engine.js?v=2133"></script>
+  <script src="range_print_ui.js?v=2133"></script>
+  <script src="f401k.js?v=2133"></script>
+  <script src="options_desk.js?v=2133"></script>
+  <script src="master_finance_ui.js?v=2133"></script>
+  <script src="booster.js?v=2133"></script>
+  <script src="desk_tools_engine.js?v=2133"></script>
+  <script src="first_principles_engine.js?v=2133"></script>
+  <script src="future_proof_quant_guard.js?v=2133"></script>
+  <script src="master_elite_engine.js?v=2133"></script>
+  <script src="aegis9_green_signals.js?v=2133"></script>
+  <script src="quant_bridge.js?v=2133"></script>
+  <script src="daily_trade_ledger.js?v=2133"></script>
+  <script src="about_to_fire_radar.js?v=2133"></script>
+  <script src="desk_tools_panel.js?v=2133"></script>
+  <script src="app.js?v=2133"></script>
 </body>
 </html>
