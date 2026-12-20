@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.38">
+  <meta name="paper-build" content="2.1.39">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -25,6 +25,14 @@
   background: var(--panel-ink);
 }
 .desk-command .top-tools-btn { min-height: 36px; min-width: 0; }
+.cmd-pill { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--line); padding: 4px 8px; border-radius: 999px; }
+.cmd-pill.core { color: #3dd68c; }
+.cmd-pill.limit { color: #e6b450; }
+.cmd-pill.closed { color: #ff6b7a; }
+.live-modal { position: fixed; inset: 0; background: rgba(4, 8, 14, 0.72); display: flex; align-items: center; justify-content: center; z-index: 40; }
+.live-modal[hidden] { display: none; }
+.live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }
+#tool-payoff { width: 100%; max-width: 640px; background: #0b0e14; border: 1px solid var(--line); }
 #desk-kill { margin-left: auto; }
 #ebook-pdf { text-decoration: none; }
 #alert-log td { font-variant-numeric: tabular-nums; }
@@ -2579,7 +2587,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.38</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.39</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2626,10 +2634,25 @@ body.ready #mood-clock { width: 88px; height: 88px; }
   </header>
 
   <section class="desk-command" aria-label="Paper command bar">
-    <span class="scorecard-bias">PAPER · Live locked · Auto-trade stays off until you turn it on</span>
+    <span class="scorecard-bias" id="cmd-mode">SHADOW PAPER · Auto-trade stays off until you turn it on</span>
+    <span id="cmd-session" class="cmd-pill">SESSION</span>
+    <span id="cmd-token" class="cmd-pill">TOKEN</span>
+    <span id="cmd-latency" class="cmd-pill">— ms</span>
+    <span id="cmd-equity" class="cmd-pill">Equity —</span>
+    <span id="cmd-pnl" class="cmd-pill">Day —</span>
+    <span id="cmd-dd" class="cmd-pill">DD —</span>
+    <button id="cmd-live" type="button" class="quiet">SHADOW PAPER</button>
     <a id="ebook-pdf" class="top-tools-btn" href="/api/ebook.pdf">Download Operator Ebook</a>
     <button id="desk-kill" type="button" class="halt">KILL SWITCH</button>
   </section>
+  <div id="live-modal" class="live-modal" hidden>
+    <div class="live-modal-card" role="dialog" aria-labelledby="live-modal-title">
+      <h2 id="live-modal-title">Switch to LIVE SCHWAB</h2>
+      <p id="live-modal-copy">Paper stays the default. The next step asks you to confirm real Schwab orders.</p>
+      <button id="live-modal-next" type="button">Continue</button>
+      <button id="live-modal-cancel" type="button" class="quiet">Stay on shadow paper</button>
+    </div>
+  </div>
 
   <section class="desk-rail" aria-label="Connect and outlook">
     <div id="schwab-top" class="schwab-top" aria-label="Schwab connection">
@@ -3859,6 +3882,68 @@ AddOrder(Sell, sellFire);</textarea>
             <tbody id="opt-scan-body"></tbody>
           </table>
         </div>
+
+        <h3 class="journal-check-head">Best contract per product</h3>
+        <p class="muted">Schwab chain only. A missing chain, greek, or bid stays unread. Stage Order stays shadow paper until Live is on.</p>
+        <div class="strat-orb-inputs">
+          <label>Style
+            <select id="opt-style">
+              <option value="AUTO">AUTO</option>
+              <option value="SCALP">INTRADAY SCALP</option>
+              <option value="SWING">MULTI-DAY SWING</option>
+              <option value="SPREADS">SPREADS</option>
+            </select>
+          </label>
+          <label>Right
+            <select id="opt-right">
+              <option>CALL</option>
+              <option>PUT</option>
+            </select>
+          </label>
+          <label>Watchlist<input id="opt-best-list" value="SPY,QQQ,IWM,NVDA,AAPL" style="min-width:220px"></label>
+          <button id="opt-best-run" type="button">Scan best contracts</button>
+        </div>
+        <p id="opt-best-note" class="muted">Press Scan best contracts. Nothing is sent until you stage an order.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ticker</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>IV</th><th>Move</th><th>Max</th><th></th></tr></thead>
+            <tbody id="opt-best-body"></tbody>
+          </table>
+        </div>
+        <h3 class="journal-check-head">Schwab option chain</h3>
+        <div class="strat-orb-inputs">
+          <label>Symbol<input id="opt-chain-symbol" maxlength="16" value="SPY"></label>
+          <button id="opt-chain-run" type="button">Load chain</button>
+        </div>
+        <p id="opt-chain-note" class="muted">Chain unread until Schwab answers.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th><th>OI</th></tr></thead>
+            <tbody id="opt-chain-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="journal-check-head">Options Tools</h3>
+        <p class="muted">These tools use the numbers you enter. They do not invent a Schwab greek.</p>
+        <div class="strat-orb-inputs">
+          <label>Spot<input id="tool-spot" type="number" step="0.01" value="100"></label>
+          <label>Strike<input id="tool-strike" type="number" step="0.01" value="100"></label>
+          <label>Premium<input id="tool-premium" type="number" step="0.01" value="2"></label>
+          <label>Wing<input id="tool-wing" type="number" step="0.01" value="105"></label>
+          <label>DTE<input id="tool-dte" type="number" value="21"></label>
+          <label>IV %<input id="tool-iv" type="number" value="20"></label>
+          <label>Move %<input id="tool-move" type="number" value="0"></label>
+          <label>Days forward<input id="tool-days" type="number" value="0"></label>
+          <label>IV shift %<input id="tool-ivshift" type="number" value="0"></label>
+          <label>Equity<input id="tool-equity" type="number" value="10000"></label>
+          <label>Stop loss<input id="tool-stop" type="number" step="0.01" value="0.50"></label>
+          <button id="tool-run" type="button">Run options tools</button>
+        </div>
+        <p id="tool-note" class="muted">Payoff, greeks shift, contract size, and expected-move cones.</p>
+        <canvas id="tool-payoff" width="640" height="220" aria-label="Payoff curve"></canvas>
+        <p id="tool-greeks" class="muted"></p>
+        <p id="tool-size" class="muted"></p>
+        <p id="tool-move-note" class="muted"></p>
       </div>
 
       <div class="dock-page" data-dock-page="journal">
@@ -4493,13 +4578,14 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Notifications &amp; Alerts</h2>
         </div>
-        <p class="muted">Paper alerts only. A queued alert never places an order. Discord, Telegram, and the webhook send only when those keys are set in Documents/Paper Trader/.env. Live stays locked.</p>
-        <p id="alert-channels" class="scorecard-bias">Channels unread · Paper only · Live locked</p>
+        <p class="muted">Shadow paper is the default. A queued alert never places an order. Discord, Telegram, and the webhook send only when those keys are set in Documents/Paper Trader/.env. Live orders need Connect, Live on, and Confirm.</p>
+        <p id="alert-channels" class="scorecard-bias">Channels unread · Shadow paper default</p>
         <div class="strat-orb-inputs">
           <button id="alert-test" type="button">Send Test Alert</button>
           <button id="alert-refresh" type="button" class="quiet">Refresh alerts</button>
           <a class="quiet" href="/api/ebook.md">Download Operator Ebook (MD)</a>
           <a class="quiet" href="/api/ebook.pdf">Download Operator Ebook (PDF)</a>
+          <a class="quiet" href="/api/ebook-schwab.pdf">Download Schwab manual (PDF)</a>
         </div>
         <p id="alert-note" class="muted">Send Test Alert to confirm the local queue. Missing channel keys stay off.</p>
         <div class="table-wrap">
@@ -18166,7 +18252,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.38";
+  const VERSION = "2.1.39";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -22029,6 +22115,267 @@ AddOrder(Sell, sellFire);</textarea>
 
 </script>
   <script>
+/* Command-bar session pills and Options Tools. Shadow paper stays the default. */
+(function () {
+  "use strict";
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function num(id) {
+    const node = $(id);
+    const value = node ? Number(node.value) : NaN;
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  async function getJson(url, body) {
+    const response = await fetch(url, body ? {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    } : undefined);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "The desk did not answer.");
+    return payload;
+  }
+
+  function hours(seconds) {
+    const total = Math.max(0, Number(seconds) || 0);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    return h + "h " + m + "m";
+  }
+
+  function paintCommand(payload) {
+    const session = payload.session || {};
+    const token = payload.token || {};
+    const sessionNode = $("cmd-session");
+    if (sessionNode) {
+      sessionNode.textContent = session.pill || session.label || "SESSION";
+      sessionNode.className = "cmd-pill " + (session.phase === "core" ? "core" : session.orders_open ? "limit" : "closed");
+    }
+    const tokenNode = $("cmd-token");
+    if (tokenNode) {
+      tokenNode.textContent = "Token " + hours(token.refresh_remaining_sec) + (token.alert ? " · re-auth " + token.alert : "");
+      tokenNode.className = "cmd-pill " + (token.alert || token.reauth_required ? "closed" : "core");
+    }
+    const latency = $("cmd-latency");
+    if (latency) latency.textContent = payload.latency_ms == null ? "— ms" : payload.latency_ms + " ms";
+    const equity = $("cmd-equity");
+    if (equity) equity.textContent = "Equity " + Number(payload.equity || 0).toFixed(2);
+    const pnl = $("cmd-pnl");
+    if (pnl) pnl.textContent = "Day " + Number(payload.daily_pnl || 0).toFixed(2);
+    const dd = $("cmd-dd");
+    if (dd) dd.textContent = "DD " + (Number(payload.drawdown_pct || 0) * 100).toFixed(2) + "%";
+    const mode = $("cmd-mode");
+    if (mode) mode.textContent = (payload.mode || "SHADOW PAPER") + " · Auto-trade stays off until you turn it on";
+    const live = $("cmd-live");
+    if (live) live.textContent = payload.live ? "LIVE SCHWAB" : "SHADOW PAPER";
+  }
+
+  async function refreshCommand() {
+    try {
+      paintCommand(await getJson("/api/desk/command"));
+    } catch (err) {
+      const sessionNode = $("cmd-session");
+      if (sessionNode) sessionNode.textContent = "SESSION UNREAD";
+    }
+  }
+
+  function cell(value) {
+    const td = document.createElement("td");
+    td.textContent = value == null || value === "" ? "unread" : String(value);
+    return td;
+  }
+
+  async function scanBest() {
+    const note = $("opt-best-note");
+    const body = $("opt-best-body");
+    if (note) note.textContent = "Reading the Schwab chain. Missing fields stay unread.";
+    const symbols = ($("opt-best-list") && $("opt-best-list").value) || "SPY";
+    const style = ($("opt-style") && $("opt-style").value) || "AUTO";
+    const right = ($("opt-right") && $("opt-right").value) || "CALL";
+    try {
+      const payload = await getJson("/api/options/scan?symbols=" + encodeURIComponent(symbols) + "&style=" + encodeURIComponent(style) + "&right=" + encodeURIComponent(right));
+      if (body) body.replaceChildren();
+      (payload.rows || []).forEach(function (row) {
+        const tr = document.createElement("tr");
+        const pick = row.ok ? (row.structure || "") : (row.reason || "unread");
+        [row.symbol, pick, row.expiration, row.dte, row.strike, row.limit, row.iv, row.expected_move, row.max_contracts].forEach(function (value) {
+          tr.appendChild(cell(row.ok || value === row.symbol || value === pick ? value : null));
+        });
+        const action = document.createElement("td");
+        const stage = document.createElement("button");
+        stage.type = "button";
+        stage.textContent = "Stage Order";
+        stage.disabled = !row.ok;
+        stage.addEventListener("click", function () {
+          if (note) note.textContent = "Staged " + row.symbol + " " + (row.structure || "") + " at limit " + row.limit + ". Shadow paper stays the default. Send stays on Trade.";
+        });
+        const alertBtn = document.createElement("button");
+        alertBtn.type = "button";
+        alertBtn.className = "quiet";
+        alertBtn.textContent = "Send Alert";
+        alertBtn.addEventListener("click", function () {
+          getJson("/api/alerts/test", { confirmed: true }).then(function () {
+            if (note) note.textContent = "Alert queued for " + row.symbol + ". No order was sent.";
+          }).catch(function (err) {
+            if (note) note.textContent = err.message;
+          });
+        });
+        action.appendChild(stage);
+        action.appendChild(alertBtn);
+        tr.appendChild(action);
+        if (body) body.appendChild(tr);
+      });
+      const picked = (payload.rows || []).some(function (row) { return row.ok; });
+      if (note) note.textContent = picked ? "Best contracts use the Schwab chain. Stage does not send an order." : "Schwab option chain is unread. No contract was invented.";
+    } catch (err) {
+      if (note) note.textContent = err.message || "Best-contract scan did not answer.";
+    }
+  }
+
+  async function loadChain() {
+    const note = $("opt-chain-note");
+    const body = $("opt-chain-body");
+    const symbol = ($("opt-chain-symbol") && $("opt-chain-symbol").value) || "SPY";
+    if (note) note.textContent = "Loading " + symbol + " chain.";
+    try {
+      const payload = await getJson("/api/options/chain?symbol=" + encodeURIComponent(symbol));
+      if (body) body.replaceChildren();
+      const rows = (payload.contracts || []).slice(0, 40);
+      rows.forEach(function (row) {
+        const tr = document.createElement("tr");
+        [row.right, row.expiration, row.strike, row.bid, row.ask, row.delta, row.gamma, row.theta, row.vega, row.iv, row.open_interest].forEach(function (value) {
+          tr.appendChild(cell(value));
+        });
+        if (body) body.appendChild(tr);
+      });
+      if (note) note.textContent = payload.ok ? rows.length + " contracts. Top rows only." : (payload.detail || "Chain unread.");
+    } catch (err) {
+      if (note) note.textContent = err.message || "Chain unread.";
+    }
+  }
+
+  function drawPayoff(spot, strike, premium, wing) {
+    const canvas = $("tool-payoff");
+    if (!canvas || !canvas.getContext) return;
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.fillStyle = "#0b0e14";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#3dd68c";
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i += 1) {
+      const px = spot * (0.8 + (0.4 * i) / 40);
+      const longCall = Math.max(0, px - strike) - premium;
+      const shortCall = premium - Math.max(0, px - wing);
+      const pnl = wing > strike ? longCall + Math.max(-premium, shortCall) : longCall;
+      const x = (i / 40) * w;
+      const y = h / 2 - pnl * 8;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  function runTools() {
+    const spot = num("tool-spot");
+    const strike = num("tool-strike");
+    const premium = num("tool-premium");
+    const wing = num("tool-wing");
+    const dte = num("tool-dte");
+    const iv = num("tool-iv") / 100;
+    const move = num("tool-move") / 100;
+    const days = num("tool-days");
+    const ivShift = num("tool-ivshift") / 100;
+    const equity = num("tool-equity");
+    const stop = num("tool-stop");
+    drawPayoff(spot, strike, premium, wing);
+    const shiftedSpot = spot * (1 + move);
+    const left = Math.max(0, dte - days);
+    const shiftedIv = Math.max(0.01, iv + ivShift);
+    const intrinsic = Math.max(0, shiftedSpot - strike);
+    const timeValue = Math.max(0, premium - Math.max(0, spot - strike)) * Math.sqrt(left / Math.max(dte, 1));
+    const greeks = $("tool-greeks");
+    if (greeks) {
+      greeks.textContent = "Entered-value model · spot " + shiftedSpot.toFixed(2) + " · DTE left " + left.toFixed(0) + " · IV " + (shiftedIv * 100).toFixed(1) + "% · modeled premium " + (intrinsic + timeValue).toFixed(2) + ". Schwab greeks stay on the chain.";
+    }
+    const riskCash = equity * 0.01;
+    const per = stop * 100;
+    const contracts = per > 0 ? Math.floor(riskCash / per) : 0;
+    const size = $("tool-size");
+    if (size) size.textContent = "Contract sizer · 1% of equity " + riskCash.toFixed(2) + " · stop " + stop.toFixed(2) + " · max contracts " + contracts + ".";
+    const move1 = spot * iv * Math.sqrt(Math.max(dte, 0) / 365);
+    const cone = $("tool-move-note");
+    if (cone) {
+      cone.textContent = "Expected move · 1-SD " + move1.toFixed(2) + " · 2-SD " + (move1 * 2).toFixed(2) + " · call breakeven " + (strike + premium).toFixed(2) + ".";
+    }
+    const note = $("tool-note");
+    if (note) note.textContent = "Tools used the entered numbers. No order was sent.";
+  }
+
+  function bindLive() {
+    const button = $("cmd-live");
+    const modal = $("live-modal");
+    const next = $("live-modal-next");
+    const cancel = $("live-modal-cancel");
+    if (!button || !modal) return;
+    let step = 0;
+    button.addEventListener("click", function () {
+      if (button.textContent === "LIVE SCHWAB") {
+        getJson("/api/schwab/live-trading", { enabled: false, confirmed: true }).then(refreshCommand);
+        return;
+      }
+      step = 1;
+      modal.hidden = false;
+      const copy = $("live-modal-copy");
+      if (copy) copy.textContent = "Paper stays the default. Continue only if you want the second confirmation.";
+    });
+    if (cancel) cancel.addEventListener("click", function () {
+      modal.hidden = true;
+      step = 0;
+    });
+    if (next) next.addEventListener("click", function () {
+      if (step === 1) {
+        step = 2;
+        const copy = $("live-modal-copy");
+        if (copy) copy.textContent = "Confirm LIVE SCHWAB. The next confirmed Send places a real stock or ETF order. A restart returns to shadow paper.";
+        next.textContent = "Confirm live orders";
+        return;
+      }
+      getJson("/api/schwab/live-trading", { enabled: true, confirmed: true }).then(function () {
+        modal.hidden = true;
+        step = 0;
+        next.textContent = "Continue";
+        refreshCommand();
+      }).catch(function (err) {
+        const copy = $("live-modal-copy");
+        if (copy) copy.textContent = err.message || "Live stayed off.";
+      });
+    });
+  }
+
+  function bind() {
+    const best = $("opt-best-run");
+    const chain = $("opt-chain-run");
+    const tools = $("tool-run");
+    if (best) best.addEventListener("click", scanBest);
+    if (chain) chain.addEventListener("click", loadChain);
+    if (tools) tools.addEventListener("click", runTools);
+    bindLive();
+    refreshCommand();
+    setInterval(refreshCommand, 15000);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind);
+  else bind();
+})();
+
+</script>
+  <script>
 /* Notifications, kill switch, and operator ebook download. Paper only. Live locked. */
 (function () {
   "use strict";
@@ -22060,7 +22407,7 @@ AddOrder(Sell, sellFire);</textarea>
       const key = name.toLowerCase();
       return name + (channels[key] ? " on" : " off");
     });
-    node.textContent = bits.join(" · ") + " · Paper only · Live locked";
+    node.textContent = bits.join(" · ") + " · Shadow paper default";
   }
 
   function paintAlerts(rows) {
@@ -22104,7 +22451,7 @@ AddOrder(Sell, sellFire);</textarea>
     note("Kill switch sells the open paper position and stops new paper buys.");
     try {
       await getJson("/api/paper/halt", { confirmed: true });
-      note("Kill switch is on. Paper buys stay stopped for this Denver day. Live stays locked.");
+      note("Kill switch is on. Paper buys stay stopped for this Denver day. Live is turned off.");
     } catch (err) {
       note(err.message || "Kill switch did not answer.");
     }
@@ -22128,7 +22475,7 @@ AddOrder(Sell, sellFire);</textarea>
 
 </script>
   <script>
-const INSTITUTIONAL_CONTROLS = ["desk-kill", "alert-test", "alert-refresh"];
+const INSTITUTIONAL_CONTROLS = ["desk-kill", "alert-test", "alert-refresh", "cmd-live", "live-modal-next", "live-modal-cancel", "opt-best-run", "opt-chain-run", "tool-run"];
 const state = {
   market: null,
   paper: null,
@@ -22313,7 +22660,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.38";
+const VERSION = "2.1.39";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";

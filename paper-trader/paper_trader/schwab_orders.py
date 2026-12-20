@@ -7,6 +7,7 @@ Crypto, missing quotes, and unconfirmed orders are refused.
 from __future__ import annotations
 
 import json
+import os
 import urllib.error
 import urllib.request
 from typing import Any, Callable
@@ -47,6 +48,9 @@ def _token() -> str:
 
 
 def account_hash(token: str | None = None, transport: Transport | None = None) -> str:
+    configured = os.environ.get("SCHWAB_ACCOUNT_HASH", "").strip()
+    if configured and transport is None:
+        return configured
     access = token or _token()
     send = transport or _bearer_send
     if transport is None:

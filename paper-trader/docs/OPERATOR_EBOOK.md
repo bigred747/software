@@ -1,30 +1,43 @@
 # Paper Trader Operator Ebook
 
-Seal 2.1.38. Paper stays the default. Live Trading sends a real Schwab order only after you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
+Seal 2.1.39. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
 
-## Chapter 1: System Architecture and Institutional Edge
+## Chapter 1: System Architecture and Schwab Connection
 
-Paper Trader is a local desk. It listens on `127.0.0.1:8765`. Paper is the default. Live Trading can send a Schwab stock or ETF order only after Schwab Connect, Live Trading on, and Confirm.
+Paper Trader is a local desk. It listens on `127.0.0.1:8765`.
 
-A new paper buy now passes the risk firewall in `paper_trader/risk_manager.py` before `Desk.trade` or `Desk.place` records it. The firewall checks:
+Charles Schwab does not give this desk a separate paper account. Paper and shadow fills stay on this computer. Live orders go to the connected Schwab account only after you arm Live.
 
-- Live stays locked.
-- Kill switch for the current Denver day.
-- Daily paper drawdown, default 2%.
-- Weekly paper drawdown, default 5%.
-- Consecutive closed paper losses, default 3.
-- Open position cap, default 5.
-- Single-asset cap 18% and the existing ATR sizing in `paper_trader/sizing.py`.
-- Spread, only when both bid and ask are present. The computer quote path has no bid or ask, so the spread stays unread and is never invented.
-- 20-bar dollar volume, only when `min_dollar_volume` is set above 0.
+Schwab OAuth uses the keys in `Documents\Paper Trader\.env`:
 
-The older desk breaker still sells the open paper position and stops buys when paper equity falls 5% from the Denver-day start. Both guards stay on.
+- `SCHWAB_APP_KEY`
+- `SCHWAB_APP_SECRET`
+- `SCHWAB_CALLBACK_URL` stays `https://127.0.0.1` unless the Schwab app is registered with another callback, such as `https://127.0.0.1:8182`
+- `SCHWAB_TOKEN_PATH` is optional. Leave it blank to keep `schwab_tokens.json`. Set `./secrets/schwab_token.json` only when that is the file you Connect with.
+- `SCHWAB_ACCOUNT_HASH` is optional. Leave it blank to use the first account hash Schwab returns.
 
-Smart routing to a broker is not part of this desk. Paper fills use the latest real trade, moved 5 basis points against the order, plus the fee. `paper_trader/order_lifecycle.py` remembers a `client_order_id` so a retry returns the first paper record instead of placing a second order. On startup, `Desk.snapshot` reconciles working orders and drops duplicate client ids.
+The access token lasts about 30 minutes and renews itself. The refresh token lasts about 7 days. The command bar shows the remaining refresh time. At 24 hours and again at 6 hours the desk queues a re-auth alert. Press Connect and sign in again before the refresh token expires.
 
-The Quants regime classifier in `web/volume_spike_engine.js` labels Low-Vol Squeeze, Trending Bull, Trending Bear, High-Vol Chop, and Illiquid. High-Vol Chop and Illiquid bars do not lock a new arrow.
+`paper_trader/schwab_client.py` reads quotes, price history, option chains, balances, positions, and working orders. Cancel and replace use the same account. Tokens are never printed.
 
-## Chapter 2: Quantitative Signals and Pre-Spike Volume Playbook
+A new paper buy still passes `paper_trader/risk_manager.py` before a fill is recorded. The firewall checks the kill switch, 2% daily drawdown, weekly drawdown from the Denver-week start, consecutive losses, open-position cap, single-asset cap, ATR size, and spread only when both bid and ask are present. A missing bid or ask stays unread.
+
+Shadow fills use the Schwab bid and ask when Schwab is connected and both prices are real. A buy lifts the ask. A sell hits the bid. Then the paper slip is applied. When bid or ask is missing, the fill stays on the last trade plus 5 basis points. No spread is invented.
+
+## Chapter 2: 23/5 Session Guard
+
+`paper_trader/session_guard.py` follows the U.S. equity clock in America/New_York.
+
+- Core, 9:30 a.m. to 4:00 p.m. Eastern on a weekday: market and limit orders are allowed.
+- Extended and overnight, inside Sunday 9:00 p.m. through Friday 8:00 p.m.: limit orders only. Market orders are blocked. The spread cap is tightened when a real bid and ask exist.
+- Monday through Thursday, 8:00 p.m. to 9:00 p.m.: maintenance. New equity orders are blocked.
+- Friday 8:00 p.m. through Sunday 9:00 p.m.: market closed. New equity orders are blocked.
+- Equity options trade from 9:30 a.m. to 4:00 p.m. SPY, QQQ, and IWM may trade until 4:15 p.m.
+- Crypto stays outside this equity clock.
+
+The command bar pill reads `CORE OPEN`, `23/5 OVERNIGHT LIMIT-ONLY`, `MAINTENANCE PAUSE`, or `MARKET CLOSED`.
+
+## Chapter 3: Quantitative Signals and Pre-Spike Volume Playbook
 
 Quants and Volume Spikes reads closed bars only.
 
@@ -32,19 +45,36 @@ Quants and Volume Spikes reads closed bars only.
 - Volume z-score is `(volume - mean) / stdev` over those same prior 20 bars. The trigger is 2.0.
 - A squeeze is on when Bollinger Band width sits in the bottom 25th percentile of the last 50 widths.
 - CVD uses taker buy volume minus sell volume when the bar has both. Otherwise it uses `(close - open) / (high - low) * volume`.
+- The regime label is Low-Vol Squeeze, Trending Bull, Trending Bear, High-Vol Chop, or Illiquid.
 - A forming bar can pulse. It does not lock an arrow.
 - BUY locks on a closed bar when volume hits, CVD slope is positive, close is above VWAP, EMA 9 is above EMA 21, and price breaks the compression. SELL is the mirror.
 - Cooldown is 3 bars unless the z-score is above 3.5.
-- The scanner score is the engine readiness value from 0 to 100. A score of 80 or higher is a pre-spike watch, not a fill.
 
-Open Tools, then Quants and Volume Spikes. Press Load open market. Green BUY and red SELL marks lock on the close. Run Backtest Replay for paper fills, slippage, and simulated PnL.
+Open Tools, then Quants and Volume Spikes. Press Load open market. Green BUY and red SELL marks lock on the close.
 
-## Chapter 3: Windows 11 Installation, .env Setup, and Alert Configuration
+## Chapter 4: Multi-Style Options and Options Tools
 
-Use Windows 11 PowerShell or the desk batch files. Do not paste secrets into chat.
+Open Options. The existing strike scanner stays. Below it, Best contract per product reads a Schwab chain only after Connect.
+
+Styles:
+
+- AUTO selects spreads when IV rank is above 50 or earnings fall inside the window, scalp when relative volume is at least 2.5 and a squeeze breaks, otherwise swing. If those inputs are unread, AUTO uses swing.
+- Intraday scalp uses 1 to 5 DTE and 0.50 to 0.60 delta. Premium stop 25%. Targets 35% and 70%.
+- Multi-day swing uses 14 to 30 DTE and 0.55 to 0.65 delta. Premium stop 35%. Targets 50% and 100%.
+- Spreads use 14 to 45 DTE. Credit spreads target 0.25 to 0.30 short delta when IV rank is above 50. Otherwise the desk looks for a debit spread.
+
+A contract is rejected when open interest is under 250, daily volume is under 50, bid or ask is missing, or the spread is wider than 8% of mid.
+
+The limit is the mid. Expected move is `spot * IV * sqrt(DTE / 365)`. Max contracts use 1% of paper equity and the style stop. Stage Order records the pick on the page. It does not send an order.
+
+Options Tools use the numbers you type: payoff curve, days-forward premium model, contract sizer, and 1-SD / 2-SD cones. Those tool results are not Schwab greeks. Schwab greeks stay on the chain viewer.
+
+## Chapter 5: Windows 11 Installation, .env Setup, and Alerts
+
+Use Windows 11 PowerShell. Do not paste secrets into chat.
 
 1. Close Edge tabs on `127.0.0.1`.
-2. Extract `Paper-Trader-2.1.38.zip` to `Downloads\Paper-Trader-2138`.
+2. Extract the computer zip to `Downloads\Paper-Trader-2139`.
 3. Open that folder and run `.\INSTALL.bat`.
 4. Start with `.\Start-Paper-Trader.bat` from `Documents\Paper Trader`.
 
@@ -57,51 +87,29 @@ py -3 -m paper_trader serve
 
 The desk opens `http://127.0.0.1:8765/`.
 
-`.env.example` keys:
+Optional alerts: `DISCORD_WEBHOOK_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and `ALERT_WEBHOOK_URL`. Leave them blank to keep those channels off. Open Tools, Notifications and Alerts, then Send Test Alert.
 
-- `SCHWAB_APP_KEY`, `SCHWAB_APP_SECRET`, `SCHWAB_CALLBACK_URL`, `SCHWAB_APP_NAME` are for the optional Schwab market-data Connect link. Leave the placeholders until you have real keys. Connect uses `https://api.schwabapi.com/v1/oauth/authorize`. That is market data only. Live Trading stays locked.
-- `COINGECKO_FOLLOW` and `COINGECKO_API_KEY` rank crypto for Product Scan. Chart candles still use the quote feeds.
-- `DISCORD_WEBHOOK_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and `ALERT_WEBHOOK_URL` are optional. Leave them blank to keep those channels off.
+## Chapter 6: Risk, Brackets, Kill Switch, and Go-Live
 
-After editing `Documents\Paper Trader\.env`, restart the desk. Open Tools, Notifications and Alerts, then Send Test Alert. The local queue should record the test even when every channel is blank.
+Position size uses equity, risk per trade, and the ATR stop. The shipped cap is 1% of equity and 18% notional.
 
-## Chapter 4: Step-by-Step Daily Operating Routine
+A paper buy stores a hard stop, TP1, TP2, and an ATR trail. A later quote through the stop or TP2 sells that paper long. The kill switch sells the open paper position, cancels working paper orders, turns Live off, and tries to cancel working Schwab orders when Schwab is connected.
 
-1. Confirm the header seal is 2.1.38.
-2. Press Paper. Leave Live locked. Leave Quants Paper auto-trade unchecked.
-3. Wait for a real quote time. If the chart says the quote feed did not answer, reload that market. Do not type a price.
-4. Replay the open market with Run full backtest, or Tools, Backtest.
-5. On Quants and Volume Spikes, Load open market, then Run Backtest Replay. Read the signal audit.
-6. Keep Strategy settings at Fast 10, Slow 30, RSI 14, cash 10000, fee 5 bps, stop 8%.
-7. Keep Paper sizing at ATR x 1.5, 1% risk, and 18% notional.
-8. Read Journal for fill price, slippage, and fee.
-9. Read Notifications and Alerts for refused buys and test alerts.
+Go-live checklist:
 
-## Chapter 5: Risk Management, Circuit Breakers, and Emergency Kill Switch
+1. Confirm the header seal is 2.1.39.
+2. Leave the command bar on SHADOW PAPER.
+3. Connect Schwab and confirm the token timer.
+4. Validate paper fills, refusals, and the session pill.
+5. Turn Live on only after the two confirmations. Confirm again before Send.
+6. Keep the kill switch visible. A restart returns to shadow paper.
 
-Position size uses account equity, risk per trade, and the ATR stop. The shipped cap is 1% of equity and 18% notional. Cash all-in stays banned.
+## Chapter 7: Troubleshooting
 
-Example: equity 10000, risk 1%, ATR 2, stop multiple 1.5. Stop distance is 3. Risk cash is 100. Raw shares are 100 / 3. The 18% notional cap can reduce that share count further.
+1. Old seal. Close Edge tabs on `127.0.0.1`, run `.\CHECK-SEAL.bat`, then `.\FORCE-UPGRADE.bat`.
+2. Quote feed did not answer. Wait and reload. Do not type a price.
+3. Schwab Connect fails. Paper quotes still work. Keep the callback URL identical to the Schwab app setting.
+4. Option chain unread. Connect Schwab. A missing chain is not filled with sample greeks.
+5. Market closed. The session pill is the reason a new equity order was refused.
 
-New buys stop when daily drawdown reaches 2%, weekly drawdown reaches 5% from the Denver-week start equity, consecutive losses reach 3, the Quants daily loss percent is hit, or the quote is stale. Crypto and the cash session need a quote no older than 2 minutes. After the cash close, a stock paper buy may use that session close for up to 5 days. The Quants Daily loss circuit breaker defaults to 5% and can trip the desk stop sooner. Paper stays the default. Live Trading sends a real Schwab stock or ETF order only after you turn it on and Confirm. A restart turns Live off. Auto stays paper.
-
-Emergency stop:
-
-- Click KILL SWITCH in the header, or Sell all · Stop buys on Trade.
-- That sells the open paper position at the latest quote, cancels working paper orders, and refuses new paper buys for the Denver day.
-- If the desk was started from PowerShell, `Ctrl+C` stops that serve process.
-- Closing Edge does not stop the background score.
-
-There is no Live switch that sends real money. Real-money trading stays in the broker's own app.
-
-## Chapter 6: Troubleshooting and Cloud Deployment Guide
-
-1. Old seal or the desk will not open. Close Edge tabs on `127.0.0.1`, run `.\CHECK-SEAL.bat`, then `.\FORCE-UPGRADE.bat` from the 2.1.38 extract. Port 8765 must be free.
-2. Quote feed did not answer. Wait and reload. Crypto exchange feeds and the stock quote feed can fail separately. A missing quote stays blank.
-3. Schwab Connect fails. Paper quotes still work. Keep `SCHWAB_CALLBACK_URL=https://127.0.0.1`. Run `.\Doctor.bat` if the desk will not open.
-
-The history file for a later rebuild is `docs/BOT_UPDATE_HISTORY.md`.
-
-A later cloud copy can run the same Python desk, still bound to paper only. Keep `.env` off the archive. The packaged desk zip excludes `.env`, tokens, and runtime state files.
-
-Download this manual from the desk: `/api/ebook.md` and `/api/ebook.pdf`.
+Download this manual from the desk: `/api/ebook.md`, `/api/ebook.pdf`, and `/api/ebook-schwab.pdf`.

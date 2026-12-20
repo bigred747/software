@@ -69,6 +69,15 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.39
+
+- 23/5 session guard blocks weekend and maintenance equity orders and forces limit-only outside the core session.
+- Schwab client reads quotes, chains, balances, and working orders. Shadow paper fills use bid and ask when both are real.
+- Multi-style options picks and Options Tools sit on the existing Options tab. Missing chains stay unread.
+- Command bar shows session, token countdown, latency, equity, day PnL, and drawdown. Live still needs two confirmations.
+- Kill switch turns Live off and tries to cancel working Schwab orders.
+- Operator ebook and `docs/Schwab_Institutional_Bot_Manual.pdf` match this seal.
+
 ## Seal 2.1.38
 
 - Quants Daily loss circuit breaker stops new buys and can trip the desk stop.

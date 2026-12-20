@@ -20,3 +20,7 @@ risk_prefs.json
 risk_week.json
 quants_loss.json
 live_orders.json
+brackets.json
+schwab_reconcile.json
+secrets/
+schwab_token.json

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.38">
+  <meta name="paper-build" content="2.1.39">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.38</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.39</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -66,10 +66,25 @@
   </header>
 
   <section class="desk-command" aria-label="Paper command bar">
-    <span class="scorecard-bias">PAPER · Live locked · Auto-trade stays off until you turn it on</span>
+    <span class="scorecard-bias" id="cmd-mode">SHADOW PAPER · Auto-trade stays off until you turn it on</span>
+    <span id="cmd-session" class="cmd-pill">SESSION</span>
+    <span id="cmd-token" class="cmd-pill">TOKEN</span>
+    <span id="cmd-latency" class="cmd-pill">— ms</span>
+    <span id="cmd-equity" class="cmd-pill">Equity —</span>
+    <span id="cmd-pnl" class="cmd-pill">Day —</span>
+    <span id="cmd-dd" class="cmd-pill">DD —</span>
+    <button id="cmd-live" type="button" class="quiet">SHADOW PAPER</button>
     <a id="ebook-pdf" class="top-tools-btn" href="/api/ebook.pdf">Download Operator Ebook</a>
     <button id="desk-kill" type="button" class="halt">KILL SWITCH</button>
   </section>
+  <div id="live-modal" class="live-modal" hidden>
+    <div class="live-modal-card" role="dialog" aria-labelledby="live-modal-title">
+      <h2 id="live-modal-title">Switch to LIVE SCHWAB</h2>
+      <p id="live-modal-copy">Paper stays the default. The next step asks you to confirm real Schwab orders.</p>
+      <button id="live-modal-next" type="button">Continue</button>
+      <button id="live-modal-cancel" type="button" class="quiet">Stay on shadow paper</button>
+    </div>
+  </div>
 
   <section class="desk-rail" aria-label="Connect and outlook">
     <div id="schwab-top" class="schwab-top" aria-label="Schwab connection">
@@ -1299,6 +1314,68 @@ AddOrder(Sell, sellFire);</textarea>
             <tbody id="opt-scan-body"></tbody>
           </table>
         </div>
+
+        <h3 class="journal-check-head">Best contract per product</h3>
+        <p class="muted">Schwab chain only. A missing chain, greek, or bid stays unread. Stage Order stays shadow paper until Live is on.</p>
+        <div class="strat-orb-inputs">
+          <label>Style
+            <select id="opt-style">
+              <option value="AUTO">AUTO</option>
+              <option value="SCALP">INTRADAY SCALP</option>
+              <option value="SWING">MULTI-DAY SWING</option>
+              <option value="SPREADS">SPREADS</option>
+            </select>
+          </label>
+          <label>Right
+            <select id="opt-right">
+              <option>CALL</option>
+              <option>PUT</option>
+            </select>
+          </label>
+          <label>Watchlist<input id="opt-best-list" value="SPY,QQQ,IWM,NVDA,AAPL" style="min-width:220px"></label>
+          <button id="opt-best-run" type="button">Scan best contracts</button>
+        </div>
+        <p id="opt-best-note" class="muted">Press Scan best contracts. Nothing is sent until you stage an order.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ticker</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>IV</th><th>Move</th><th>Max</th><th></th></tr></thead>
+            <tbody id="opt-best-body"></tbody>
+          </table>
+        </div>
+        <h3 class="journal-check-head">Schwab option chain</h3>
+        <div class="strat-orb-inputs">
+          <label>Symbol<input id="opt-chain-symbol" maxlength="16" value="SPY"></label>
+          <button id="opt-chain-run" type="button">Load chain</button>
+        </div>
+        <p id="opt-chain-note" class="muted">Chain unread until Schwab answers.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th><th>OI</th></tr></thead>
+            <tbody id="opt-chain-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="journal-check-head">Options Tools</h3>
+        <p class="muted">These tools use the numbers you enter. They do not invent a Schwab greek.</p>
+        <div class="strat-orb-inputs">
+          <label>Spot<input id="tool-spot" type="number" step="0.01" value="100"></label>
+          <label>Strike<input id="tool-strike" type="number" step="0.01" value="100"></label>
+          <label>Premium<input id="tool-premium" type="number" step="0.01" value="2"></label>
+          <label>Wing<input id="tool-wing" type="number" step="0.01" value="105"></label>
+          <label>DTE<input id="tool-dte" type="number" value="21"></label>
+          <label>IV %<input id="tool-iv" type="number" value="20"></label>
+          <label>Move %<input id="tool-move" type="number" value="0"></label>
+          <label>Days forward<input id="tool-days" type="number" value="0"></label>
+          <label>IV shift %<input id="tool-ivshift" type="number" value="0"></label>
+          <label>Equity<input id="tool-equity" type="number" value="10000"></label>
+          <label>Stop loss<input id="tool-stop" type="number" step="0.01" value="0.50"></label>
+          <button id="tool-run" type="button">Run options tools</button>
+        </div>
+        <p id="tool-note" class="muted">Payoff, greeks shift, contract size, and expected-move cones.</p>
+        <canvas id="tool-payoff" width="640" height="220" aria-label="Payoff curve"></canvas>
+        <p id="tool-greeks" class="muted"></p>
+        <p id="tool-size" class="muted"></p>
+        <p id="tool-move-note" class="muted"></p>
       </div>
 
       <div class="dock-page" data-dock-page="journal">
@@ -1933,13 +2010,14 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Notifications &amp; Alerts</h2>
         </div>
-        <p class="muted">Paper alerts only. A queued alert never places an order. Discord, Telegram, and the webhook send only when those keys are set in Documents/Paper Trader/.env. Live stays locked.</p>
-        <p id="alert-channels" class="scorecard-bias">Channels unread · Paper only · Live locked</p>
+        <p class="muted">Shadow paper is the default. A queued alert never places an order. Discord, Telegram, and the webhook send only when those keys are set in Documents/Paper Trader/.env. Live orders need Connect, Live on, and Confirm.</p>
+        <p id="alert-channels" class="scorecard-bias">Channels unread · Shadow paper default</p>
         <div class="strat-orb-inputs">
           <button id="alert-test" type="button">Send Test Alert</button>
           <button id="alert-refresh" type="button" class="quiet">Refresh alerts</button>
           <a class="quiet" href="/api/ebook.md">Download Operator Ebook (MD)</a>
           <a class="quiet" href="/api/ebook.pdf">Download Operator Ebook (PDF)</a>
+          <a class="quiet" href="/api/ebook-schwab.pdf">Download Schwab manual (PDF)</a>
         </div>
         <p id="alert-note" class="muted">Send Test Alert to confirm the local queue. Missing channel keys stay off.</p>
         <div class="table-wrap">
@@ -2001,29 +2079,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2138"></script>
-  <script src="engine.js?v=2138"></script>
-  <script src="study.js?v=2138"></script>
-  <script src="frames.js?v=2138"></script>
-  <script src="fibs.js?v=2138"></script>
-  <script src="volume_spike_engine.js?v=2138"></script>
-  <script src="volume_spike_ui.js?v=2138"></script>
-  <script src="range_print_engine.js?v=2138"></script>
-  <script src="range_print_ui.js?v=2138"></script>
-  <script src="f401k.js?v=2138"></script>
-  <script src="options_desk.js?v=2138"></script>
-  <script src="master_finance_ui.js?v=2138"></script>
-  <script src="booster.js?v=2138"></script>
-  <script src="desk_tools_engine.js?v=2138"></script>
-  <script src="first_principles_engine.js?v=2138"></script>
-  <script src="future_proof_quant_guard.js?v=2138"></script>
-  <script src="master_elite_engine.js?v=2138"></script>
-  <script src="aegis9_green_signals.js?v=2138"></script>
-  <script src="quant_bridge.js?v=2138"></script>
-  <script src="daily_trade_ledger.js?v=2138"></script>
-  <script src="about_to_fire_radar.js?v=2138"></script>
-  <script src="desk_tools_panel.js?v=2138"></script>
-  <script src="alerts_ui.js?v=2138"></script>
-  <script src="app.js?v=2138"></script>
+  <script src="live.js?v=2139"></script>
+  <script src="engine.js?v=2139"></script>
+  <script src="study.js?v=2139"></script>
+  <script src="frames.js?v=2139"></script>
+  <script src="fibs.js?v=2139"></script>
+  <script src="volume_spike_engine.js?v=2139"></script>
+  <script src="volume_spike_ui.js?v=2139"></script>
+  <script src="range_print_engine.js?v=2139"></script>
+  <script src="range_print_ui.js?v=2139"></script>
+  <script src="f401k.js?v=2139"></script>
+  <script src="options_desk.js?v=2139"></script>
+  <script src="master_finance_ui.js?v=2139"></script>
+  <script src="booster.js?v=2139"></script>
+  <script src="desk_tools_engine.js?v=2139"></script>
+  <script src="first_principles_engine.js?v=2139"></script>
+  <script src="future_proof_quant_guard.js?v=2139"></script>
+  <script src="master_elite_engine.js?v=2139"></script>
+  <script src="aegis9_green_signals.js?v=2139"></script>
+  <script src="quant_bridge.js?v=2139"></script>
+  <script src="daily_trade_ledger.js?v=2139"></script>
+  <script src="about_to_fire_radar.js?v=2139"></script>
+  <script src="desk_tools_panel.js?v=2139"></script>
+  <script src="options_tools.js?v=2139"></script>
+  <script src="alerts_ui.js?v=2139"></script>
+  <script src="app.js?v=2139"></script>
 </body>
 </html>

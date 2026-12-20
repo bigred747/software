@@ -8,6 +8,14 @@
   background: var(--panel-ink);
 }
 .desk-command .top-tools-btn { min-height: 36px; min-width: 0; }
+.cmd-pill { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--line); padding: 4px 8px; border-radius: 999px; }
+.cmd-pill.core { color: #3dd68c; }
+.cmd-pill.limit { color: #e6b450; }
+.cmd-pill.closed { color: #ff6b7a; }
+.live-modal { position: fixed; inset: 0; background: rgba(4, 8, 14, 0.72); display: flex; align-items: center; justify-content: center; z-index: 40; }
+.live-modal[hidden] { display: none; }
+.live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }
+#tool-payoff { width: 100%; max-width: 640px; background: #0b0e14; border: 1px solid var(--line); }
 #desk-kill { margin-left: auto; }
 #ebook-pdf { text-decoration: none; }
 #alert-log td { font-variant-numeric: tabular-nums; }

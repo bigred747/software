@@ -132,7 +132,7 @@ def send_test() -> dict[str, Any]:
         "test",
         {
             "title": "Paper Trader test alert",
-            "text": "Paper only. Live locked. This test does not place an order.",
+            "text": "Shadow paper. This test does not place an order.",
             "tone": "test",
         },
     )

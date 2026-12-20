@@ -29,7 +29,7 @@
       const key = name.toLowerCase();
       return name + (channels[key] ? " on" : " off");
     });
-    node.textContent = bits.join(" · ") + " · Paper only · Live locked";
+    node.textContent = bits.join(" · ") + " · Shadow paper default";
   }
 
   function paintAlerts(rows) {
@@ -73,7 +73,7 @@
     note("Kill switch sells the open paper position and stops new paper buys.");
     try {
       await getJson("/api/paper/halt", { confirmed: true });
-      note("Kill switch is on. Paper buys stay stopped for this Denver day. Live stays locked.");
+      note("Kill switch is on. Paper buys stay stopped for this Denver day. Live is turned off.");
     } catch (err) {
       note(err.message || "Kill switch did not answer.");
     }

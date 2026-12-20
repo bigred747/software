@@ -21,6 +21,32 @@ from paper_trader.schwab_env import (
 
 INSTALL_ROOT = Path(__file__).resolve().parents[1]
 TOKEN_PATH = INSTALL_ROOT / "schwab_tokens.json"
+
+
+def _token_path_from_env() -> None:
+    """Honor SCHWAB_TOKEN_PATH when set. The working default stays schwab_tokens.json."""
+    global TOKEN_PATH
+    load_dotenv()
+    raw = ""
+    try:
+        from paper_trader.schwab_env import _configured_value
+
+        raw = _configured_value("SCHWAB_TOKEN_PATH")
+    except Exception:
+        raw = ""
+    if not raw:
+        import os
+
+        raw = os.environ.get("SCHWAB_TOKEN_PATH", "").strip()
+    if raw and raw not in {"./secrets/schwab_token.json", "secrets/schwab_token.json"}:
+        TOKEN_PATH = Path(raw)
+    elif raw:
+        target = INSTALL_ROOT / "secrets" / "schwab_token.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        TOKEN_PATH = target
+
+
+_token_path_from_env()
 # Session only. A desk restart returns to paper. Disk never restores this flag.
 _LIVE_ARMED = False
 
