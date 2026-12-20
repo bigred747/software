@@ -69,6 +69,15 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.38
+
+- Quants Daily loss circuit breaker stops new buys and can trip the desk stop.
+- Weekly drawdown uses the Denver-week start equity, not the day start.
+- A stale quote refuses a new buy. The Trade panel shows the refusal before Send.
+- Header, Signals version, zip, and install seal are stamped together.
+- Process matrix paints GREEN or RED for each of the 20 processes after the Safe check.
+- Live Trading can be turned on after Schwab Connect and Confirm. Paper stays the default. Restart clears Live. Auto stays paper. Crypto stays paper.
+
 ## Known limits
 
 - The computer quote path has no bid or ask. The spread guard rejects a buy only when both bid and ask are present and the spread is wider than the cap. An unread spread is recorded and does not invent a number.

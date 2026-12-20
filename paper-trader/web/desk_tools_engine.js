@@ -6,7 +6,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.37";
+  const VERSION = "2.1.38";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -14,7 +14,7 @@
   const LEARN_MS = 12000;
 
   const PROCESS_NAMES = [
-    "Paper Mode & Live Lock",
+    "Paper default & Live gate",
     "5% Daily Circuit Breaker",
     "Artex File/Trade Block",
     "Foreign Bots Firewall",
@@ -485,7 +485,8 @@
     this.state.safety.foreignBotsBlocked = !!(safe && foreignOk);
     this.state.safety.breakerTripped = breaker ? breaker.ok === false : false;
 
-    this._setProcess(1, paperOn && liveLocked, "Paper · On · Live · Locked");
+    const liveOn = !!(ctx.schwabStatus === "live" || (desk && desk.schwab && desk.schwab.live_trading));
+    this._setProcess(1, !!paperOn, liveOn ? "Live on · real Schwab orders · confirm each send" : "Paper · On · Live locked until turned on");
     this._setProcess(
       2,
       breakerOk,

@@ -8,6 +8,7 @@ paper buys after a configurable daily drawdown, default 2%.
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -198,6 +199,67 @@ def position_size(equity: float, price: float, atr: float, prefs: dict[str, Any]
     cap = equity * float(rules["max_single_asset_pct"]) / price
     shares = max(0.0, min(shares, cap))
     return {"shares": shares, "stop_distance": stop_distance, "risk_cash": risk_cash}
+
+
+def desk_week(day: str) -> str:
+    """Monday of the Denver desk day, as YYYY-MM-DD."""
+    current = date.fromisoformat(str(day))
+    return (current - timedelta(days=current.weekday())).isoformat()
+
+
+def week_start_equity(path: Path, equity: float, day: str) -> float:
+    """Keep the equity recorded at the start of this Denver week."""
+    week = desk_week(day)
+    saved_week = ""
+    start = 0.0
+    if path.is_file():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raw = {}
+        if isinstance(raw, dict):
+            saved_week = str(raw.get("week") or "")
+            try:
+                start = float(raw.get("start_equity") or 0)
+            except (TypeError, ValueError):
+                start = 0.0
+    equity = float(equity or 0)
+    if saved_week != week or not start > 0:
+        if equity > 0:
+            path.write_text(json.dumps({"week": week, "start_equity": equity}, indent=2) + "\n", encoding="utf-8")
+            return equity
+        return equity
+    return start
+
+
+def load_loss_pct(path: Path) -> float:
+    """Quants daily loss circuit breaker, in percent. Default 5."""
+    pct = 5.0
+    if path.is_file():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            pct = float(raw.get("loss_pct") if isinstance(raw, dict) else raw)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pct = 5.0
+    if not pct > 0:
+        pct = 5.0
+    return max(0.5, min(20.0, pct))
+
+
+def save_loss_pct(path: Path, pct: float) -> float:
+    cleaned = load_loss_pct_value(pct)
+    path.write_text(json.dumps({"loss_pct": cleaned, "paper_only_default": True}, indent=2) + "\n", encoding="utf-8")
+    return cleaned
+
+
+def load_loss_pct_value(pct: float) -> float:
+    try:
+        value = float(pct)
+    except (TypeError, ValueError):
+        value = 5.0
+    if not value > 0:
+        value = 5.0
+    return max(0.5, min(20.0, value))
 
 
 def check_entry(context: dict[str, Any], prefs: dict[str, Any] | None = None) -> dict[str, Any]:

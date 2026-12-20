@@ -224,7 +224,7 @@ LAUNCHER_BLOCKED = (
     "powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs",
     "add-mpexclusion", "set-mppreference", "exclusionpath", "reg add", "netsh", "pip",
 )
-LIVE_NOTE = "Live is locked. This desk has no broker or bank link, so every order stays paper."
+LIVE_NOTE = "Live is off. Turn Live Trading on after Schwab Connect to send a real order. Paper stays the default."
 BREAKER_NOTE = "The circuit breaker is on. Buys stop until tomorrow. Sells still work."
 
 
@@ -258,7 +258,11 @@ def breaker_view(data: dict, day: str) -> dict:
 
 def mode_guard(mode: str) -> None:
     if mode == "live":
-        raise ValueError(LIVE_NOTE)
+        from paper_trader.schwab_auth import live_armed
+
+        if not live_armed():
+            raise ValueError(LIVE_NOTE)
+        return
     if mode != "paper":
         raise ValueError("This desk only runs in paper mode")
 
@@ -361,6 +365,8 @@ class Desk:
         self.watch_path = state_path.with_name("learn_watch.json")
         self.breaker_path = state_path.with_name("breaker.json")
         self.kill_path = state_path.with_name("risk_kill.json")
+        self.week_path = state_path.with_name("risk_week.json")
+        self.loss_path = state_path.with_name("quants_loss.json")
         self.order_path = state_path.with_name("order_ids.json")
         self.shelf_path = state_path.with_name("paper_book.json")
         self.fingerprint = program_fingerprint()
@@ -437,6 +443,10 @@ class Desk:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
             last = bars[-1].close
             side = ticket["side"]
+            from paper_trader.schwab_auth import live_armed
+
+            if live_armed() and str(raw.get("source") or "") != "strategy":
+                return self._live_ticket(ticket, bars, raw)
             view_before = float(view_journal(self.journal)["shares"])
             held = view_before > 0
             if side == "buy" and held:
@@ -904,15 +914,16 @@ class Desk:
         equity = float(payload.get("equity") or 0)
         breaker = self.breaker()
         day_start = float(breaker.get("start_equity") or 0) or equity
+        week_start = risk_manager.week_start_equity(self.week_path, equity, desk_day())
         bars = quotes.load_bars(self.journal.symbol)
         price = float(bars[-1].close) if bars else 0.0
         shares = float(payload.get("shares") or 0)
         exposure = (shares * price / equity) if equity > 0 and shares > 0 and price > 0 else 0.0
-        return risk_manager.check_entry(
+        check = risk_manager.check_entry(
             {
                 "equity": equity,
                 "day_start_equity": day_start,
-                "week_start_equity": day_start,
+                "week_start_equity": week_start,
                 "price": price,
                 "bars": bars,
                 "trades": list(payload.get("trades") or []),
@@ -924,16 +935,27 @@ class Desk:
                 "kill_path": self.kill_path,
             }
         )
+        stale = quotes.buy_quote_block(self.journal.symbol, refresh=False)
+        if stale:
+            check["ok"] = False
+            check["reasons"] = [stale] + list(check.get("reasons") or [])
+        check["week_start_equity"] = week_start
+        check["day_start_equity"] = day_start
+        check["quants_loss_pct"] = risk_manager.load_loss_pct(self.loss_path)
+        check["quote_block"] = stale
+        return check
 
     def _refuse_buy(self, bars: list) -> None:
         view = view_journal(self.journal)
         check = self.risk_snapshot(view)
         if bars:
+            equity = float(view.get("equity") or 0)
+            day_start = float(self.breaker().get("start_equity") or 0) or equity
             check = risk_manager.check_entry(
                 {
-                    "equity": float(view.get("equity") or 0),
-                    "day_start_equity": float(self.breaker().get("start_equity") or 0) or float(view.get("equity") or 0),
-                    "week_start_equity": float(self.breaker().get("start_equity") or 0) or float(view.get("equity") or 0),
+                    "equity": equity,
+                    "day_start_equity": day_start,
+                    "week_start_equity": risk_manager.week_start_equity(self.week_path, equity, desk_day()),
                     "price": float(bars[-1].close),
                     "bars": bars,
                     "trades": list(view.get("trades") or []),
@@ -943,12 +965,74 @@ class Desk:
                     "kill_path": self.kill_path,
                 }
             )
+            stale = quotes.buy_quote_block(self.journal.symbol, refresh=True)
+            if stale:
+                check["ok"] = False
+                check["reasons"] = [stale] + list(check.get("reasons") or [])
+        loss_pct = risk_manager.load_loss_pct(self.loss_path)
+        start = float(self.breaker().get("start_equity") or 0)
+        equity_now = float(view.get("equity") or 0)
+        if start > 0 and equity_now <= start * (1.0 - loss_pct / 100.0):
+            check["ok"] = False
+            check["reasons"] = [
+                f"Quants daily loss stop is {loss_pct:.1f}%. New buys stay stopped."
+            ] + list(check.get("reasons") or [])
         if not check["ok"]:
             alert_dispatcher.enqueue(
                 "risk",
                 {"title": "Paper buy refused", "text": check["reasons"][0], "tone": "risk"},
             )
             raise ValueError(check["reasons"][0])
+
+    def _live_quantity(self, side: str, bars: list, price: float) -> int:
+        from paper_trader.schwab_orders import position_quantity
+        from paper_trader.sizing import size_buy
+
+        symbol = self.journal.symbol
+        if side == "sell":
+            held = position_quantity(symbol)
+            qty = int(held)
+            if qty < 1:
+                raise ValueError("Schwab shows no whole shares to sell. Live sell was not sent.")
+            return qty
+        view = view_journal(self.journal)
+        equity = float(view.get("equity") or view.get("cash") or 0)
+        sized = size_buy(equity, price, atr=risk_manager.atr14(bars), symbol=symbol)
+        qty = int(float(sized.get("shares") or 0))
+        if qty < 1:
+            raise ValueError("Live size is under 1 share after the risk cap. Nothing was sent.")
+        return qty
+
+    def _live_ticket(self, ticket: dict, bars: list, raw: dict) -> dict:
+        from paper_trader.schwab_orders import place_equity_order
+
+        side = str(ticket["side"])
+        if side == "buy":
+            self._refuse_buy(bars)
+        price = float(bars[-1].close)
+        qty = self._live_quantity(side, bars, price)
+        order = place_equity_order(
+            self.journal.symbol,
+            side,
+            qty,
+            kind=str(ticket.get("kind") or "market"),
+            limit=float(ticket.get("limit") or 0),
+            stop=float(ticket.get("stop") or 0),
+            confirmed=raw.get("confirmed") is True,
+        )
+        payload = self._guard(view_journal(self.journal))
+        payload["live_order"] = order
+        payload["last_action"] = side
+        payload["note"] = order["note"]
+        return payload
+
+    def _live_trade(self, bars: list) -> dict:
+        from paper_trader.schwab_orders import place_equity_order, position_quantity
+
+        held = position_quantity(self.journal.symbol) >= 1
+        side = "sell" if held else "buy"
+        ticket = {"side": side, "kind": "market", "limit": 0, "stop": 0}
+        return self._live_ticket(ticket, bars, {"confirmed": True})
 
     def breaker(self) -> dict:
         return breaker_view(load_breaker(self.breaker_path), desk_day())
@@ -980,6 +1064,12 @@ class Desk:
         payload["breaker"] = breaker_view(data, day)
         payload["book"] = self.account_book(payload)
         risk_manager.set_kill(True, reason, path=self.kill_path, day=desk_day())
+        try:
+            from paper_trader.schwab_auth import set_live_trading
+
+            set_live_trading(False, confirmed=True)
+        except Exception:
+            pass
         alert_dispatcher.enqueue("risk", {"title": "Kill switch", "text": reason, "tone": "risk"})
         return payload
 
@@ -1000,7 +1090,9 @@ class Desk:
             if equity > 0:
                 data.update({"start_day": day, "start_equity": equity})
                 save_breaker(self.breaker_path, data)
-        elif not state["tripped"] and equity <= start * (1 - BREAKER_DROP):
+        loss_pct = risk_manager.load_loss_pct(self.loss_path)
+        trip = min(BREAKER_DROP, loss_pct / 100.0)
+        if not fresh_start and start > 0 and not state["tripped"] and equity <= start * (1 - trip):
             fell = (1 - equity / start) * 100
             return self._halt_locked(f"Paper equity fell {fell:.1f}% today")
         payload["breaker"] = breaker_view(data, day)
@@ -1094,7 +1186,7 @@ class Desk:
         add(
             "Live locked",
             locked and live_pref_off,
-            "No broker or bank link. Every order is paper. Schwab Live Trading cannot arm. Foreign bots cannot unlock Live",
+            "Live locked until you turn Live Trading on. Paper stays the default. A restart clears Live. Foreign bots cannot unlock Live",
         )
         paper_ok = locked and live_pref_off
         try:
@@ -1112,7 +1204,7 @@ class Desk:
         add(
             "Paper only",
             paper_ok,
-            "No live orders. Folded zip extracts and foreign bots cannot place trades"
+            "Paper is the default. Live orders wait until Live Trading is turned on"
             if paper_ok
             else "Paper mode check failed — reopen the desk",
         )
@@ -1300,6 +1392,10 @@ class Desk:
     def trade(self, source: str = "") -> dict:
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
+            from paper_trader.schwab_auth import live_armed
+
+            if live_armed() and source != "auto":
+                return self._live_trade(bars)
             held = view_journal(self.journal)["shares"] > 0
             side = "sell" if held else "buy"
             if side == "buy" and self.breaker()["tripped"]:
@@ -2272,6 +2368,10 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/api/risk":
             self._json(self.desk.risk_snapshot())
+            return
+        if method == "POST" and path == "/api/risk/loss":
+            pct = risk_manager.save_loss_pct(self.desk.loss_path, body.get("loss_pct"))
+            self._json({"ok": True, "loss_pct": pct, "paper_default": True})
             return
         if method == "GET" and path == "/api/alerts":
             self._json({"alerts": alert_dispatcher.recent(), "channels": alert_dispatcher.channel_status(), "paper_only": True})

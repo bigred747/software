@@ -15,9 +15,13 @@ from paper_trader.schwab_auth import refresh_token_health, set_live_trading
 
 
 class DoctorPhaseATests(unittest.TestCase):
-    def test_live_trading_stays_locked(self) -> None:
+    def setUp(self) -> None:
+        set_live_trading(False, confirmed=True)
+
+    def test_live_trading_needs_confirm_and_connection(self) -> None:
         with self.assertRaises(ValueError):
-            set_live_trading(True, confirmed=True)
+            set_live_trading(True, confirmed=False)
+        set_live_trading(False, confirmed=True)
 
     def test_refresh_token_health_warns_near_expiry(self) -> None:
         import time
