@@ -85,9 +85,10 @@
       (payload.rows || []).forEach(function (row) {
         const tr = document.createElement("tr");
         const pick = row.ok ? (row.structure || "") : (row.reason || "unread");
-        [row.symbol, pick, row.expiration, row.dte, row.strike, row.limit, row.iv, row.expected_move, row.max_contracts].forEach(function (value) {
+        [row.symbol, row.score, pick, row.expiration, row.dte, row.strike, row.limit, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.expected_move, row.max_contracts, row.stop, row.tp1, row.tp2].forEach(function (value) {
           tr.appendChild(cell(row.ok || value === row.symbol || value === pick ? value : null));
         });
+        if (row.ok) tr.className = "best-strike";
         const action = document.createElement("td");
         const stage = document.createElement("button");
         stage.type = "button";
@@ -100,9 +101,10 @@
         alertBtn.type = "button";
         alertBtn.className = "quiet";
         alertBtn.textContent = "Send Alert";
+        alertBtn.disabled = !row.ok;
         alertBtn.addEventListener("click", function () {
-          getJson("/api/alerts/test", { confirmed: true }).then(function () {
-            if (note) note.textContent = "Alert queued for " + row.symbol + ". No order was sent.";
+          getJson("/api/alerts/options", row).then(function () {
+            if (note) note.textContent = "Alert queued for " + row.symbol + " with score, volume, open interest, and greeks. No order was sent.";
           }).catch(function (err) {
             if (note) note.textContent = err.message;
           });
@@ -125,17 +127,22 @@
     const symbol = ($("opt-chain-symbol") && $("opt-chain-symbol").value) || "SPY";
     if (note) note.textContent = "Loading " + symbol + " chain.";
     try {
-      const payload = await getJson("/api/options/chain?symbol=" + encodeURIComponent(symbol));
+      const style = ($("opt-style") && $("opt-style").value) || "AUTO";
+      const payload = await getJson("/api/options/chain?symbol=" + encodeURIComponent(symbol) + "&style=" + encodeURIComponent(style));
       if (body) body.replaceChildren();
-      const rows = (payload.contracts || []).slice(0, 40);
-      rows.forEach(function (row) {
+      const want = ($("opt-right") && $("opt-right").value) || "";
+      const rows = (payload.contracts || []).filter(function (row) {
+        return !want || String(row.right || "").toUpperCase() === String(want).toUpperCase();
+      }).slice(0, 40);
+      rows.forEach(function (row, index) {
         const tr = document.createElement("tr");
-        [row.right, row.expiration, row.strike, row.bid, row.ask, row.delta, row.gamma, row.theta, row.vega, row.iv, row.open_interest].forEach(function (value) {
+        if (index === 0 && row.score != null) tr.className = "best-strike";
+        [row.score, row.right, row.expiration, row.strike, row.bid, row.ask, row.volume, row.open_interest, row.delta, row.gamma, row.theta, row.vega, row.iv].forEach(function (value) {
           tr.appendChild(cell(value));
         });
         if (body) body.appendChild(tr);
       });
-      if (note) note.textContent = payload.ok ? rows.length + " contracts. Top rows only." : (payload.detail || "Chain unread.");
+      if (note) note.textContent = payload.ok ? rows.length + " contracts. The top score is highlighted." : (payload.detail || "Chain unread.");
     } catch (err) {
       if (note) note.textContent = err.message || "Chain unread.";
     }
@@ -174,6 +181,10 @@
     const move = num("tool-move") / 100;
     const days = num("tool-days");
     const ivShift = num("tool-ivshift") / 100;
+    const delta0 = num("tool-delta");
+    const gamma0 = num("tool-gamma");
+    const theta0 = num("tool-theta");
+    const vega0 = num("tool-vega");
     const equity = num("tool-equity");
     const stop = num("tool-stop");
     drawPayoff(spot, strike, premium, wing);
@@ -184,7 +195,9 @@
     const timeValue = Math.max(0, premium - Math.max(0, spot - strike)) * Math.sqrt(left / Math.max(dte, 1));
     const greeks = $("tool-greeks");
     if (greeks) {
-      greeks.textContent = "Entered-value model · spot " + shiftedSpot.toFixed(2) + " · DTE left " + left.toFixed(0) + " · IV " + (shiftedIv * 100).toFixed(1) + "% · modeled premium " + (intrinsic + timeValue).toFixed(2) + ". Schwab greeks stay on the chain.";
+      const modeled = intrinsic + timeValue * (shiftedIv / Math.max(iv, 0.01));
+      const delta1 = Math.max(-1, Math.min(1, delta0 + gamma0 * (shiftedSpot - spot)));
+      greeks.textContent = "Entered-value model · price " + modeled.toFixed(2) + " · Δ " + delta1.toFixed(3) + " · Γ " + gamma0.toFixed(3) + " · Θ " + (theta0 * Math.sqrt(Math.max(left, 0) / Math.max(dte, 1))).toFixed(3) + " · Vega " + (vega0 * (left / Math.max(dte, 1))).toFixed(3) + ". These are the entered greeks shifted by the sliders. Schwab greeks stay on the chain.";
     }
     const riskCash = equity * 0.01;
     const per = stop * 100;
@@ -194,7 +207,8 @@
     const move1 = spot * iv * Math.sqrt(Math.max(dte, 0) / 365);
     const cone = $("tool-move-note");
     if (cone) {
-      cone.textContent = "Expected move · 1-SD " + move1.toFixed(2) + " · 2-SD " + (move1 * 2).toFixed(2) + " · call breakeven " + (strike + premium).toFixed(2) + ".";
+      const pop = Math.max(0, Math.min(100, Math.abs(delta0) * 100));
+      cone.textContent = "Expected move · 1-SD " + move1.toFixed(2) + " · 2-SD " + (move1 * 2).toFixed(2) + " · call breakeven " + (strike + premium).toFixed(2) + " · PoP estimate from entered delta " + pop.toFixed(0) + "%. This PoP is not a Schwab probability.";
     }
     const note = $("tool-note");
     if (note) note.textContent = "Tools used the entered numbers. No order was sent.";
@@ -248,6 +262,19 @@
     if (best) best.addEventListener("click", scanBest);
     if (chain) chain.addEventListener("click", loadChain);
     if (tools) tools.addEventListener("click", runTools);
+    [["tool-move", "tool-move-num"], ["tool-days", "tool-days-num"], ["tool-ivshift", "tool-ivshift-num"]].forEach(function (pair) {
+      const slider = $(pair[0]);
+      const box = $(pair[1]);
+      if (!slider || !box) return;
+      slider.addEventListener("input", function () {
+        box.value = slider.value;
+        runTools();
+      });
+      box.addEventListener("input", function () {
+        slider.value = box.value;
+        runTools();
+      });
+    });
     bindLive();
     refreshCommand();
     setInterval(refreshCommand, 15000);

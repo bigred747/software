@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.39">
+  <meta name="paper-build" content="2.1.40">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.39</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.40</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1338,7 +1338,7 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="opt-best-note" class="muted">Press Scan best contracts. Nothing is sent until you stage an order.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Ticker</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>IV</th><th>Move</th><th>Max</th><th></th></tr></thead>
+            <thead><tr><th>Ticker</th><th>Score</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>Move</th><th>Max</th><th>Stop</th><th>TP1</th><th>TP2</th><th></th></tr></thead>
             <tbody id="opt-best-body"></tbody>
           </table>
         </div>
@@ -1350,7 +1350,7 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="opt-chain-note" class="muted">Chain unread until Schwab answers.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th><th>OI</th></tr></thead>
+            <thead><tr><th>Score</th><th>Right</th><th>Expiry</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th></tr></thead>
             <tbody id="opt-chain-body"></tbody>
           </table>
         </div>
@@ -1364,9 +1364,13 @@ AddOrder(Sell, sellFire);</textarea>
           <label>Wing<input id="tool-wing" type="number" step="0.01" value="105"></label>
           <label>DTE<input id="tool-dte" type="number" value="21"></label>
           <label>IV %<input id="tool-iv" type="number" value="20"></label>
-          <label>Move %<input id="tool-move" type="number" value="0"></label>
-          <label>Days forward<input id="tool-days" type="number" value="0"></label>
-          <label>IV shift %<input id="tool-ivshift" type="number" value="0"></label>
+          <label>Move %<input id="tool-move" type="range" min="-20" max="20" value="0"><input id="tool-move-num" type="number" value="0"></label>
+          <label>Days forward<input id="tool-days" type="range" min="0" max="45" value="0"><input id="tool-days-num" type="number" value="0"></label>
+          <label>IV shift %<input id="tool-ivshift" type="range" min="-20" max="20" value="0"><input id="tool-ivshift-num" type="number" value="0"></label>
+          <label>Δ<input id="tool-delta" type="number" step="0.01" value="0.55"></label>
+          <label>Γ<input id="tool-gamma" type="number" step="0.001" value="0.04"></label>
+          <label>Θ<input id="tool-theta" type="number" step="0.01" value="-0.05"></label>
+          <label>Vega<input id="tool-vega" type="number" step="0.01" value="0.12"></label>
           <label>Equity<input id="tool-equity" type="number" value="10000"></label>
           <label>Stop loss<input id="tool-stop" type="number" step="0.01" value="0.50"></label>
           <button id="tool-run" type="button">Run options tools</button>
@@ -2079,30 +2083,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2139"></script>
-  <script src="engine.js?v=2139"></script>
-  <script src="study.js?v=2139"></script>
-  <script src="frames.js?v=2139"></script>
-  <script src="fibs.js?v=2139"></script>
-  <script src="volume_spike_engine.js?v=2139"></script>
-  <script src="volume_spike_ui.js?v=2139"></script>
-  <script src="range_print_engine.js?v=2139"></script>
-  <script src="range_print_ui.js?v=2139"></script>
-  <script src="f401k.js?v=2139"></script>
-  <script src="options_desk.js?v=2139"></script>
-  <script src="master_finance_ui.js?v=2139"></script>
-  <script src="booster.js?v=2139"></script>
-  <script src="desk_tools_engine.js?v=2139"></script>
-  <script src="first_principles_engine.js?v=2139"></script>
-  <script src="future_proof_quant_guard.js?v=2139"></script>
-  <script src="master_elite_engine.js?v=2139"></script>
-  <script src="aegis9_green_signals.js?v=2139"></script>
-  <script src="quant_bridge.js?v=2139"></script>
-  <script src="daily_trade_ledger.js?v=2139"></script>
-  <script src="about_to_fire_radar.js?v=2139"></script>
-  <script src="desk_tools_panel.js?v=2139"></script>
-  <script src="options_tools.js?v=2139"></script>
-  <script src="alerts_ui.js?v=2139"></script>
-  <script src="app.js?v=2139"></script>
+  <script src="live.js?v=2140"></script>
+  <script src="engine.js?v=2140"></script>
+  <script src="study.js?v=2140"></script>
+  <script src="frames.js?v=2140"></script>
+  <script src="fibs.js?v=2140"></script>
+  <script src="volume_spike_engine.js?v=2140"></script>
+  <script src="volume_spike_ui.js?v=2140"></script>
+  <script src="range_print_engine.js?v=2140"></script>
+  <script src="range_print_ui.js?v=2140"></script>
+  <script src="f401k.js?v=2140"></script>
+  <script src="options_desk.js?v=2140"></script>
+  <script src="master_finance_ui.js?v=2140"></script>
+  <script src="booster.js?v=2140"></script>
+  <script src="desk_tools_engine.js?v=2140"></script>
+  <script src="first_principles_engine.js?v=2140"></script>
+  <script src="future_proof_quant_guard.js?v=2140"></script>
+  <script src="master_elite_engine.js?v=2140"></script>
+  <script src="aegis9_green_signals.js?v=2140"></script>
+  <script src="quant_bridge.js?v=2140"></script>
+  <script src="daily_trade_ledger.js?v=2140"></script>
+  <script src="about_to_fire_radar.js?v=2140"></script>
+  <script src="desk_tools_panel.js?v=2140"></script>
+  <script src="options_tools.js?v=2140"></script>
+  <script src="alerts_ui.js?v=2140"></script>
+  <script src="app.js?v=2140"></script>
 </body>
 </html>

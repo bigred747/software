@@ -1,6 +1,6 @@
 # Paper Trader Operator Ebook
 
-Seal 2.1.39. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
+Seal 2.1.40. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
 
 ## Chapter 1: System Architecture and Schwab Connection
 
@@ -54,7 +54,7 @@ Open Tools, then Quants and Volume Spikes. Press Load open market. Green BUY and
 
 ## Chapter 4: Multi-Style Options and Options Tools
 
-Open Options. The existing strike scanner stays. Below it, Best contract per product reads a Schwab chain only after Connect.
+Open Options. The existing strike scanner stays. Below it, Best contract per product reads a Schwab chain only after Connect. A missing chain, greek, volume, or open interest stays unread. The desk does not invent an IV rank.
 
 Styles:
 
@@ -63,18 +63,30 @@ Styles:
 - Multi-day swing uses 14 to 30 DTE and 0.55 to 0.65 delta. Premium stop 35%. Targets 50% and 100%.
 - Spreads use 14 to 45 DTE. Credit spreads target 0.25 to 0.30 short delta when IV rank is above 50. Otherwise the desk looks for a debit spread.
 
-A contract is rejected when open interest is under 250, daily volume is under 50, bid or ask is missing, or the spread is wider than 8% of mid.
+A contract is rejected before scoring when open interest is under 250, daily volume is under 50, bid or ask is missing, or the spread is wider than 8% of mid. Open interest of 1,000 or more is preferred in the depth score. The desk also reads volume divided by open interest so fresh activity can raise the score.
+
+A passing contract with delta, gamma, theta, vega, and mid gets a Strike Quality Score from 0 to 100:
+
+- Volume and open interest depth, 25%. Rewards open interest toward 1,000, daily volume toward 500, a tight spread inside 8%, and volume/open interest toward 0.25.
+- Delta alignment, 25%. Scores how close absolute delta is to the style target: 0.55 for scalp, 0.60 for swing, and 0.275 for a credit-spread short leg.
+- Gamma efficiency, 20%. Uses absolute gamma divided by mid, scaled against the best passing contract in that scan.
+- Theta efficiency, 15%. Penalizes daily theta burn above 20% of mid and rewards a higher absolute delta divided by absolute theta.
+- Vega and IV rank, 15%. When IV rank is unread, this part stays at a neutral 50 and the page says IV rank unread. When IV rank is under 35 and the style is not spreads, higher vega divided by mid scores higher. When IV rank is above 50, or the style is spreads, the spread score rises and a single-leg high-vega contract scores lower.
+
+The desk keeps only strikes inside the style delta band, then picks the highest score. The matrix shows score, call or put or spread, expiration, DTE, strike, limit, volume, open interest, delta, gamma, theta, vega, 1-SD expected move, max contracts, stop, TP1, and TP2. Send Alert queues that breakdown. It does not place an order.
 
 The limit is the mid. Expected move is `spot * IV * sqrt(DTE / 365)`. Max contracts use 1% of paper equity and the style stop. Stage Order records the pick on the page. It does not send an order.
 
-Options Tools use the numbers you type: payoff curve, days-forward premium model, contract sizer, and 1-SD / 2-SD cones. Those tool results are not Schwab greeks. Schwab greeks stay on the chain viewer.
+The Schwab chain viewer ranks the loaded contracts and highlights the highest score in gold on green. A contract that fails the liquidity gate, or that is missing a greek, shows score unread.
+
+Options Tools use the numbers you type: payoff curve, sliders for underlying move, days forward, and IV shift, modeled delta, gamma, theta, vega, and option price, contract sizer, 1-SD and 2-SD cones, and a PoP estimate from the entered delta. Those tool results are not Schwab greeks. Schwab greeks stay on the chain viewer.
 
 ## Chapter 5: Windows 11 Installation, .env Setup, and Alerts
 
 Use Windows 11 PowerShell. Do not paste secrets into chat.
 
 1. Close Edge tabs on `127.0.0.1`.
-2. Extract the computer zip to `Downloads\Paper-Trader-2139`.
+2. Extract the computer zip to `Downloads\Paper-Trader-2140`.
 3. Open that folder and run `.\INSTALL.bat`.
 4. Start with `.\Start-Paper-Trader.bat` from `Documents\Paper Trader`.
 
@@ -97,7 +109,7 @@ A paper buy stores a hard stop, TP1, TP2, and an ATR trail. A later quote throug
 
 Go-live checklist:
 
-1. Confirm the header seal is 2.1.39.
+1. Confirm the header seal is 2.1.40.
 2. Leave the command bar on SHADOW PAPER.
 3. Connect Schwab and confirm the token timer.
 4. Validate paper fills, refusals, and the session pill.

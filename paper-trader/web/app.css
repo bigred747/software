@@ -16,6 +16,8 @@
 .live-modal[hidden] { display: none; }
 .live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }
 #tool-payoff { width: 100%; max-width: 640px; background: #0b0e14; border: 1px solid var(--line); }
+tr.best-strike td { background: #1d3b2a; color: #f3d27a; }
+#opt-best-body td, #opt-chain-body td { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #desk-kill { margin-left: auto; }
 #ebook-pdf { text-decoration: none; }
 #alert-log td { font-variant-numeric: tabular-nums; }

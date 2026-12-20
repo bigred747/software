@@ -3,7 +3,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from paper_trader.brackets import plan
-from paper_trader.options_engine import choose_style, expected_move, liquidity_reason, parse_schwab_chain, select_best
+from paper_trader.options_engine import choose_style, expected_move, liquidity_reason, parse_schwab_chain, rank_contracts, select_best, strike_quality
 from paper_trader.session_guard import options_window_open, order_block, session_state
 from paper_trader.shadow_exec import adaptive_limit, shadow_fill
 from paper_trader.schwab_client import cancel_order, option_chain, quote, token_countdown
@@ -68,9 +68,65 @@ class InstitutionalTests(unittest.TestCase):
         self.assertEqual(scalp["dte"], 3)
         swing = select_best([liquid(dte=21, delta=0.60)], style="SWING", spot=100, equity=10000)
         self.assertTrue(swing["ok"])
+        self.assertIsNotNone(scalp["score"])
+        self.assertGreaterEqual(scalp["score"], 0)
+        self.assertLessEqual(scalp["score"], 100)
+        self.assertIn("stop", scalp)
+        self.assertIn("tp1", scalp)
+        self.assertIn("tp2", scalp)
         wide = liquid(dte=3, bid=1.0, ask=1.5)
         refused = select_best([wide], style="SCALP", spot=100, equity=10000)
         self.assertFalse(refused["ok"])
+
+    def test_strike_score_uses_all_six_metrics_and_leaves_missing_greeks_unscored(self) -> None:
+        tight = liquid(dte=3, delta=0.52, bid=2.00, ask=2.04)
+        tight["open_interest"] = 2400
+        tight["volume"] = 900
+        tight["gamma"] = 0.08
+        thin = liquid(dte=3, delta=0.55, strike=101, bid=2.00, ask=2.12)
+        thin["open_interest"] = 260
+        thin["volume"] = 55
+        thin["gamma"] = 0.01
+        ranked = rank_contracts([thin, tight], style="SCALP")
+        self.assertEqual(ranked[0]["strike"], 100)
+        self.assertGreater(ranked[0]["score"], ranked[1]["score"])
+        picked = select_best([thin, tight], style="SCALP", spot=100, equity=10000)
+        self.assertTrue(picked["ok"])
+        self.assertEqual(picked["strike"], 100)
+        self.assertIn("depth", picked["score_parts"])
+        self.assertIn("delta", picked["score_parts"])
+        self.assertIn("gamma", picked["score_parts"])
+        self.assertIn("theta", picked["score_parts"])
+        self.assertIn("vega", picked["score_parts"])
+        missing = liquid(dte=3)
+        missing["vega"] = None
+        self.assertIsNone(strike_quality(missing, style="SCALP"))
+        self.assertIsNone(rank_contracts([missing], style="SCALP")[0]["score"])
+        low_oi = liquid(dte=3)
+        low_oi["open_interest"] = 249
+        self.assertIn("Open interest", liquidity_reason(low_oi))
+        unread_iv = strike_quality(liquid(dte=3), style="SCALP", iv_rank=None)
+        self.assertEqual(unread_iv["vega_note"], "IV rank unread")
+        high_vega = liquid(dte=3)
+        high_vega["vega"] = 0.30
+        cheap = strike_quality(high_vega, style="SCALP", iv_rank=20)
+        rich = strike_quality(high_vega, style="SCALP", iv_rank=60)
+        self.assertGreater(cheap["vega_score"], rich["vega_score"])
+
+    def test_spread_mode_scores_the_short_leg(self) -> None:
+        short = liquid(right="PUT", strike=95, delta=0.28, dte=21, bid=1.4, ask=1.5)
+        wing = liquid(right="PUT", strike=90, delta=0.18, dte=21, bid=0.64, ask=0.66)
+        call_short = liquid(right="CALL", strike=105, delta=0.60, dte=21, bid=2.2, ask=2.3)
+        call_wing = liquid(right="CALL", strike=110, delta=0.45, dte=21, bid=1.1, ask=1.16)
+        credit = select_best([short, wing], style="SPREADS", spot=100, iv_rank=62, equity=10000)
+        self.assertTrue(credit["ok"])
+        self.assertIn("CREDIT", credit["structure"])
+        self.assertIsNotNone(credit["score"])
+        debit = select_best([call_short, call_wing], style="SPREADS", spot=100, equity=10000)
+        self.assertTrue(debit["ok"])
+        self.assertIn("DEBIT", debit["structure"])
+        self.assertIsNotNone(debit["volume"])
+        self.assertIsNotNone(debit["open_interest"])
 
     def test_chain_parser_keeps_missing_greeks_unread(self) -> None:
         payload = {
