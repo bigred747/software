@@ -1,0 +1,28 @@
+MASTER 401k — INSTALL & VERIFICATION
+
+COLOR CODE: Blue font = inputs | Black = same-sheet formulas | Green font = cross-sheet links | Green/Amber/Red fills = signals
+
+GRID MAP (Master 401k):
+  B1:B6     Green Signal panel (Part 1)
+  B10:B28   Module A profile & assumption inputs
+  D11:E20   IRS 2026/2027 statutory reference table
+  B31:B39   Dynamic IRS selection + RMD age
+  B43:B58   Module B contribution inputs
+  E43:E58   Module B calculated paycheck / annual outputs
+  B61:B69   Signal helper fields (keep intact)
+  D74:I83   Module C holdings (10 fund slots)
+  B84:B87   Portfolio totals / fee drag
+  Row 93+   Module D age→90 projection
+  B169:B170 Retirement & age-90 lookups
+  B173:B197 Module E withdrawal / RMD summary
+  C186:D234 Complete IRS Uniform Lifetime Table ages 72–120
+  F186:M235 50-year retirement draw simulator (SWR vs RMD + tax drag)
+  B200:B202 Dashboard KPI outputs
+  Rows 240–245 Verification checklist
+
+5-STEP POST-BUILD GREEN SIGNAL VERIFICATION:
+  1) Tab name Master 401k · no #REF!/#NAME?/#VALUE! on Dashboard links
+  2) Age 49/50/61 @ 2026 → 24500 / 32500 / 35750; @ 2027 → 25500 / 34000 / 37250
+  3) B18:B20 (+ Module C) reconcile to custodian statement
+  4) E44:E49 within $1 of pay stub
+  5) Change B14 or B21 · Dashboard KPIs move with Master 401k

@@ -1,7 +1,7 @@
 """Pick the newest Paper Trader zip by internal VERSION seal.
 
+Supports both nested (paper-trader/VERSION) and flat (VERSION at zip root) packs.
 Never prefer a plain Paper-Trader.zip just because of its filename.
-An old 1.9.x Paper-Trader.zip must lose to Paper-Trader (3).zip with 1.10.x.
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ from pathlib import Path
 
 # Refuse to auto-pick desks older than this (1.10.40 was Rick's last known-good open).
 MIN_SEAL = (1, 10, 40)
-# Prefer the known-good keep seal over mid seals (2.0.8 etc.) that otherwise win by number.
-KEEP_SEAL = (2,1,4)
+# Prefer the known-good keep seal over mid seals that otherwise win by number.
+KEEP_SEAL = (2,1,6)
 
 
 def version_key(text: str) -> tuple[int, ...]:
@@ -24,23 +24,44 @@ def version_key(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in match.group(1).split("."))
 
 
+def _zip_text(packed: zipfile.ZipFile, *names: str) -> str | None:
+    for name in names:
+        try:
+            return packed.read(name).decode("utf-8", errors="ignore")
+        except KeyError:
+            continue
+    return None
+
+
 def internal_version(path: Path) -> tuple[int, ...]:
     try:
         with zipfile.ZipFile(path) as packed:
-            raw = packed.read("paper-trader/VERSION").decode("utf-8", errors="ignore").strip()
-            return version_key(raw)
-    except (OSError, KeyError, zipfile.BadZipFile, UnicodeError):
+            raw = _zip_text(packed, "VERSION", "paper-trader/VERSION")
+            if raw is None:
+                return (0,)
+            return version_key(raw.strip())
+    except (OSError, zipfile.BadZipFile, UnicodeError):
         return (0,)
+
+
+def has_finance_tools_tabs(path: Path) -> bool:
+    """True when the pack's Tools row includes Master 401k + Options."""
+    try:
+        with zipfile.ZipFile(path) as packed:
+            html = _zip_text(packed, "web/index.html", "paper-trader/web/index.html") or ""
+    except (OSError, zipfile.BadZipFile, UnicodeError):
+        return False
+    return 'data-dock="f401k">Master 401k</button>' in html and 'data-dock="optionsdesk">Options</button>' in html
 
 
 def score(path: Path) -> tuple:
     ver = internal_version(path)
     name = path.name.lower()
-    # Keep seal first so a Downloads 2.0.8 zip does not beat Paper-Trader 2.0.6.
     keep_hit = 1 if ver == KEEP_SEAL else 0
-    # Full packs beat slim. Newer mtime breaks ties. Filename is last resort only.
+    finance = 1 if has_finance_tools_tabs(path) else 0
     slim = 0 if "-slim" in name else 1
-    return (keep_hit, ver, slim, path.stat().st_mtime, name)
+    computer = 1 if "computer" in name or "complete_suite" in name or "2.1.6" in name or "2.1.5" in name else 0
+    return (keep_hit, finance, ver, slim, computer, path.stat().st_mtime, name)
 
 
 def candidates(homes: list[Path]) -> list[Path]:
@@ -48,10 +69,17 @@ def candidates(homes: list[Path]) -> list[Path]:
     for folder in homes:
         if not folder.is_dir():
             continue
-        for path in folder.glob("Paper-Trader*.zip"):
-            if path.is_file():
-                found.append(path)
-    return found
+        for pattern in ("Paper-Trader*.zip", "Paper_Trader*.zip"):
+            for path in folder.glob(pattern):
+                if path.is_file():
+                    found.append(path)
+    uniq: dict[str, Path] = {}
+    for path in found:
+        try:
+            uniq[str(path.resolve())] = path
+        except OSError:
+            uniq[str(path)] = path
+    return list(uniq.values())
 
 
 def roots_for(home: Path) -> list[Path]:
@@ -95,10 +123,17 @@ def main() -> int:
         return 1
     ver = internal_version(best)
     if ver < MIN_SEAL:
-        # Print path anyway but exit 2 so bats can refuse ancient zips.
         print(str(best))
         print(f"OLD_SEAL:{'.'.join(str(part) for part in ver)}", file=sys.stderr)
         return 2
+    if ver < KEEP_SEAL or not has_finance_tools_tabs(best):
+        # Print path but exit 3 so bats refuse old 2.1.4 packs without finance tabs.
+        print(str(best))
+        print(
+            f"NEED_SEAL:{'.'.join(str(part) for part in KEEP_SEAL)} finance tabs required",
+            file=sys.stderr,
+        )
+        return 3
     print(str(best))
     return 0
 

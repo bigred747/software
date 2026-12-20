@@ -37,6 +37,13 @@ SHIP_LAUNCHER_ALLOWLIST = frozenset(
         "commandcenter.bat",
         "install_or_update.bat",
         "launch_bot.bat",
+        # Ship upgrade / start helpers may free desk locks during overlay install.
+        "0 fix desk now.bat",
+        "force-upgrade.bat",
+        "start-paper-trader.bat",
+        "1 allow paper trader.bat",
+        "1 install paper trader.bat",
+        "open-paper-trader.bat",
     }
 )
 

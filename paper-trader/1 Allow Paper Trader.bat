@@ -69,10 +69,10 @@ if exist "%~dp0FORCE-UPGRADE.bat" (
 echo FORCE-UPGRADE.bat missing — falling back to install.
 set "PY=%~dp0runtime\python.exe"
 if not exist "%PY%" set "PY=python"
-"%PY%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+"%PY%" "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
 if errorlevel 1 (
-  echo Could not force-upgrade. See Documents\paper-trader-force-upgrade.txt
-  type "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt"
+  echo Could not force-upgrade. See %%TEMP%%\paper-trader-force-upgrade.txt
+  type "%TEMP%\paper-trader-force-upgrade.txt"
   pause
   exit /b 1
 )

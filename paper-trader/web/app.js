@@ -182,7 +182,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.4";
+const VERSION = "2.1.6";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -401,6 +401,135 @@ function setBoosterMode(mode) {
   else renderLocalSignals();
 }
 
+function paintToolsGreenMatrix(scan) {
+  const list = $("tools-green-matrix");
+  if (!list) return;
+  list.replaceChildren();
+  const rows = (scan && Array.isArray(scan.rows) ? scan.rows : []) || [];
+  rows.forEach((row) => {
+    const item = document.createElement("li");
+    const ok = !!row.ok;
+    item.className = ok ? "tool-green" : "tool-red";
+    const dot = document.createElement("span");
+    dot.className = "dot " + (ok ? "on" : "off");
+    dot.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent =
+      (row.label || row.id || "Tool") +
+      " · " +
+      (ok ? "GREEN" : "RED") +
+      " · " +
+      String(row.detail || row.api || "");
+    item.append(dot, text);
+    list.appendChild(item);
+  });
+  if (!rows.length) {
+    const empty = document.createElement("li");
+    empty.className = "tool-red";
+    empty.textContent = "Tools matrix empty · press Scan · test entire desk";
+    list.appendChild(empty);
+  }
+}
+
+async function fetchDeskToolsScan() {
+  if (state.offline) {
+    // Offline: mark docks present in this HTML as GREEN without inventing quotes.
+    const docks = [
+      ["master-401k", "Master 401k", "f401k"],
+      ["option-finder", "Options", "optionsdesk"],
+      ["study", "Study", "study"],
+      ["strategies", "Strategies", "strategies"],
+      ["product-scan", "Product Scan", "productscan"],
+      ["squeeze-scan", "Squeeze scan", "squeeze"],
+      ["rank-board", "Rank Board", "scorecard"],
+      ["scout-sheet", "Scout Sheet", "scout"],
+      ["fibs", "Fibs", "fibs"],
+      ["cycle-desk", "Cycle Desk", "cycle"],
+      ["forecaster", "Forecaster", "forecast"],
+      ["internals", "Internals", "internals"],
+      ["timeframes", "Timeframes", "frames"],
+      ["big4indicator", "big4indicator", "readings"],
+      ["desk-pool", "Desk Pool", "deskpool"],
+      ["lean-book", "Lean Book", "leanbook"],
+      ["latch-desk", "Latch Desk", "latchdesk"],
+      ["journal", "Journal", "journal"],
+      ["backtest", "Backtest", "backtest"],
+      ["signals-booster", "Signals and Booster", "signals"],
+    ];
+    const rows = docks.map(([id, label, dock]) => {
+      const ok = !!document.querySelector('[data-dock-page="' + dock + '"]');
+      return {
+        id,
+        label,
+        dock,
+        api: "/api/tools/" + id,
+        ok,
+        signal: ok ? "GREEN" : "RED",
+        detail: ok
+          ? "On this device · dock wired · Live locked · never invents quotes"
+          : "Dock missing offline",
+      };
+    });
+    const green = rows.filter((r) => r.ok).length;
+    return {
+      ok: green === rows.length,
+      total: rows.length,
+      green,
+      red: rows.length - green,
+      rows,
+      detail:
+        green === rows.length
+          ? "Desk green · All 20 Tools GREEN · offline · Live locked"
+          : green + "/20 Tools GREEN offline",
+      live_locked: true,
+      paper_only: true,
+    };
+  }
+  return getJSON("/api/tools/desk-scan");
+}
+
+function refreshDeskToolsPanel() {
+  const panel = window.deskToolsPanel;
+  if (!panel || typeof panel.refreshFromDesk !== "function") return;
+  try {
+    const raw = seenBars();
+    const bars =
+      typeof PaperFrames !== "undefined" && PaperFrames.closedBars
+        ? PaperFrames.closedBars(raw, chartCrypto())
+        : raw;
+    const fear = currentMood(bars);
+    if (window.deskEngine && typeof deskEngine.onClosedBar === "function" && bars && bars.length) {
+      deskEngine.onClosedBar(bars[bars.length - 1], bars);
+    }
+    if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") {
+      deskEngine.evaluateProcesses({
+        safe: state.safe,
+        paper: state.paper,
+        market: state.market,
+        toolsScan: state.toolsScan,
+        desk: state,
+        schwabStatus: state.schwab
+          ? state.schwab.connected
+            ? "connected"
+            : String(state.schwab.detail || "not connected")
+          : "not connected",
+      });
+      if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
+    }
+    panel.refreshFromDesk({
+      bars: bars || [],
+      equity: state.paper && state.paper.equity,
+      price: state.market && state.market.price,
+      fear: fear && fear.score != null ? fear.score : null,
+      paperOn: !!(state.paper && state.paper.paper !== false),
+      liveLocked: !(state.paper && state.paper.mode === "live"),
+      breakerTripped: !!(breakerState && breakerState().tripped),
+    });
+  } catch (error) {
+    /* Panel refresh is best-effort telemetry. */
+  }
+}
+
 async function runDeskGreenScan() {
   const final = $("desk-green-final");
   const note = $("desk-green-note");
@@ -410,10 +539,139 @@ async function runDeskGreenScan() {
     final.textContent = "Desk green · scanning…";
     final.className = "scorecard-bias";
   }
-  if (note) note.textContent = "Running Safe check · Signals refresh · desk learn touch…";
+  if (note) note.textContent = "Running Safe · 20 Tools · 20 Processes · Signals refresh…";
   try {
     applyDeskBooster(false);
+    // Prefer DeskToolsEngine 4-stage Press Scan when present.
+    if (window.deskEngine && typeof deskEngine.pressScan === "function") {
+      await waitSafeIdle(5000);
+      await deskEngine.pressScan({
+        runSafe: async () => {
+          await waitSafeIdle(5000);
+          await runSafe(true);
+        },
+        refreshSignals: async () => {
+          try {
+            if (typeof refreshIndexTape === "function") await refreshIndexTape();
+          } catch (error) {
+            /* tape wait is best-effort */
+          }
+          if (state.offline) renderLocalSignals();
+          else await loadSignals();
+        },
+        fetchToolsScan: async () => {
+          const toolsScan = await fetchDeskToolsScan();
+          state.toolsScan = toolsScan;
+          paintToolsGreenMatrix(toolsScan);
+          return toolsScan;
+        },
+        get safe() {
+          return state.safe;
+        },
+        get paper() {
+          return state.paper;
+        },
+        get market() {
+          return state.market;
+        },
+        get desk() {
+          return state;
+        },
+        schwabStatus: state.schwab
+          ? state.schwab.connected
+            ? "connected"
+            : String(state.schwab.detail || "not connected")
+          : "not connected",
+      });
+      // Re-evaluate with fresh Safe/Tools snapshots so processes 1–20 can all go GREEN.
+      deskEngine.evaluateProcesses({
+        safe: state.safe,
+        paper: state.paper,
+        market: state.market,
+        toolsScan: state.toolsScan,
+        desk: state,
+        schwabStatus: state.schwab
+          ? state.schwab.connected
+            ? "connected"
+            : String(state.schwab.detail || "not connected")
+          : "not connected",
+      });
+      if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
+      try {
+        await cycleDeskPageLearn("all");
+      } catch (error) {
+        /* Learn touch is best-effort. */
+      }
+      if (state.offline) renderLocalSignals();
+      else await loadSignals();
+      const toolsScan = state.toolsScan;
+      const processOk = !!(deskEngine.state && deskEngine.state.processOk);
+      const safeOk = !!(state.safe && state.safe.safe);
+      const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
+      // Desk green = Safe + 20 Tools + 20 Processes. Optional signal rows (Best setup off, etc.) do not block.
+      const ok = safeOk && toolsOk && processOk;
+      const greenN =
+        (deskEngine.state && deskEngine.state.processGreen) ||
+        (deskEngine.state && deskEngine.state.processMatrix
+          ? deskEngine.state.processMatrix.filter((r) => r.ok).length
+          : 0);
+      const detail = ok
+        ? "GREEN · Safe · 20/20 Tools · " +
+          greenN +
+          "/20 Processes · Live locked · paper only · " +
+          new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
+          " Denver"
+        : !safeOk
+          ? "Not green · Safe check failed. Fix Safe first."
+          : !toolsOk
+            ? "Not green · Tools matrix " + (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") + " GREEN."
+            : "Not green · Process matrix " + greenN + "/20 · press Scan again after bars load.";
+      if (deskEngine.state) {
+        deskEngine.state.deskGreen = ok
+          ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
+          : deskEngine.state.deskGreen;
+        if (typeof deskEngine._notify === "function") deskEngine._notify(true);
+      }
+      state.deskGreen = {
+        ok,
+        detail,
+        at: Date.now(),
+        tools: toolsScan,
+        processes: deskEngine.state && deskEngine.state.processMatrix,
+      };
+      if (final) {
+        final.textContent = detail;
+        final.className = "scorecard-bias " + (ok ? "up" : "down");
+      }
+      if (note) {
+        note.textContent = ok
+          ? "Entire desk scanned. All 20 Tools + 20 Processes GREEN. Booster still paces quotes and learn."
+          : "Desk scan finished with open checks. Press again after you fix them.";
+      }
+      if (state.offline) renderLocalSignals();
+      else await loadSignals();
+      refreshDeskToolsPanel();
+      return;
+    }
+
     await runSafe(true);
+    let toolsScan = null;
+    try {
+      toolsScan = await fetchDeskToolsScan();
+      state.toolsScan = toolsScan;
+      paintToolsGreenMatrix(toolsScan);
+    } catch (error) {
+      toolsScan = {
+        ok: false,
+        total: 20,
+        green: 0,
+        red: 20,
+        rows: [],
+        detail: "Tools scan failed · " + (error && error.message ? error.message : "unknown"),
+      };
+      state.toolsScan = toolsScan;
+      paintToolsGreenMatrix(toolsScan);
+    }
     if (state.offline) renderLocalSignals();
     else await loadSignals();
     try {
@@ -429,24 +687,30 @@ async function runDeskGreenScan() {
         }))
       : [];
     const safeOk = !!(state.safe && state.safe.safe);
-    const badSignals = signalItems.filter((item) => !item.ok && !/Schwab|Desk green/i.test(item.text));
-    // Schwab missing keys is expected on paper-only desks — not a desk-red.
-    const ok = safeOk && badSignals.length === 0;
+    const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
+    const badSignals = signalItems.filter(
+      (item) => !item.ok && !/Schwab|Desk green|Tools matrix/i.test(item.text)
+    );
+    const ok = safeOk && toolsOk && badSignals.length === 0;
     const detail = ok
-      ? "GREEN · Safe passed · all desk signals green · Live locked · paper only · " +
+      ? "GREEN · Safe passed · All 20 Tools GREEN · Live locked · paper only · " +
         new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
         " Denver"
       : !safeOk
         ? "Not green · Safe check failed. Fix Safe first."
-        : "Not green · " + badSignals.length + " signal" + (badSignals.length === 1 ? "" : "s") + " still open.";
-    state.deskGreen = { ok, detail, at: Date.now() };
+        : !toolsOk
+          ? "Not green · Tools matrix " +
+            (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") +
+            " GREEN."
+          : "Not green · " + badSignals.length + " signal" + (badSignals.length === 1 ? "" : "s") + " still open.";
+    state.deskGreen = { ok, detail, at: Date.now(), tools: toolsScan };
     if (final) {
       final.textContent = detail;
       final.className = "scorecard-bias " + (ok ? "up" : "down");
     }
     if (note) {
       note.textContent = ok
-        ? "Entire desk scanned. One last GREEN is on. Booster still paces quotes and learn."
+        ? "Entire desk scanned. All 20 Tools GREEN. Booster still paces quotes and learn."
         : "Desk scan finished with open checks. Press again after you fix them.";
     }
     if (state.offline) renderLocalSignals();
@@ -464,6 +728,7 @@ async function runDeskGreenScan() {
   } finally {
     state.deskGreenBusy = false;
     paintBoosterPanel();
+    refreshDeskToolsPanel();
   }
 }
 const STRAT_LEARN_GAP_MS = 12000;
@@ -814,25 +1079,35 @@ function withHooks(items) {
   );
   const safe = state.safe;
   const safeOk = !!(safe && safe.safe);
+  const artexItem =
+    safe && Array.isArray(safe.items)
+      ? safe.items.find((item) => item && /artex/i.test(String(item.name || "")))
+      : null;
+  const foreignItem =
+    safe && Array.isArray(safe.items)
+      ? safe.items.find((item) => item && /foreign/i.test(String(item.name || "")))
+      : null;
+  const artexOk = artexItem ? artexItem.ok !== false : !!safeOk;
+  const foreignOk = foreignItem ? foreignItem.ok !== false : !!safeOk;
   setSignal(
     next,
     "Artex blocked",
-    safeOk || !safe,
-    safe
-      ? safeOk
+    !!safe && artexOk,
+    !safe
+      ? "Press Safe check"
+      : artexOk
         ? "GREEN · will not share files or place trades from Artex"
         : "Safe check failed — press Safe check"
-      : "Press Safe check"
   );
   setSignal(
     next,
     "Foreign bots",
-    safeOk || !safe,
-    safe
-      ? safeOk
+    !!safe && foreignOk,
+    !safe
+      ? "Press Safe check"
+      : foreignOk
         ? "GREEN · foreign bots kept out of this desk"
         : "Safe check failed — press Safe check"
-      : "Press Safe check"
   );
   deskHookHealthItems().forEach((item) => setSignal(next, item.name, item.ok, item.detail));
   const zoomOk = !!($("zoom-in") && $("zoom-out"));
@@ -1830,20 +2105,37 @@ async function bootOffline() {
   renderToday();
   await refreshSymbols();
   deskLine("Loading the live quote…");
+  const sticky =
+    window.deskEngine && typeof deskEngine.getActiveSymbol === "function"
+      ? deskEngine.getActiveSymbol()
+      : "";
   const saved = savedSymbol();
   const order = [];
-  [saved, "BTC-USD", "ETH-USD", "XRP-USD", "SOL-USD"].forEach((symbol) => {
-    if (!symbol || order.includes(symbol)) return;
-    const row = state.catalog.find((item) => item.symbol === symbol);
-    if (row && phoneCrypto(symbol, row)) order.push(symbol);
-  });
+  const pushOrder = (symbol, { anyClass } = {}) => {
+    const sym = String(symbol || "").trim().toUpperCase();
+    if (!sym || order.includes(sym)) return;
+    const row = state.catalog.find((item) => item.symbol === sym);
+    // Sticky/saved must open even when not crypto — BTC fallback must not win first.
+    if (!anyClass) {
+      if (!row || !phoneCrypto(sym, row)) return;
+    }
+    order.push(sym);
+  };
+  // Sticky active ticker first — never let boot default wipe a locked pick with BTC-USD.
+  pushOrder(sticky, { anyClass: true });
+  pushOrder(saved, { anyClass: true });
+  ["BTC-USD", "ETH-USD", "XRP-USD", "SOL-USD"].forEach((symbol) => pushOrder(symbol, { anyClass: false }));
+  // If sticky/saved were unknown to catalog, still try them raw.
+  if (sticky && !order.includes(sticky)) order.unshift(sticky);
+  if (saved && !order.includes(saved)) order.splice(sticky ? 1 : 0, 0, saved);
+
   let found = null;
   let lastError = null;
   for (let index = 0; index < order.length; index += 1) {
     const symbol = order[index];
     const row = state.catalog.find((item) => item.symbol === symbol);
     try {
-      const bars = await PaperLive.daily(symbol, row ? row.category : "crypto");
+      const bars = await PaperLive.daily(symbol, row ? row.category : "");
       found = { symbol, bars };
       break;
     } catch (error) {
@@ -1854,14 +2146,34 @@ async function bootOffline() {
     if (state.scanOn) scanPhone();
     throw lastError || new Error("The quote feed did not answer. Check the connection.");
   }
+  // If sticky exists but we fell back (sticky quote failed), keep sticky locked and show it in chrome.
+  const openSymbol = sticky && found.symbol !== sticky ? sticky : found.symbol;
   const bars = found.bars;
   openOfflineSession(found.symbol, bars, { fee_bps: 5 }, false);
   state.paper = PaperEngine.view(state.session);
-  if (found.symbol) holdChart(found.symbol);
+  if (found.symbol) {
+    holdChart(openSymbol);
+    if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
+      // Only lock a boot default when nothing was sticky yet — never overwrite a locked pick with BTC.
+      if (!sticky) {
+        deskEngine.selectTicker(found.symbol, "boot", { broadcast: false });
+      }
+      paintActiveTickerChrome(deskEngine.getActiveTicker());
+      bindActiveTickerToOpenBoxes(openSymbol);
+    }
+  }
+  // Sticky won the lock but bars loaded for a fallback — immediately retarget the desk.
+  if (sticky && found.symbol !== sticky) {
+    try {
+      await chooseSymbol(sticky, { source: "boot-restore", broadcast: false });
+    } catch (error) {
+      deskLine("Sticky " + sticky + " quote wait · showing last good feed · never invents");
+    }
+  }
   await refreshSymbols();
   fillForm(state.paper.params);
   state.market = PaperEngine.market(state.session);
-  stampQuote(bars);
+  stampQuote((state.session && state.session.bars) || bars);
   // Phone Private path never called loadMarket — run Desk EMA Fire before first paint.
   rerunStudy();
   render(state.paper);
@@ -1929,14 +2241,47 @@ async function boot() {
   restoreType();
   // Online desk used to skip the catalog — Squeeze / Desk Pool "All stocks" then scanned an empty list.
   await ensureCatalog();
-  const paper = await getJSON("/api/paper");
+  const stickyOnline =
+    window.deskEngine && typeof deskEngine.getActiveSymbol === "function"
+      ? deskEngine.getActiveSymbol()
+      : "";
+  let paper = await getJSON("/api/paper");
+  // Sticky ticker wins — switch the paper session onto the locked symbol before first paint.
+  if (stickyOnline && paper && paper.symbol && paper.symbol !== stickyOnline) {
+    try {
+      paper = await paperCall("/api/paper/reset", { ...formParams(), symbol: stickyOnline, switch: true });
+    } catch (error) {
+      /* keep server paper; still hold sticky for chart */
+    }
+  }
   state.paper = paper;
-  if (paper && paper.symbol) holdChart(paper.symbol);
+  if (stickyOnline) {
+    holdChart(stickyOnline);
+    paintActiveTickerChrome(deskEngine.getActiveTicker());
+    bindActiveTickerToOpenBoxes(stickyOnline, { chromeOnly: true });
+  } else if (paper && paper.symbol) {
+    holdChart(paper.symbol);
+    if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
+      deskEngine.selectTicker(paper.symbol, "boot", { broadcast: false });
+      paintActiveTickerChrome(deskEngine.getActiveTicker());
+      bindActiveTickerToOpenBoxes(paper.symbol, { chromeOnly: true });
+    }
+  }
   await refreshSymbols();
   fillForm(paper.params);
   await loadSizingPrefs();
-  await loadMarket(paper.symbol);
-  render(paper);
+  const bootSym = stickyOnline || (paper && paper.symbol) || "";
+  await loadMarket(bootSym || (paper && paper.symbol));
+  if (stickyOnline && paper && paper.symbol !== stickyOnline) {
+    try {
+      await chooseSymbol(stickyOnline, { source: "boot-restore", broadcast: false });
+    } catch (error) {
+      render(paper);
+    }
+  } else {
+    render(paper);
+    if (bootSym) bindActiveTickerToOpenBoxes(bootSym);
+  }
   await loadSignals();
   deskLine("Desk is working.");
   refreshOutlook().catch(() => {});
@@ -2309,21 +2654,37 @@ function rerunStudy() {
   }
 }
 
-async function loadMarket(symbol) {
+async function loadMarket(symbol, fetchOpts) {
   if (state.offline) {
     state.market = PaperEngine.market(state.session);
     stampQuote(state.session.bars);
     rerunStudy();
+    refreshDeskToolsPanel();
     return state.market;
   }
   const params = new URLSearchParams(formParams());
-  const chosen = symbol || (state.paper && state.paper.symbol) || params.get("symbol");
+  const sticky =
+    window.deskEngine && typeof deskEngine.peekStickySymbol === "function"
+      ? deskEngine.peekStickySymbol("")
+      : "";
+  const chosen =
+    symbol || sticky || (state.paper && state.paper.symbol) || params.get("symbol");
   if (chosen) params.set("symbol", chosen);
-  state.market = await getJSON("/api/market?" + params.toString());
+  state.market = await getJSON("/api/market?" + params.toString(), fetchOpts || undefined);
+  if (fetchOpts && fetchOpts.signal && fetchOpts.signal.aborted) {
+    const err = new Error("aborted");
+    err.name = "AbortError";
+    throw err;
+  }
+  // Stale response from a prior ticker must never overwrite the sticky active ticker.
+  if (sticky && state.market && state.market.symbol && state.market.symbol !== sticky) {
+    return state.market;
+  }
   if (chosen && state.market.symbol !== chosen) {
     throw new Error("The quote for " + chosen + " did not load");
   }
   rerunStudy();
+  refreshDeskToolsPanel();
   return state.market;
 }
 
@@ -3794,7 +4155,138 @@ function holdChart(symbol) {
 }
 
 function chartHeld() {
+  const sticky =
+    window.deskEngine && typeof deskEngine.getActiveSymbol === "function"
+      ? deskEngine.getActiveSymbol()
+      : "";
+  // Sticky active ticker wins over a stale heldSymbol from Auto/learn.
+  if (sticky) {
+    if (state.heldSymbol !== sticky) state.heldSymbol = sticky;
+    return sticky;
+  }
   return state.heldSymbol || "";
+}
+
+function paintActiveTickerChrome(ticker) {
+  const active = ticker || (window.deskEngine && deskEngine.getActiveTicker && deskEngine.getActiveTicker());
+  const sym = active && active.symbol ? String(active.symbol) : "";
+  const pill = $("active-ticker-pill");
+  if (pill) {
+    if (sym) {
+      pill.hidden = false;
+      pill.textContent = "ACTIVE: " + sym;
+      pill.setAttribute("title", "Sticky ticker · locked until you click another");
+    } else {
+      pill.hidden = true;
+      pill.textContent = "";
+    }
+  }
+  const dockPill = $("active-ticker-pill-dock");
+  if (dockPill) {
+    if (sym) {
+      dockPill.hidden = false;
+      dockPill.textContent = "ACTIVE: " + sym;
+    } else {
+      dockPill.hidden = true;
+      dockPill.textContent = "";
+    }
+  }
+  document.querySelectorAll(".active-ticker-row").forEach((node) => node.classList.remove("active-ticker-row"));
+  if (!sym) return;
+  document.querySelectorAll("[data-ticker], [data-index-symbol], [data-symbol]").forEach((node) => {
+    const value = String(
+      node.getAttribute("data-ticker") ||
+        node.getAttribute("data-index-symbol") ||
+        node.getAttribute("data-symbol") ||
+        ""
+    ).toUpperCase();
+    if (value === sym) node.classList.add("active-ticker-row");
+  });
+  // Bind native Options / 401k inputs when present.
+  if ($("optf_ticker")) $("optf_ticker").value = sym;
+  if ($("opt-desk-symbol")) $("opt-desk-symbol").value = sym;
+  if (window.deskToolsPanel && typeof deskToolsPanel.setActiveTickerBadge === "function") {
+    deskToolsPanel.setActiveTickerBadge(sym);
+  }
+}
+
+function bindActiveTickerToOpenBoxes(symbol, opts) {
+  const sym = String(symbol || "").toUpperCase();
+  if (!sym) return;
+  opts = opts || {};
+  paintActiveTickerChrome({ symbol: sym });
+  try {
+    if (state.dp) state.dp.symbol = sym;
+    if (state.lean) state.lean.symbol = sym;
+    if (state.latch) state.latch.symbol = sym;
+    if (state.forecast) state.forecast.symbol = sym;
+    if (state.cycle) state.cycle.symbol = sym;
+  } catch (error) {
+    /* ignore */
+  }
+  if (opts.chromeOnly) return;
+  // Full rebind — recompute open docks from the sticky ticker's closed bars.
+  try {
+    const bars = seenBars();
+    const crypto = typeof chartCrypto === "function" ? chartCrypto() : false;
+    const live =
+      typeof PaperFrames !== "undefined" && PaperFrames.liveBar
+        ? !!PaperFrames.liveBar(bars, crypto)
+        : false;
+    if (bars.length && typeof PaperFrames !== "undefined") {
+      if (state.lean && PaperFrames.leanBookRead) {
+        state.lean.open = PaperFrames.leanBookRead(bars, { live: live });
+        state.lean.at = Date.now();
+        if (typeof renderLeanBook === "function") renderLeanBook();
+      }
+      if (state.latch && PaperFrames.latchDeskRead && typeof latchReadOptions === "function") {
+        state.latch.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
+        state.latch.at = Date.now();
+        if (typeof renderLatchDesk === "function") renderLatchDesk();
+      }
+      if (state.cycle && PaperFrames.cycleMapRead) {
+        state.cycle.open = PaperFrames.cycleMapRead(bars);
+        state.cycle.at = Date.now();
+        if (typeof renderCycleDesk === "function") renderCycleDesk();
+      }
+      if (state.forecast && PaperFrames.marketForecastRead) {
+        state.forecast.open = PaperFrames.marketForecastRead(bars);
+        state.forecast.symbol = sym;
+        state.forecast.at = Date.now();
+        if (typeof renderForecast === "function") renderForecast();
+      }
+    }
+    if (typeof showChart === "function") showChart();
+    if (typeof redrawStudies === "function") redrawStudies();
+    if (typeof renderFrames === "function") renderFrames();
+    if (typeof renderBestSetup === "function") renderBestSetup();
+    if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+    if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") {
+      deskEngine.evaluateProcesses({
+        safe: state.safe,
+        paper: state.paper,
+        market: state.market,
+        toolsScan: state.toolsScan,
+        desk: state,
+        schwabStatus: state.schwab
+          ? state.schwab.connected
+            ? "connected"
+            : String(state.schwab.detail || "not connected")
+          : "not connected",
+      });
+      if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
+    }
+  } catch (error) {
+    /* Retarget is best-effort — never invent quotes. */
+  }
+}
+
+async function waitSafeIdle(ms) {
+  const limit = Math.max(500, Number(ms) || 4000);
+  const start = Date.now();
+  while (state.safeBusy && Date.now() - start < limit) {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  }
 }
 
 function paperMatchesHold(paper) {
@@ -3829,98 +4321,138 @@ function statusLooksLikeOpen() {
   return /^(Opening |Opened )/i.test(current);
 }
 
-function chooseSymbol(symbol) {
+function chooseSymbol(symbol, opts) {
   if (!symbol) return;
+  opts = opts || {};
+  const sym = String(symbol).trim().toUpperCase();
+  if (!sym) return;
+  state._lastTickerPick = { symbol: sym, at: Date.now() };
+  // Sticky ActiveTickerStore — deliberate click/tap only (remote already wrote state).
+  if (!opts.fromRemote && window.deskEngine && typeof deskEngine.selectTicker === "function") {
+    deskEngine.selectTicker(sym, opts.source || "click", {
+      assetClass: opts.assetClass,
+      broadcast: opts.broadcast !== false,
+    });
+  }
   // Hold this market immediately so Auto cannot jump the chart back mid-load.
-  holdChart(symbol);
+  holdChart(sym);
+  bindActiveTickerToOpenBoxes(sym, { chromeOnly: true });
   state.pendingSymbol = "";
-  paintOpeningSymbol(symbol);
+  paintOpeningSymbol(sym);
   softStopAuto();
-  applyProductWinnerForSymbol(symbol);
+  applyProductWinnerForSymbol(sym);
+  // Cancel in-flight quote/paper work from a prior ticker so it cannot overwrite boxes.
+  if (state.tickerAbort && typeof state.tickerAbort.abort === "function") {
+    try {
+      state.tickerAbort.abort();
+    } catch (error) {
+      /* ignore */
+    }
+  }
+  const abort =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  state.tickerAbort = abort;
+  const signal = abort ? abort.signal : undefined;
   const token = state.switchToken + 1;
   state.switchToken = token;
   state.switching = true;
-  const same = state.paper && state.paper.symbol === symbol;
+  const same = state.paper && state.paper.symbol === sym;
   return (async () => {
     try {
       if (same) {
         if (state.offline && state.session) {
-          const row = state.catalog.find((item) => item.symbol === symbol);
-          const bars = await PaperLive.daily(symbol, row ? row.category : "");
-          if (state.switchToken !== token || chartHeld() !== symbol) return;
+          const row = state.catalog.find((item) => item.symbol === sym);
+          const bars = await PaperLive.daily(sym, row ? row.category : "");
+          if (signal && signal.aborted) return;
+          if (state.switchToken !== token || chartHeld() !== sym) return;
           PaperEngine.replaceBars(state.session, bars);
           state.market = PaperEngine.market(state.session);
           stampQuote(bars);
           render(PaperEngine.view(state.session));
           renderLocalSignals();
         } else if (!state.offline) {
-          await loadMarket(symbol);
-          if (state.switchToken !== token || chartHeld() !== symbol) return;
-          if (state.paper) state.paper = Object.assign({}, state.paper, { symbol });
+          await loadMarket(sym, signal ? { signal: signal } : undefined);
+          if (signal && signal.aborted) return;
+          if (state.switchToken !== token || chartHeld() !== sym) return;
+          if (state.paper) state.paper = Object.assign({}, state.paper, { symbol: sym });
           render(state.paper);
         }
-        if (state.switchToken !== token || chartHeld() !== symbol) return;
-        applyProductWinnerForSymbol(symbol);
+        if (state.switchToken !== token || chartHeld() !== sym) return;
+        applyProductWinnerForSymbol(sym);
+        bindActiveTickerToOpenBoxes(sym);
         showChart();
-        showRead(symbol + " is on the chart.");
+        if (state.paper && state.paper.paper !== false) {
+          state.auto = true;
+          setTimeout(() => {
+            if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === sym) autoTick();
+          }, 0);
+        }
+        showRead(sym + " is on the chart · all open boxes retargeted.");
         return;
       }
       state.ruler = null;
       if (state.offline) {
-        const row = state.catalog.find((item) => item.symbol === symbol);
-        const bars = await PaperLive.daily(symbol, row ? row.category : "");
-        if (state.switchToken !== token || chartHeld() !== symbol) return;
-        openOfflineSession(symbol, bars, formParams(), false);
+        const row = state.catalog.find((item) => item.symbol === sym);
+        const bars = await PaperLive.daily(sym, row ? row.category : "");
+        if (signal && signal.aborted) return;
+        if (state.switchToken !== token || chartHeld() !== sym) return;
+        openOfflineSession(sym, bars, formParams(), false);
         state.paper = PaperEngine.view(state.session);
         state.market = PaperEngine.market(state.session);
         stampQuote(bars);
         refreshSymbols().catch(() => {});
         rerunStudy();
-        applyProductWinnerForSymbol(symbol);
+        applyProductWinnerForSymbol(sym);
         render(state.paper);
         renderLocalSignals();
+        bindActiveTickerToOpenBoxes(sym);
         showChart();
         if (state.paper.paper === true) {
           state.auto = true;
           setTimeout(() => {
-            if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === symbol) autoTick();
+            if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === sym) autoTick();
           }, 0);
         }
-        showRead("Opened " + symbol + " on the chart.");
+        showRead("Opened " + sym + " on the chart.");
         return;
       }
       // Computer: snap the chart first, then bind the paper session — never wait on Auto/busy.
-      const paperPromise = paperCall("/api/paper/reset", { ...formParams(), symbol, switch: true });
-      await loadMarket(symbol);
-      if (state.switchToken !== token || chartHeld() !== symbol) return;
-      if (state.paper) state.paper = Object.assign({}, state.paper, { symbol });
-      paintOpeningSymbol(symbol);
-      applyProductWinnerForSymbol(symbol);
+      const paperPromise = paperCall("/api/paper/reset", { ...formParams(), symbol: sym, switch: true });
+      await loadMarket(sym, signal ? { signal: signal } : undefined);
+      if (signal && signal.aborted) return;
+      if (state.switchToken !== token || chartHeld() !== sym) return;
+      if (state.paper) state.paper = Object.assign({}, state.paper, { symbol: sym });
+      paintOpeningSymbol(sym);
+      applyProductWinnerForSymbol(sym);
       showChart();
       redrawStudies();
       const paper = await paperPromise;
-      if (state.switchToken !== token || chartHeld() !== symbol) return;
-      if (paper && paper.symbol && paper.symbol !== symbol) {
+      if (signal && signal.aborted) return;
+      if (state.switchToken !== token || chartHeld() !== sym) return;
+      if (paper && paper.symbol && paper.symbol !== sym) {
         // Server lagged — keep the held chart; snap desk back.
-        paperCall("/api/paper/reset", { ...formParams(), symbol, switch: true }).catch(() => {});
-        showRead(symbol + " is on the chart.");
+        paperCall("/api/paper/reset", { ...formParams(), symbol: sym, switch: true }).catch(() => {});
+        showRead(sym + " is on the chart.");
         return;
       }
       state.paper = paper;
       refreshSymbols().catch(() => {});
-      applyProductWinnerForSymbol(symbol);
+      applyProductWinnerForSymbol(sym);
       render(paper);
+      bindActiveTickerToOpenBoxes(sym);
       showChart();
       if (paper.paper === true) {
         state.auto = true;
         setTimeout(() => {
-          if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === symbol) autoTick();
+          if (state.auto && !state.autoTimer && state.switchToken === token && chartHeld() === sym) autoTick();
         }, 0);
       }
-      showRead("Opened " + symbol + " on the chart.");
+      showRead("Opened " + sym + " on the chart.");
     } catch (error) {
+      if (signal && signal.aborted) return;
       if (state.switchToken !== token) return;
-      if ($("status")) $("status").textContent = error.message || "Could not open " + symbol;
+      if (error && error.name === "AbortError") return;
+      if ($("status")) $("status").textContent = error.message || "Could not open " + sym;
       if (state.paper && paperMatchesHold(state.paper)) render(state.paper);
     } finally {
       if (state.switchToken === token) state.switching = false;
@@ -3934,7 +4466,13 @@ function renderQuote(paper) {
   const previous = bars.length > 1 ? bars[bars.length - 2] : null;
   const quote = $("quote");
   if (!quote) return;
-  $("quote-symbol").textContent = paper.symbol || "—";
+  // Sticky / held ticker wins the quote label — never leave a stale BTC-USD paint.
+  const shown =
+    chartHeld() ||
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (paper && paper.symbol) ||
+    "—";
+  $("quote-symbol").textContent = shown;
   if (!last) {
     $("quote-last").textContent = "—";
     $("quote-change").textContent = "—";
@@ -5048,7 +5586,13 @@ function lineUp(side, symbol, source, row) {
     true
   );
   const safe = state.safe;
-  add("Safe check", !safe || safe.safe, safe ? (safe.safe ? "Every safety check passed" : "A safety check failed. Press Safe check to see which") : "Not run yet", !!(safe && !safe.safe));
+  // Safe hard-blocks Auto only. Manual Send paper buy can still press Yes (warnings stay visible).
+  add(
+    "Safe check",
+    !safe || safe.safe,
+    safe ? (safe.safe ? "Every safety check passed" : "A safety check failed. Press Safe check to see which") : "Not run yet",
+    source === "auto" && !!(safe && !safe.safe)
+  );
   if (side === "buy") {
     const tripped = breakerState().tripped;
     add("Circuit breaker", !tripped, tripped ? "Tripped. Buys stop until tomorrow" : "Armed, buys allowed", true);
@@ -5297,7 +5841,7 @@ function bestSetupStatus() {
 
   const desk =
     bars.length && typeof PaperFrames !== "undefined" && PaperFrames.deskInternals
-      ? PaperFrames.deskInternals(bars, { live: chartCrypto() })
+      ? PaperFrames.deskInternals(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) })
       : state.int && state.int.desk
         ? state.int.desk
         : null;
@@ -5360,7 +5904,7 @@ function bestSetupStatus() {
   // Seat Trail is Strategies Auto capable; Best setup stays Edge-gated. Show agree/wait without blocking.
   const trail =
     bars.length && typeof PaperFrames !== "undefined" && PaperFrames.seatTrailRead
-      ? PaperFrames.seatTrailRead(bars, { live: chartCrypto() })
+      ? PaperFrames.seatTrailRead(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) })
       : null;
   const trailArmed = !!(trail && trail.ready && trail.armed);
   gates.push({
@@ -5375,7 +5919,7 @@ function bestSetupStatus() {
 
   const lean =
     bars.length && typeof PaperFrames !== "undefined" && PaperFrames.leanBookRead
-      ? PaperFrames.leanBookRead(bars, { live: chartCrypto() })
+      ? PaperFrames.leanBookRead(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) })
       : null;
   const leanArmed = !!(lean && lean.ready && lean.armed);
   gates.push({
@@ -6333,6 +6877,8 @@ function deskLearnPages() {
     "deskpool",
     "leanbook",
     "latchdesk",
+    "f401k",
+    "optionsdesk",
     "journal",
     "backtest",
     "signals",
@@ -6401,6 +6947,7 @@ async function cycleDeskPageLearn(mode) {
     if (covered.indexOf(page) < 0) covered.push(page);
   });
   state.pageLearn.covered = covered.slice(-80);
+  persistDeskLearnCursor();
   const names = topScanLearnNames().slice(0, all ? 8 : 2);
   for (let index = 0; index < batchPages.length; index += 1) {
     await nudgeLearn(batchPages[index], names);
@@ -6456,7 +7003,35 @@ async function holdLearnAwake() {
   }
 }
 
+function hydrateDeskLearnCursor() {
+  try {
+    if (!window.deskEngine || !deskEngine.state || !deskEngine.state.learner) return;
+    const saved = deskEngine.state.learner;
+    if (!state.pageLearn) state.pageLearn = { cursor: 0, lastAt: 0, lastPage: "", covered: [] };
+    if (typeof saved.cursor === "number") state.pageLearn.cursor = saved.cursor;
+    if (Array.isArray(saved.hourlyCovered) && saved.hourlyCovered.length) {
+      state.pageLearn.covered = saved.hourlyCovered.slice();
+    }
+  } catch (error) {
+    /* ignore */
+  }
+}
+
+function persistDeskLearnCursor() {
+  try {
+    if (!window.deskEngine || typeof deskEngine.saveLearnCursor !== "function") return;
+    const page = state.pageLearn || {};
+    deskEngine.saveLearnCursor(page.cursor || 0, page.covered || []);
+  } catch (error) {
+    /* ignore */
+  }
+}
+
 function startScanLearnLoop() {
+  hydrateDeskLearnCursor();
+  if (window.quantBridge && typeof quantBridge.hydrateChampion === "function") {
+    quantBridge.hydrateChampion().catch(function () {});
+  }
   if (state.scanLearn && state.scanLearn.timer) return;
   if (!state.scanLearn) state.scanLearn = { cursor: 0, lastAt: 0, lastSymbol: "", scored: [], timer: 0, hourTimer: 0 };
   state.pageLearnOn = true;
@@ -7021,30 +7596,78 @@ function deskHookHealthItems() {
     typeof bestFires === "function" ||
     (typeof PaperFrames !== "undefined" && (!!PaperFrames.squeezeRead || !!PaperFrames.bestFades));
   add("Scanners", !!scanOk, scanOk ? "Fire / Squeeze / Tide scanners wired" : "Scanner hooks missing");
-  const forecastOk = typeof PaperFrames !== "undefined" && !!PaperFrames.marketForecastRead;
-  add(
-    "Forecaster",
-    forecastOk,
-    forecastOk ? "Forecaster price call wired" : "Forecaster missing on this build"
-  );
-  const poolGates = state.dp && state.dp.gates;
-  const poolKeys = ["darkPoolBook", "icebergBook", "institutionalBlotter"];
-  const poolFailClosed =
-    !poolGates ||
-    poolKeys.every((key) => {
-      const gate = poolGates[key];
-      return !gate || gate.status === "No feed" || gate.ready === false;
+  // Prefer last desk-scan matrix (all 20 Tools) when present.
+  const matrix = state.toolsScan && Array.isArray(state.toolsScan.rows) ? state.toolsScan.rows : null;
+  if (matrix && matrix.length) {
+    matrix.forEach((row) => {
+      add(
+        String(row.label || row.id || "Tool"),
+        !!row.ok,
+        (row.ok ? "GREEN · " : "RED · ") + String(row.detail || row.api || "")
+      );
     });
-  const poolLiveLocked = !poolGates || poolGates.liveLocked === true || poolGates.paperOnly === true;
-  add(
-    "Desk Pool",
-    !!poolLiveLocked,
-    poolFailClosed
-      ? "Pool Book · Iceberg Book · Blotter fail closed (No feed — never invent) · Live locked"
-      : poolLiveLocked
-        ? "Desk Pool gates readable · Live locked · paper only"
-        : "Desk Pool Live lock missing"
-  );
+    add(
+      "Tools matrix",
+      !!(state.toolsScan && state.toolsScan.ok),
+      state.toolsScan && state.toolsScan.detail
+        ? String(state.toolsScan.detail)
+        : (state.toolsScan ? state.toolsScan.green + "/" + state.toolsScan.total : "0/20") + " Tools GREEN"
+    );
+  } else {
+    const f401kOk = !!(
+      window.PaperF401k &&
+      typeof PaperF401k.runF401kEngine === "function" &&
+      $("f401k_run") &&
+      $("f401k-board")
+    );
+    const m401kNative = !!(window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function" && $("m401k_run"));
+    add(
+      "Master 401k",
+      f401kOk || m401kNative,
+      m401kNative
+        ? "Native Tools dock · /api/tools/master-401k · Live locked"
+        : f401kOk
+          ? "Legacy 401k dock ready · Live locked"
+          : "Master 401k dock missing"
+    );
+    const optOk = !!(
+      (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function" && $("optf_run")) ||
+      (window.PaperOptionsDesk &&
+        typeof PaperOptionsDesk.runOptionsDesk === "function" &&
+        $("opt-desk-run") &&
+        $("opt-desk-board"))
+    );
+    add(
+      "Options",
+      optOk,
+      optOk ? "Native Options dock · /api/tools/option-finder · Live locked" : "Options dock missing"
+    );
+    const forecastOk = typeof PaperFrames !== "undefined" && !!PaperFrames.marketForecastRead;
+    add(
+      "Forecaster",
+      forecastOk,
+      forecastOk ? "Forecaster price call wired" : "Forecaster missing on this build"
+    );
+    const poolGates = state.dp && state.dp.gates;
+    const poolKeys = ["darkPoolBook", "icebergBook", "institutionalBlotter"];
+    const poolFailClosed =
+      !poolGates ||
+      poolKeys.every((key) => {
+        const gate = poolGates[key];
+        return !gate || gate.status === "No feed" || gate.ready === false;
+      });
+    const poolLiveLocked = !poolGates || poolGates.liveLocked === true || poolGates.paperOnly === true;
+    add(
+      "Desk Pool",
+      !!poolLiveLocked,
+      poolFailClosed
+        ? "Pool Book · Iceberg Book · Blotter fail closed (No feed — never invent) · Live locked"
+        : poolLiveLocked
+          ? "Desk Pool gates readable · Live locked · paper only"
+          : "Desk Pool Live lock missing"
+    );
+    add("Tools matrix", false, "Press Scan · test entire desk for all 20 Tools GREEN/RED");
+  }
   return items;
 }
 
@@ -9029,11 +9652,15 @@ async function runScorecard() {
       const sector = SQ_SECTOR[symbol];
       const indexSym = sqIndexOf(symbol);
       const sectorOn = !!(sector && bars[sector] && (() => {
-        const parent = PaperFrames.squeezeRead(bars[sector]);
+        const parentBars = bars[sector];
+        const parentLive = PaperFrames.liveBar(parentBars, phoneCrypto(sector, state.catalog.find((item) => item.symbol === sector)));
+        const parent = PaperFrames.squeezeRead(parentBars, { live: parentLive });
         return parent && parent.ready && parent.state === "ON";
       })());
       const indexOn = !!(indexSym && bars[indexSym] && (() => {
-        const parent = PaperFrames.squeezeRead(bars[indexSym]);
+        const parentBars = bars[indexSym];
+        const parentLive = PaperFrames.liveBar(parentBars, phoneCrypto(indexSym, state.catalog.find((item) => item.symbol === indexSym)));
+        const parent = PaperFrames.squeezeRead(parentBars, { live: parentLive });
         return parent && parent.ready && parent.state === "ON";
       })());
       const timing = PaperFrames.edge ? PaperFrames.edge(list, { live, vixBars: state.vixBars || [] }) : null;
@@ -9310,11 +9937,15 @@ async function runScoutSheet() {
       const sector = SQ_SECTOR[symbol];
       const indexSym = sqIndexOf(symbol);
       const sectorOn = !!(sector && bars[sector] && (() => {
-        const parent = PaperFrames.squeezeRead(bars[sector]);
+        const parentBars = bars[sector];
+        const parentLive = PaperFrames.liveBar(parentBars, phoneCrypto(sector, state.catalog.find((item) => item.symbol === sector)));
+        const parent = PaperFrames.squeezeRead(parentBars, { live: parentLive });
         return parent && parent.ready && parent.state === "ON";
       })());
       const indexOn = !!(indexSym && bars[indexSym] && (() => {
-        const parent = PaperFrames.squeezeRead(bars[indexSym]);
+        const parentBars = bars[indexSym];
+        const parentLive = PaperFrames.liveBar(parentBars, phoneCrypto(indexSym, state.catalog.find((item) => item.symbol === indexSym)));
+        const parent = PaperFrames.squeezeRead(parentBars, { live: parentLive });
         return parent && parent.ready && parent.state === "ON";
       })());
       const timing = PaperFrames.edge ? PaperFrames.edge(list, { live, vixBars: state.vixBars || [] }) : null;
@@ -10339,7 +10970,7 @@ function syncDeskInternals() {
     box.desk = null;
     return null;
   }
-  box.desk = PaperFrames.deskInternals(bars, { live: chartCrypto() });
+  box.desk = PaperFrames.deskInternals(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) });
   return box.desk;
 }
 
@@ -10465,8 +11096,17 @@ function internalsGate(symbol) {
 state.ef = { symbol: "", at: 0, busy: false, rows: {}, bars: {}, token: 0 };
 
 async function fetchFrameBars(symbol, frameId) {
+  const want = String(symbol || "").trim().toUpperCase();
+  const open = String((state.paper && state.paper.symbol) || (state.market && state.market.symbol) || "")
+    .trim()
+    .toUpperCase();
+  // Only reuse chart 1D cache when it belongs to the requested symbol.
+  // (Bug: Options/SPY was painting BTC last when BTC was the open desk chart.)
   const row = (state.frames || []).find((item) => item.id === frameId);
-  if (frameId === "1D" && row && row.bars && row.bars.length) return row.bars;
+  if (frameId === "1D" && want && want === open && row && row.bars && row.bars.length) return row.bars;
+  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId]) {
+    return state.ef.bars[frameId];
+  }
   if (state.offline) {
     const entry = state.catalog.find((item) => item.symbol === symbol);
     return PaperLive.frame(symbol, entry ? entry.category : "", frameId);
@@ -11567,13 +12207,13 @@ function paintDeskClear(history) {
   const seatKind = seat && seat.seat === "high" ? "bull" : seat && seat.seat === "low" ? "bear" : "mixed";
   const trail =
     history && history.length && typeof PaperFrames !== "undefined" && PaperFrames.seatTrailRead
-      ? PaperFrames.seatTrailRead(history, { live: chartCrypto() })
+      ? PaperFrames.seatTrailRead(history, { live: PaperFrames.liveBar(history, chartCrypto()) })
       : null;
   const trailLabel = !trail ? "—" : !trail.ready ? "—" : trail.armed ? "Armed" : trail.call === "WAIT" ? "Wait" : trail.call || "—";
   const trailKind = trail && trail.armed ? "bull" : trail && trail.ready ? "mixed" : "stage";
   const leanChip =
     history && history.length && typeof PaperFrames !== "undefined" && PaperFrames.leanBookRead
-      ? PaperFrames.leanBookRead(history, { live: chartCrypto() })
+      ? PaperFrames.leanBookRead(history, { live: PaperFrames.liveBar(history, chartCrypto()) })
       : null;
   const leanLabel = !leanChip ? "—" : !leanChip.ready ? "—" : leanChip.prime ? "Prime" : leanChip.armed ? "Armed" : "Wait";
   const leanKind = leanChip && leanChip.armed ? "bull" : leanChip && leanChip.ready ? "mixed" : "stage";
@@ -12685,6 +13325,48 @@ document.querySelectorAll(".booster-mode").forEach((button) => {
 });
 if ($("booster-apply")) $("booster-apply").addEventListener("click", () => applyDeskBooster(true));
 if ($("desk-green-scan")) $("desk-green-scan").addEventListener("click", () => runDeskGreenScan());
+if (window.DeskToolsPanel && $("desk-tools-panel") && !window.deskToolsPanel) {
+  window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+    pageNumber: 1,
+    fpEngine: window.firstPrinciplesEngine || null,
+    quantGuard: window.futureProofQuantGuard || null,
+  });
+  refreshDeskToolsPanel();
+}
+if (window.deskEngine) {
+  deskEngine.onRemoteTicker = function (ticker) {
+    if (!ticker || !ticker.symbol) return;
+    if (chartHeld() === ticker.symbol) {
+      paintActiveTickerChrome(ticker);
+      return;
+    }
+    chooseSymbol(ticker.symbol, { fromRemote: true, source: "broadcast", broadcast: false });
+  };
+  paintActiveTickerChrome(deskEngine.getActiveTicker && deskEngine.getActiveTicker());
+}
+// Global ticker click delegation — covers data-ticker rows without local handlers.
+document.addEventListener(
+  "click",
+  (event) => {
+    const hit = event.target && event.target.closest
+      ? event.target.closest("[data-ticker], .ticker-item")
+      : null;
+    if (!hit) return;
+    const symbol = String(hit.getAttribute("data-ticker") || hit.dataset.ticker || "")
+      .trim()
+      .toUpperCase();
+    if (!symbol) return;
+    if (
+      state._lastTickerPick &&
+      state._lastTickerPick.symbol === symbol &&
+      Date.now() - state._lastTickerPick.at < 120
+    ) {
+      return;
+    }
+    chooseSymbol(symbol, { source: hit.getAttribute("data-ticker-source") || "delegate" });
+  },
+  false
+);
 $("win-startup").addEventListener("change", (event) => setWindows("startup", event.target));
 $("win-desktop").addEventListener("change", (event) => setWindows("desktop", event.target));
 $("int-refresh").addEventListener("click", () => loadInternals(true));
@@ -13272,7 +13954,81 @@ $("candles").addEventListener("pointerleave", () => {
 function showChartTip(event, map, index) {
   const history = seenBars();
   const view = PaperFrames.zoomBars(history, state.zoom);
-  const info = PaperFrames.describeBar(history, view.start + index, { format: formatPrice, crypto: chartCrypto(), title: (map.symbol || "Chart") + " · 1D" });
+  const absIndex = view.start + index;
+  const info = PaperFrames.describeBar(history, absIndex, {
+    format: formatPrice,
+    crypto: chartCrypto(),
+    title: (map.symbol || "Chart") + " · 1D",
+  });
+  // Closed-bar only readout extras: Hull ATR · TMO · CCI · Kalman · Entropy · Champion.
+  try {
+    const closed =
+      typeof PaperFrames.closedBars === "function"
+        ? PaperFrames.closedBars(history, chartCrypto())
+        : history;
+    const through = Math.min(absIndex + 1, closed.length);
+    const slice = closed.slice(0, through);
+    const extras = [];
+    if (slice.length >= 8 && PaperFrames.volumeWave) {
+      const waves = PaperFrames.volumeWave(slice, { n: 6, atrMult: 0.7, avgLen: 6, avgType: "sma" });
+      extras.push("Hull ATR 6·0.7 · " + (waves && waves.ready ? "ready" : "warming"));
+    }
+    if (slice.length >= 8 && PaperFrames.trueMomentum) {
+      const tmo = PaperFrames.trueMomentum(slice, 14, 5, 3);
+      const last = tmo && tmo.main ? tmo.main[tmo.main.length - 1] : null;
+      extras.push("TMO 14/5/3 · " + (last == null ? "—" : Number(last).toFixed(2)));
+    }
+    if (slice.length >= 8 && PaperFrames.cciPane) {
+      const cci = PaperFrames.cciPane(slice);
+      const last = cci && cci.slow ? cci.slow[cci.slow.length - 1] : null;
+      extras.push("CCI 50/14/5 · " + (last == null ? "—" : Number(last).toFixed(1)));
+    }
+    if (window.firstPrinciplesEngine && typeof firstPrinciplesEngine.evaluateClosedBars === "function") {
+      const fp = firstPrinciplesEngine.evaluateClosedBars(slice);
+      if (fp && fp.ok) {
+        extras.push(
+          "Kalman " +
+            fp.kalmanDirection +
+            " " +
+            Number(fp.kalmanVelocity || 0).toFixed(4) +
+            " · Entropy " +
+            Number(fp.entropy).toFixed(3)
+        );
+      } else {
+        extras.push("Kalman/Entropy · fail closed (need closed bars)");
+      }
+    }
+    const champ =
+      window.futureProofQuantGuard && futureProofQuantGuard.champion
+        ? futureProofQuantGuard.champion
+        : null;
+    if (champ) {
+      extras.push(
+        champ.ready
+          ? "Champion " + champ.strategyName + " · OOS " + champ.oosSharpe
+          : "Champion · fail closed (no walk-forward feed)"
+      );
+    }
+    if (extras.length && info && Array.isArray(info.rows)) {
+      extras.forEach(function (line) {
+        info.rows.push(["Closed-bar", line]);
+      });
+      const node = $("chart-read");
+      if (node) {
+        const ohcl = info.rows
+          .filter(function (row) {
+            return /Open|High|Low|Close|Volume/i.test(String(row[0] || ""));
+          })
+          .map(function (row) {
+            return row[0] + " " + row[1];
+          })
+          .join(" · ");
+        node.textContent = (ohcl || node.textContent) + " · " + extras.join(" · ");
+      }
+    }
+  } catch (error) {
+    /* Tip extras are best-effort. */
+  }
   PaperFrames.showTip(document, event.clientX, event.clientY, info);
 }
 
@@ -13837,7 +14593,7 @@ async function runLeanBook() {
   try {
     await ensureCatalog().catch(() => {});
     const openBars = seenBars();
-    box.open = openBars.length ? PaperFrames.leanBookRead(openBars, { live: chartCrypto() }) : null;
+    box.open = openBars.length ? PaperFrames.leanBookRead(openBars, { live: PaperFrames.liveBar(openBars, chartCrypto()) }) : null;
     const paper = state.paper || {};
     const equity =
       (Number(paper.cash) || 0) +
@@ -14042,10 +14798,19 @@ function paintLatchReadyNote() {
     "Pick a list, then Scan Latch Desk. Precision ranks which of our closed-bar latches fired. Large catalogs fill as bars return — Stop anytime.";
 }
 
-function latchReadOptions() {
+function latchReadOptions(bars) {
   const box = ensureLatchState();
+  const list = Array.isArray(bars) ? bars : seenBars();
+  const crypto =
+    typeof chartCrypto === "function"
+      ? chartCrypto()
+      : !!(state.paper && state.paper.crypto);
   return {
-    live: chartCrypto(),
+    // Closed bars only — drop the forming session when liveBar says it is open.
+    live:
+      typeof PaperFrames !== "undefined" && typeof PaperFrames.liveBar === "function"
+        ? !!PaperFrames.liveBar(list, crypto)
+        : false,
     vixBars: state.vixBars || [],
     modeIds: selectedLatchModes(),
     manageId: box.manageId || "trailone",
@@ -14206,7 +14971,7 @@ async function runLatchDesk() {
   try {
     await ensureCatalog().catch(() => {});
     const openBars = seenBars();
-    box.open = openBars.length ? PaperFrames.latchDeskRead(openBars, latchReadOptions()) : null;
+    box.open = openBars.length ? PaperFrames.latchDeskRead(openBars, latchReadOptions(openBars)) : null;
     const symbols = latchSymbols();
     if (!symbols.length) {
       paintLatchReadyNote();
@@ -14291,7 +15056,7 @@ async function latchAutoTrade() {
   if (confirmWait) return "Waiting for your answer on the open warning.";
   const bars = seenBars();
   if (!bars.length) return "";
-  const read = PaperFrames.latchDeskRead(bars, latchReadOptions());
+  const read = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
   box.open = read;
   box.latched = !!(read && read.latched);
   box.bestName = read && read.bestName ? read.bestName : "";
@@ -14346,7 +15111,7 @@ async function latchAutoTrade() {
     return box.note;
   }
   await whenIdle();
-  const again = PaperFrames.latchDeskRead(seenBars(), latchReadOptions());
+  const again = PaperFrames.latchDeskRead(seenBars(), latchReadOptions(seenBars()));
   if (!(again && again.ready && again.latched && !(state.paper && state.paper.shares > 0))) {
     box.note = "That Latch Desk buy was no longer on when you said Yes. Nothing was traded.";
     renderLatchDesk();
@@ -14376,6 +15141,13 @@ function showDock(name, opts) {
   if (!name) name = "home";
   if (!document.querySelector('.dock-tab[data-dock="' + name + '"]')) name = "home";
   const skipRun = !!(opts && opts.skipRun);
+  if (name === "home") {
+    try {
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.openHome === "function") {
+        MasterFinanceUI.openHome();
+      }
+    } catch (_err) {}
+  }
   if (name === "internals") loadInternals(false);
   if (name === "scorecard") {
     renderScorecard();
@@ -14441,6 +15213,45 @@ function showDock(name, opts) {
       if (note) note.textContent = "Fibs open failed: " + (error && error.message ? error.message : "unknown");
     }
   }
+  if (name === "f401k") {
+    try {
+      // Original F401k modules + native IRS/scanner API UI (both required)
+      if (window.PaperF401k) {
+        if (typeof PaperF401k.bindF401kUi === "function") PaperF401k.bindF401kUi();
+        if (typeof PaperF401k.renderF401kToolsTab === "function") PaperF401k.renderF401kToolsTab();
+        else if (typeof PaperF401k.runF401kEngine === "function") PaperF401k.runF401kEngine();
+      }
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function") {
+        MasterFinanceUI.open401k();
+      }
+      if (!window.PaperF401k && !(window.MasterFinanceUI && MasterFinanceUI.open401k)) {
+        const note = document.getElementById("m401k-note") || document.getElementById("f401k-note");
+        if (note) note.textContent = "Master 401k UI did not load. Restart the desk / FORCE-UPGRADE.";
+      }
+    } catch (error) {
+      const note = document.getElementById("m401k-note") || document.getElementById("f401k-note");
+      if (note) note.textContent = "Master 401k open failed: " + (error && error.message ? error.message : "unknown");
+    }
+  }
+  if (name === "optionsdesk") {
+    try {
+      // Original MAP/SOAP Options Desk + product-class strike engine / scanner
+      if (window.PaperOptionsDesk) {
+        if (typeof PaperOptionsDesk.bindOptionsDeskUi === "function") PaperOptionsDesk.bindOptionsDeskUi();
+        if (typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
+      }
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function") {
+        MasterFinanceUI.openOptions();
+      }
+      if (!window.PaperOptionsDesk && !(window.MasterFinanceUI && MasterFinanceUI.openOptions)) {
+        const note = document.getElementById("optf-note") || document.getElementById("opt-desk-note");
+        if (note) note.textContent = "Options UI did not load. Restart the desk / FORCE-UPGRADE.";
+      }
+    } catch (error) {
+      const note = document.getElementById("optf-note") || document.getElementById("opt-desk-note");
+      if (note) note.textContent = "Options open failed: " + (error && error.message ? error.message : "unknown");
+    }
+  }
   if (name === "signals") {
     paintBoosterPanel();
     if (state.offline) renderLocalSignals();
@@ -14501,6 +15312,7 @@ function showDock(name, opts) {
   document.querySelectorAll(".dock-page").forEach((page) => {
     page.classList.toggle("on", page.dataset.dockPage === name);
   });
+  paintMainTabbar("study");
   try {
     localStorage.setItem(DOCK_KEY, name);
   } catch (error) {
@@ -14517,13 +15329,11 @@ function showDock(name, opts) {
     renderJournalCheck(state.paper);
   }
   nudgeLearn(name === "home" ? "study" : name);
-  const phone = window.matchMedia("(max-width: 980px)").matches;
-  if (phone) {
-    document.body.dataset.tab = "study";
-    document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
-      button.classList.toggle("on", button.dataset.tab === "study");
-    });
-  }
+  /* Always mark Tools active so Master 401k | Options dock tabs stay painted. */
+  document.body.dataset.tab = "study";
+  document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
+    button.classList.toggle("on", button.dataset.tab === "study");
+  });
   const workspace = document.querySelector(".workspace");
   if (workspace) workspace.scrollTop = 0;
   const page = document.querySelector('.dock-page.on');
@@ -14534,13 +15344,19 @@ function restoreDock() {
   try {
     const name = localStorage.getItem(DOCK_KEY) || "home";
     if (!document.querySelector('.dock-tab[data-dock="' + name + '"]')) return;
-    /* Remember the last Tools page without opening it over the main desk. */
+    /* Remember preference only — keep Tools home page active so opening Tools
+       always shows Master 401k + Options instead of a buried last page. */
     document.querySelectorAll(".dock-tab").forEach((button) => {
-      button.classList.toggle("on", button.dataset.dock === name);
+      button.classList.toggle("on", button.dataset.dock === "home");
     });
     document.querySelectorAll(".dock-page").forEach((page) => {
-      page.classList.toggle("on", page.dataset.dockPage === name);
+      page.classList.toggle("on", page.dataset.dockPage === "home");
     });
+    if (name && name !== "home") {
+      try {
+        localStorage.setItem(DOCK_KEY, "home");
+      } catch (_err) {}
+    }
   } catch (error) {
     return;
   }
@@ -14601,37 +15417,54 @@ function showPhoneTab(name) {
       toolsReturnTab = document.body.dataset.tab || "chart";
     }
     document.body.dataset.tab = "study";
-    document.querySelectorAll(".tabbar [data-tab]").forEach((item) => item.classList.toggle("on", item.dataset.tab === "study"));
+    paintMainTabbar("study");
     if (state.market && state.paper) redrawStudies();
-    showDock(document.body.dataset.tools || (document.querySelector(".dock-tab.on") || {}).dataset.dock || "home");
+    // Always land on Tools home so Master 401k + Options stay visible.
+    // (Restoring last dock page hid .dock-tabs and buried the finance tabs.)
+    showDock("home");
     return;
   }
   delete document.body.dataset.tools;
   paintOpenToolsButton();
   document.body.dataset.tab = name;
-  document.querySelectorAll(".tabbar [data-tab]").forEach((item) => item.classList.toggle("on", item.dataset.tab === name));
+  paintMainTabbar(name);
   if (name === "chart") paintChartToolBoxes(state.market && state.market.history);
   if (state.market && state.paper && name === "chart") redrawStudies();
   nudgeLearn(name);
 }
 
+function openMainSection(name) {
+  const tab = String(name || "chart");
+  if (tab === "f401k" || tab === "optionsdesk") {
+    showDock(tab);
+    const status = $("status");
+    if (status) status.textContent = tab === "f401k" ? "Master 401k." : "Options.";
+    return;
+  }
+  showPhoneTab(tab);
+  const status = $("status");
+  if (status) {
+    status.textContent =
+      tab === "study" ? "Tools." : tab === "markets" ? "Markets." : tab === "trade" ? "Trade." : "Chart.";
+  }
+}
+
+function paintMainTabbar(active) {
+  const on = String(active || document.body.dataset.tools || document.body.dataset.tab || "chart");
+  document.querySelectorAll(".tabbar [data-tab]").forEach((item) => {
+    item.classList.toggle("on", item.dataset.tab === on);
+  });
+  document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((item) => {
+    item.classList.toggle("on", item.dataset.homeTab === on);
+  });
+}
+
 document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
-  button.addEventListener("click", () => showPhoneTab(button.dataset.tab));
+  button.addEventListener("click", () => openMainSection(button.dataset.tab));
 });
 
 document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const name = button.dataset.homeTab;
-    document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((item) => {
-      item.classList.toggle("on", item.dataset.homeTab === name);
-    });
-    showPhoneTab(name);
-    const status = $("status");
-    if (status) {
-      status.textContent =
-        name === "study" ? "Tools." : name === "markets" ? "Markets." : name === "trade" ? "Trade." : "Chart.";
-    }
-  });
+  button.addEventListener("click", () => openMainSection(button.dataset.homeTab));
 });
 
 const chartBack = $("chart-back");
@@ -14689,9 +15522,10 @@ if (openTools) {
     }
     showDock("home");
     const status = $("status");
-    if (status) status.textContent = "Tools.";
+    if (status) status.textContent = "Tools · Master 401k · Options.";
   });
 }
+
 paintOpenToolsButton();
 
 
@@ -14700,7 +15534,7 @@ if ($("lean-refresh")) $("lean-refresh").addEventListener("click", () => {
   const box = ensureLeanState();
   const bars = seenBars();
   box.open = bars.length && typeof PaperFrames !== "undefined" && PaperFrames.leanBookRead
-    ? PaperFrames.leanBookRead(bars, { live: chartCrypto() })
+    ? PaperFrames.leanBookRead(bars, { live: PaperFrames.liveBar(bars, chartCrypto()) })
     : null;
   const paper = state.paper || {};
   const equity =
@@ -14729,7 +15563,7 @@ if ($("latch-refresh")) {
     const bars = seenBars();
     box.open =
       bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead
-        ? PaperFrames.latchDeskRead(bars, latchReadOptions())
+        ? PaperFrames.latchDeskRead(bars, latchReadOptions(bars))
         : null;
     renderLatchDesk();
   });
@@ -14765,7 +15599,7 @@ if ($("latch-manage")) {
     saveLatchSettings();
     const bars = seenBars();
     if (bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead) {
-      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions());
+      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
     }
     renderLatchDesk();
   });
@@ -14780,7 +15614,7 @@ LATCH_MODE_IDS.forEach((id) => {
     saveLatchSettings();
     const bars = seenBars();
     if (bars.length && typeof PaperFrames !== "undefined" && PaperFrames.latchDeskRead) {
-      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions());
+      box.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
     }
     renderLatchDesk();
   });

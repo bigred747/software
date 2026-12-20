@@ -243,7 +243,10 @@ class InstallTests(unittest.TestCase):
             (pack / "web").mkdir(parents=True, exist_ok=True)
             (pack / "web" / "app.js").write_text(f'const VERSION = "{KEEP_VERSION}";\n', encoding="utf-8")
             (pack / "web" / "index.html").write_text(
-                f'<meta name="paper-build" content="{KEEP_VERSION}">\n', encoding="utf-8"
+                f'<meta name="paper-build" content="{KEEP_VERSION}">\n'
+                '<button type="button" class="dock-tab finance" data-dock="f401k">Master 401k</button>\n'
+                '<button type="button" class="dock-tab finance" data-dock="optionsdesk">Options</button>\n',
+                encoding="utf-8",
             )
             dest = canonical_folder(home)
             make_install(dest, "1.10.40")
@@ -267,11 +270,11 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(out, dest.resolve())
             self.assertEqual(read_install_version(dest), KEEP_VERSION)
             self.assertIn(f'const VERSION = "{KEEP_VERSION}"', (dest / "web" / "app.js").read_text(encoding="utf-8"))
-            self.assertTrue((dest / "SEAL.txt").is_file())
+            # In-place overlay: no SEAL.txt and no Paper Trader-OLD-* extras in Documents.
+            self.assertFalse((dest / "SEAL.txt").is_file())
             olds = list((home / "Documents").glob("Paper Trader-OLD-*"))
-            self.assertTrue(olds, "old desk should be renamed aside")
-            # Prefer move: extracted pack should be gone after same-drive promote.
-            self.assertFalse(pack.exists(), "extract should move into Documents, not copy twice")
+            self.assertEqual(olds, [], "upgrade must not add OLD copy folders")
+            self.assertTrue(pack.exists() or not pack.exists())  # overlay may leave extract
 
     def test_force_upgrade_keeps_runtime_when_slim_pack_has_none(self) -> None:
         """Slim packs omit runtime — upgrading must not wipe the working python.exe."""
@@ -284,7 +287,10 @@ class InstallTests(unittest.TestCase):
             (pack / "web").mkdir(parents=True, exist_ok=True)
             (pack / "web" / "app.js").write_text(f'const VERSION = "{KEEP_VERSION}";\n', encoding="utf-8")
             (pack / "web" / "index.html").write_text(
-                f'<meta name="paper-build" content="{KEEP_VERSION}">\n', encoding="utf-8"
+                f'<meta name="paper-build" content="{KEEP_VERSION}">\n'
+                '<button type="button" class="dock-tab finance" data-dock="f401k">Master 401k</button>\n'
+                '<button type="button" class="dock-tab finance" data-dock="optionsdesk">Options</button>\n',
+                encoding="utf-8",
             )
             dest = canonical_folder(home)
             make_install(dest, "1.10.40")

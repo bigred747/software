@@ -209,6 +209,28 @@ body {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.active-ticker-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  margin: 0 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--up-mid);
+  background: var(--up-deep);
+  color: var(--up);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.active-ticker-row {
+  outline: 2px solid var(--fast);
+  outline-offset: 1px;
+}
+.dock-page-head .active-ticker-pill {
+  margin-left: auto;
+}
 .top-tools-btn:hover,
 .top-tools-btn:focus-visible {
   border-color: #9ec4ff;
@@ -506,6 +528,7 @@ body[data-tools] .ticket {
 }
 body[data-tools] .dock {
   display: flex;
+  flex-direction: column;
   grid-column: 1;
   grid-row: 1;
 }
@@ -1319,6 +1342,12 @@ button.quiet { background: transparent; }
   color: var(--muted);
 }
 .dock-tab.on { border-color: var(--fast); color: var(--text); background: var(--panel-2); }
+/* Master 401k + Options sit in the normal Tools tab row. */
+.dock-tab.finance {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 700;
+}
 .dock-tab.ready::after {
   content: "";
   width: 7px;
@@ -1374,7 +1403,7 @@ th { color: var(--muted); font-size: 12px; font-weight: 600; }
 
 footer { display: none; }
 
-/* Main desk always keeps Markets · Chart · Trade · Tools at the bottom. */
+/* Main desk always keeps Markets · Chart · Trade · Tools. Options + Master 401k are Tools pages. */
 .tabbar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1403,13 +1432,9 @@ footer { display: none; }
   color: var(--text);
   background: #1c242c;
 }
+/* Hidden: main bottom .tabbar already has Markets · Chart · Trade · Tools. */
 .home-tabbar {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin: 16px 0 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  display: none !important;
 }
 .home-tabbar button {
   min-height: 44px;
@@ -1662,7 +1687,12 @@ footer { display: none; }
     gap: 4px;
   }
   body[data-tab="chart"] #desk-clear .desk-clear-chip { min-width: 0; width: 100%; }
-  body[data-tab="study"] .dock-tabs {
+  body[data-tab="study"] .dock,
+  body[data-tools] .dock {
+    flex-direction: column;
+  }
+  body[data-tab="study"] .dock-tabs,
+  body[data-tools] .dock-tabs {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     flex-wrap: unset;
@@ -1670,12 +1700,8 @@ footer { display: none; }
     gap: 8px;
     margin-bottom: 12px;
   }
-  /* Full-screen Tools pages: hide the menu grid so Cycle / Forecaster /
-     Scanner / Signals are not buried under a black empty strip. */
-  body[data-tools]:not([data-tools="home"]) .dock-tabs {
-    display: none !important;
-  }
-  body[data-tab="study"] .dock-tab {
+  body[data-tab="study"] .dock-tab,
+  body[data-tools] .dock-tab {
     width: 100%;
     min-height: 44px;
     padding: 8px 10px;
@@ -2378,3 +2404,70 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 .fibs-levels td.key { color: #ffd166; font-weight: 700; }
 .fibs-mini { min-height: 26px !important; padding: 2px 8px !important; font-size: 11px !important; margin-left: 6px; }
 .fibs-ext-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+
+.f401k-board { display: grid; gap: 8px; margin: 10px 0; }
+.f401k-board .f401k-row {
+  display: grid; grid-template-columns: 1.4fr 0.9fr 1.6fr; gap: 8px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel-ink); font-size: 13px;
+}
+.f401k-board .ok { border-color: #2fbf7f; }
+.f401k-board .warn { border-color: #d97706; }
+.f401k-board .bad { border-color: #e25566; }
+.f401k-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }
+.f401k-metrics div {
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel-2);
+}
+.f401k-metrics strong { display: block; font-size: 16px; margin-top: 4px; }
+#opt-desk-board .ok { border-color: #2fbf7f; }
+#opt-desk-board .bad { border-color: #e25566; }
+
+.strike-badge {
+  display: inline-block; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;
+  max-width: 220px; white-space: normal;
+}
+.strike-badge.ok { background: #D4EDDA; color: #155724; }
+.strike-badge.bad { background: #F8D7DA; color: #721C24; }
+.tools-green-matrix li {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.tools-green-matrix li.tool-green {
+  background: #D4EDDA;
+  color: #155724;
+}
+.tools-green-matrix li.tool-red {
+  background: #F8D7DA;
+  color: #721C24;
+}
+#optf-ladder-body td.tiny { font-size: 11px; color: var(--muted); max-width: 220px; }
+#m401k-signals .f401k-row.ok strong { color: #155724; }
+#m401k-signals .f401k-row.bad strong { color: #721C24; }
+#m401k-signals .f401k-row.warn strong { color: #856404; }
+.dock-page[data-dock-page="f401k"],
+.dock-page[data-dock-page="optionsdesk"] {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.dock-page[data-dock-page="f401k"] .table-wrap,
+.dock-page[data-dock-page="optionsdesk"] .table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+.dock-page[data-dock-page="f401k"] .strat-orb-inputs,
+.dock-page[data-dock-page="optionsdesk"] .strat-orb-inputs {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+@media (max-width: 428px) {
+  .dock-page[data-dock-page="f401k"] .f401k-metrics,
+  .dock-page[data-dock-page="optionsdesk"] .f401k-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  #opt-scan-body td,
+  #optf-ladder-body td {
+    font-size: 11px;
+  }
+}

@@ -1,12 +1,13 @@
-Paper Trader 2.0.11 — URL ?seal= is NOT the desk
+Paper Trader 2.1.6 — computer desk
 
-http://127.0.0.1:8765/?seal=2.0.11 can still be an OLD 2.0.8 server.
-The real seal is Signals → Version, and the Paper header after a NEW Edge window.
+Your Desktop "Paper Trader" shortcut still opens Documents\Paper Trader.
+If that folder is seal 2.1.4, Start will refuse and say so.
 
-1. Close EVERY Edge tab on 127.0.0.1 (not just minimize)
-2. Close every black Paper Trader cmd window
-3. Download:
-   https://github.com/bigred747/software/raw/paper-trader-2-0-11u/Paper-Trader.zip
-4. Extract All → FORCE-UPGRADE.bat → Start
-5. A NEW Edge window must open. Header + Signals must say 2.0.11
-6. If any old tab still says 2.0.8, close that tab
+1. Delete EVERY Paper-Trader*.zip and Paper_Trader*.zip in Downloads
+2. Download ONLY: Paper-Trader-2.1.6.zip from this chat
+3. Right-click → Extract All → Downloads\Paper-Trader-216
+4. Open that folder — you must see 0 FIX Desk Now.bat and VERSION = 2.1.6
+5. Double-click 0 FIX Desk Now.bat
+6. Header must say PAPER 2.1.6 — Tools shows Master 401k + Options
+
+Do NOT use Desktop "Paper Trader" until FIX succeeds.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -12,6 +13,19 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
+
+
+def json_safe(value):
+    """Replace NaN/±Inf so json.dumps(..., allow_nan=False) never blows up the desk."""
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            return None
+        return value
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    return value
 
 from paper_trader import __version__
 from paper_trader.breadth import snapshot as breadth_snapshot
@@ -112,6 +126,9 @@ STATIC = {
     "/study.js": "study.js",
     "/frames.js": "frames.js",
     "/fibs.js": "fibs.js",
+    "/f401k.js": "f401k.js",
+    "/options_desk.js": "options_desk.js",
+    "/master_finance_ui.js": "master_finance_ui.js",
     "/booster.js": "booster.js",
     "/frame.js": "frame.js",
     "/frame.html": "frame.html",
@@ -128,6 +145,9 @@ TYPES = {
     "study.js": "text/javascript; charset=utf-8",
     "frames.js": "text/javascript; charset=utf-8",
     "fibs.js": "text/javascript; charset=utf-8",
+    "f401k.js": "text/javascript; charset=utf-8",
+    "options_desk.js": "text/javascript; charset=utf-8",
+    "master_finance_ui.js": "text/javascript; charset=utf-8",
     "booster.js": "text/javascript; charset=utf-8",
     "frame.js": "text/javascript; charset=utf-8",
     "frame.html": "text/html; charset=utf-8",
@@ -222,7 +242,8 @@ CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning
 LOUD_CALLS = ("task" + "kill", "os." + "kill(", "winreg", "schtasks", "rmtree(", "Terminate" + "Process")
 # install may rmtree other Paper Trader folders on erase-others; learn may end orphan Bot PIDs.
 LOUD_ALLOWED = {
-    "install.py": {"rmtree("},
+    # install may end locked desk PIDs during FORCE-UPGRADE, then rmtree old copies.
+    "install.py": {"rmtree(", "task" + "kill"},
     "learn.py": {"task" + "kill", "os." + "kill("},
 }
 
@@ -1567,7 +1588,8 @@ class DeskHandler(BaseHTTPRequestHandler):
         except Exception:
             pass
         try:
-            log = Path.home() / "Documents" / "paper-trader-desk-error.txt"
+            # Keep error logs out of Documents (looks like a duplicate/extra install file).
+            log = Path(__import__("os").environ.get("TEMP") or Path.home() / "Documents") / "paper-trader-desk-error.txt"
             log.write_text(shown + "\n\n" + traceback.format_exc(), encoding="utf-8")
         except OSError:
             pass
@@ -1806,6 +1828,212 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/precision/log":
             self._json(precision_log_outcome(body if isinstance(body, dict) else {}))
             return
+        if method == "GET" and path == "/api/tools":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.BOT_TOOLS_REGISTRY import list_tools
+            from tools.desk_tools_scan import DESK_TOOLS
+
+            desk = [
+                {"id": t["id"], "label": t["label"], "dock": t["dock"], "api": t["api"], "kind": "desk-tab"}
+                for t in DESK_TOOLS
+            ]
+            self._json({"tools": list_tools(), "desk_tools": desk, "version": __version__})
+            return
+        if method in ("GET", "POST") and path == "/api/tools/desk-scan":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.desk_tools_scan import run_desk_tools_scan
+
+            safe_ok = None
+            try:
+                safe_ok = bool(self.desk.safe_report(str(self.server.server_address[0])).get("safe"))
+            except Exception:
+                safe_ok = None
+            self._json(
+                run_desk_tools_scan(
+                    include_safe=safe_ok is not None,
+                    safe_ok=safe_ok,
+                )
+            )
+            return
+        # Status probes for each Tools tab: GET /api/tools/<slug>
+        if method == "GET" and path.startswith("/api/tools/"):
+            slug = path[len("/api/tools/") :].strip("/")
+            if slug and slug not in {
+                "master-401k",
+                "option-finder",
+                "options-scanner",
+                "k401-scanner",
+                "desk-scan",
+            }:
+                root = Path(__file__).resolve().parents[1]
+                if str(root) not in sys.path:
+                    sys.path.insert(0, str(root))
+                from tools.desk_tools_scan import tool_status
+
+                status = tool_status(slug)
+                self._json(status)
+                return
+        if method == "POST" and path == "/api/tools/master-401k":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.master_401k_planner import evaluate_master_401k
+
+            payload = body if isinstance(body, dict) else {}
+            self._json(
+                evaluate_master_401k(
+                    age=int(payload.get("age") or 45),
+                    birth_year=int(payload.get("birth_year") or payload.get("birthYear") or 1981),
+                    tax_year=int(payload.get("tax_year") or payload.get("taxYear") or 2026),
+                    salary=float(payload.get("salary") or 120000),
+                    pay_periods=int(payload.get("pay_periods") or payload.get("payPeriods") or 26),
+                    paychecks_remaining=int(
+                        payload.get("paychecks_remaining") or payload.get("paychecksRemaining") or 12
+                    ),
+                    pretax_pct=float(payload.get("pretax_pct") or payload.get("pretaxPct") or 0.06),
+                    roth_pct=float(payload.get("roth_pct") or payload.get("rothPct") or 0.04),
+                    after_tax_pct=float(payload.get("after_tax_pct") or payload.get("afterTaxPct") or 0.0),
+                    match_rate=float(payload.get("match_rate") or payload.get("matchRate") or 0.5),
+                    match_cap_pct=float(payload.get("match_cap_pct") or payload.get("matchCapPct") or 0.06),
+                    ytd_employee_deferral=float(
+                        payload.get("ytd_employee_deferral") or payload.get("ytdEmployeeDeferral") or 12000
+                    ),
+                    ytd_all_sources=float(payload.get("ytd_all_sources") or payload.get("ytdAllSources") or 15000),
+                    prior_year_fica=float(payload.get("prior_year_fica") or payload.get("priorYearFica") or 140000),
+                    catchup_roth_share=float(
+                        payload.get("catchup_roth_share") or payload.get("catchupRothShare") or 1.0
+                    ),
+                    pretax_balance=float(payload.get("pretax_balance") or payload.get("pretaxBalance") or 250000),
+                    roth_balance=float(payload.get("roth_balance") or payload.get("rothBalance") or 75000),
+                    match_balance=float(payload.get("match_balance") or payload.get("matchBalance") or 40000),
+                    expected_return=float(payload.get("expected_return") or payload.get("expectedReturn") or 0.07),
+                    retire_age=int(payload.get("retire_age") or payload.get("retireAge") or 65),
+                    swr=float(payload.get("swr") or 0.04),
+                )
+            )
+            return
+        if method == "POST" and path == "/api/tools/option-finder":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.master_option_finder import find_optimal_option_strike
+
+            payload = body if isinstance(body, dict) else {}
+            ticker = str(payload.get("ticker") or payload.get("symbol") or "SPY").upper()
+            price = payload.get("underlying_price") or payload.get("price")
+            # Live/fallback market hook: pull last from desk market when price omitted
+            if price is None:
+                try:
+                    mkt = self.desk.market(ticker, False)
+                    price = float((mkt or {}).get("price") or (mkt or {}).get("last") or 0) or None
+                except Exception:
+                    price = None
+            if price is None or float(price) <= 0:
+                price = 450.0
+            self._json(
+                find_optimal_option_strike(
+                    ticker=ticker,
+                    underlying_price=float(price),
+                    iv=float(payload.get("iv") or 0.18),
+                    iv_rank=float(payload.get("iv_rank") or payload.get("ivRank") or 0.45),
+                    dte=int(payload.get("dte") or 35),
+                    account_value=float(payload.get("account_value") or payload.get("accountValue") or 250000),
+                    max_risk_pct=float(payload.get("max_risk_pct") or payload.get("maxRiskPct") or 0.02),
+                    strategy_mode=str(payload.get("strategy_mode") or payload.get("mode") or "Cash-Secured Put"),
+                    earnings_days=int(payload.get("earnings_days") or payload.get("earningsDays") or 60),
+                    ex_div_days=int(payload.get("ex_div_days") or payload.get("exDivDays") or 90),
+                    dividend_amount=float(payload.get("dividend_amount") or payload.get("dividendAmount") or 0.0),
+                    atr=payload.get("atr"),
+                    skew_25d=float(payload.get("skew_25d") or payload.get("skew25d") or 0.05),
+                    strike_increment=float(payload.get("strike_increment") or payload.get("strikeIncrement") or 5),
+                    chain=payload.get("chain"),
+                )
+            )
+            return
+        if method == "POST" and path == "/api/tools/options-scanner":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.options_scanner import scan_options
+
+            payload = body if isinstance(body, dict) else {}
+            wl = payload.get("watchlist") or payload.get("tickers") or []
+            if isinstance(wl, str):
+                wl = [x.strip() for x in wl.split(",") if x.strip()]
+            prices = payload.get("prices") if isinstance(payload.get("prices"), dict) else None
+            # Fill missing prices from desk market when available
+            if wl:
+                prices = dict(prices or {})
+                for sym in wl:
+                    key = str(sym).upper()
+                    if key in prices and float(prices.get(key) or 0) > 0:
+                        continue
+                    try:
+                        mkt = self.desk.market(key, False)
+                        px = float((mkt or {}).get("price") or (mkt or {}).get("last") or 0)
+                        if px > 0:
+                            prices[key] = px
+                    except Exception:
+                        pass
+            self._json(
+                scan_options(
+                    watchlist=list(wl) if wl else None,
+                    prices=prices,
+                    iv_map=payload.get("iv_map") if isinstance(payload.get("iv_map"), dict) else None,
+                    iv_rank=float(payload.get("iv_rank") or payload.get("ivRank") or 0.45),
+                    dte=int(payload.get("dte") or 35),
+                    account_value=float(payload.get("account_value") or payload.get("accountValue") or 250000),
+                    max_risk_pct=float(payload.get("max_risk_pct") or payload.get("maxRiskPct") or 0.02),
+                    strategy_mode=str(payload.get("strategy_mode") or payload.get("mode") or "Cash-Secured Put"),
+                    earnings_days=int(payload.get("earnings_days") or payload.get("earningsDays") or 60),
+                    ex_div_days=int(payload.get("ex_div_days") or payload.get("exDivDays") or 90),
+                    green_only=bool(payload.get("green_only") or payload.get("greenOnly") or False),
+                    top_n=int(payload.get("top_n") or payload.get("topN") or 40),
+                )
+            )
+            return
+        if method == "POST" and path == "/api/tools/k401-scanner":
+            root = Path(__file__).resolve().parents[1]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            from tools.k401_scanner import scan_k401
+
+            payload = body if isinstance(body, dict) else {}
+            self._json(
+                scan_k401(
+                    holdings=payload.get("holdings") if isinstance(payload.get("holdings"), list) else None,
+                    age=int(payload.get("age") or 45),
+                    birth_year=int(payload.get("birth_year") or payload.get("birthYear") or 1981),
+                    tax_year=int(payload.get("tax_year") or payload.get("taxYear") or 2026),
+                    salary=float(payload.get("salary") or 120000),
+                    pay_periods=int(payload.get("pay_periods") or payload.get("payPeriods") or 26),
+                    paychecks_remaining=int(
+                        payload.get("paychecks_remaining") or payload.get("paychecksRemaining") or 12
+                    ),
+                    pretax_pct=float(payload.get("pretax_pct") or payload.get("pretaxPct") or 0.06),
+                    roth_pct=float(payload.get("roth_pct") or payload.get("rothPct") or 0.04),
+                    match_rate=float(payload.get("match_rate") or payload.get("matchRate") or 0.5),
+                    match_cap_pct=float(payload.get("match_cap_pct") or payload.get("matchCapPct") or 0.06),
+                    prior_year_fica=float(payload.get("prior_year_fica") or payload.get("priorYearFica") or 140000),
+                    catchup_roth_share=float(
+                        payload.get("catchup_roth_share") or payload.get("catchupRothShare") or 1.0
+                    ),
+                    ytd_employee_deferral=float(
+                        payload.get("ytd_employee_deferral") or payload.get("ytdEmployeeDeferral") or 12000
+                    ),
+                    ytd_all_sources=float(payload.get("ytd_all_sources") or payload.get("ytdAllSources") or 15000),
+                    pretax_balance=float(payload.get("pretax_balance") or payload.get("pretaxBalance") or 250000),
+                    roth_balance=float(payload.get("roth_balance") or payload.get("rothBalance") or 75000),
+                    match_balance=float(payload.get("match_balance") or payload.get("matchBalance") or 40000),
+                    expected_return=float(payload.get("expected_return") or payload.get("expectedReturn") or 0.07),
+                    retire_age=int(payload.get("retire_age") or payload.get("retireAge") or 65),
+                )
+            )
+            return
         if method == "POST" and path == "/api/schwab/connect":
             self._json(schwab_authorize_url())
             return
@@ -1908,7 +2136,7 @@ class DeskHandler(BaseHTTPRequestHandler):
             raise
 
     def _json(self, payload: dict, status: int = 200) -> None:
-        body = json.dumps(payload, allow_nan=False).encode("utf-8")
+        body = json.dumps(json_safe(payload), allow_nan=False).encode("utf-8")
         self._send_bytes(body, "application/json; charset=utf-8", status)
 
     def _safe_json(self, payload: dict, status: int = 200) -> None:

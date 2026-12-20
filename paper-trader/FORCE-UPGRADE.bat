@@ -86,22 +86,23 @@ echo  - every Paper Trader window
 echo  - every Edge tab on 127.0.0.1
 echo  - any black cmd window titled Paper Trader
 echo.
-echo Freeing port 8765...
+echo Freeing port 8765 and Paper Trader python locks...
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":8765" ^| findstr "LISTENING"') do (
-  if not "%%P"=="0" taskkill /F /PID %%P >nul 2>&1
+  if not "%%P"=="0" taskkill /F /T /PID %%P >nul 2>&1
 )
-timeout /t 5 >nul
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*Paper Trader*' -or $_.CommandLine -like '*Paper Trader*launch.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+timeout /t 3 >nul
 
-echo Installing into Documents\Paper Trader ^(prefer move, else one copy^)...
+echo Updating Documents\Paper Trader in place ^(no OLD copy folders^)...
 if /I "!PYCMD!"=="exe" (
-  "%PYEXE%" "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  "%PYEXE%" "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
 ) else if /I "!PYCMD!"=="py" (
-  py -3 "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  py -3 "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
 ) else (
-  python "%~dp0launch.py" force-upgrade > "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt" 2>&1
+  python "%~dp0launch.py" force-upgrade > "%TEMP%\paper-trader-force-upgrade.txt" 2>&1
 )
 set "ERR=!errorlevel!"
-type "%USERPROFILE%\Documents\paper-trader-force-upgrade.txt"
+type "%TEMP%\paper-trader-force-upgrade.txt"
 echo.
 if not "!ERR!"=="0" (
   echo FORCE UPGRADE FAILED.
@@ -131,13 +132,27 @@ if errorlevel 1 (
   exit /b 1
 )
 
+findstr /C:"data-dock=\"f401k\">Master 401k" "!DEST!\web\index.html" >nul
+if errorlevel 1 (
+  echo STOP — Tools still missing Master 401k. You used an OLD zip from Downloads.
+  echo Delete Paper-Trader*.zip in Downloads, use Paper-Trader-2.1.6.zip, retry.
+  pause
+  exit /b 1
+)
+findstr /C:"data-dock=\"optionsdesk\">Options" "!DEST!\web\index.html" >nul
+if errorlevel 1 (
+  echo STOP — Tools still missing Options. Use the Computer zip and retry.
+  pause
+  exit /b 1
+)
+echo Tools tabs verified: Master 401k + Options
+
 echo SUCCESS - Documents\Paper Trader is !CHECK!
 echo Only use that folder. Ignore Downloads\Paper-Trader extracts if any remain.
 > "%USERPROFILE%\Desktop\Paper Trader.bat" (
   echo @echo off
   echo cd /d "!DEST!"
   echo title Paper Trader !CHECK!
-  echo if exist "SEAL.txt" type "SEAL.txt"
   echo call "Start-Paper-Trader.bat"
 )
 echo Desktop Paper Trader.bat rewritten.
