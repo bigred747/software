@@ -154,7 +154,9 @@
 
   async function pull(url, lane) {
     // Wait outside the quote gate. Waiting inside it lets Cycle/Forecaster/scanner block the Fib windows.
-    if (lane !== "frame") {
+    // Chart clicks use lane "chart" and do not wait for the ten-window hold.
+    // Background scans still wait so Fib windows can finish.
+    if (lane !== "frame" && lane !== "chart") {
       while (frameHold > 0) await new Promise((resolve) => setTimeout(resolve, 40));
     }
     return oneQuote(async () => {
@@ -616,14 +618,14 @@
     }
   }
 
-  async function daily(symbol, category, barsOnly) {
+  async function daily(symbol, category, barsOnly, lane) {
     if (!crypto(symbol, category)) {
-      if (barsOnly) return cnbcBars(symbol, category, "1D", 800, false);
-      return cnbcDaily(symbol, category);
+      if (barsOnly) return cnbcBars(symbol, category, "1D", 800, false, lane);
+      return cnbcDaily(symbol, category, undefined, lane);
     }
-    const bars = await candles(symbol, "1D", false);
+    const bars = await candles(symbol, "1D", false, lane);
     if (barsOnly) return bars;
-    return withLastTrade(symbol, bars);
+    return withLastTrade(symbol, bars, lane);
   }
 
   async function frame(symbol, category, frameId) {

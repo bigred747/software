@@ -41,9 +41,18 @@
     zoom: 3, // 120 bars, the Fib chart's prior window. Same stops as the desk chart.
   };
 
+  function lockedGraphZoom() {
+    if (root.deskGraphZoom && typeof root.deskGraphZoom.get === "function") {
+      const stop = root.deskGraphZoom.get();
+      if (Number.isFinite(Number(stop))) fibState.zoom = Math.round(Number(stop));
+    }
+    return fibState.zoom;
+  }
+
   function fibZoomView(bars) {
     const frames = root.PaperFrames;
-    if (frames && typeof frames.zoomBars === "function") return frames.zoomBars(bars, fibState.zoom);
+    const stop = lockedGraphZoom();
+    if (frames && typeof frames.zoomBars === "function") return frames.zoomBars(bars, stop);
     const count = bars ? bars.length : 0;
     const size = Math.min(count, 120);
     const start = Math.max(0, count - size);
@@ -65,12 +74,13 @@
     const count = last && last.bars ? last.bars.length : 0;
     const frames = root.PaperFrames;
     if (frames && typeof frames.zoomStep === "function") {
-      fibState.zoom = frames.zoomStep(fibState.zoom, direction, count);
+      fibState.zoom = frames.zoomStep(lockedGraphZoom(), direction, count);
     } else {
       const stops = [30, 50, 80, 120, 180, 260, 400, 700];
       const next = Math.max(0, Math.min(stops.length - 1, Number(fibState.zoom) + direction));
       fibState.zoom = next;
     }
+    if (root.deskGraphZoom && typeof root.deskGraphZoom.set === "function") root.deskGraphZoom.set(fibState.zoom);
     if (last && last.bars && last.swing) {
       paintFibChart($("fibs-chart"), last.bars, last.swing, last.symbol, last.frame);
     }
