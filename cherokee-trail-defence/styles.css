@@ -142,6 +142,14 @@ img, svg { max-width: 100%; }
 }
 body.night .sync-bar { background: #10281c; border-color: #3ddc78; color: #d7ffe6; }
 .sync-bar button { min-height: 48px; }
+.update-pill {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: 0 0 12px; padding: 10px 12px;
+  background: #fff6d8; border: 2px solid #8a5a00; border-radius: 12px;
+  color: #5c3b00; font-weight: 700;
+}
+body.night .update-pill { background: #2a220c; border-color: #f0c14b; color: #ffe9a8; }
+.update-pill button { min-height: 48px; }
 .room-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
 .room-switch button { min-height: 48px; font-weight: 700; }
 

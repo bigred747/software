@@ -3,7 +3,7 @@
   var D = CougarDiagrams;
   var BASE = COUGAR_BOOK;
   var KEY = "cougar-defense-v1";
-  var BUILD = "2026-12-19.2";
+  var BUILD = "2026-12-20.1";
   var SNAP = "cougar-defense-snapshot";
   var UPDATE_URL = "https://raw.githubusercontent.com/bigred747/software/cursor/cougar-defence-call-sheet-1a2c/cherokee-trail-defence/Ashton-Torres.html";
   var PINNED_GAME = "2026-10-23-northfield";
@@ -86,29 +86,31 @@
     }
   }
 
+  function saveNow() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        section: state.section,
+        sit: state.sit,
+        theme: state.theme,
+        sideline: state.sideline,
+        overlay: state.overlay,
+        model: state.model,
+        opponent: state.opponent,
+        room: state.room,
+        pack: "full",
+        coachId: state.coachId,
+        lastGameAdded: state.lastGameAdded || "",
+        script: state.script
+      }));
+      state.storageOk = true;
+    } catch (err) {
+      state.storageOk = false;
+    }
+  }
+
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () {
-      try {
-        localStorage.setItem(KEY, JSON.stringify({
-          section: state.section,
-          sit: state.sit,
-          theme: state.theme,
-          sideline: state.sideline,
-          overlay: state.overlay,
-          model: state.model,
-          opponent: state.opponent,
-          room: state.room,
-          pack: "full",
-          coachId: state.coachId,
-          lastGameAdded: state.lastGameAdded || "",
-          script: state.script
-        }));
-        state.storageOk = true;
-      } catch (err) {
-        state.storageOk = false;
-      }
-    }, 250);
+    saveTimer = setTimeout(saveNow, 250);
   }
 
   function book() {
@@ -136,7 +138,28 @@
       localStorage.setItem(SNAP, JSON.stringify({ build: BUILD, opened: Date.now(), online: navigator.onLine !== false }));
     } catch (err) {}
   }
+  function readBuild(text) {
+    var meta = text.match(/<meta name="ashton-build" content="(\d{4}-\d{2}-\d{2}\.\d+)">/);
+    if (meta) return meta[1];
+    var script = text.match(/var BUILD = "(\d{4}-\d{2}-\d{2}\.\d+)"/);
+    return script ? script[1] : "";
+  }
+  function newerBuild(remote, local) {
+    var next = /^(\d{4}-\d{2}-\d{2})\.(\d+)$/.exec(remote || "");
+    var here = /^(\d{4}-\d{2}-\d{2})\.(\d+)$/.exec(local || "");
+    if (!next || !here) return false;
+    if (next[1] !== here[1]) return next[1] > here[1];
+    return Number(next[2]) > Number(here[2]);
+  }
+  function updateBanner() {
+    if (!state.pendingBuild) return "";
+    return '<div class="update-pill" role="status">' +
+      '<button type="button" class="btn" data-act="update-apply">New Call Sheet Update Available (Build ' + esc(state.pendingBuild) + ') — Tap to Apply</button>' +
+      '<button type="button" class="btn" data-act="update-keep" aria-label="Keep Current">Keep Current</button>' +
+      "</div>";
+  }
   function checkForUpdates() {
+    state.pendingBuild = "";
     state.syncNote = "Checking for a newer call sheet.";
     paint();
     if (navigator.onLine === false) {
@@ -151,25 +174,48 @@
       if (text.indexOf("var COUGAR_BOOK") === -1 || text.indexOf("Ashton Torres") === -1) {
         throw new Error("not the call sheet");
       }
-      var stamp = (text.match(/var BUILD = "([^"]+)"/) || [])[1] || "";
+      var stamp = readBuild(text);
       if (!stamp) {
         state.syncNote = "GitHub answered, but that copy has no build stamp. This phone kept build " + BUILD + ".";
         paint();
         return;
       }
-      if (stamp === BUILD) {
-        state.syncNote = "This is the current build, " + BUILD + ".";
+      if (stamp === BUILD || !newerBuild(stamp, BUILD)) {
+        state.syncNote = stamp === BUILD
+          ? "23 GREEN · Already on Latest Build"
+          : "This open sheet is build " + BUILD + ". The GitHub copy is " + stamp + ", so this sheet stayed open.";
         paint();
         return;
       }
-      try { localStorage.setItem("cougar-defense-html", text); } catch (err) {}
-      document.open();
-      document.write(text);
-      document.close();
+      state.pendingBuild = stamp;
+      state.syncNote = "";
+      paint();
     }).catch(function () {
       state.syncNote = "The update check could not reach GitHub. Build " + BUILD + " is still open.";
       paint();
     });
+  }
+  function applyUpdate() {
+    if (!state.pendingBuild) return;
+    saveNow();
+    if (location.protocol === "file:") {
+      state.syncNote = "This saved file stays build " + BUILD + ". Save the newer Ashton-Torres.html and open that file. Film notes stay on this device.";
+      state.pendingBuild = "";
+      paint();
+      return;
+    }
+    var reload = function () { location.reload(); };
+    var clear = window.caches && caches.keys
+      ? caches.keys().then(function (keys) {
+        return Promise.all(keys.map(function (key) { return caches.delete(key); }));
+      })
+      : Promise.resolve();
+    clear.then(function () {
+      if (!navigator.serviceWorker) return;
+      return navigator.serviceWorker.getRegistrations().then(function (regs) {
+        return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
+      });
+    }).then(reload, reload);
   }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
@@ -327,7 +373,7 @@
     var board = signals();
     document.getElementById("nav").innerHTML = navHtml();
     document.getElementById("top").innerHTML = topHtml(board);
-    document.getElementById("view").innerHTML = '<div class="sync-bar"><span>' + esc(syncLabel(board)) + '</span><span>Build ' + esc(BUILD) + '</span><button type="button" class="btn" data-act="update-check">Check for Updates</button></div>' +
+    document.getElementById("view").innerHTML = updateBanner() + '<div class="sync-bar"><span>' + esc(syncLabel(board)) + '</span><span>Build ' + esc(BUILD) + '</span><button type="button" class="btn" data-act="update-check">Check for Updates</button></div>' +
       (state.syncNote ? '<p class="muted">' + esc(state.syncNote) + "</p>" : "") + viewHtml(board);
     revokePhotos();
     hydrate();
@@ -1053,6 +1099,8 @@
     if (!act) return;
     var name = act.getAttribute("data-act");
     if (name === "update-check") { checkForUpdates(); return; }
+    if (name === "update-apply") { applyUpdate(); return; }
+    if (name === "update-keep") { state.pendingBuild = ""; state.syncNote = "Kept build " + BUILD + "."; paint(); return; }
     if (name === "theme") { state.theme = state.theme === "night" ? "day" : "night"; save(); paint(); }
     if (name === "size") { state.sideline = !state.sideline; save(); paint(); }
     if (name === "copy") copyInstall();
