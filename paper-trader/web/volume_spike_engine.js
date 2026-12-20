@@ -23,7 +23,40 @@
     cooldownOverrideZ: 3.5,
     slipBps: 5,
     feeBps: 5,
+    adxLen: 14,
+    adxTrend: 22,
+    adxChop: 18,
+    minDollarVolume: 25000,
   };
+
+  function adxAt(bars, closes, i, len) {
+    if (i < len * 2) return null;
+    let trSum = 0;
+    let plusSum = 0;
+    let minusSum = 0;
+    const dx = [];
+    for (let j = i - len * 2 + 1; j <= i; j += 1) {
+      const up = num(bars[j].high) - num(bars[j - 1].high);
+      const down = num(bars[j - 1].low) - num(bars[j].low);
+      const plus = up > down && up > 0 ? up : 0;
+      const minus = down > up && down > 0 ? down : 0;
+      const tr = trueRange(bars[j], closes[j - 1]);
+      trSum += tr;
+      plusSum += plus;
+      minusSum += minus;
+      if (j >= i - len + 1 && trSum > 0) {
+        const plusDi = 100 * plusSum / trSum;
+        const minusDi = 100 * minusSum / trSum;
+        const denom = plusDi + minusDi;
+        dx.push(denom > 0 ? 100 * Math.abs(plusDi - minusDi) / denom : 0);
+        trSum = trSum * (len - 1) / len;
+        plusSum = plusSum * (len - 1) / len;
+        minusSum = minusSum * (len - 1) / len;
+      }
+    }
+    if (!dx.length) return null;
+    return dx.reduce((sum, value) => sum + value, 0) / dx.length;
+  }
 
   function num(value) {
     const n = Number(value);
@@ -238,6 +271,29 @@
       const buyShape = brokeUp || ((squeeze || priorSqueeze) && (bullishEngulf(list, i) || absorption(bar, "BUY")));
       const sellShape = brokeDown || ((squeeze || priorSqueeze) && (bearishEngulf(list, i) || absorption(bar, "SELL")));
 
+      const adx = adxAt(list, closes, i, params.adxLen);
+      const atrWindow = [];
+      if (i + 1 >= params.squeezeLookback) {
+        for (let j = i - params.squeezeLookback + 1; j <= i; j += 1) {
+          if (atrs[j] > 0 && closes[j] > 0) atrWindow.push(atrs[j] / closes[j]);
+        }
+      }
+      const atrPctRank = atrWindow.length === params.squeezeLookback && atrPctClose != null ? percentileRank(atrWindow, atrPctClose) : null;
+      let dollar = 0;
+      let dollarCount = 0;
+      for (let j = Math.max(0, i - 19); j <= i; j += 1) {
+        dollar += closes[j] * volumes[j];
+        dollarCount += 1;
+      }
+      const dollarVolume = dollarCount ? dollar / dollarCount : null;
+      let regime = "Quiet";
+      if (dollarVolume != null && dollarVolume < params.minDollarVolume) regime = "Illiquid";
+      else if (squeeze) regime = "Low-Vol Squeeze";
+      else if (adx != null && adx >= params.adxTrend && emaUp && vwap != null && close > vwap) regime = "Trending Bull";
+      else if (adx != null && adx >= params.adxTrend && emaDown && vwap != null && close < vwap) regime = "Trending Bear";
+      else if (adx != null && adx < params.adxChop && atrPctRank != null && atrPctRank >= 0.7) regime = "High-Vol Chop";
+      const deadTape = regime === "Illiquid" || regime === "High-Vol Chop";
+
       const closed = i < closedCount;
       const buyReady =
         closed &&
@@ -246,7 +302,8 @@
         vwap != null &&
         close > vwap &&
         buyShape &&
-        emaUp;
+        emaUp &&
+        !deadTape;
       const sellReady =
         closed &&
         volHit &&
@@ -254,7 +311,8 @@
         vwap != null &&
         close < vwap &&
         sellShape &&
-        emaDown;
+        emaDown &&
+        !deadTape;
 
       let arrow = "";
       if (buyReady) {
@@ -278,7 +336,8 @@
         vwap != null &&
         close > vwap &&
         buyShape &&
-        emaUp;
+        emaUp &&
+        !deadTape;
       const liveSell =
         !closed &&
         volHit &&
@@ -286,12 +345,11 @@
         vwap != null &&
         close < vwap &&
         sellShape &&
-        emaDown;
+        emaDown &&
+        !deadTape;
 
-      let regime = "Quiet";
-      if (arrow || (volHit && (brokeUp || brokeDown))) regime = "Expansion / Breakout";
-      else if (preSpike) regime = "Pre-Spike Accumulation";
-      else if (squeeze) regime = "Squeeze / Quiet";
+      if (!deadTape && (arrow || (volHit && (brokeUp || brokeDown)))) regime = "Expansion / Breakout";
+      else if (!deadTape && preSpike) regime = "Pre-Spike Accumulation";
 
       const tight = widthPct == null ? 0 : Math.max(0, 1 - widthPct);
       const zPart = z == null ? 0 : Math.max(0, Math.min(1, z / 3));
@@ -319,6 +377,8 @@
         bbWidth: width,
         widthPct: widthPct,
         atrPct: atrPctClose,
+        adx: adx,
+        dollarVolume: dollarVolume,
         squeeze: squeeze,
         preSpike: preSpike,
         emaFast: emaFast[i],

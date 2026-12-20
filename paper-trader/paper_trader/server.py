@@ -28,6 +28,9 @@ def json_safe(value):
     return value
 
 from paper_trader import __version__
+from paper_trader import alert_dispatcher
+from paper_trader import order_lifecycle
+from paper_trader import risk_manager
 from paper_trader.breadth import snapshot as breadth_snapshot
 from paper_trader.backtest import present, run_backtest
 from paper_trader.guard import (
@@ -128,6 +131,7 @@ STATIC = {
     "/fibs.js": "fibs.js",
     "/volume_spike_engine.js": "volume_spike_engine.js",
     "/volume_spike_ui.js": "volume_spike_ui.js",
+    "/alerts_ui.js": "alerts_ui.js",
     "/range_print_engine.js": "range_print_engine.js",
     "/range_print_ui.js": "range_print_ui.js",
     "/f401k.js": "f401k.js",
@@ -160,6 +164,7 @@ TYPES = {
     "fibs.js": "text/javascript; charset=utf-8",
     "volume_spike_engine.js": "text/javascript; charset=utf-8",
     "volume_spike_ui.js": "text/javascript; charset=utf-8",
+    "alerts_ui.js": "text/javascript; charset=utf-8",
     "range_print_engine.js": "text/javascript; charset=utf-8",
     "range_print_ui.js": "text/javascript; charset=utf-8",
     "f401k.js": "text/javascript; charset=utf-8",
@@ -355,6 +360,8 @@ class Desk:
         self.learn_path = state_path.with_name("learn_state.json")
         self.watch_path = state_path.with_name("learn_watch.json")
         self.breaker_path = state_path.with_name("breaker.json")
+        self.kill_path = state_path.with_name("risk_kill.json")
+        self.order_path = state_path.with_name("order_ids.json")
         self.shelf_path = state_path.with_name("paper_book.json")
         self.fingerprint = program_fingerprint()
         self.expect_learner = False
@@ -363,8 +370,15 @@ class Desk:
     def snapshot(self) -> dict:
         with self.lock:
             if self.journal.working:
+                report = order_lifecycle.reconcile(self.journal.working, self.order_path)
+                if report["duplicates_removed"]:
+                    self.journal.working = report["working"]
+                    save_journal(self.state_path, self.journal)
                 self._work_locked(quotes.load_bars(self.journal.symbol))
-            return self._guard(view_journal(self.journal))
+            payload = self._guard(view_journal(self.journal))
+            payload["risk"] = self.risk_snapshot(payload)
+            payload["reconcile"] = order_lifecycle.reconcile(self.journal.working, self.order_path)
+            return payload
 
     def _work_locked(self, bars: list) -> bool:
         """Check working orders against the latest real trade. Paper fills only."""
@@ -384,9 +398,18 @@ class Desk:
             if side == "buy" and tripped:
                 changed = True
                 continue
+            if side == "buy" and risk_manager.kill_state(self.kill_path, desk_day()).get("armed"):
+                changed = True
+                continue
             if (side == "buy" and held) or (side == "sell" and not held):
                 keep.append(ticket)
                 continue
+            if side == "buy":
+                try:
+                    self._refuse_buy(bars)
+                except ValueError:
+                    keep.append(ticket)
+                    continue
             fills, price, triggered = ticket_decision(ticket, last, fill_price(last, side))
             if triggered and not ticket.get("triggered"):
                 ticket["triggered"] = True
@@ -422,6 +445,17 @@ class Desk:
                 raise ValueError("Nothing to sell. The paper account is flat.")
             if side == "buy" and self.breaker()["tripped"]:
                 raise ValueError(BREAKER_NOTE)
+            client_id = str(raw.get("client_order_id") or "").strip()
+            if client_id:
+                known = order_lifecycle.lookup(client_id, self.order_path)
+                if known:
+                    payload = self._guard(view_journal(self.journal))
+                    payload["duplicate"] = True
+                    payload["client_order_id"] = client_id
+                    payload["order_state"] = known.get("state")
+                    return payload
+            if side == "buy":
+                self._refuse_buy(bars)
             if ticket["kind"] in {"stop", "stop_limit"}:
                 if side == "buy" and ticket["stop"] <= last:
                     raise ValueError("A buy stop must sit above the last price.")
@@ -429,6 +463,8 @@ class Desk:
                     raise ValueError("A sell stop must sit below the last price.")
             ticket["id"] = str(self.journal.next_order_id)
             ticket["day"] = desk_day()
+            if client_id:
+                ticket["client_order_id"] = client_id
             fills, price, triggered = ticket_decision(ticket, last, fill_price(last, side))
             ticket["triggered"] = triggered
             self.journal.next_order_id += 1
@@ -438,10 +474,31 @@ class Desk:
             else:
                 self.journal.working.append(ticket)
             save_journal(self.state_path, self.journal)
+            if client_id:
+                order_lifecycle.remember(
+                    client_id,
+                    {
+                        "order_id": ticket["id"],
+                        "symbol": self.journal.symbol,
+                        "side": side,
+                        "state": "FILLED" if fills else "SUBMITTED",
+                    },
+                    self.order_path,
+                )
             payload = self._guard(view_journal(self.journal))
             if fills:
                 payload["last_action"] = side
                 payload["fill"] = fill_note(side, last, price, self.journal.params.fee_bps)
+                alert_dispatcher.enqueue(
+                    "fill",
+                    {
+                        "title": "Paper fill",
+                        "text": f"{side} {self.journal.symbol} at {price:.4f}. Paper only.",
+                        "tone": "buy" if side == "buy" else "sell",
+                        "symbol": self.journal.symbol,
+                        "price": price,
+                    },
+                )
             else:
                 payload["last_action"] = "working"
             return payload
@@ -842,6 +899,57 @@ class Desk:
         working.sort(key=lambda item: (str(item.get("symbol") or ""), str(item.get("id") or "")))
         return {"positions": positions, "working": working, "fills": fills[:300], "markets": markets, "total_pnl": total}
 
+    def risk_snapshot(self, view: dict | None = None) -> dict:
+        payload = view or view_journal(self.journal)
+        equity = float(payload.get("equity") or 0)
+        breaker = self.breaker()
+        day_start = float(breaker.get("start_equity") or 0) or equity
+        bars = quotes.load_bars(self.journal.symbol)
+        price = float(bars[-1].close) if bars else 0.0
+        shares = float(payload.get("shares") or 0)
+        exposure = (shares * price / equity) if equity > 0 and shares > 0 and price > 0 else 0.0
+        return risk_manager.check_entry(
+            {
+                "equity": equity,
+                "day_start_equity": day_start,
+                "week_start_equity": day_start,
+                "price": price,
+                "bars": bars,
+                "trades": list(payload.get("trades") or []),
+                "open_positions": 1 if shares > 0 else 0,
+                "portfolio_exposure_pct": exposure,
+                "symbol_allocation_pct": exposure,
+                "live": False,
+                "day": desk_day(),
+                "kill_path": self.kill_path,
+            }
+        )
+
+    def _refuse_buy(self, bars: list) -> None:
+        view = view_journal(self.journal)
+        check = self.risk_snapshot(view)
+        if bars:
+            check = risk_manager.check_entry(
+                {
+                    "equity": float(view.get("equity") or 0),
+                    "day_start_equity": float(self.breaker().get("start_equity") or 0) or float(view.get("equity") or 0),
+                    "week_start_equity": float(self.breaker().get("start_equity") or 0) or float(view.get("equity") or 0),
+                    "price": float(bars[-1].close),
+                    "bars": bars,
+                    "trades": list(view.get("trades") or []),
+                    "open_positions": 1 if float(view.get("shares") or 0) > 0 else 0,
+                    "live": False,
+                    "day": desk_day(),
+                    "kill_path": self.kill_path,
+                }
+            )
+        if not check["ok"]:
+            alert_dispatcher.enqueue(
+                "risk",
+                {"title": "Paper buy refused", "text": check["reasons"][0], "tone": "risk"},
+            )
+            raise ValueError(check["reasons"][0])
+
     def breaker(self) -> dict:
         return breaker_view(load_breaker(self.breaker_path), desk_day())
 
@@ -871,6 +979,8 @@ class Desk:
             payload["fill"] = fill_note("sell", last, fill_price(last, "sell"), self.journal.params.fee_bps)
         payload["breaker"] = breaker_view(data, day)
         payload["book"] = self.account_book(payload)
+        risk_manager.set_kill(True, reason, path=self.kill_path, day=desk_day())
+        alert_dispatcher.enqueue("risk", {"title": "Kill switch", "text": reason, "tone": "risk"})
         return payload
 
     def _guard(self, payload: dict, fresh_start: bool = False) -> dict:
@@ -1195,6 +1305,7 @@ class Desk:
             if side == "buy" and self.breaker()["tripped"]:
                 raise ValueError(BREAKER_NOTE)
             if side == "buy":
+                self._refuse_buy(bars)
                 day = bars[-1].date
                 scan = scan_report(self._scan_path())
                 walking = int(scan.get("total") or 0) > 0 and not bool(scan.get("done"))
@@ -2159,6 +2270,24 @@ class DeskHandler(BaseHTTPRequestHandler):
             schwab_set_live_trading(bool(body.get("enabled")), confirmed=body.get("confirmed") is True)
             self._json(schwab_connection_status())
             return
+        if method == "GET" and path == "/api/risk":
+            self._json(self.desk.risk_snapshot())
+            return
+        if method == "GET" and path == "/api/alerts":
+            self._json({"alerts": alert_dispatcher.recent(), "channels": alert_dispatcher.channel_status(), "paper_only": True})
+            return
+        if method == "POST" and path == "/api/alerts/test":
+            self._json(alert_dispatcher.send_test())
+            return
+        if method == "GET" and path == "/api/ebook.md":
+            self._file_download(Path(__file__).resolve().parents[1] / "docs" / "OPERATOR_EBOOK.md", "text/markdown; charset=utf-8")
+            return
+        if method == "GET" and path == "/api/ebook.pdf":
+            self._file_download(
+                Path(__file__).resolve().parents[1] / "docs" / "Institutional_Trading_Bot_Manual.pdf",
+                "application/pdf",
+            )
+            return
         if method == "POST" and path == "/api/paper/halt":
             self._json(self.desk.halt())
             return
@@ -2224,6 +2353,12 @@ class DeskHandler(BaseHTTPRequestHandler):
     def _security_headers(self) -> None:
         for name, value in _SECURITY_HEADERS:
             self.send_header(name, value)
+
+    def _file_download(self, path: Path, content_type: str) -> None:
+        if not path.is_file():
+            self._json({"error": "Ebook file is not on this desk yet."}, 404)
+            return
+        self._send_bytes(path.read_bytes(), content_type)
 
     def _static(self, name: str) -> None:
         body = _STATIC_BYTES.get(name)
@@ -2423,6 +2558,7 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
     if server is None:
         raise RuntimeError(f"Could not bind Paper Trader on port {port}")
     ensure_learner(root, learn_path)
+    alert_dispatcher.start()
     server.desk.expect_learner = True
     try:
         extra = other_copies(Path.home(), root)

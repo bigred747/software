@@ -1,3 +1,17 @@
+.desk-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-ink);
+}
+.desk-command .top-tools-btn { min-height: 36px; min-width: 0; }
+#desk-kill { margin-left: auto; }
+#ebook-pdf { text-decoration: none; }
+#alert-log td { font-variant-numeric: tabular-nums; }
+
 :root {
   color-scheme: dark;
   /* Steel desk: charcoal floor, slate panels, mint/coral status, ice accent. */

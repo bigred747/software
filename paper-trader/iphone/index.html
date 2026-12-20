@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.36">
+  <meta name="paper-build" content="2.1.37">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,6 +15,20 @@
   <link rel="icon" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
   <style>
+.desk-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-ink);
+}
+.desk-command .top-tools-btn { min-height: 36px; min-width: 0; }
+#desk-kill { margin-left: auto; }
+#ebook-pdf { text-decoration: none; }
+#alert-log td { font-variant-numeric: tabular-nums; }
+
 :root {
   color-scheme: dark;
   /* Steel desk: charcoal floor, slate panels, mint/coral status, ice accent. */
@@ -2565,7 +2579,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.36</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.37</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2610,6 +2624,12 @@ body.ready #mood-clock { width: 88px; height: 88px; }
     <p id="open-help" class="open-help">On iPhone, open the Paper Trader web address in Safari. Tap Share, then Add to Home Screen so the desk opens like an app and you stay signed in. A github.com link to this file shows the code and does not run the app. If you saved PaperTrader.html, open the Files app, tap Share, then Edge.</p>
     <p id="edge-note" class="edge-note" hidden>Open this file in Microsoft Edge on any phone or tablet. On iPhone or iPad, use the Files app, tap Share, then Edge. On Android, use Files or Downloads, tap Open with, then Edge. This page cannot switch to Edge by itself.</p>
   </header>
+
+  <section class="desk-command" aria-label="Paper command bar">
+    <span class="scorecard-bias">PAPER · Live locked · Auto-trade stays off until you turn it on</span>
+    <a id="ebook-pdf" class="top-tools-btn" href="/api/ebook.pdf">Download Operator Ebook</a>
+    <button id="desk-kill" type="button" class="halt">KILL SWITCH</button>
+  </section>
 
   <section class="desk-rail" aria-label="Connect and outlook">
     <div id="schwab-top" class="schwab-top" aria-label="Schwab connection">
@@ -3057,6 +3077,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
         <button type="button" class="dock-tab" data-dock="journal">Journal</button>
         <button type="button" class="dock-tab" data-dock="backtest">Backtest</button>
         <button type="button" class="dock-tab" data-dock="signals">Signals and Booster</button>
+        <button type="button" class="dock-tab" data-dock="alerts">Notifications &amp; Alerts</button>
       </div>
 
       <div class="dock-page on" data-dock-page="home">
@@ -4465,6 +4486,28 @@ AddOrder(Sell, sellFire);</textarea>
         </section>
         <h3 class="journal-check-head">All signals</h3>
         <ul id="signals" class="signals"></ul>
+      </div>
+
+      <div class="dock-page" data-dock-page="alerts">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Notifications &amp; Alerts</h2>
+        </div>
+        <p class="muted">Paper alerts only. A queued alert never places an order. Discord, Telegram, and the webhook send only when those keys are set in Documents/Paper Trader/.env. Live stays locked.</p>
+        <p id="alert-channels" class="scorecard-bias">Channels unread · Paper only · Live locked</p>
+        <div class="strat-orb-inputs">
+          <button id="alert-test" type="button">Send Test Alert</button>
+          <button id="alert-refresh" type="button" class="quiet">Refresh alerts</button>
+          <a class="quiet" href="/api/ebook.md">Download Operator Ebook (MD)</a>
+          <a class="quiet" href="/api/ebook.pdf">Download Operator Ebook (PDF)</a>
+        </div>
+        <p id="alert-note" class="muted">Send Test Alert to confirm the local queue. Missing channel keys stay off.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Event</th><th>Title</th><th>Text</th></tr></thead>
+            <tbody id="alert-log"></tbody>
+          </table>
+        </div>
       </div>
     </section>
   </div>
@@ -14333,7 +14376,40 @@ AddOrder(Sell, sellFire);</textarea>
     cooldownOverrideZ: 3.5,
     slipBps: 5,
     feeBps: 5,
+    adxLen: 14,
+    adxTrend: 22,
+    adxChop: 18,
+    minDollarVolume: 25000,
   };
+
+  function adxAt(bars, closes, i, len) {
+    if (i < len * 2) return null;
+    let trSum = 0;
+    let plusSum = 0;
+    let minusSum = 0;
+    const dx = [];
+    for (let j = i - len * 2 + 1; j <= i; j += 1) {
+      const up = num(bars[j].high) - num(bars[j - 1].high);
+      const down = num(bars[j - 1].low) - num(bars[j].low);
+      const plus = up > down && up > 0 ? up : 0;
+      const minus = down > up && down > 0 ? down : 0;
+      const tr = trueRange(bars[j], closes[j - 1]);
+      trSum += tr;
+      plusSum += plus;
+      minusSum += minus;
+      if (j >= i - len + 1 && trSum > 0) {
+        const plusDi = 100 * plusSum / trSum;
+        const minusDi = 100 * minusSum / trSum;
+        const denom = plusDi + minusDi;
+        dx.push(denom > 0 ? 100 * Math.abs(plusDi - minusDi) / denom : 0);
+        trSum = trSum * (len - 1) / len;
+        plusSum = plusSum * (len - 1) / len;
+        minusSum = minusSum * (len - 1) / len;
+      }
+    }
+    if (!dx.length) return null;
+    return dx.reduce((sum, value) => sum + value, 0) / dx.length;
+  }
 
   function num(value) {
     const n = Number(value);
@@ -14548,6 +14624,29 @@ AddOrder(Sell, sellFire);</textarea>
       const buyShape = brokeUp || ((squeeze || priorSqueeze) && (bullishEngulf(list, i) || absorption(bar, "BUY")));
       const sellShape = brokeDown || ((squeeze || priorSqueeze) && (bearishEngulf(list, i) || absorption(bar, "SELL")));
 
+      const adx = adxAt(list, closes, i, params.adxLen);
+      const atrWindow = [];
+      if (i + 1 >= params.squeezeLookback) {
+        for (let j = i - params.squeezeLookback + 1; j <= i; j += 1) {
+          if (atrs[j] > 0 && closes[j] > 0) atrWindow.push(atrs[j] / closes[j]);
+        }
+      }
+      const atrPctRank = atrWindow.length === params.squeezeLookback && atrPctClose != null ? percentileRank(atrWindow, atrPctClose) : null;
+      let dollar = 0;
+      let dollarCount = 0;
+      for (let j = Math.max(0, i - 19); j <= i; j += 1) {
+        dollar += closes[j] * volumes[j];
+        dollarCount += 1;
+      }
+      const dollarVolume = dollarCount ? dollar / dollarCount : null;
+      let regime = "Quiet";
+      if (dollarVolume != null && dollarVolume < params.minDollarVolume) regime = "Illiquid";
+      else if (squeeze) regime = "Low-Vol Squeeze";
+      else if (adx != null && adx >= params.adxTrend && emaUp && vwap != null && close > vwap) regime = "Trending Bull";
+      else if (adx != null && adx >= params.adxTrend && emaDown && vwap != null && close < vwap) regime = "Trending Bear";
+      else if (adx != null && adx < params.adxChop && atrPctRank != null && atrPctRank >= 0.7) regime = "High-Vol Chop";
+      const deadTape = regime === "Illiquid" || regime === "High-Vol Chop";
+
       const closed = i < closedCount;
       const buyReady =
         closed &&
@@ -14556,7 +14655,8 @@ AddOrder(Sell, sellFire);</textarea>
         vwap != null &&
         close > vwap &&
         buyShape &&
-        emaUp;
+        emaUp &&
+        !deadTape;
       const sellReady =
         closed &&
         volHit &&
@@ -14564,7 +14664,8 @@ AddOrder(Sell, sellFire);</textarea>
         vwap != null &&
         close < vwap &&
         sellShape &&
-        emaDown;
+        emaDown &&
+        !deadTape;
 
       let arrow = "";
       if (buyReady) {
@@ -14588,7 +14689,8 @@ AddOrder(Sell, sellFire);</textarea>
         vwap != null &&
         close > vwap &&
         buyShape &&
-        emaUp;
+        emaUp &&
+        !deadTape;
       const liveSell =
         !closed &&
         volHit &&
@@ -14596,12 +14698,11 @@ AddOrder(Sell, sellFire);</textarea>
         vwap != null &&
         close < vwap &&
         sellShape &&
-        emaDown;
+        emaDown &&
+        !deadTape;
 
-      let regime = "Quiet";
-      if (arrow || (volHit && (brokeUp || brokeDown))) regime = "Expansion / Breakout";
-      else if (preSpike) regime = "Pre-Spike Accumulation";
-      else if (squeeze) regime = "Squeeze / Quiet";
+      if (!deadTape && (arrow || (volHit && (brokeUp || brokeDown)))) regime = "Expansion / Breakout";
+      else if (!deadTape && preSpike) regime = "Pre-Spike Accumulation";
 
       const tight = widthPct == null ? 0 : Math.max(0, 1 - widthPct);
       const zPart = z == null ? 0 : Math.max(0, Math.min(1, z / 3));
@@ -14629,6 +14730,8 @@ AddOrder(Sell, sellFire);</textarea>
         bbWidth: width,
         widthPct: widthPct,
         atrPct: atrPctClose,
+        adx: adx,
+        dollarVolume: dollarVolume,
         squeeze: squeeze,
         preSpike: preSpike,
         emaFast: emaFast[i],
@@ -18037,7 +18140,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.36";
+  const VERSION = "2.1.37";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -21899,6 +22002,106 @@ AddOrder(Sell, sellFire);</textarea>
 
 </script>
   <script>
+/* Notifications, kill switch, and operator ebook download. Paper only. Live locked. */
+(function () {
+  "use strict";
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function note(text) {
+    const node = $("alert-note");
+    if (node) node.textContent = text;
+  }
+
+  async function getJson(url, body) {
+    const response = await fetch(url, body ? {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    } : undefined);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "The desk did not answer.");
+    return payload;
+  }
+
+  function paintChannels(channels) {
+    const node = $("alert-channels");
+    if (!node || !channels) return;
+    const bits = ["Discord", "Telegram", "Webhook"].map(function (name) {
+      const key = name.toLowerCase();
+      return name + (channels[key] ? " on" : " off");
+    });
+    node.textContent = bits.join(" · ") + " · Paper only · Live locked";
+  }
+
+  function paintAlerts(rows) {
+    const body = $("alert-log");
+    if (!body) return;
+    body.replaceChildren();
+    (rows || []).slice().reverse().forEach(function (row) {
+      const tr = document.createElement("tr");
+      [row.event || "", row.title || "", row.text || ""].forEach(function (value) {
+        const td = document.createElement("td");
+        td.textContent = value;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+  }
+
+  async function refresh() {
+    try {
+      const payload = await getJson("/api/alerts");
+      paintChannels(payload.channels);
+      paintAlerts(payload.alerts);
+    } catch (err) {
+      note(err.message || "Alerts stay on this computer. The desk did not answer.");
+    }
+  }
+
+  async function sendTest() {
+    note("Sending a paper test alert. No order is placed.");
+    try {
+      const payload = await getJson("/api/alerts/test", { confirmed: true });
+      const delivered = payload.delivered || {};
+      note("Test alert queued. " + ((delivered.delivery && delivered.delivery.local) || "local"));
+      await refresh();
+    } catch (err) {
+      note(err.message || "Test alert did not queue.");
+    }
+  }
+
+  async function killNow() {
+    note("Kill switch sells the open paper position and stops new paper buys.");
+    try {
+      await getJson("/api/paper/halt", { confirmed: true });
+      note("Kill switch is on. Paper buys stay stopped for this Denver day. Live stays locked.");
+    } catch (err) {
+      note(err.message || "Kill switch did not answer.");
+    }
+  }
+
+  function bind() {
+    const test = $("alert-test");
+    const kill = $("desk-kill");
+    const refreshBtn = $("alert-refresh");
+    if (test) test.addEventListener("click", sendTest);
+    if (kill) kill.addEventListener("click", killNow);
+    if (refreshBtn) refreshBtn.addEventListener("click", refresh);
+    document.querySelectorAll('[data-dock="alerts"], [data-open-dock="alerts"]').forEach(function (node) {
+      node.addEventListener("click", function () { refresh(); });
+    });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind);
+  else bind();
+})();
+
+</script>
+  <script>
+const INSTITUTIONAL_CONTROLS = ["desk-kill", "alert-test", "alert-refresh"];
 const state = {
   market: null,
   paper: null,
@@ -22083,7 +22286,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.36";
+const VERSION = "2.1.37";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";

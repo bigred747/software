@@ -13,3 +13,7 @@ artifacts/*.zip
 
 breaker.json
 scan_state.json
+risk_kill.json
+order_ids.json
+alerts_log.jsonl
+risk_prefs.json

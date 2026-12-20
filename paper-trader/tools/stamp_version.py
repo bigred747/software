@@ -71,7 +71,7 @@ def stamp(version: str) -> None:
     )
     replace_file(
         ROOT / "web" / "index.html",
-        r'(src="(?:live|engine|study|frames|fibs|volume_spike_engine|volume_spike_ui|range_print_engine|range_print_ui|f401k|options_desk|master_finance_ui|booster|desk_tools_engine|first_principles_engine|future_proof_quant_guard|master_elite_engine|aegis9_green_signals|quant_bridge|daily_trade_ledger|about_to_fire_radar|desk_tools_panel|app)\.js)\?v=[^"]*"',
+        r'(src="(?:live|engine|study|frames|fibs|volume_spike_engine|volume_spike_ui|range_print_engine|range_print_ui|alerts_ui|f401k|options_desk|master_finance_ui|booster|desk_tools_engine|first_principles_engine|future_proof_quant_guard|master_elite_engine|aegis9_green_signals|quant_bridge|daily_trade_ledger|about_to_fire_radar|desk_tools_panel|app)\.js)\?v=[^"]*"',
         rf'\1?v={tag}"',
     )
     replace_file(ROOT / "paper_trader" / "install.py", r'KEEP_VERSION = "[^"]*"', f'KEEP_VERSION = "{version}"')
@@ -230,6 +230,10 @@ _ZIP_SKIP_NAMES = {
     "precision_log.jsonl",
     "command_center_pin.json",
     "command_center_state.json",
+    "risk_kill.json",
+    "order_ids.json",
+    "alerts_log.jsonl",
+    "risk_prefs.json",
 }
 _ZIP_SKIP_DIR_NAMES = {
     "__pycache__",

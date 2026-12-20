@@ -144,6 +144,8 @@ def build() -> Path:
     if about_fire:
         html = inline(html, "about_to_fire_radar.js", about_fire)
     html = inline(html, "desk_tools_panel.js", desk_panel)
+    alerts_ui = (web / "alerts_ui.js").read_text(encoding="utf-8")
+    html = inline(html, "alerts_ui.js", alerts_ui)
     html = inline(html, "app.js", app)
     html = phone_schwab_off(html)
     for name in (
@@ -168,6 +170,7 @@ def build() -> Path:
         "daily_trade_ledger.js",
         "about_to_fire_radar.js",
         "desk_tools_panel.js",
+        "alerts_ui.js",
         "app.js",
         "app.css",
     ):

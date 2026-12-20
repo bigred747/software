@@ -1,0 +1,76 @@
+# Paper Trader update history
+
+Resume file for a later session. If context or data resets, read this file first, then `docs/OPERATOR_EBOOK.md`. Do not print `.env` values.
+
+## Request (2026-12-20)
+
+Rick asked to update the trading bot and to keep this history so a later session, including Sonnet 5.5, can finish the whole bot if data runs out.
+
+The requested upgrade covers:
+
+- Paper-only risk firewall before any order path
+- Idempotent paper order ids and restart reconciliation
+- Quants and Volume Spikes regime, RVOL, z-score, squeeze, CVD, locked arrows
+- Multi-channel alerts that do not block fills
+- Desk controls for alerts, kill switch, and operator ebook download
+- Operator ebook in Markdown and PDF
+- Windows package and a 6-step runbook
+
+## Safety that must stay true
+
+- Paper only. Live stays locked. No broker orders.
+- Auto-trade stays off on startup.
+- Missing quotes, bid, or ask stay unread. Never invent a price or a spread.
+- Do not print secrets.
+- Existing desk tabs, quote feeds, and paper ticket rules stay in place.
+
+## Base
+
+- Computer repo: `/agent/repos/software`
+- Start branch: `cursor/quants-zoom-lock-a2d1` at seal 2.1.36
+- Work branch: `cursor/institutional-bot-update-a2d1`
+- Phone repo `/agent/repos/mac-pro-promo` is a separate published app. Computer phone files are rebuilt by `tools/stamp_version.py`.
+
+## Already in the desk before this update
+
+- Quants tab: `web/volume_spike_engine.js`, `web/volume_spike_ui.js`
+- Paper sizing: `paper_trader/sizing.py`, max risk 1%, max notional 18%, ATR stop 1.5
+- Desk breaker: `BREAKER_DROP = 0.05` in `paper_trader/server.py`, button Sell all · Stop buys
+- Live lock: clicking Live changes nothing
+- Start: `Start-Paper-Trader.bat` or `python -m paper_trader serve` at `http://127.0.0.1:8765/`
+
+## This update
+
+Status: implementation landed on `cursor/institutional-bot-update-a2d1`. Seal target 2.1.37.
+
+- [x] `paper_trader/risk_manager.py` gates paper buys
+- [x] `paper_trader/order_lifecycle.py` idempotent client order ids and restart reconcile
+- [x] `paper_trader/alert_dispatcher.py` queued Discord, Telegram, webhook, and local test alerts
+- [x] Quants regime uses ADX, ATR percentile, and dollar volume; chop and illiquid bars do not lock new arrows
+- [x] Desk panel Notifications & Alerts, kill switch, ebook download
+- [x] `docs/OPERATOR_EBOOK.md` and `docs/Institutional_Trading_Bot_Manual.pdf`
+- [x] Tests for risk block, duplicate order id, alert queue, ebook files
+- [x] Seal bump to 2.1.37, phone rebuild, zip
+- [ ] Commit, push, pull request
+
+Left unchanged on purpose:
+
+- Live remains locked. No broker order route was added.
+- The existing 5% Sell all breaker remains.
+- Discord and Telegram stay off until `.env` keys are set.
+- A later Sonnet 5.5 session should read this file before changing the desk.
+
+## Resume steps
+
+1. `git -C /agent/repos/software status` and read this file.
+2. Keep Live locked. Do not add a broker order route.
+3. Finish any unchecked item without rewriting the existing desk.
+4. Run `python -m pytest paper-trader/tests/test_risk_manager.py paper-trader/tests/test_alert_dispatcher.py paper-trader/tests/test_order_lifecycle.py` and `node paper-trader/tests/volume_spike_engine.test.js`.
+5. Stamp the next seal only after tests pass.
+6. Leave a Windows 11 PowerShell runbook in the reply.
+
+## Known limits
+
+- The computer quote path has no bid or ask. The spread guard rejects a buy only when both bid and ask are present and the spread is wider than the cap. An unread spread is recorded and does not invent a number.
+- The existing desk breaker still sells all and stops buys after a 5% Denver-day drop. The new risk firewall also refuses new paper buys after a 2% daily drawdown. Both stay on.
+- Discord and Telegram send only when the matching `.env` keys are set. A test alert still queues locally when they are blank.
