@@ -375,9 +375,17 @@
       const tr = document.createElement("tr");
       tr.tabIndex = 0;
       tr.className = "qvs-scan-row";
-      [String(index + 1), row.symbol, String(row.score), row.regime, row.rvol == null ? "—" : fmt(row.rvol, 2), row.z == null ? "—" : fmt(row.z, 2)].forEach((text) => {
+      [String(index + 1), row.symbol, String(row.score), row.regime, row.rvol == null ? "—" : fmt(row.rvol, 2), row.z == null ? "—" : fmt(row.z, 2)].forEach((text, cellIndex) => {
         const td = document.createElement("td");
-        td.textContent = text;
+        if (cellIndex === 0 && index < 3) {
+          const badge = document.createElement("span");
+          badge.className = "trade-rank r" + (index + 1);
+          badge.textContent = String(index + 1);
+          badge.title = "Rank " + (index + 1);
+          td.appendChild(badge);
+        } else {
+          td.textContent = text;
+        }
         tr.appendChild(td);
       });
       const open = () => {

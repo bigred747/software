@@ -69,6 +69,13 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.49
+
+- Working option orders no longer stack copies of the same contract while the market is closed.
+- Opening the desk keeps one working order per contract and drops the later duplicates.
+- Options Auto buy skips a symbol that already has a working order.
+- Scanner lists mark the best three products with circle 1, circle 2, and circle 3. That includes Daily scan, Fire 5, Product Scan, Squeeze scan, Rank Board, Scout Sheet, Quants, Range Print, Cycle Desk, Forecaster, Desk Pool, Lean Book, and Latch Desk.
+
 ## Seal 2.1.48
 
 - Circle 1, 2, and 3 sit beside the Buy or Sell button for the best trades on Options and on Journal buy and sell signals.

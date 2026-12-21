@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from paper_trader.broker_balance import broker_balance, paper_balance
-from paper_trader.options_book import contract_key, empty_book, find_contract, journal_rows, place_order, place_structure, record_fire, work_orders
+from paper_trader.options_book import collapse_duplicate_working, contract_key, empty_book, find_contract, journal_rows, place_order, place_structure, record_fire, work_orders
 from paper_trader.options_engine import pick_structure, rank_structures
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -115,6 +115,46 @@ class OptionsBookTests(unittest.TestCase):
         self.assertEqual(worked["fills_new"][0]["symbol"], "SPY")
         self.assertEqual(book["working"], [])
         self.assertEqual(book["fills"][0]["reason"], "option auto buy")
+
+    def test_second_closed_session_buy_does_not_duplicate(self) -> None:
+        book = empty_book(10000)
+        first = place_order(
+            book,
+            symbol="SPY",
+            expiration="2027-01-08",
+            strike=725,
+            right="CALL",
+            side="buy",
+            contracts=1,
+            kind="market",
+            limit=None,
+            source="auto buy",
+            contract=contract(expiration="2027-01-08", strike=725),
+            session_open=False,
+            now=3,
+        )
+        second = place_order(
+            book,
+            symbol="SPY",
+            expiration="2027-01-08",
+            strike=725,
+            right="CALL",
+            side="buy",
+            contracts=1,
+            kind="market",
+            limit=None,
+            source="auto buy",
+            contract=contract(expiration="2027-01-08", strike=725),
+            session_open=False,
+            now=4,
+        )
+        self.assertTrue(first["ok"])
+        self.assertTrue(second["ok"])
+        self.assertEqual(len(book["working"]), 1)
+        self.assertIn("already working", second["detail"])
+        book["working"].append(dict(book["working"][0], id=99))
+        self.assertEqual(collapse_duplicate_working(book), 1)
+        self.assertEqual(len(book["working"]), 1)
 
     def test_working_buy_keeps_stop_until_the_fill(self) -> None:
         book = empty_book(10000)

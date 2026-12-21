@@ -183,7 +183,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.48";
+const VERSION = "2.1.49";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -4326,6 +4326,25 @@ function pinLabel(symbol) {
   return symbol.endsWith("-USD") ? symbol.slice(0, -4) : symbol;
 }
 
+function rankCircle(rank) {
+  if (!(rank >= 1 && rank <= 3)) return null;
+  const badge = document.createElement("span");
+  badge.className = "trade-rank r" + rank;
+  badge.textContent = String(rank);
+  badge.title = "Rank " + rank + " · best products on this list";
+  return badge;
+}
+
+function paintRankCell(cell, rank) {
+  if (!cell) return;
+  const badge = rankCircle(rank);
+  if (!badge) {
+    cell.textContent = String(rank);
+    return;
+  }
+  cell.replaceChildren(badge);
+}
+
 function renderScoreButtons(bar, rows, signal) {
   const current = (state.paper && state.paper.symbol) || "";
   const stamp =
@@ -4359,7 +4378,7 @@ function renderScoreButtons(bar, rows, signal) {
       .join(",");
   if (sameStamp(bar, stamp)) return;
   bar.replaceChildren();
-  (rows || []).forEach((row) => {
+  (rows || []).forEach((row, index) => {
     if (!row || !row.symbol) return;
     const button = document.createElement("button");
     button.type = "button";
@@ -4369,6 +4388,8 @@ function renderScoreButtons(bar, rows, signal) {
     const ready = fire ? " · FIRE" + prec : trail ? " · Seat Trail" : row.setup === "buy" ? " buy" : "";
     const timing = !fire && !trail && row.edge ? " · " + row.edge : "";
     button.textContent = pinLabel(row.symbol) + " " + row.rate + "%" + ready + timing;
+    const badge = rankCircle(index + 1);
+    if (badge) button.insertBefore(badge, button.firstChild);
     button.title =
       row.matched +
       " of " +
@@ -11170,6 +11191,7 @@ function renderSqueeze() {
       "",
     ]);
     if (row.edgeFire) tr.classList.add("go");
+    paintRankCell(tr.firstChild, index + 1);
     tr.lastChild.appendChild(open);
     body.appendChild(tr);
   });
@@ -11315,6 +11337,7 @@ function renderDeskPoolScan() {
       "",
     ]);
     if (row.score >= 55) tr.classList.add("go");
+    paintRankCell(tr.firstChild, index + 1);
     tr.lastChild.appendChild(open);
     body.appendChild(tr);
   });
@@ -11499,6 +11522,7 @@ function renderDeskPoolSeatFlow() {
       "",
     ]);
     if ((row.score || 0) >= 70) tr.classList.add("go");
+    paintRankCell(tr.firstChild, index + 1);
     if (row.symbol) tr.lastChild.appendChild(openChartButton(row.symbol));
     body.appendChild(tr);
   });
@@ -11920,6 +11944,7 @@ function fillScorecardRankBody(bodyId, rows) {
       row.stacked ? "Up" : "Off",
       "",
     ]);
+    paintRankCell(tr.firstChild, index + 1);
     tr.lastChild.appendChild(openChartButton(row.symbol));
     tr.addEventListener("click", () => chooseSymbol(row.symbol));
     body.appendChild(tr);
@@ -12002,6 +12027,7 @@ function renderScorecard() {
           open,
         ]);
         if (row.edgeFire) tr.classList.add("go");
+        paintRankCell(tr.firstChild, index + 1);
         aBody.appendChild(tr);
       });
     }
@@ -12305,6 +12331,7 @@ function renderScoutSheet() {
           open,
         ]);
         if (row.edgeFire) tr.classList.add("go");
+        paintRankCell(tr.firstChild, index + 1);
         coilBody.appendChild(tr);
       });
     }
@@ -12483,6 +12510,7 @@ function fillCycleRankBody(bodyId, rows, emptyText) {
     ]);
     const cls = cycleSignalClass(row.signal);
     if (cls === "go") tr.classList.add("go");
+    paintRankCell(tr.firstChild, index + 1);
     body.appendChild(tr);
   });
 }
@@ -12499,12 +12527,14 @@ function paintCyclePins(nodeId, rows, emptyLabel) {
     if (emptyLabel) node.appendChild(span);
     return;
   }
-  list.forEach((row) => {
+  list.forEach((row, index) => {
     const button = document.createElement("button");
     button.type = "button";
     const cls = cycleSignalClass(row.signal);
     button.className = cls || "";
     button.textContent = row.symbol + (row.stage ? " · " + row.stage.replace(/_/g, " ") : "");
+    const badge = rankCircle(index + 1);
+    if (badge) button.insertBefore(badge, button.firstChild);
     button.title = row.signalLabel || row.why || row.label || row.symbol;
     button.addEventListener("click", () => chooseSymbol(row.symbol));
     node.appendChild(button);
@@ -12987,6 +13017,7 @@ function renderForecast() {
           row.invalidate != null ? String(row.invalidate) : "—",
           openBtn,
         ]);
+        paintRankCell(tr.firstChild, index + 1);
         body.appendChild(tr);
       });
     }
@@ -17096,11 +17127,13 @@ function renderLeanBook() {
   const pins = $("lean-pins");
   if (pins) {
     pins.replaceChildren();
-    (box.rows || []).slice(0, 8).forEach((row) => {
+    (box.rows || []).slice(0, 8).forEach((row, index) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pin" + (row.armed ? " on" : "");
       btn.textContent = row.symbol + " · " + (row.prime ? "Prime" : row.armed ? "Armed" : row.hits + "/4");
+      const badge = rankCircle(index + 1);
+      if (badge) btn.insertBefore(badge, btn.firstChild);
       btn.addEventListener("click", () => chooseSymbol(row.symbol));
       pins.appendChild(btn);
     });
@@ -17140,6 +17173,7 @@ function renderLeanBook() {
         const td = document.createElement("td");
         td.appendChild(openBtn);
         tr.appendChild(td);
+        paintRankCell(tr.firstChild, index + 1);
         scanBody.appendChild(tr);
       });
     }
@@ -17518,12 +17552,14 @@ function renderLatchDesk() {
   const pins = $("latch-pins");
   if (pins) {
     pins.replaceChildren();
-    (box.rows || []).slice(0, 8).forEach((row) => {
+    (box.rows || []).slice(0, 8).forEach((row, index) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pin" + (row.latched ? " go" : "");
       btn.textContent =
         row.symbol + " · " + (row.latched ? (row.bestName || "Latched") + " · " + (row.precision || "") : "Wait");
+      const badge = rankCircle(index + 1);
+      if (badge) btn.insertBefore(badge, btn.firstChild);
       btn.addEventListener("click", () => chooseSymbol(row.symbol));
       pins.appendChild(btn);
     });
@@ -17563,6 +17599,7 @@ function renderLatchDesk() {
         const td = document.createElement("td");
         td.appendChild(openBtn);
         tr.appendChild(td);
+        paintRankCell(tr.firstChild, index + 1);
         scanBody.appendChild(tr);
       });
     }

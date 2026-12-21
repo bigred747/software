@@ -1014,7 +1014,15 @@ class Desk:
     def _load_options(self) -> dict:
         from paper_trader import options_book
 
-        return options_book.load_book(self.options_path, self._option_start_cash())
+        book = options_book.load_book(self.options_path, self._option_start_cash())
+        try:
+            raw = json.loads(self.options_path.read_text(encoding="utf-8")) if self.options_path.is_file() else {}
+        except (OSError, json.JSONDecodeError):
+            raw = {}
+        raw_working = raw.get("working") if isinstance(raw, dict) else None
+        if isinstance(raw_working, list) and len(raw_working) != len(book.get("working") or []):
+            options_book.save_book(self.options_path, book)
+        return book
 
     def _save_options(self, book: dict) -> None:
         from paper_trader import options_book
@@ -1630,7 +1638,11 @@ class Desk:
                 except ValueError as exc:
                     notes.append(str(exc))
         if raw.get("buy"):
-            held = {str(row.get("symbol") or "") for row in (self.options_book_view().get("positions") or [])}
+            view_now = self.options_book_view()
+            held = {str(row.get("symbol") or "") for row in (view_now.get("positions") or [])}
+            for row in view_now.get("working") or []:
+                held.add(str(row.get("underlying") or ""))
+                held.add(str(row.get("symbol") or ""))
             if not connection_status().get("connected"):
                 notes.append("Schwab option chain is unread. Connect Schwab first.")
                 self._record_option_fire(

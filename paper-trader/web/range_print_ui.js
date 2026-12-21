@@ -124,7 +124,7 @@
     ui.scan.forEach(function (row, index) {
       const tr = document.createElement("tr");
       tr.innerHTML =
-        "<td>" + (index + 1) + "</td><td>" + row.symbol + "</td><td>" + row.score +
+        "<td>" + (index < 3 ? '<span class="trade-rank r' + (index + 1) + '" title="Rank ' + (index + 1) + '">' + (index + 1) + "</span>" : index + 1) + "</td><td>" + row.symbol + "</td><td>" + row.score +
         "</td><td>" + row.state + "</td><td>" + row.regime + "</td><td>" +
         (row.utilization == null ? "—" : fmt(row.utilization * 100, 0) + "%") + "</td>";
       tr.addEventListener("click", function () {

@@ -92,7 +92,44 @@ def load_book(path: Path, start_cash: float) -> dict[str, Any]:
         book[key] = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
     book["paper_only"] = True
     book["live_locked"] = True
+    collapse_duplicate_working(book)
     return book
+
+
+def working_signature(row: dict[str, Any]) -> str:
+    return "|".join(
+        [
+            str(row.get("key") or ""),
+            str(row.get("side") or ""),
+            str(row.get("structure") or row.get("right") or ""),
+        ]
+    )
+
+
+def collapse_duplicate_working(book: dict[str, Any]) -> int:
+    """Keep the first working order for each contract and side. Drop later copies."""
+    kept: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    dropped = 0
+    for row in book.get("working") or []:
+        if not isinstance(row, dict):
+            continue
+        mark = working_signature(row)
+        if mark in seen:
+            dropped += 1
+            continue
+        seen.add(mark)
+        kept.append(row)
+    book["working"] = kept
+    return dropped
+
+
+def existing_working(book: dict[str, Any], key: str, side: str, structure: str = "") -> dict[str, Any] | None:
+    want = working_signature({"key": key, "side": side, "structure": structure, "right": structure})
+    for row in book.get("working") or []:
+        if isinstance(row, dict) and working_signature(row) == want:
+            return row
+    return None
 
 
 def save_book(path: Path, book: dict[str, Any]) -> None:
@@ -239,6 +276,14 @@ def place_order(
         marketable = price <= limit_price if side == "buy" else price >= limit_price
 
     if not session_open or not marketable:
+        already = existing_working(book, key, side, right)
+        if already is not None:
+            return {
+                "ok": True,
+                "filled": False,
+                "detail": f"Paper option order {already.get('id')} is already working for {key}. A second copy was not added.",
+                "book": book,
+            }
         order_id = int(book.get("next_id") or 1)
         book["next_id"] = order_id + 1
         working = list(book.get("working") or [])
@@ -689,6 +734,14 @@ def place_structure(
             return {"ok": False, "detail": f"Schwab {which} is unread on a leg. No structure fill was invented.", "book": book}
         priced.append({**leg, "expiration": expiration, "trade_action": trade_action, "price": price, "qty": int(leg.get("qty") or 1)})
     if not session_open:
+        already = existing_working(book, key, side, name)
+        if already is not None:
+            return {
+                "ok": True,
+                "filled": False,
+                "detail": f"Paper option order {already.get('id')} is already working for {key}. A second copy was not added.",
+                "book": book,
+            }
         order_id = int(book.get("next_id") or 1)
         book["next_id"] = order_id + 1
         working = list(book.get("working") or [])
