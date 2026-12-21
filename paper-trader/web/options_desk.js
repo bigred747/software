@@ -445,8 +445,8 @@
       .sort((a, b) => (Number(b.score) || -1) - (Number(a.score) || -1))
       .slice(0, 3);
     if (!ranked.length) {
-      const bullish = data.conf && (data.conf.score >= 2 || (data.map && data.map.agree === "bull"));
-      const bearish = data.conf && (data.conf.score <= -2 || (data.map && data.map.agree === "bear"));
+      const bullish = !!(data.map && data.map.agree === "bull") || !!(data.conf && data.conf.score >= 2 && !(data.map && data.map.agree === "bear"));
+      const bearish = !!(data.map && data.map.agree === "bear") || !!(data.conf && data.conf.score <= -2);
       const order = bullish
         ? ["LONG_CALL", "PUT_CREDIT_SPREAD", "CALL_BUTTERFLY", "CALL_CREDIT_SPREAD", "LONG_PUT"]
         : bearish
