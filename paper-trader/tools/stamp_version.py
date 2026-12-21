@@ -194,6 +194,7 @@ def stamp(version: str) -> None:
         bat_text = re.sub(r"\(need \d+\.\d+\.\d+\^\)", f"(need {version}^)", bat_text)
         bat_text = re.sub(r"Still not \d+\.\d+\.\d+\.", f"Still not {version}.", bat_text)
         bat_text = re.sub(r"starting \d+\.\d+\.\d+ from Documents", f"starting {version} from Documents", bat_text)
+        bat_text = re.sub(r"Header must say Version \d+\.\d+\.\d+", f"Header must say Version {version}", bat_text)
         bat.write_text(bat_text, encoding="utf-8")
 
     replace_file(

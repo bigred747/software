@@ -90,7 +90,7 @@ Options Tools use the numbers you type: payoff curve, sliders for underlying mov
 Use Windows 11 PowerShell. Do not paste secrets into chat.
 
 1. Close Edge tabs on `127.0.0.1`.
-2. Extract the computer zip to `Downloads\Paper-Trader-2144`.
+2. Extract the computer zip to `Downloads\Paper-Trader-2149`.
 3. Open that folder and run `.\INSTALL.bat`.
 4. Start with `.\Start-Paper-Trader.bat` from `Documents\Paper Trader`.
 
