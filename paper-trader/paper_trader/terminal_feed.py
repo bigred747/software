@@ -12,10 +12,11 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.cookiejar import CookieJar
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
+
+from paper_trader.zones import zone
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-NY = ZoneInfo("America/New_York")
+NY = zone("America/New_York")
 YAHOO = {"BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD"}
 FRAME = {
     "1m": {"interval": "1m", "range": "5d"},
