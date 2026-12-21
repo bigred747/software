@@ -445,23 +445,12 @@ def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
         raise ValueError("Unknown timeframe")
     interval, span = _FRAMES[frame]
     yahoo = yahoo_symbol(symbol)
-    try:
-        raw = _request(yahoo, interval, span, refresh=refresh)
-        bars, meta = parse_chart(raw, intraday=interval not in {"1d", "1wk", "1mo"})
-    except (ValueError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-        # Yahoo 2-minute history is the thin feed. 39-minute bars can be built from 1-minute prints.
-        if frame != "39m":
-            raise
-        raw = _request(yahoo, "1m", "7d", refresh=refresh)
-        bars, meta = parse_chart(raw, intraday=True)
+    raw = _request(yahoo, interval, span, refresh=refresh)
+    bars, meta = parse_chart(raw, intraday=interval not in {"1d", "1wk", "1mo"})
     if frame == "4h":
         bars = aggregate_hours(bars, 4)
     elif frame in {"39m", "78m", "195m"}:
         bars = aggregate_session(bars, int(frame[:-1]), symbol)
-        if frame == "39m" and len(bars) < 20:
-            raw = _request(yahoo, "1m", "7d", refresh=True)
-            bars, meta = parse_chart(raw, intraday=True)
-            bars = aggregate_session(bars, 39, symbol)
     elif frame == "1Q":
         bars = aggregate_quarters(bars)
     if not bars:

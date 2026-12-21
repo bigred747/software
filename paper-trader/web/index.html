@@ -332,6 +332,7 @@
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
           <button type="button" data-open-dock="study">Study</button>
+          <button type="button" data-open-dock="alerts">Notifications &amp; Alerts</button>
         </div>
       </div>
       <div class="study-toolbar" role="toolbar" aria-label="Study panes">
@@ -633,6 +634,7 @@
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
           <button type="button" data-open-dock="study">Study</button>
+          <button type="button" data-open-dock="alerts">Notifications &amp; Alerts</button>
         </div>
         <nav class="home-tabbar" aria-label="Markets Chart Trade Tools">
           <button type="button" data-home-tab="markets">Markets</button>
@@ -664,7 +666,7 @@ plot EMA14 = ema14;
 plot EMA50 = ema50;
 plot EMA200 = ema200;
 def buyFire = ema5 crosses above ema14 and close > ema50;
-def sellFire = ema5 crosses below ema14 and close &lt; ema50;
+def sellFire = ema5 crosses below ema14 or close &lt; ema200;
 AddOrder(Buy, buyFire);
 AddOrder(Sell, sellFire);</textarea>
         <div class="study-actions">
@@ -1596,10 +1598,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" data-fib-frame="5m">5m</button>
           <button type="button" data-fib-frame="15m">15m</button>
           <button type="button" data-fib-frame="30m">30m</button>
-          <button type="button" data-fib-frame="39m">39m</button>
-          <button type="button" data-fib-frame="78m">78m</button>
           <button type="button" data-fib-frame="1h">1h</button>
-          <button type="button" data-fib-frame="195m">195m</button>
           <button type="button" data-fib-frame="4h">4h</button>
           <button type="button" data-fib-frame="1D" class="on">1D</button>
           <button type="button" data-fib-frame="1W">1W</button>

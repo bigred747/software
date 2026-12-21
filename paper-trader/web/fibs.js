@@ -25,7 +25,7 @@
 
   const FIB_PREF_KEY = "paperTraderFibPrefsLab71";
   // Same 10 desk timeframes as PaperFrames — Auto pivot runs on every one.
-  const FIB_FRAMES = ["1m", "5m", "15m", "30m", "39m", "78m", "1h", "195m", "4h", "1D", "1W", "1M", "1Q"];
+  const FIB_FRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M", "1Q"];
   const fibBarCache = Object.create(null); // keyed by SYMBOL|frame — never mix markets
   const fibState = {
     frame: "1D",
@@ -208,11 +208,6 @@
     const list = (bars || []).slice();
     const need = fibMinBars(frameId);
     if (list.length < need) return null;
-    // Same closed-pivot swing the Chart uses. Bars here are already settled.
-    if (root.PaperFrames && typeof root.PaperFrames.fibSwingFromClosed === "function") {
-      const swing = root.PaperFrames.fibSwingFromClosed(list, frameId);
-      if (swing) return swing;
-    }
     const take = frameId === "1M" || frameId === "1Q" ? 80 : frameId === "1m" || frameId === "5m" ? 240 : 160;
     const window = list.slice(-take);
     const base = list.length - window.length;
@@ -221,25 +216,25 @@
     let lo = null;
     if (piv.highs.length && piv.lows.length) {
       // Take the latest high and the latest low that form a clean swing.
-      const lastHigh = piv.highs[piv.highs.length - 1];
-      const lastLow = piv.lows[piv.lows.length - 1];
-      // Pair each with the best opposite pivot before/after for a real move.
-      if (lastLow.index < lastHigh.index) {
-        // upswing candidate: low then high
-        let bestLow = lastLow;
-        for (let i = piv.lows.length - 1; i >= 0; i -= 1) {
-          if (piv.lows[i].index < lastHigh.index && piv.lows[i].price <= bestLow.price) bestLow = piv.lows[i];
+      // Latest confirmed swing only. Walking back to an older extreme pulls 78m and 195m off the current move.
+      let hiAt = piv.highs.length - 1;
+      let loAt = piv.lows.length - 1;
+      while (hiAt >= 0 && loAt >= 0 && !(piv.highs[hiAt].price > piv.lows[loAt].price)) {
+        if (piv.highs[hiAt].index >= piv.lows[loAt].index) hiAt -= 1;
+        else loAt -= 1;
+      }
+      if (hiAt >= 0 && loAt >= 0) {
+        hi = piv.highs[hiAt];
+        lo = piv.lows[loAt];
+        const after = Math.max(hi.index, lo.index);
+        for (let index = after + 1; index < window.length; index += 1) {
+          const bar = window[index];
+          const barHigh = Number(bar && bar.high);
+          const barLow = Number(bar && bar.low);
+          if (!(barHigh > 0) || !(barLow > 0)) continue;
+          if (barHigh > hi.price) hi = { index, price: barHigh };
+          if (barLow < lo.price) lo = { index, price: barLow };
         }
-        hi = lastHigh;
-        lo = bestLow;
-      } else {
-        // downswing candidate: high then low
-        let bestHigh = lastHigh;
-        for (let i = piv.highs.length - 1; i >= 0; i -= 1) {
-          if (piv.highs[i].index < lastLow.index && piv.highs[i].price >= bestHigh.price) bestHigh = piv.highs[i];
-        }
-        hi = bestHigh;
-        lo = lastLow;
       }
     }
     // Fallback: window extreme high/low (old behavior) if pivots are thin.
@@ -303,10 +298,7 @@
   }
 
   function fibPriceAt(swing, pct) {
-    const ratio = pct / 100;
-    // 0% is the end of the impulse: the high on an upswing, the low on a downswing.
-    if (swing && swing.upswing === false) return swing.low + swing.span * ratio;
-    return swing.high - swing.span * ratio;
+    return swing.high - swing.span * (pct / 100);
   }
 
   function fibExtPrice(swing, row) {
@@ -321,8 +313,8 @@
         : { role: "Extension down", use: "Downside target", klass: "sell" };
     }
     const pct = row.pct;
-    if (pct === 0) return { role: upswing ? "Swing high" : "Swing low", use: upswing ? "Sell / take-profit zone" : "Buy / cover zone", klass: upswing ? "sell" : "buy" };
-    if (pct === 100) return { role: upswing ? "Swing low" : "Swing high", use: "Fail / invalidate", klass: "sell" };
+    if (pct === 0) return { role: "Swing high", use: "Sell / take-profit zone", klass: "sell" };
+    if (pct === 100) return { role: "Swing low", use: "Fail / invalidate", klass: "sell" };
     if (pct === 23.6) return { role: "Shallow", use: upswing ? "Light buy" : "Early sell", klass: upswing ? "buy" : "sell" };
     if (pct === 38.2 || pct === 50) return { role: "Standard", use: upswing ? "Buy zone" : "Sell zone", klass: upswing ? "buy" : "sell" };
     if (pct === 61.8) return { role: "Golden", use: upswing ? "Best buy" : "Best sell", klass: "key" };
@@ -395,10 +387,7 @@
     "5m": 0.8,
     "15m": 0.88,
     "30m": 0.92,
-    "39m": 0.94,
-    "78m": 0.98,
     "1h": 1,
-    "195m": 1.04,
     "4h": 1.06,
     "1D": 1.12,
     "1W": 1.18,
