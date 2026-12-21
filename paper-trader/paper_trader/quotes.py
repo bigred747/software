@@ -98,6 +98,72 @@ def stale_buy_reason(symbol: str, as_of: int, now: float | None = None) -> str:
     return ""
 
 
+def after_hours_print(stamps: list, closes: list, now: datetime | None = None) -> dict:
+    """Last real after-hours print from a pre/post chart. A missing or old print stays unread."""
+    from paper_trader.session_guard import AFTER_HOURS_CLOSE, CORE_CLOSE, NEW_YORK, after_hours_window
+
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    if not after_hours_window(moment):
+        return {"ok": False, "detail": "After hours is closed. After hours runs 4:00 PM to 8:00 PM Eastern on a trading day."}
+    local_now = moment.astimezone(NEW_YORK)
+    chosen_stamp = 0
+    chosen_price = 0.0
+    for stamp, close in zip(stamps or [], closes or []):
+        if stamp is None or close is None:
+            continue
+        try:
+            price = float(close)
+            when = int(stamp)
+        except (TypeError, ValueError):
+            continue
+        if price <= 0 or when <= 0:
+            continue
+        local = datetime.fromtimestamp(when, timezone.utc).astimezone(NEW_YORK)
+        if local.date() != local_now.date():
+            continue
+        if not (CORE_CLOSE <= local.time() < AFTER_HOURS_CLOSE):
+            continue
+        if when >= chosen_stamp:
+            chosen_stamp = when
+            chosen_price = price
+    if chosen_stamp <= 0 or chosen_price <= 0:
+        return {"ok": False, "detail": "After-hours quote is unread. No price was invented."}
+    age = moment.timestamp() - float(chosen_stamp)
+    if age > QUOTE_STALE_SEC or age < -QUOTE_STALE_SEC:
+        return {"ok": False, "detail": "The after-hours quote is stale. Paper trade waits for a fresh after-hours print."}
+    return {"ok": True, "price": chosen_price, "as_of": chosen_stamp, "detail": "After-hours print"}
+
+
+def after_hours_quote(symbol: str, refresh: bool = True, now: datetime | None = None) -> dict:
+    """Read the latest after-hours minute print. Does not invent a price."""
+    if _REAL_LOAD_BARS is not None and load_bars is not _REAL_LOAD_BARS:
+        return {"ok": False, "detail": "After-hours quote is unread. No price was invented."}
+    if crypto_symbol(symbol):
+        return {"ok": False, "detail": "Crypto does not use the after-hours button."}
+    yahoo = yahoo_symbol(symbol)
+    url = (
+        "https://query1.finance.yahoo.com/v8/finance/chart/"
+        + urllib.request.quote(yahoo)
+        + "?interval=1m&range=1d&includePrePost=true"
+    )
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=12) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError):
+        return {"ok": False, "detail": "After-hours quote is unread. No price was invented."}
+    try:
+        result = ((payload.get("chart") or {}).get("result") or [None])[0] or {}
+        quote = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+        stamps = result.get("timestamp") or []
+        closes = quote.get("close") or []
+    except (AttributeError, IndexError, TypeError):
+        return {"ok": False, "detail": "After-hours quote is unread. No price was invented."}
+    return after_hours_print(stamps, closes, now=now)
+
+
 def buy_quote_block(symbol: str, refresh: bool = True) -> str:
     """Live quote gate for a paper buy. Sample-bar tests replace load_bars and skip this clock."""
     if _REAL_LOAD_BARS is not None and load_bars is not _REAL_LOAD_BARS:

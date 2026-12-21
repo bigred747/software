@@ -12,6 +12,7 @@
 .cmd-pill.core { color: #3dd68c; }
 .cmd-pill.limit { color: #e6b450; }
 .cmd-pill.closed { color: #ff6b7a; }
+#cmd-after-hours[aria-pressed="true"] { border-color: #e6b450; color: #e6b450; }
 .live-modal { position: fixed; inset: 0; background: rgba(4, 8, 14, 0.72); display: flex; align-items: center; justify-content: center; z-index: 40; }
 .live-modal[hidden] { display: none; }
 .live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }

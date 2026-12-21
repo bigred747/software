@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.49">
+  <meta name="paper-build" content="2.1.50">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -29,6 +29,7 @@
 .cmd-pill.core { color: #3dd68c; }
 .cmd-pill.limit { color: #e6b450; }
 .cmd-pill.closed { color: #ff6b7a; }
+#cmd-after-hours[aria-pressed="true"] { border-color: #e6b450; color: #e6b450; }
 .live-modal { position: fixed; inset: 0; background: rgba(4, 8, 14, 0.72); display: flex; align-items: center; justify-content: center; z-index: 40; }
 .live-modal[hidden] { display: none; }
 .live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }
@@ -2682,7 +2683,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.49</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.50</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2731,6 +2732,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
   <section class="desk-command" aria-label="Paper command bar">
     <span class="scorecard-bias" id="cmd-mode">SHADOW PAPER · Auto-trade stays off until you turn it on</span>
     <span id="cmd-session" class="cmd-pill">SESSION</span>
+    <button id="cmd-after-hours" type="button" class="quiet" aria-pressed="false" title="Paper stock and ETF trades from 4:00 PM to 8:00 PM Eastern. A missing after-hours print stays unread.">AFTER HOURS</button>
     <span id="cmd-token" class="cmd-pill">TOKEN</span>
     <span id="cmd-latency" class="cmd-pill">— ms</span>
     <span id="cmd-equity" class="cmd-pill">Equity —</span>
@@ -18502,7 +18504,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.49";
+  const VERSION = "2.1.50";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -22425,6 +22427,13 @@ AddOrder(Sell, sellFire);</textarea>
     if (mode) mode.textContent = (payload.mode || "SHADOW PAPER") + " · Auto-trade stays off until you turn it on";
     const live = $("cmd-live");
     if (live) live.textContent = payload.live ? "LIVE SCHWAB" : "SHADOW PAPER";
+    const after = payload.after_hours || {};
+    const afterButton = $("cmd-after-hours");
+    if (afterButton) {
+      afterButton.textContent = after.enabled ? "AFTER HOURS ON" : "AFTER HOURS";
+      afterButton.setAttribute("aria-pressed", after.enabled ? "true" : "false");
+      if (after.detail) afterButton.title = after.detail;
+    }
   }
 
   async function refreshCommand() {
@@ -22889,6 +22898,17 @@ AddOrder(Sell, sellFire);</textarea>
       });
     });
     bindLive();
+    const afterHours = $("cmd-after-hours");
+    if (afterHours) {
+      afterHours.addEventListener("click", function () {
+        const next = afterHours.getAttribute("aria-pressed") !== "true";
+        getJson("/api/after-hours", { enabled: next }).then(function () {
+          refreshCommand();
+        }).catch(function (err) {
+          afterHours.title = err.message || "After hours did not switch.";
+        });
+      });
+    }
     refreshCommand();
     setInterval(refreshCommand, 15000);
   }
@@ -23229,7 +23249,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.49";
+const VERSION = "2.1.50";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";

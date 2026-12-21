@@ -1,6 +1,6 @@
 # Paper Trader Operator Ebook
 
-Seal 2.1.49. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
+Seal 2.1.50. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
 
 ## Chapter 1: System Architecture and Schwab Connection
 
@@ -77,6 +77,8 @@ The desk keeps only strikes inside the style delta band, then picks the highest 
 
 The limit is the mid. Expected move is `spot * IV * sqrt(DTE / 365)`. Max contracts use 1% of paper equity and the style stop. Confirm, then Buy or Sell on a scored call or put. That paper fill uses the Schwab ask to buy and the Schwab bid to sell, and Journal lists it. Scanner lists mark the best three products with circle 1, circle 2, and circle 3. That includes Daily scan, Product Scan, Squeeze scan, Rank Board, Scout Sheet, Quants, Range Print, Cycle Desk, Forecaster, Desk Pool, Lean Book, and Latch Desk.
 
+AFTER HOURS on the command bar starts off. Press it to allow paper stock and ETF trades from 4:00 PM to 8:00 PM Eastern. The fill uses the real after-hours print. A missing print stays unread. Options stay on regular options hours. Live stays locked.
+
 Working option orders keep one row per contract. A second buy while that order is already working does not add a copy. Opening the desk drops leftover duplicate working orders.
 
 Circle 1 beside Buy or Sell is the best trade on that list. Circle 2 and circle 3 are next. Manual trades need Confirm, then the button. Options Auto buy opens the circle 1 structure. Options Auto sell closes a call or put at its stop or first target, and closes a credit spread after half the credit. A butterfly stays buy only. A missing chain stays unread. Live option orders stay locked. Broker balance reads the real paper equity, or Schwab and the other brokers when their keys are set. A missing key stays unread.
@@ -113,7 +115,7 @@ A paper buy stores a hard stop, TP1, TP2, and an ATR trail. A later quote throug
 
 Go-live checklist:
 
-1. Confirm the header seal is 2.1.49.
+1. Confirm the header seal is 2.1.50.
 2. Leave the command bar on SHADOW PAPER.
 3. Connect Schwab and confirm the token timer.
 4. Validate paper fills, refusals, and the session pill.

@@ -384,6 +384,7 @@ class Desk:
         self.fingerprint = program_fingerprint()
         self.expect_learner = False
         self.ticket_fills: list[dict] = []
+        self.after_hours = False
 
     def snapshot(self) -> dict:
         with self.lock:
@@ -431,9 +432,40 @@ class Desk:
         if live:
             reason = session_guard.order_block(self.journal.symbol, kind)
         else:
-            reason = session_guard.paper_order_block(self.journal.symbol, kind)
+            reason = session_guard.paper_order_block(self.journal.symbol, kind, after_hours=self.after_hours)
         if reason:
             raise ValueError(reason)
+
+    def after_hours_state(self) -> dict:
+        window = session_guard.after_hours_window()
+        if self.after_hours and window:
+            detail = "After hours is on. Paper stock and ETF orders use the real after-hours print. A missing print stays unread."
+        elif self.after_hours:
+            detail = "After hours is on, and the after-hours window is closed. Paper orders follow the regular session clock."
+        else:
+            detail = "After hours is off. Press AFTER HOURS to allow paper stock and ETF trades from 4:00 PM to 8:00 PM Eastern."
+        return {
+            "enabled": bool(self.after_hours),
+            "window_open": window,
+            "detail": detail,
+        }
+
+    def set_after_hours(self, enabled: bool) -> dict:
+        self.after_hours = bool(enabled)
+        return self.after_hours_state()
+
+    def _after_hours_active(self) -> bool:
+        return bool(self.after_hours) and session_guard.after_hours_window() and not quotes.crypto_symbol(self.journal.symbol)
+
+    def _paper_last(self, bars: list) -> float:
+        if self._after_hours_active():
+            row = quotes.after_hours_quote(self.journal.symbol, refresh=True)
+            if not row.get("ok"):
+                raise ValueError(str(row.get("detail") or "After-hours quote is unread. No price was invented."))
+            return float(row["price"])
+        if not bars:
+            raise ValueError("The quote feed did not answer. Paper trade waits for a fresh quote.")
+        return float(bars[-1].close)
 
     def _remember_bracket(self, entry: float, bars: list) -> None:
         atr = risk_manager.atr14(bars)
@@ -444,10 +476,14 @@ class Desk:
             return
         if view_journal(self.journal)["shares"] <= 0:
             return
-        marked = brackets.mark(self.journal.symbol, float(bars[-1].close), self.bracket_path)
+        try:
+            mark_price = self._paper_last(bars)
+        except ValueError:
+            return
+        marked = brackets.mark(self.journal.symbol, mark_price, self.bracket_path)
         if not marked or marked.get("hit") not in {"stop", "tp2"}:
             return
-        last = float(bars[-1].close)
+        last = mark_price
         before = float(view_journal(self.journal)["shares"])
         price = self._fill_for("sell", last)
         self.journal.close_orders.append((bars[-1].date, "sell", price))
@@ -460,7 +496,10 @@ class Desk:
         if not self.journal.working or not bars:
             return False
         day = desk_day()
-        last = bars[-1].close
+        try:
+            last = self._paper_last(bars)
+        except ValueError:
+            return False
         held = view_journal(self.journal)["shares"] > 0
         tripped = self.breaker()["tripped"]
         keep: list[dict] = []
@@ -510,13 +549,13 @@ class Desk:
         ticket = make_ticket(raw)
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
-            last = bars[-1].close
             side = ticket["side"]
             from paper_trader.schwab_auth import live_armed
 
             if live_armed() and str(raw.get("source") or "") != "strategy":
                 return self._live_ticket(ticket, bars, raw)
             self._session_block(str(ticket.get("kind") or "market"))
+            last = self._paper_last(bars)
             view_before = float(view_journal(self.journal)["shares"])
             held = view_before > 0
             if side == "buy" and held:
@@ -1781,6 +1820,7 @@ class Desk:
             "paper_default": not bool(live_armed()),
             "connected": bool(status.get("connected")),
             "mode": "LIVE SCHWAB" if live_armed() else "SHADOW PAPER",
+            "after_hours": self.after_hours_state(),
         }
 
     def options_scan(self, symbols: list[str], style: str, right: str = "CALL") -> dict:
@@ -1827,6 +1867,11 @@ class Desk:
         week_start = risk_manager.week_start_equity(self.week_path, equity, desk_day())
         bars = quotes.load_bars(self.journal.symbol)
         price = float(bars[-1].close) if bars else 0.0
+        after_row = None
+        if self._after_hours_active():
+            after_row = quotes.after_hours_quote(self.journal.symbol, refresh=False)
+            if after_row.get("ok"):
+                price = float(after_row["price"])
         shares = float(payload.get("shares") or 0)
         exposure = (shares * price / equity) if equity > 0 and shares > 0 and price > 0 else 0.0
         check = risk_manager.check_entry(
@@ -1846,10 +1891,12 @@ class Desk:
             }
         )
         stale = quotes.buy_quote_block(self.journal.symbol, refresh=False)
+        if after_row is not None:
+            stale = "" if after_row.get("ok") else str(after_row.get("detail") or "After-hours quote is unread. No price was invented.")
         if stale:
             check["ok"] = False
             check["reasons"] = [stale] + list(check.get("reasons") or [])
-        session_reason = session_guard.paper_order_block(self.journal.symbol, "market")
+        session_reason = session_guard.paper_order_block(self.journal.symbol, "market", after_hours=self.after_hours)
         if session_reason:
             check["ok"] = False
             check["reasons"] = [session_reason] + list(check.get("reasons") or [])
@@ -1871,7 +1918,7 @@ class Desk:
                     "equity": equity,
                     "day_start_equity": day_start,
                     "week_start_equity": risk_manager.week_start_equity(self.week_path, equity, desk_day()),
-                    "price": float(bars[-1].close),
+                    "price": self._paper_last(bars) if self._after_hours_active() else float(bars[-1].close),
                     "bars": bars,
                     "trades": list(view.get("trades") or []),
                     "open_positions": 1 if float(view.get("shares") or 0) > 0 else 0,
@@ -1881,6 +1928,11 @@ class Desk:
                 }
             )
             stale = quotes.buy_quote_block(self.journal.symbol, refresh=True)
+            if self._after_hours_active():
+                row = quotes.after_hours_quote(self.journal.symbol, refresh=True)
+                stale = "" if row.get("ok") else str(row.get("detail") or "After-hours quote is unread. No price was invented.")
+                if row.get("ok"):
+                    check["price"] = float(row["price"])
             if stale:
                 check["ok"] = False
                 check["reasons"] = [stale] + list(check.get("reasons") or [])
@@ -1892,7 +1944,7 @@ class Desk:
             check["reasons"] = [
                 f"Quants daily loss stop is {loss_pct:.1f}%. New buys stay stopped."
             ] + list(check.get("reasons") or [])
-        session_reason = session_guard.paper_order_block(self.journal.symbol, "market")
+        session_reason = session_guard.paper_order_block(self.journal.symbol, "market", after_hours=self.after_hours)
         if session_reason:
             check["ok"] = False
             check["reasons"] = [session_reason] + list(check.get("reasons") or [])
@@ -2012,7 +2064,7 @@ class Desk:
     def _halt_locked(self, reason: str) -> dict:
         bars = quotes.load_bars(self.journal.symbol, refresh=True)
         held = view_journal(self.journal)["shares"] > 0
-        last = bars[-1].close
+        last = self._paper_last(bars)
         if held:
             before = float(view_journal(self.journal)["shares"])
             self.journal.close_orders.append((bars[-1].date, "sell", fill_price(last, "sell")))
@@ -2398,7 +2450,7 @@ class Desk:
                 if reason:
                     raise ValueError(reason)
                 remember_day_buy(self._day_path(), self.journal.symbol, day)
-            last = bars[-1].close
+            last = self._paper_last(bars)
             self._session_block("market")
             price = self._fill_for(side, last)
             before = float(view_journal(self.journal)["shares"])
@@ -3391,6 +3443,13 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/api/session":
             self._json(session_guard.session_state())
+            return
+        if method == "GET" and path == "/api/after-hours":
+            self._json(self.desk.after_hours_state())
+            return
+        if method == "POST" and path == "/api/after-hours":
+            payload = body if isinstance(body, dict) else {}
+            self._json(self.desk.set_after_hours(payload.get("enabled") is True))
             return
         if method == "GET" and path == "/api/desk/command":
             self._json(self.desk.command_snapshot())

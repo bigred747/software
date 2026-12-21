@@ -648,7 +648,7 @@ def force_upgrade(source: Path, home: Path) -> Path:
     if 'data-dock="f401k">Master 401k</button>' not in html or 'data-dock="optionsdesk">Options</button>' not in html:
         raise ValueError(
             "Upgrade finished but Tools is missing Master 401k / Options tabs. "
-            "Delete EVERY old Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.49.zip from the chat, "
+            "Delete EVERY old Paper-Trader*.zip in Downloads, download Paper-Trader-2.1.50.zip from the chat, "
             "Extract All, then run 0 FIX Desk Now.bat from that new folder."
         )
     init = (dest / "paper_trader" / "__init__.py").read_text(encoding="utf-8", errors="ignore")
@@ -777,7 +777,7 @@ def _copy_label(folder: Path) -> str:
 
 
 def single_copy_status(home: Path) -> dict[str, str | bool]:
-    """Accurate install count. Guides keep Documents\\Paper Trader 2.1.49 only."""
+    """Accurate install count. Guides keep Documents\\Paper Trader 2.1.50 only."""
     copies = sorted(find_installs(home), key=_installed_version, reverse=True)
     if not copies:
         return {"name": "Install", "ok": True, "detail": "No extra copies"}
@@ -791,7 +791,7 @@ def single_copy_status(home: Path) -> dict[str, str | bool]:
     shown = ", ".join(_copy_label(path) for path in extras[:4])
     more = f" +{len(extras) - 4} more" if len(extras) > 4 else ""
     detail = (
-        f"{len(copies)} copies · keep Documents\\Paper Trader (2.1.49) · newest {_copy_label(newest)} · also {shown}{more}. "
+        f"{len(copies)} copies · keep Documents\\Paper Trader (2.1.50) · newest {_copy_label(newest)} · also {shown}{more}. "
         "Double-click Erase-Other-Paper-Traders.bat in Documents\\Paper Trader to erase the extras."
     )
     return {"name": "Install", "ok": False, "detail": detail}
@@ -875,7 +875,7 @@ def remove_desktop_opener(home: Path) -> list[Path]:
     return removed
 
 
-KEEP_VERSION = "2.1.49"
+KEEP_VERSION = "2.1.50"
 
 
 def read_install_version(folder: Path) -> str:
@@ -908,7 +908,7 @@ def erase_other_installs(
     keep_version: str = KEEP_VERSION,
     killer=None,
 ) -> dict[str, object]:
-    """Keep only Paper Trader keep_version (default 2.1.49). Erase other installs, zips, and extra Bots."""
+    """Keep only Paper Trader keep_version (default 2.1.50). Erase other installs, zips, and extra Bots."""
     from paper_trader.learn import end_learner_pid, stop_learner
 
     end_pid = killer or end_learner_pid

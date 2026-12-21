@@ -69,6 +69,13 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.50
+
+- The command bar has an AFTER HOURS button. It starts off, so the desk stays the same until you press it.
+- With AFTER HOURS on, paper stock and ETF orders can trade from 4:00 PM to 8:00 PM Eastern on a trading day.
+- The fill uses the real after-hours print. A missing or stale print stays unread. No price is invented.
+- The weekend, the maintenance pause, and regular options hours stay as they were. Live stays locked.
+
 ## Seal 2.1.49
 
 - Working option orders no longer stack copies of the same contract while the market is closed.

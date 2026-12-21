@@ -55,6 +55,13 @@
     if (mode) mode.textContent = (payload.mode || "SHADOW PAPER") + " · Auto-trade stays off until you turn it on";
     const live = $("cmd-live");
     if (live) live.textContent = payload.live ? "LIVE SCHWAB" : "SHADOW PAPER";
+    const after = payload.after_hours || {};
+    const afterButton = $("cmd-after-hours");
+    if (afterButton) {
+      afterButton.textContent = after.enabled ? "AFTER HOURS ON" : "AFTER HOURS";
+      afterButton.setAttribute("aria-pressed", after.enabled ? "true" : "false");
+      if (after.detail) afterButton.title = after.detail;
+    }
   }
 
   async function refreshCommand() {
@@ -519,6 +526,17 @@
       });
     });
     bindLive();
+    const afterHours = $("cmd-after-hours");
+    if (afterHours) {
+      afterHours.addEventListener("click", function () {
+        const next = afterHours.getAttribute("aria-pressed") !== "true";
+        getJson("/api/after-hours", { enabled: next }).then(function () {
+          refreshCommand();
+        }).catch(function (err) {
+          afterHours.title = err.message || "After hours did not switch.";
+        });
+      });
+    }
     refreshCommand();
     setInterval(refreshCommand, 15000);
   }

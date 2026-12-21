@@ -85,6 +85,15 @@ def session_state(now: datetime | None = None) -> dict[str, Any]:
     }
 
 
+def after_hours_window(now: datetime | None = None) -> bool:
+    """Weekday after-hours, 4:00 p.m. to 8:00 p.m. Eastern. The weekend stays closed."""
+    local = _moment(now)
+    if local.weekday() > 4:
+        return False
+    clock = local.time()
+    return CORE_CLOSE <= clock < AFTER_HOURS_CLOSE
+
+
 def options_window_open(symbol: str, now: datetime | None = None) -> bool:
     local = _moment(now)
     if local.weekday() > 4:
@@ -94,7 +103,14 @@ def options_window_open(symbol: str, now: datetime | None = None) -> bool:
     return CORE_OPEN <= clock < close
 
 
-def order_block(symbol: str, kind: str, *, asset: str = "equity", now: datetime | None = None) -> str:
+def order_block(
+    symbol: str,
+    kind: str,
+    *,
+    asset: str = "equity",
+    now: datetime | None = None,
+    after_hours: bool = False,
+) -> str:
     """Return a refusal, or an empty string when the session allows the order."""
     if crypto_symbol(symbol):
         return ""
@@ -103,6 +119,8 @@ def order_block(symbol: str, kind: str, *, asset: str = "equity", now: datetime 
     if str(asset or "equity").lower() == "option":
         if not options_window_open(symbol, now):
             return "Options stay closed outside regular options hours. Nothing was sent."
+        return ""
+    if after_hours and after_hours_window(now):
         return ""
     if not state["orders_open"]:
         return "MARKET CLOSED / MAINTENANCE. New equity orders stay blocked. Nothing was sent."
@@ -128,7 +146,14 @@ def sample_clock_skipped() -> bool:
     return real is not None and quotes.load_bars is not real
 
 
-def paper_order_block(symbol: str, kind: str, *, asset: str = "equity", now: datetime | None = None) -> str:
+def paper_order_block(
+    symbol: str,
+    kind: str,
+    *,
+    asset: str = "equity",
+    now: datetime | None = None,
+    after_hours: bool = False,
+) -> str:
     if sample_clock_skipped():
         return ""
-    return order_block(symbol, kind, asset=asset, now=now)
+    return order_block(symbol, kind, asset=asset, now=now, after_hours=after_hours)
