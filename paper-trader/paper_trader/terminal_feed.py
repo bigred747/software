@@ -9,7 +9,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.cookiejar import CookieJar
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -30,6 +30,7 @@ FRAME = {
     "1D": {"interval": "1d", "range": "2y"},
     "1W": {"interval": "1wk", "range": "5y"},
     "1M": {"interval": "1mo", "range": "max"},
+    "1Q": {"interval": "1mo", "range": "max", "quarter": True},
 }
 DERIBIT_MONTH = {
     "JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6,
@@ -122,6 +123,30 @@ def _aggregate_hours(bars: list[dict], hours: int) -> list[dict]:
     return [groups[key] for key in order]
 
 
+def _aggregate_quarters(bars: list[dict], offset_sec: int) -> list[dict]:
+    groups: dict[str, dict] = {}
+    order: list[str] = []
+    zone = timezone(timedelta(seconds=offset_sec))
+    previous = ""
+    for bar in bars:
+        stamp = datetime.fromisoformat(bar["time"].replace("Z", "+00:00")).astimezone(zone)
+        label = stamp.strftime("%Y-%m-%d")
+        if label <= previous:
+            continue
+        previous = label
+        key = f"{stamp.year}-Q{(stamp.month - 1) // 3 + 1}"
+        current = groups.get(key)
+        if current is None:
+            groups[key] = dict(bar)
+            order.append(key)
+        else:
+            current["high"] = max(current["high"], bar["high"])
+            current["low"] = min(current["low"], bar["low"])
+            current["close"] = bar["close"]
+            current["volume"] += bar["volume"]
+    return [groups[key] for key in order]
+
+
 def load_chart(symbol: str, frame: str) -> dict:
     spec = FRAME.get(frame)
     if not spec:
@@ -162,6 +187,9 @@ def load_chart(symbol: str, frame: str) -> dict:
         out = _aggregate_session(bars, int(spec["bucket"]), crypto)
     if spec.get("hours"):
         out = _aggregate_hours(bars, int(spec["hours"]))
+    if spec.get("quarter"):
+        offset = int((result.get("meta") or {}).get("gmtoffset") or 0)
+        out = _aggregate_quarters(bars, offset)
     price = _num((result.get("meta") or {}).get("regularMarketPrice"))
     if not out or not price or price <= 0:
         raise RuntimeError(f"No market quote for {key}")

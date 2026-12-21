@@ -24,7 +24,7 @@ const CARTER_FRAMES = [
   ["1W", "Higher-timeframe macro trend"],
 ] as const;
 
-const STANDARD_FRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M"] as const;
+const STANDARD_FRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M", "1Q"] as const;
 const ALIGN_FRAMES = ["5m", "30m", "78m", "195m", "1D", "1W"] as const;
 
 const HEALTH: Array<[HealthId, string]> = [
@@ -439,7 +439,7 @@ export default function App() {
             <div className="mt-1 flex flex-wrap items-center gap-1">
               {STANDARD_FRAMES.map((id) => (
                 <button key={id} className={`rounded-full px-2 py-1 text-xs ${frame === id ? "bg-[#e7eef4] text-[#0b1016]" : "bg-[#161e28]"}`} onClick={() => setFrame(id)}>
-                  {id === "1h" ? "1H (60m)" : id === "1D" ? "1D (Daily)" : id === "1W" ? "1W (Weekly)" : id === "1M" ? "1M (Monthly)" : id}
+                  {id === "1h" ? "1H (60m)" : id === "1D" ? "1D (Daily)" : id === "1W" ? "1W (Weekly)" : id === "1M" ? "1M (Monthly)" : id === "1Q" ? "1Q (Quarterly)" : id}
                 </button>
               ))}
             </div>

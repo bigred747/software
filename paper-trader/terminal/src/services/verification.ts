@@ -104,10 +104,11 @@ export async function runVerification(paperBalance: number | null): Promise<Chec
     const chart = await fetchChart("SPY", "30m");
     const session = await fetchChart("SPY", "39m");
     const half = await fetchChart("SPY", "195m");
+    const quarter = await fetchChart("SPY", "1Q");
     results.push({
       id: "timeframe",
-      ok: chart.bars.length > 20 && session.bars.length > 10 && half.bars.length > 10 && chart.price > 0,
-      detail: `SPY 30m ${chart.bars.length} bars, 39m ${session.bars.length}, 195m ${half.bars.length}, last ${chart.price}. Zoom default is 80 bars.`,
+      ok: chart.bars.length > 20 && session.bars.length > 10 && half.bars.length > 10 && quarter.bars.length > 8 && chart.price > 0 && quarter.price > 0,
+      detail: `SPY 30m ${chart.bars.length} bars, 39m ${session.bars.length}, 195m ${half.bars.length}, 1Q ${quarter.bars.length}, last ${chart.price}. Zoom default is 80 bars.`,
     });
     const carter = readCarter(chart.bars);
     results.push({
