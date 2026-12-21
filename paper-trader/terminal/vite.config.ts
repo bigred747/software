@@ -30,6 +30,7 @@ function marketApi(): Plugin {
 }
 
 export default defineConfig({
+  base: "./",
   plugins: [react(), tailwindcss(), marketApi()],
   server: { host: "127.0.0.1", port: 8794, strictPort: true },
   preview: { host: "127.0.0.1", port: 8794, strictPort: true },

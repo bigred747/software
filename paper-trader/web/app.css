@@ -1496,6 +1496,15 @@ button.desk-clear-chip { cursor: pointer; }
   background: var(--up);
   display: inline-block;
 }
+.options-terminal-frame {
+  display: block;
+  width: 100%;
+  height: min(82vh, 980px);
+  margin: 8px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #090c10;
+}
 .dock-page { display: none; }
 .dock-page.on {
   display: block;
