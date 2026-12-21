@@ -62,6 +62,47 @@
       afterButton.setAttribute("aria-pressed", after.enabled ? "true" : "false");
       if (after.detail) afterButton.title = after.detail;
     }
+    paintNightFutures(after);
+  }
+
+  async function paintNightFutures(after) {
+    const box = $("night-futures");
+    const note = $("night-futures-note");
+    const rows = $("night-futures-rows");
+    if (!box || !note || !rows) return;
+    if (!after || !after.enabled) {
+      box.hidden = true;
+      rows.replaceChildren();
+      return;
+    }
+    box.hidden = false;
+    try {
+      const payload = await getJson("/api/night-futures");
+      note.textContent = payload.detail || "Night futures";
+      rows.replaceChildren();
+      (payload.rows || []).slice(0, 8).forEach(function (row) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "quiet";
+        if (row.rank >= 1 && row.rank <= 3) {
+          const badge = document.createElement("span");
+          badge.className = "trade-rank r" + row.rank;
+          badge.textContent = String(row.rank);
+          button.appendChild(badge);
+        }
+        const label = document.createElement("span");
+        const pct = row.change_pct == null ? "" : " · " + (row.change_pct > 0 ? "+" : "") + Number(row.change_pct).toFixed(2) + "%";
+        label.textContent = row.symbol + " · GREEN · " + (row.price == null ? "unread" : row.price) + pct;
+        button.appendChild(label);
+        button.addEventListener("click", function () {
+          if (typeof chooseSymbol === "function") chooseSymbol(row.symbol);
+        });
+        rows.appendChild(button);
+      });
+    } catch (err) {
+      note.textContent = err.message || "Night futures unread.";
+      rows.replaceChildren();
+    }
   }
 
   async function refreshCommand() {

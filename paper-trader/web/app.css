@@ -13,6 +13,21 @@
 .cmd-pill.limit { color: #e6b450; }
 .cmd-pill.closed { color: #ff6b7a; }
 #cmd-after-hours[aria-pressed="true"] { border-color: #e6b450; color: #e6b450; }
+.session-price-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: baseline;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid #e6b450;
+  color: #f3e6c4;
+}
+.session-price-box.regular { border-color: #3d9a6a; color: #d7f5e4; }
+.session-price-box strong { letter-spacing: 0.04em; }
+.night-futures { padding: 6px 12px 8px; border-bottom: 1px solid var(--line); }
+.night-futures-rows { display: flex; flex-wrap: wrap; gap: 8px; }
+.night-futures-rows button { display: inline-flex; align-items: center; gap: 6px; }
 .live-modal { position: fixed; inset: 0; background: rgba(4, 8, 14, 0.72); display: flex; align-items: center; justify-content: center; z-index: 40; }
 .live-modal[hidden] { display: none; }
 .live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }

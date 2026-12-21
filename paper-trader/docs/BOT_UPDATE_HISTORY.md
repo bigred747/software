@@ -69,6 +69,21 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.52
+
+- The desk has a session price box. Outside regular hours it shows AFTER HOURS and the best real after-hours price the feed publishes.
+- The box refreshes while the desk is open. When Schwab publishes a bid and an ask, best buy is the ask and best sell is the bid. Otherwise the best price is the last real print. A missing price stays unread.
+- When regular hours open, the box switches to REGULAR HOURS and uses the regular-session price.
+- Live stays locked.
+
+## Seal 2.1.51
+
+- AFTER HOURS turns orange when it is on.
+- With AFTER HOURS on, paper futures can trade while the futures night session is open, including Sunday evening.
+- A night futures buy waits until that future is GREEN on the closed-bar read. RED stays refused.
+- The night board ranks the best GREEN futures. Circle 1 is the best night trade.
+- Stock orders still follow the stock clock. Live stays locked.
+
 ## Seal 2.1.50
 
 - The command bar has an AFTER HOURS button. It starts off, so the desk stays the same until you press it.

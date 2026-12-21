@@ -438,15 +438,19 @@ class Desk:
 
     def after_hours_state(self) -> dict:
         window = session_guard.after_hours_window()
-        if self.after_hours and window:
+        futures_open = session_guard.futures_night_open()
+        if self.after_hours and futures_open:
+            detail = "After hours is on. Paper futures can trade while the night session is open, and only a GREEN closed-bar read can buy."
+        elif self.after_hours and window:
             detail = "After hours is on. Paper stock and ETF orders use the real after-hours print. A missing print stays unread."
         elif self.after_hours:
-            detail = "After hours is on, and the after-hours window is closed. Paper orders follow the regular session clock."
+            detail = "After hours is on. The stock after-hours window and the futures night session are both closed."
         else:
-            detail = "After hours is off. Press AFTER HOURS to allow paper stock and ETF trades from 4:00 PM to 8:00 PM Eastern."
+            detail = "After hours is off. Press AFTER HOURS for stock after-hours trades and GREEN futures night trades."
         return {
             "enabled": bool(self.after_hours),
             "window_open": window,
+            "futures_open": futures_open,
             "detail": detail,
         }
 
@@ -455,7 +459,77 @@ class Desk:
         return self.after_hours_state()
 
     def _after_hours_active(self) -> bool:
+        if session_guard.future_symbol(self.journal.symbol):
+            return False
         return bool(self.after_hours) and session_guard.after_hours_window() and not quotes.crypto_symbol(self.journal.symbol)
+
+    def _night_futures_active(self) -> bool:
+        return bool(self.after_hours) and session_guard.future_symbol(self.journal.symbol) and session_guard.futures_night_open()
+
+    def session_price(self, symbol: str) -> dict:
+        """Best real price for the session box. Schwab bid and ask win when they are published."""
+        text = str(symbol or self.journal.symbol or "").upper()
+        row = quotes.session_price_box(text)
+        bid = None
+        ask = None
+        if not session_guard.sample_clock_skipped():
+            try:
+                from paper_trader.schwab_auth import connection_status
+                from paper_trader.schwab_client import quote
+
+                if connection_status().get("connected"):
+                    book = quote(text)
+                    if book.get("ok"):
+                        bid = book.get("bid")
+                        ask = book.get("ask")
+                        schwab_last = book.get("last")
+                        if row.get("ok") and schwab_last and float(schwab_last) > 0 and row.get("live"):
+                            row["price"] = float(schwab_last)
+                            row["source"] = "schwab"
+            except Exception:
+                bid = None
+                ask = None
+        try:
+            bid_n = float(bid) if bid is not None else None
+        except (TypeError, ValueError):
+            bid_n = None
+        try:
+            ask_n = float(ask) if ask is not None else None
+        except (TypeError, ValueError):
+            ask_n = None
+        if bid_n is not None and bid_n <= 0:
+            bid_n = None
+        if ask_n is not None and ask_n <= 0:
+            ask_n = None
+        row["bid"] = bid_n
+        row["ask"] = ask_n
+        last = row.get("price") if row.get("ok") else None
+        row["best_buy"] = ask_n if ask_n else last
+        row["best_sell"] = bid_n if bid_n else last
+        if row.get("ok") and bid_n and ask_n:
+            row["detail"] = str(row.get("detail") or "") + " Best buy is the ask. Best sell is the bid."
+        elif row.get("ok"):
+            row["detail"] = str(row.get("detail") or "") + " Bid and ask are unread. Best price is the last real print."
+        return row
+
+    def night_futures_view(self) -> dict:
+        from paper_trader import night_futures
+
+        if not self.after_hours:
+            return {"ok": True, "enabled": False, "rows": [], "detail": "AFTER HOURS is off. Night futures stay closed."}
+        if not session_guard.futures_night_open():
+            return {"ok": True, "enabled": True, "rows": [], "detail": "Futures night session is closed. Nothing was ranked."}
+        rows = []
+        for symbol in night_futures.catalog_futures():
+            try:
+                bars = quotes.load_bars(symbol, refresh=False)
+                price = float(bars[-1].close) if bars else None
+                rows.append(night_futures.night_read(symbol, bars, price))
+            except Exception:
+                rows.append({"symbol": symbol, "green": False, "score": None, "price": None, "detail": "Quote unread. No price was invented."})
+        ranked = night_futures.rank_night(rows)
+        detail = "Best GREEN futures of the night." if ranked else "No futures are GREEN on the closed-bar night read."
+        return {"ok": True, "enabled": True, "rows": ranked, "detail": detail}
 
     def _paper_last(self, bars: list) -> float:
         if self._after_hours_active():
@@ -575,6 +649,12 @@ class Desk:
                     return payload
             if side == "buy":
                 self._refuse_buy(bars)
+                if self._night_futures_active():
+                    from paper_trader import night_futures
+
+                    blocked = night_futures.buy_block(self.journal.symbol, bars, last)
+                    if blocked:
+                        raise ValueError(blocked)
             if ticket["kind"] in {"stop", "stop_limit"}:
                 if side == "buy" and ticket["stop"] <= last:
                     raise ValueError("A buy stop must sit above the last price.")
@@ -2433,6 +2513,12 @@ class Desk:
                 raise ValueError(BREAKER_NOTE)
             if side == "buy":
                 self._refuse_buy(bars)
+                if self._night_futures_active():
+                    from paper_trader import night_futures
+
+                    blocked = night_futures.buy_block(self.journal.symbol, bars, self._paper_last(bars))
+                    if blocked:
+                        raise ValueError(blocked)
                 if source == "auto":
                     held_back = self.fill_learn_hold(self.journal.symbol)
                     if held_back:
@@ -3446,6 +3532,13 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "/api/after-hours":
             self._json(self.desk.after_hours_state())
+            return
+        if method == "GET" and path == "/api/night-futures":
+            self._json(self.desk.night_futures_view())
+            return
+        if method == "GET" and path == "/api/session-price":
+            symbol = query.get("symbol") or self.desk.journal.symbol
+            self._json(self.desk.session_price(str(symbol)))
             return
         if method == "POST" and path == "/api/after-hours":
             payload = body if isinstance(body, dict) else {}

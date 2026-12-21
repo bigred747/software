@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, time, timezone
 from typing import Any
 
+from paper_trader.samples import market_row
 from paper_trader.zones import zone
 
 NEW_YORK = zone("America/New_York")
@@ -94,6 +95,30 @@ def after_hours_window(now: datetime | None = None) -> bool:
     return CORE_CLOSE <= clock < AFTER_HOURS_CLOSE
 
 
+def future_symbol(symbol: str) -> bool:
+    try:
+        return str(market_row(str(symbol or "").upper()).get("category") or "") == "future"
+    except ValueError:
+        return False
+
+
+def futures_night_open(now: datetime | None = None) -> bool:
+    """Globex equity-index style hours. Sunday 6:00 p.m. through Friday 5:00 p.m. Eastern.
+
+    Monday through Thursday the 5:00 p.m. to 6:00 p.m. halt stays closed. Saturday stays closed.
+    """
+    local = _moment(now)
+    weekday = local.weekday()
+    clock = local.time()
+    if weekday == 5:
+        return False
+    if weekday == 6:
+        return clock >= time(18, 0)
+    if weekday == 4:
+        return clock < time(17, 0)
+    return not (time(17, 0) <= clock < time(18, 0))
+
+
 def options_window_open(symbol: str, now: datetime | None = None) -> bool:
     local = _moment(now)
     if local.weekday() > 4:
@@ -120,7 +145,9 @@ def order_block(
         if not options_window_open(symbol, now):
             return "Options stay closed outside regular options hours. Nothing was sent."
         return ""
-    if after_hours and after_hours_window(now):
+    if after_hours and future_symbol(symbol) and futures_night_open(now):
+        return ""
+    if after_hours and after_hours_window(now) and not future_symbol(symbol):
         return ""
     if not state["orders_open"]:
         return "MARKET CLOSED / MAINTENANCE. New equity orders stay blocked. Nothing was sent."

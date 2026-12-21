@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.50">
+  <meta name="paper-build" content="2.1.52">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -30,6 +30,21 @@
 .cmd-pill.limit { color: #e6b450; }
 .cmd-pill.closed { color: #ff6b7a; }
 #cmd-after-hours[aria-pressed="true"] { border-color: #e6b450; color: #e6b450; }
+.session-price-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: baseline;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid #e6b450;
+  color: #f3e6c4;
+}
+.session-price-box.regular { border-color: #3d9a6a; color: #d7f5e4; }
+.session-price-box strong { letter-spacing: 0.04em; }
+.night-futures { padding: 6px 12px 8px; border-bottom: 1px solid var(--line); }
+.night-futures-rows { display: flex; flex-wrap: wrap; gap: 8px; }
+.night-futures-rows button { display: inline-flex; align-items: center; gap: 6px; }
 .live-modal { position: fixed; inset: 0; background: rgba(4, 8, 14, 0.72); display: flex; align-items: center; justify-content: center; z-index: 40; }
 .live-modal[hidden] { display: none; }
 .live-modal-card { background: #131722; border: 1px solid #2a3140; padding: 18px; max-width: 420px; }
@@ -2683,7 +2698,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.50</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.52</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -2724,6 +2739,12 @@ body.ready #mood-clock { width: 88px; height: 88px; }
       <span id="quote-asof" class="muted">Market quote</span>
       <span id="quote-mood" class="mood">—</span>
     </div>
+    <section id="session-price-box" class="session-price-box" aria-live="polite" aria-label="Session price">
+      <strong id="session-price-mode">AFTER HOURS</strong>
+      <span id="session-price-best">Best price —</span>
+      <span id="session-price-book" class="muted">Bid — · Ask —</span>
+      <span id="session-price-note" class="muted">Reading the session price…</span>
+    </section>
     <p id="lede" class="lede">Loading the paper desk…</p>
     <p id="open-help" class="open-help">On iPhone, open the Paper Trader web address in Safari. Tap Share, then Add to Home Screen so the desk opens like an app and you stay signed in. A github.com link to this file shows the code and does not run the app. If you saved PaperTrader.html, open the Files app, tap Share, then Edge.</p>
     <p id="edge-note" class="edge-note" hidden>Open this file in Microsoft Edge on any phone or tablet. On iPhone or iPad, use the Files app, tap Share, then Edge. On Android, use Files or Downloads, tap Open with, then Edge. This page cannot switch to Edge by itself.</p>
@@ -2732,7 +2753,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
   <section class="desk-command" aria-label="Paper command bar">
     <span class="scorecard-bias" id="cmd-mode">SHADOW PAPER · Auto-trade stays off until you turn it on</span>
     <span id="cmd-session" class="cmd-pill">SESSION</span>
-    <button id="cmd-after-hours" type="button" class="quiet" aria-pressed="false" title="Paper stock and ETF trades from 4:00 PM to 8:00 PM Eastern. A missing after-hours print stays unread.">AFTER HOURS</button>
+    <button id="cmd-after-hours" type="button" class="quiet" aria-pressed="false" title="Turns orange when on. Stock after hours and GREEN futures night trades. A missing print stays unread.">AFTER HOURS</button>
     <span id="cmd-token" class="cmd-pill">TOKEN</span>
     <span id="cmd-latency" class="cmd-pill">— ms</span>
     <span id="cmd-equity" class="cmd-pill">Equity —</span>
@@ -2741,6 +2762,10 @@ body.ready #mood-clock { width: 88px; height: 88px; }
     <button id="cmd-live" type="button" class="quiet">SHADOW PAPER</button>
     <a id="ebook-pdf" class="top-tools-btn" href="/api/ebook.pdf">Download Operator Ebook</a>
     <button id="desk-kill" type="button" class="halt">KILL SWITCH</button>
+  </section>
+  <section id="night-futures" class="night-futures" hidden aria-label="Best GREEN futures of the night">
+    <p id="night-futures-note" class="muted">Night futures stay closed until AFTER HOURS is on.</p>
+    <div id="night-futures-rows" class="night-futures-rows"></div>
   </section>
   <div id="live-modal" class="live-modal" hidden>
     <div class="live-modal-card" role="dialog" aria-labelledby="live-modal-title">
@@ -18504,7 +18529,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.50";
+  const VERSION = "2.1.52";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -22434,6 +22459,47 @@ AddOrder(Sell, sellFire);</textarea>
       afterButton.setAttribute("aria-pressed", after.enabled ? "true" : "false");
       if (after.detail) afterButton.title = after.detail;
     }
+    paintNightFutures(after);
+  }
+
+  async function paintNightFutures(after) {
+    const box = $("night-futures");
+    const note = $("night-futures-note");
+    const rows = $("night-futures-rows");
+    if (!box || !note || !rows) return;
+    if (!after || !after.enabled) {
+      box.hidden = true;
+      rows.replaceChildren();
+      return;
+    }
+    box.hidden = false;
+    try {
+      const payload = await getJson("/api/night-futures");
+      note.textContent = payload.detail || "Night futures";
+      rows.replaceChildren();
+      (payload.rows || []).slice(0, 8).forEach(function (row) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "quiet";
+        if (row.rank >= 1 && row.rank <= 3) {
+          const badge = document.createElement("span");
+          badge.className = "trade-rank r" + row.rank;
+          badge.textContent = String(row.rank);
+          button.appendChild(badge);
+        }
+        const label = document.createElement("span");
+        const pct = row.change_pct == null ? "" : " · " + (row.change_pct > 0 ? "+" : "") + Number(row.change_pct).toFixed(2) + "%";
+        label.textContent = row.symbol + " · GREEN · " + (row.price == null ? "unread" : row.price) + pct;
+        button.appendChild(label);
+        button.addEventListener("click", function () {
+          if (typeof chooseSymbol === "function") chooseSymbol(row.symbol);
+        });
+        rows.appendChild(button);
+      });
+    } catch (err) {
+      note.textContent = err.message || "Night futures unread.";
+      rows.replaceChildren();
+    }
   }
 
   async function refreshCommand() {
@@ -23067,6 +23133,7 @@ AddOrder(Sell, sellFire);</textarea>
 const INSTITUTIONAL_CONTROLS = ["desk-kill", "alert-test", "alert-refresh", "cmd-live", "live-modal-next", "live-modal-cancel", "opt-best-run", "opt-chain-run", "tool-run"];
 const state = {
   market: null,
+  sessionPrice: null,
   paper: null,
   busy: false,
   autoBusy: false,
@@ -23249,7 +23316,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.50";
+const VERSION = "2.1.52";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -27245,6 +27312,7 @@ async function loadMarket(symbol, fetchOpts) {
     symbol || sticky || (state.paper && state.paper.symbol) || params.get("symbol");
   if (chosen) params.set("symbol", chosen);
   state.market = await getJSON("/api/market?" + params.toString(), fetchOpts || undefined);
+  refreshSessionPrice().catch(() => {});
   if (fetchOpts && fetchOpts.signal && fetchOpts.signal.aborted) {
     const err = new Error("aborted");
     err.name = "AbortError";
@@ -29410,6 +29478,77 @@ function renderQuote(paper) {
   if (paper.symbol && tone && tone.score != null) state.moods[paper.symbol] = tone;
   paintPositionChip(paper);
   paintTicketPreview();
+  applySessionPrice();
+}
+
+function sessionSymbol() {
+  return (
+    chartHeld() ||
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    (state.market && state.market.symbol) ||
+    ""
+  );
+}
+
+function applySessionPrice() {
+  const box = $("session-price-box");
+  const row = state.sessionPrice;
+  if (!box || !row) return;
+  const mode = $("session-price-mode");
+  const best = $("session-price-best");
+  const book = $("session-price-book");
+  const note = $("session-price-note");
+  if (mode) mode.textContent = row.label || "AFTER HOURS";
+  box.className = "session-price-box" + (row.mode === "regular" ? " regular" : "");
+  if (!row.ok || row.price == null) {
+    if (best) best.textContent = "Best price unread";
+    if (book) book.textContent = "Bid unread · Ask unread";
+    if (note) note.textContent = row.detail || "Session price is unread. No price was invented.";
+    return;
+  }
+  const buy = row.best_buy != null ? row.best_buy : row.price;
+  const sell = row.best_sell != null ? row.best_sell : row.price;
+  if (best) {
+    best.textContent = buy === sell
+      ? "Best price " + formatPrice(row.price)
+      : "Best buy " + formatPrice(buy) + " · Best sell " + formatPrice(sell);
+  }
+  if (book) {
+    book.textContent = "Bid " + (row.bid != null ? formatPrice(row.bid) : "unread")
+      + " · Ask " + (row.ask != null ? formatPrice(row.ask) : "unread")
+      + " · Last " + formatPrice(row.price);
+  }
+  const stamp = row.as_of
+    ? new Date(row.as_of * 1000).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }) + " ET"
+    : "";
+  if (note) note.textContent = (row.detail || "") + (stamp ? " · " + stamp : "");
+  const shown = sessionSymbol();
+  if (shown && row.symbol && row.symbol !== shown) return;
+  const priceNode = $("quote-last");
+  if (priceNode) priceNode.textContent = formatPrice(row.price);
+  const asof = $("quote-asof");
+  if (asof) asof.textContent = (row.label || "Session") + " · " + (stamp || "time unread");
+}
+
+async function refreshSessionPrice() {
+  const symbol = sessionSymbol();
+  if (!symbol || state.offline) return;
+  try {
+    const row = await getJSON("/api/session-price?symbol=" + encodeURIComponent(symbol));
+    if (row && row.symbol && sessionSymbol() && row.symbol !== sessionSymbol()) return;
+    state.sessionPrice = row;
+    applySessionPrice();
+  } catch (error) {
+    state.sessionPrice = {
+      ok: false,
+      symbol: symbol,
+      mode: "after_hours",
+      label: "AFTER HOURS",
+      detail: "Session price is unread. No price was invented.",
+    };
+    applySessionPrice();
+  }
 }
 
 function seenBars() {
@@ -41743,6 +41882,8 @@ boot().then(() => {
     if (state.paper) renderQuote(state.paper);
     syncDeskStatus();
   }, 1000);
+  refreshSessionPrice().catch(() => {});
+  setInterval(() => refreshSessionPrice().catch(() => {}), 5000);
   hydrateProductScan();
   hydrateDeskBooster();
   renderProductScan();

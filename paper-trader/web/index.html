@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.50">
+  <meta name="paper-build" content="2.1.52">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.50</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.52</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -60,6 +60,12 @@
       <span id="quote-asof" class="muted">Market quote</span>
       <span id="quote-mood" class="mood">—</span>
     </div>
+    <section id="session-price-box" class="session-price-box" aria-live="polite" aria-label="Session price">
+      <strong id="session-price-mode">AFTER HOURS</strong>
+      <span id="session-price-best">Best price —</span>
+      <span id="session-price-book" class="muted">Bid — · Ask —</span>
+      <span id="session-price-note" class="muted">Reading the session price…</span>
+    </section>
     <p id="lede" class="lede">Loading the paper desk…</p>
     <p id="open-help" class="open-help">On iPhone, open the Paper Trader web address in Safari. Tap Share, then Add to Home Screen so the desk opens like an app and you stay signed in. A github.com link to this file shows the code and does not run the app. If you saved PaperTrader.html, open the Files app, tap Share, then Edge.</p>
     <p id="edge-note" class="edge-note" hidden>Open this file in Microsoft Edge on any phone or tablet. On iPhone or iPad, use the Files app, tap Share, then Edge. On Android, use Files or Downloads, tap Open with, then Edge. This page cannot switch to Edge by itself.</p>
@@ -68,7 +74,7 @@
   <section class="desk-command" aria-label="Paper command bar">
     <span class="scorecard-bias" id="cmd-mode">SHADOW PAPER · Auto-trade stays off until you turn it on</span>
     <span id="cmd-session" class="cmd-pill">SESSION</span>
-    <button id="cmd-after-hours" type="button" class="quiet" aria-pressed="false" title="Paper stock and ETF trades from 4:00 PM to 8:00 PM Eastern. A missing after-hours print stays unread.">AFTER HOURS</button>
+    <button id="cmd-after-hours" type="button" class="quiet" aria-pressed="false" title="Turns orange when on. Stock after hours and GREEN futures night trades. A missing print stays unread.">AFTER HOURS</button>
     <span id="cmd-token" class="cmd-pill">TOKEN</span>
     <span id="cmd-latency" class="cmd-pill">— ms</span>
     <span id="cmd-equity" class="cmd-pill">Equity —</span>
@@ -77,6 +83,10 @@
     <button id="cmd-live" type="button" class="quiet">SHADOW PAPER</button>
     <a id="ebook-pdf" class="top-tools-btn" href="/api/ebook.pdf">Download Operator Ebook</a>
     <button id="desk-kill" type="button" class="halt">KILL SWITCH</button>
+  </section>
+  <section id="night-futures" class="night-futures" hidden aria-label="Best GREEN futures of the night">
+    <p id="night-futures-note" class="muted">Night futures stay closed until AFTER HOURS is on.</p>
+    <div id="night-futures-rows" class="night-futures-rows"></div>
   </section>
   <div id="live-modal" class="live-modal" hidden>
     <div class="live-modal-card" role="dialog" aria-labelledby="live-modal-title">
@@ -2115,30 +2125,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2150"></script>
-  <script src="engine.js?v=2150"></script>
-  <script src="study.js?v=2150"></script>
-  <script src="frames.js?v=2150"></script>
-  <script src="fibs.js?v=2150"></script>
-  <script src="volume_spike_engine.js?v=2150"></script>
-  <script src="volume_spike_ui.js?v=2150"></script>
-  <script src="range_print_engine.js?v=2150"></script>
-  <script src="range_print_ui.js?v=2150"></script>
-  <script src="f401k.js?v=2150"></script>
-  <script src="options_desk.js?v=2150"></script>
-  <script src="master_finance_ui.js?v=2150"></script>
-  <script src="booster.js?v=2150"></script>
-  <script src="desk_tools_engine.js?v=2150"></script>
-  <script src="first_principles_engine.js?v=2150"></script>
-  <script src="future_proof_quant_guard.js?v=2150"></script>
-  <script src="master_elite_engine.js?v=2150"></script>
-  <script src="aegis9_green_signals.js?v=2150"></script>
-  <script src="quant_bridge.js?v=2150"></script>
-  <script src="daily_trade_ledger.js?v=2150"></script>
-  <script src="about_to_fire_radar.js?v=2150"></script>
-  <script src="desk_tools_panel.js?v=2150"></script>
-  <script src="options_tools.js?v=2150"></script>
-  <script src="alerts_ui.js?v=2150"></script>
-  <script src="app.js?v=2150"></script>
+  <script src="live.js?v=2152"></script>
+  <script src="engine.js?v=2152"></script>
+  <script src="study.js?v=2152"></script>
+  <script src="frames.js?v=2152"></script>
+  <script src="fibs.js?v=2152"></script>
+  <script src="volume_spike_engine.js?v=2152"></script>
+  <script src="volume_spike_ui.js?v=2152"></script>
+  <script src="range_print_engine.js?v=2152"></script>
+  <script src="range_print_ui.js?v=2152"></script>
+  <script src="f401k.js?v=2152"></script>
+  <script src="options_desk.js?v=2152"></script>
+  <script src="master_finance_ui.js?v=2152"></script>
+  <script src="booster.js?v=2152"></script>
+  <script src="desk_tools_engine.js?v=2152"></script>
+  <script src="first_principles_engine.js?v=2152"></script>
+  <script src="future_proof_quant_guard.js?v=2152"></script>
+  <script src="master_elite_engine.js?v=2152"></script>
+  <script src="aegis9_green_signals.js?v=2152"></script>
+  <script src="quant_bridge.js?v=2152"></script>
+  <script src="daily_trade_ledger.js?v=2152"></script>
+  <script src="about_to_fire_radar.js?v=2152"></script>
+  <script src="desk_tools_panel.js?v=2152"></script>
+  <script src="options_tools.js?v=2152"></script>
+  <script src="alerts_ui.js?v=2152"></script>
+  <script src="app.js?v=2152"></script>
 </body>
 </html>

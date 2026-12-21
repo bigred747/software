@@ -1,6 +1,7 @@
 const INSTITUTIONAL_CONTROLS = ["desk-kill", "alert-test", "alert-refresh", "cmd-live", "live-modal-next", "live-modal-cancel", "opt-best-run", "opt-chain-run", "tool-run"];
 const state = {
   market: null,
+  sessionPrice: null,
   paper: null,
   busy: false,
   autoBusy: false,
@@ -183,7 +184,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.50";
+const VERSION = "2.1.52";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -4178,6 +4179,7 @@ async function loadMarket(symbol, fetchOpts) {
     symbol || sticky || (state.paper && state.paper.symbol) || params.get("symbol");
   if (chosen) params.set("symbol", chosen);
   state.market = await getJSON("/api/market?" + params.toString(), fetchOpts || undefined);
+  refreshSessionPrice().catch(() => {});
   if (fetchOpts && fetchOpts.signal && fetchOpts.signal.aborted) {
     const err = new Error("aborted");
     err.name = "AbortError";
@@ -6343,6 +6345,77 @@ function renderQuote(paper) {
   if (paper.symbol && tone && tone.score != null) state.moods[paper.symbol] = tone;
   paintPositionChip(paper);
   paintTicketPreview();
+  applySessionPrice();
+}
+
+function sessionSymbol() {
+  return (
+    chartHeld() ||
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    (state.market && state.market.symbol) ||
+    ""
+  );
+}
+
+function applySessionPrice() {
+  const box = $("session-price-box");
+  const row = state.sessionPrice;
+  if (!box || !row) return;
+  const mode = $("session-price-mode");
+  const best = $("session-price-best");
+  const book = $("session-price-book");
+  const note = $("session-price-note");
+  if (mode) mode.textContent = row.label || "AFTER HOURS";
+  box.className = "session-price-box" + (row.mode === "regular" ? " regular" : "");
+  if (!row.ok || row.price == null) {
+    if (best) best.textContent = "Best price unread";
+    if (book) book.textContent = "Bid unread · Ask unread";
+    if (note) note.textContent = row.detail || "Session price is unread. No price was invented.";
+    return;
+  }
+  const buy = row.best_buy != null ? row.best_buy : row.price;
+  const sell = row.best_sell != null ? row.best_sell : row.price;
+  if (best) {
+    best.textContent = buy === sell
+      ? "Best price " + formatPrice(row.price)
+      : "Best buy " + formatPrice(buy) + " · Best sell " + formatPrice(sell);
+  }
+  if (book) {
+    book.textContent = "Bid " + (row.bid != null ? formatPrice(row.bid) : "unread")
+      + " · Ask " + (row.ask != null ? formatPrice(row.ask) : "unread")
+      + " · Last " + formatPrice(row.price);
+  }
+  const stamp = row.as_of
+    ? new Date(row.as_of * 1000).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }) + " ET"
+    : "";
+  if (note) note.textContent = (row.detail || "") + (stamp ? " · " + stamp : "");
+  const shown = sessionSymbol();
+  if (shown && row.symbol && row.symbol !== shown) return;
+  const priceNode = $("quote-last");
+  if (priceNode) priceNode.textContent = formatPrice(row.price);
+  const asof = $("quote-asof");
+  if (asof) asof.textContent = (row.label || "Session") + " · " + (stamp || "time unread");
+}
+
+async function refreshSessionPrice() {
+  const symbol = sessionSymbol();
+  if (!symbol || state.offline) return;
+  try {
+    const row = await getJSON("/api/session-price?symbol=" + encodeURIComponent(symbol));
+    if (row && row.symbol && sessionSymbol() && row.symbol !== sessionSymbol()) return;
+    state.sessionPrice = row;
+    applySessionPrice();
+  } catch (error) {
+    state.sessionPrice = {
+      ok: false,
+      symbol: symbol,
+      mode: "after_hours",
+      label: "AFTER HOURS",
+      detail: "Session price is unread. No price was invented.",
+    };
+    applySessionPrice();
+  }
 }
 
 function seenBars() {
@@ -18672,6 +18745,8 @@ boot().then(() => {
     if (state.paper) renderQuote(state.paper);
     syncDeskStatus();
   }, 1000);
+  refreshSessionPrice().catch(() => {});
+  setInterval(() => refreshSessionPrice().catch(() => {}), 5000);
   hydrateProductScan();
   hydrateDeskBooster();
   renderProductScan();
