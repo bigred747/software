@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.56">
+  <meta name="paper-build" content="2.1.57">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -575,11 +575,17 @@ h2 { font-size: 15px; }
 .chart-panel > .chart-read,
 .chart-panel > .signal-sum,
 .chart-panel > .signal-strip,
+.chart-panel > .chart-controls,
 .chart-panel > .chart-tools,
 .chart-panel > .study-toolbar,
 .chart-panel > .chart-below,
 .chart-panel > .chart-fold { flex: 0 0 auto; }
-.chart-panel > .study-stack { flex: 1 1 auto; min-height: 0; }
+.chart-panel > .study-stack { flex: 0 0 auto; min-height: auto; }
+.chart-controls {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 6px;
+}
 .chart-tools {
   display: grid;
   gap: 4px;
@@ -2872,12 +2878,13 @@ body[data-tab="chart"] .chart-session-line {
   font-weight: 650;
 }
 body[data-tab="chart"] .chart-session-line.regular { color: #b7e0c8; }
-body[data-tab="chart"] .study-stack { order: 3; }
-body[data-tab="chart"] .chart-read { order: 4; }
-body[data-tab="chart"] .chart-tools { order: 5; }
-body[data-tab="chart"] .study-toolbar { order: 6; }
-body[data-tab="chart"] .chart-below { order: 7; }
-body[data-tab="chart"] .chart-fold { order: 8; }
+body[data-tab="chart"] .chart-controls { order: 3; }
+body[data-tab="chart"] .study-stack { order: 4; flex: 0 0 auto; min-height: auto; }
+body[data-tab="chart"] .chart-read { order: 5; }
+body[data-tab="chart"] .chart-tools { order: 6; }
+body[data-tab="chart"] .study-toolbar { order: 7; }
+body[data-tab="chart"] .chart-below { order: 8; }
+body[data-tab="chart"] .chart-fold { order: 9; }
 body[data-tab="chart"] .chart-boxes {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -3210,7 +3217,7 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
 <body data-tab="home">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.56</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.57</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3457,6 +3464,18 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
         <p id="legend" class="legend"></p>
       </div>
       <p id="chart-session-line" class="chart-session-line">Session price unread</p>
+      <div class="chart-controls" id="chart-controls">
+        <p class="chart-tools-label">Timeframes</p>
+        <div id="frame-bar" class="frame-bar" aria-label="Timeframes"></div>
+        <div class="zoom-bar" aria-label="Chart zoom">
+          <button id="zoom-in" type="button">Zoom in</button>
+          <button id="zoom-out" type="button">Zoom out</button>
+          <span id="zoom-label" class="muted">180 bars</span>
+          <button id="layers-toggle" type="button" class="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
+        </div>
+        <div id="layers" class="layers" role="group" aria-label="Chart layers" hidden></div>
+        <div id="chart-flags" class="chart-flags" aria-label="Chart status"></div>
+      </div>
       <p id="desk-status" class="desk-status" role="status"></p>
       <p id="chart-read" class="chart-read">Click a ticker or a candle.</p>
       <button id="signal-sum" type="button" class="signal-sum">Checking the desk…</button>
@@ -3482,16 +3501,6 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
           <div class="desk-clear-chip seat"><span class="k">Range Seat</span><span class="v">—</span></div>
           <div class="desk-clear-chip stage"><span class="k">Cycle</span><span class="v">—</span></div>
         </div>
-        <p class="chart-tools-label">Timeframes</p>
-        <div id="frame-bar" class="frame-bar" aria-label="Timeframes"></div>
-        <div class="zoom-bar" aria-label="Chart zoom">
-          <button id="zoom-in" type="button">Zoom in</button>
-          <button id="zoom-out" type="button">Zoom out</button>
-          <span id="zoom-label" class="muted">180 bars</span>
-          <button id="layers-toggle" type="button" class="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
-        </div>
-        <div id="layers" class="layers" role="group" aria-label="Chart layers" hidden></div>
-        <div id="chart-flags" class="chart-flags" aria-label="Chart status"></div>
       </div>
       <div class="chart-below" aria-label="Tools pages">
         <p class="chart-tools-label">Next pages</p>
@@ -19087,7 +19096,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.56";
+  const VERSION = "2.1.57";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -23874,7 +23883,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.56";
+const VERSION = "2.1.57";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
