@@ -1,4 +1,4 @@
-/* Notifications, kill switch, and operator ebook download. Paper only. Live locked. */
+/* Notifications and kill switch. The operator ebook link opens the PDF. Paper only. Live locked. */
 (function () {
   "use strict";
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.60">
+  <meta name="paper-build" content="2.1.61">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2800,6 +2800,21 @@ body[data-tab="home"] .desk-rail { order: 6; }
   color: #9aabba;
   font-size: 14px;
 }
+.home-ebook {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 14px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #3d6b56;
+  border-radius: 8px;
+  background: #14241c;
+  color: #e7eef4;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.home-ebook:hover { border-color: #5d9a78; }
 .home-pages {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3220,7 +3235,7 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
 <body data-tab="home">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.60</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.61</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3291,7 +3306,7 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
     <span id="cmd-pnl" class="cmd-pill">Day —</span>
     <span id="cmd-dd" class="cmd-pill">DD —</span>
     <button id="cmd-live" type="button" class="quiet">SHADOW PAPER</button>
-    <a id="ebook-pdf" class="top-tools-btn" href="/api/ebook.pdf">Download Operator Ebook</a>
+    <a id="ebook-pdf" class="top-tools-btn" href="/api/ebook.pdf" target="_blank" rel="noopener">Download Operator Ebook</a>
     <button id="desk-kill" type="button" class="halt">KILL SWITCH</button>
   </section>
   <section id="night-futures" class="night-futures" hidden aria-label="Best GREEN futures of the night">
@@ -3348,6 +3363,7 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
         <p class="home-kicker">Desk</p>
         <h2>Home</h2>
         <p>Quote, session price, and account controls stay on this page. Open Chart for the graphs.</p>
+        <a id="home-ebook" class="home-ebook" href="/api/ebook.pdf" target="_blank" rel="noopener">Download Operator Ebook</a>
       </div>
       <div class="home-pages" aria-label="Pages">
         <button type="button" data-home-go="chart">
@@ -5314,7 +5330,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button id="alert-test" type="button">Send Test Alert</button>
           <button id="alert-refresh" type="button" class="quiet">Refresh alerts</button>
           <a class="quiet" href="/api/ebook.md">Download Operator Ebook (MD)</a>
-          <a class="quiet" href="/api/ebook.pdf">Download Operator Ebook (PDF)</a>
+          <a class="quiet" href="/api/ebook.pdf" target="_blank" rel="noopener">Download Operator Ebook (PDF)</a>
           <a class="quiet" href="/api/ebook-schwab.pdf">Download Schwab manual (PDF)</a>
         </div>
         <p id="alert-note" class="muted">Send Test Alert to confirm the local queue. Missing channel keys stay off.</p>
@@ -19156,7 +19172,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.60";
+  const VERSION = "2.1.61";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -23658,7 +23674,7 @@ AddOrder(Sell, sellFire);</textarea>
 
 </script>
   <script>
-/* Notifications, kill switch, and operator ebook download. Paper only. Live locked. */
+/* Notifications and kill switch. The operator ebook link opens the PDF. Paper only. Live locked. */
 (function () {
   "use strict";
 
@@ -23945,7 +23961,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.60";
+const VERSION = "2.1.61";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
