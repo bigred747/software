@@ -184,7 +184,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.52";
+const VERSION = "2.1.53";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -3693,11 +3693,13 @@ async function bootOffline() {
     render(state.paper);
     $("status").textContent = "Auto is on. Refreshing the market quote.";
     autoTick();
+    finishDeskBoot();
     return;
   }
   $("status").textContent = inMicrosoftEdge()
     ? "Opened in Microsoft Edge. Market quotes are live."
     : "Mobile copy ready. Market quotes are live.";
+  finishDeskBoot();
 }
 
 async function paintSealFromServer() {
@@ -3797,9 +3799,11 @@ async function boot() {
     render(paper);
     $("status").textContent = "Auto is on. Refreshing the market quote.";
     autoTick();
+    finishDeskBoot();
     return;
   }
   $("status").textContent = "Market quote ready.";
+  finishDeskBoot();
 }
 
 function paintSchwabButtons(status) {
@@ -5573,9 +5577,10 @@ function showRead(text) {
   setStatus(text);
 }
 
+let deskBooting = true;
+
 function showChart() {
-  const narrow = window.matchMedia("(max-width: 980px)").matches;
-  if (narrow) {
+  if (!deskBooting) {
     showPhoneTab("chart");
   } else if (document.body.dataset.tools) {
     delete document.body.dataset.tools;
@@ -5584,6 +5589,11 @@ function showChart() {
   requestAnimationFrame(() => {
     if (state.market && state.paper) redrawStudies();
   });
+}
+
+function finishDeskBoot() {
+  deskBooting = false;
+  if (!document.body.dataset.tools) showPhoneTab("home");
 }
 
 function formatIndexPrice(price) {
@@ -6358,6 +6368,25 @@ function sessionSymbol() {
   );
 }
 
+function paintChartSessionLine() {
+  const line = $("chart-session-line");
+  if (!line) return;
+  const row = state.sessionPrice;
+  if (!row) {
+    line.textContent = "Session price unread";
+    line.className = "chart-session-line";
+    return;
+  }
+  const label = row.label || "AFTER HOURS";
+  if (!row.ok || row.price == null) {
+    line.textContent = label + " · best price unread";
+    line.className = "chart-session-line";
+    return;
+  }
+  line.textContent = label + " · best price " + formatPrice(row.price);
+  line.className = "chart-session-line" + (row.mode === "regular" ? " regular" : "");
+}
+
 function applySessionPrice() {
   const box = $("session-price-box");
   const row = state.sessionPrice;
@@ -6368,6 +6397,7 @@ function applySessionPrice() {
   const note = $("session-price-note");
   if (mode) mode.textContent = row.label || "AFTER HOURS";
   box.className = "session-price-box" + (row.mode === "regular" ? " regular" : "");
+  paintChartSessionLine();
   if (!row.ok || row.price == null) {
     if (best) best.textContent = "Best price unread";
     if (book) book.textContent = "Bid unread · Ask unread";
@@ -17090,7 +17120,7 @@ function restoreStudies() {
   state.studyCode = DEFAULT_STUDY_CODE;
 }
 
-let toolsReturnTab = "chart";
+let toolsReturnTab = "home";
 
 function paintOpenToolsButton() {
   const btn = $("open-tools");
@@ -17103,11 +17133,8 @@ function paintOpenToolsButton() {
 function hideTools() {
   delete document.body.dataset.tools;
   paintOpenToolsButton();
-  const phone = window.matchMedia("(max-width: 980px)").matches;
-  if (phone) {
-    const back = toolsReturnTab === "study" ? "chart" : toolsReturnTab || "chart";
-    showPhoneTab(back);
-  }
+  const back = toolsReturnTab === "study" ? "home" : toolsReturnTab || "home";
+  showPhoneTab(back);
   const status = $("status");
   if (status) status.textContent = "Back to desk.";
 }
@@ -18187,7 +18214,7 @@ $("brief-window").addEventListener("click", () => openBrief());
 function showPhoneTab(name) {
   if (name === "study") {
     if (!document.body.dataset.tools) {
-      toolsReturnTab = document.body.dataset.tab || "chart";
+      toolsReturnTab = document.body.dataset.tab || "home";
     }
     document.body.dataset.tab = "study";
     paintMainTabbar("study");
@@ -18201,8 +18228,13 @@ function showPhoneTab(name) {
   paintOpenToolsButton();
   document.body.dataset.tab = name;
   paintMainTabbar(name);
-  if (name === "chart") paintChartToolBoxes(state.market && state.market.history);
-  if (state.market && state.paper && name === "chart") redrawStudies();
+  if (name === "chart") {
+    paintChartToolBoxes(state.market && state.market.history);
+    paintChartSessionLine();
+    if (state.market && state.paper) requestAnimationFrame(() => redrawStudies());
+  }
+  const workspace = document.querySelector(".workspace");
+  if (workspace) workspace.scrollTop = 0;
   nudgeLearn(name);
 }
 
@@ -18218,7 +18250,7 @@ function openMainSection(name) {
   const status = $("status");
   if (status) {
     status.textContent =
-      tab === "study" ? "Tools." : tab === "markets" ? "Markets." : tab === "trade" ? "Trade." : "Chart.";
+      tab === "study" ? "Tools." : tab === "markets" ? "Markets." : tab === "trade" ? "Trade." : tab === "home" ? "Home." : "Chart.";
   }
 }
 
@@ -18226,6 +18258,9 @@ function paintMainTabbar(active) {
   const on = String(active || document.body.dataset.tools || document.body.dataset.tab || "chart");
   document.querySelectorAll(".tabbar [data-tab]").forEach((item) => {
     item.classList.toggle("on", item.dataset.tab === on);
+  });
+  document.querySelectorAll(".desk-nav [data-desk-page]").forEach((item) => {
+    item.classList.toggle("on", item.dataset.deskPage === on);
   });
   document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((item) => {
     item.classList.toggle("on", item.dataset.homeTab === on);
@@ -18240,6 +18275,22 @@ document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((button) => {
   button.addEventListener("click", () => openMainSection(button.dataset.homeTab));
 });
 
+document.querySelectorAll(".desk-nav [data-desk-page]").forEach((button) => {
+  button.addEventListener("click", () => openMainSection(button.dataset.deskPage));
+});
+
+document.querySelectorAll("[data-home-go]").forEach((button) => {
+  button.addEventListener("click", () => openMainSection(button.dataset.homeGo));
+});
+
+const navKill = $("nav-kill");
+if (navKill) {
+  navKill.addEventListener("click", () => {
+    const kill = $("desk-kill");
+    if (kill) kill.click();
+  });
+}
+
 const chartBack = $("chart-back");
 if (chartBack) {
   chartBack.addEventListener("click", () => {
@@ -18247,13 +18298,9 @@ if (chartBack) {
       hideTools();
       return;
     }
-    if (window.matchMedia("(max-width: 980px)").matches) {
-      showPhoneTab("markets");
-      $("status").textContent = "Back to markets.";
-      return;
-    }
-    showDock("home");
-    $("status").textContent = "Tools.";
+    showPhoneTab("home");
+    $("status").textContent = "Back to home.";
+    return;
   });
 }
 
@@ -18729,6 +18776,7 @@ paintChartToolBoxes([]);
 
 boot().then(() => {
   document.body.classList.add("ready");
+  finishDeskBoot();
   paintChartToolBoxes(state.market && state.market.history);
   loadBreadth();
   setInterval(loadBreadth, 60000);

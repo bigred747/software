@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.52">
+  <meta name="paper-build" content="2.1.53">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,10 +16,10 @@
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="stylesheet" href="app.css">
 </head>
-<body data-tab="chart">
+<body data-tab="home">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.52</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.53</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -70,6 +70,15 @@
     <p id="open-help" class="open-help">On iPhone, open the Paper Trader web address in Safari. Tap Share, then Add to Home Screen so the desk opens like an app and you stay signed in. A github.com link to this file shows the code and does not run the app. If you saved PaperTrader.html, open the Files app, tap Share, then Edge.</p>
     <p id="edge-note" class="edge-note" hidden>Open this file in Microsoft Edge on any phone or tablet. On iPhone or iPad, use the Files app, tap Share, then Edge. On Android, use Files or Downloads, tap Open with, then Edge. This page cannot switch to Edge by itself.</p>
   </header>
+
+  <nav class="desk-nav" aria-label="Desk pages">
+    <button type="button" data-desk-page="home" class="on">Home</button>
+    <button type="button" data-desk-page="chart">Chart</button>
+    <button type="button" data-desk-page="markets">Markets</button>
+    <button type="button" data-desk-page="trade">Trade</button>
+    <button type="button" data-desk-page="study">Tools</button>
+    <button type="button" class="nav-kill" id="nav-kill">Kill switch</button>
+  </nav>
 
   <section class="desk-command" aria-label="Paper command bar">
     <span class="scorecard-bias" id="cmd-mode">SHADOW PAPER · Auto-trade stays off until you turn it on</span>
@@ -133,6 +142,39 @@
   </section>
 
   <div class="workspace">
+    <section id="view-home" class="panel home-page" aria-label="Home">
+      <div class="home-head">
+        <p class="home-kicker">Desk</p>
+        <h2>Home</h2>
+        <p>Quote, session price, and account controls stay on this page. Open Chart for the graphs.</p>
+      </div>
+      <div class="home-pages" aria-label="Pages">
+        <button type="button" data-home-go="chart">
+          <strong>Chart</strong>
+          <span>Price, TMO, Squeeze, CCI, and Volume Wave</span>
+        </button>
+        <button type="button" data-home-go="markets">
+          <strong>Markets</strong>
+          <span>Scan, pins, and the best products</span>
+        </button>
+        <button type="button" data-home-go="trade">
+          <strong>Trade</strong>
+          <span>Edge, ticket, and paper confirm</span>
+        </button>
+        <button type="button" data-home-go="study">
+          <strong>Tools</strong>
+          <span>Scanner, Fibs, Options, and the desk pages</span>
+        </button>
+        <button type="button" data-home-go="optionsdesk">
+          <strong>Options</strong>
+          <span>Calls, credit spreads, and butterflies</span>
+        </button>
+        <button type="button" data-home-go="f401k">
+          <strong>Master 401k</strong>
+          <span>Balance, draw, and the fund scan</span>
+        </button>
+      </div>
+    </section>
     <section id="view-markets" class="panel watch" aria-label="Markets">
       <h2>Markets</h2>
       <div id="pins" class="pins" aria-label="Pinned markets"></div>
@@ -223,6 +265,7 @@
         <span id="position-chip" class="position-chip" hidden></span>
         <p id="legend" class="legend"></p>
       </div>
+      <p id="chart-session-line" class="chart-session-line">Session price unread</p>
       <p id="desk-status" class="desk-status" role="status"></p>
       <p id="chart-read" class="chart-read">Click a ticker or a candle.</p>
       <button id="signal-sum" type="button" class="signal-sum">Checking the desk…</button>
@@ -552,7 +595,7 @@
           <button type="button" class="dock-back quiet">Back to desk</button>
           <h2>Tools</h2>
         </div>
-        <p class="muted">Open a page full-screen. Use Back on that page to return here, then Markets · Chart · Trade · Tools below (or Back to desk).</p>
+        <p class="muted tools-phone-lead">Open a page full-screen. Use Back on that page to return here, then Markets · Chart · Trade · Tools below (or Back to desk).</p>
         <p id="tools-ticker-lead" class="muted">Seven Tools boxes follow the ticker you click. GREEN is a closed-bar bullish read on that ticker. RED is wait, mixed, bearish, or unread. Paper only. Live locked.</p>
         <div id="tools-ticker-boxes" class="desk-clear tools-ticker-boxes" aria-label="Seven Tools boxes for the clicked ticker">
           <button type="button" class="desk-clear-chip" data-tool-box="lean" data-open-dock="leanbook"><span class="k">Lean Book</span><span class="v">Waiting</span></button>
@@ -2077,8 +2120,9 @@ AddOrder(Sell, sellFire);</textarea>
   </div>
 
   <nav class="tabbar" aria-label="Sections">
+    <button type="button" data-tab="home" class="on">Home</button>
     <button type="button" data-tab="markets">Markets</button>
-    <button type="button" data-tab="chart" class="on">Chart</button>
+    <button type="button" data-tab="chart">Chart</button>
     <button type="button" data-tab="trade">Trade</button>
     <button type="button" data-tab="study">Tools</button>
   </nav>
@@ -2125,30 +2169,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2152"></script>
-  <script src="engine.js?v=2152"></script>
-  <script src="study.js?v=2152"></script>
-  <script src="frames.js?v=2152"></script>
-  <script src="fibs.js?v=2152"></script>
-  <script src="volume_spike_engine.js?v=2152"></script>
-  <script src="volume_spike_ui.js?v=2152"></script>
-  <script src="range_print_engine.js?v=2152"></script>
-  <script src="range_print_ui.js?v=2152"></script>
-  <script src="f401k.js?v=2152"></script>
-  <script src="options_desk.js?v=2152"></script>
-  <script src="master_finance_ui.js?v=2152"></script>
-  <script src="booster.js?v=2152"></script>
-  <script src="desk_tools_engine.js?v=2152"></script>
-  <script src="first_principles_engine.js?v=2152"></script>
-  <script src="future_proof_quant_guard.js?v=2152"></script>
-  <script src="master_elite_engine.js?v=2152"></script>
-  <script src="aegis9_green_signals.js?v=2152"></script>
-  <script src="quant_bridge.js?v=2152"></script>
-  <script src="daily_trade_ledger.js?v=2152"></script>
-  <script src="about_to_fire_radar.js?v=2152"></script>
-  <script src="desk_tools_panel.js?v=2152"></script>
-  <script src="options_tools.js?v=2152"></script>
-  <script src="alerts_ui.js?v=2152"></script>
-  <script src="app.js?v=2152"></script>
+  <script src="live.js?v=2153"></script>
+  <script src="engine.js?v=2153"></script>
+  <script src="study.js?v=2153"></script>
+  <script src="frames.js?v=2153"></script>
+  <script src="fibs.js?v=2153"></script>
+  <script src="volume_spike_engine.js?v=2153"></script>
+  <script src="volume_spike_ui.js?v=2153"></script>
+  <script src="range_print_engine.js?v=2153"></script>
+  <script src="range_print_ui.js?v=2153"></script>
+  <script src="f401k.js?v=2153"></script>
+  <script src="options_desk.js?v=2153"></script>
+  <script src="master_finance_ui.js?v=2153"></script>
+  <script src="booster.js?v=2153"></script>
+  <script src="desk_tools_engine.js?v=2153"></script>
+  <script src="first_principles_engine.js?v=2153"></script>
+  <script src="future_proof_quant_guard.js?v=2153"></script>
+  <script src="master_elite_engine.js?v=2153"></script>
+  <script src="aegis9_green_signals.js?v=2153"></script>
+  <script src="quant_bridge.js?v=2153"></script>
+  <script src="daily_trade_ledger.js?v=2153"></script>
+  <script src="about_to_fire_radar.js?v=2153"></script>
+  <script src="desk_tools_panel.js?v=2153"></script>
+  <script src="options_tools.js?v=2153"></script>
+  <script src="alerts_ui.js?v=2153"></script>
+  <script src="app.js?v=2153"></script>
 </body>
 </html>
