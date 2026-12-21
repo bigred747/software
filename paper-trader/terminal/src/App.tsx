@@ -5,7 +5,7 @@ import { readCarter } from "./services/indicators";
 import { fetchChain, fetchChart } from "./services/marketData";
 import { ensurePaperBalance, markStartOfDay, readPaperBalance, readStartOfDay, savePaperBalance, syncBalance } from "./services/brokerAdapters";
 import { aPlusReady, dailyBreaker, liquidityOk, sizeContracts } from "./services/riskEngine";
-import { flattenPaper, loadAudit, loadPositions, managePaperExits, routeOrder, routeSpot, writeAudit } from "./services/executionRouter";
+import { flattenPaper, loadAudit, loadPositions, loadWorking, managePaperExits, matchWorkingOrders, routeOrder, routeSpot, writeAudit } from "./services/executionRouter";
 import { runVerification, type CheckResult } from "./services/verification";
 
 const WATCH = {
@@ -78,6 +78,7 @@ export default function App() {
   const [ticketNote, setTicketNote] = useState("Paper sandbox. Live stays locked.");
   const [positions, setPositions] = useState<Position[]>(() => loadPositions());
   const [audit, setAudit] = useState<string[]>(() => loadAudit());
+  const [working, setWorking] = useState(() => loadWorking());
   const [align, setAlign] = useState<Record<string, { stack: string; squeeze: string }>>({});
   const [checks, setChecks] = useState<CheckResult[]>([]);
   const pinch = useRef<number | null>(null);
@@ -160,7 +161,8 @@ export default function App() {
         try {
           const payload = await fetchChart(symbol, item);
           const read = readCarter(payload.bars);
-          return [item, { stack: read.stack, squeeze: read.squeezeOn ? "SQUEEZE ON" : read.squeezeFired ? "SQUEEZE FIRED" : "OPEN" }] as const;
+          const direction = read.lastMomentum == null ? "UNREAD" : read.lastMomentum > 0 ? "UP" : read.lastMomentum < 0 ? "DOWN" : "FLAT";
+          return [item, { stack: read.stack, squeeze: `${read.squeezeOn ? "SQUEEZE ON" : read.squeezeFired ? "SQUEEZE FIRED" : "OPEN"} ${direction}` }] as const;
         } catch {
           return [item, { stack: "UNREAD", squeeze: "UNREAD" }] as const;
         }
@@ -230,13 +232,20 @@ export default function App() {
   }, [autoBot, paused, breaker.tripped, chain, carter, aPlus, aPlusOn, positions]);
 
   useEffect(() => {
-    if (!autoBot || paused || !chain?.ok) return;
-    const next = managePaperExits(chain.contracts, takeProfit, stopLoss, trail);
+    if (!chain?.ok) return;
+    matchWorkingOrders(chain.contracts);
+    setWorking(loadWorking());
+    if (!autoBot || paused) {
+      setPositions(loadPositions());
+      setEquity(readPaperBalance());
+      return;
+    }
+    const next = managePaperExits(chain.contracts, takeProfit, stopLoss, trail, chart?.price ?? null);
     setPositions(next);
     setEquity(readPaperBalance());
     setBuyingPower(readPaperBalance());
     setAudit(loadAudit());
-  }, [autoBot, paused, chain, takeProfit, stopLoss, trail]);
+  }, [autoBot, paused, chain, takeProfit, stopLoss, trail, chart]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -319,6 +328,10 @@ export default function App() {
       setAudit(loadAudit());
       return;
     }
+    if (breaker.tripped && side === "BUY_TO_OPEN") {
+      setTicketNote("Daily drawdown circuit breaker halted new buy-to-open orders.");
+      return;
+    }
     if (side === "BUY_TO_OPEN") {
       const size = sizeContracts(selected, chain?.contracts || [], settings, aPlus && aPlusOn, positions);
       if (!size.ok || qty > size.contracts) {
@@ -338,6 +351,7 @@ export default function App() {
     );
     setTicketNote(result.detail);
     setPositions(result.positions);
+    setWorking(loadWorking());
     setEquity(readPaperBalance());
     setBuyingPower(readPaperBalance());
     setAudit(loadAudit());
@@ -347,6 +361,10 @@ export default function App() {
     const results = await runVerification(readPaperBalance());
     setChecks(results);
   }
+
+  useEffect(() => {
+    void verify();
+  }, []);
 
   function zoomBy(next: number) {
     setVisible(Math.min(240, Math.max(20, next)));
@@ -374,9 +392,12 @@ export default function App() {
           <button className="rounded bg-[#182230] px-3 py-1 text-xs" onClick={() => void verify()}>Run end-to-end verification test</button>
         </div>
         {checks.length > 0 && (
-          <ul className="mt-2 grid gap-1 text-xs text-[#c5d0db] md:grid-cols-2">
-            {checks.map((row) => <li key={row.id}>{row.ok ? "GREEN" : "RED"} · {row.detail}</li>)}
-          </ul>
+          <>
+            <p className="mt-2 text-xs text-[#c5d0db] md:hidden">{checks.filter((row) => row.ok).length} of {checks.length} checks green</p>
+            <ul className="mt-2 hidden gap-1 text-xs text-[#c5d0db] md:grid md:grid-cols-2">
+              {checks.map((row) => <li key={row.id}>{row.ok ? "GREEN" : "RED"} · {row.detail}</li>)}
+            </ul>
+          </>
         )}
       </header>
 
@@ -398,7 +419,7 @@ export default function App() {
         </aside>
 
         <section className="order-1 min-w-0 rounded-lg border border-[#2a3644] bg-[#10161d] lg:order-2">
-          <div className="border-b border-[#243140] bg-[#0d1218] p-3 md:sticky md:top-0 md:z-10">
+          <div className="sticky top-0 z-10 border-b border-[#243140] bg-[#0d1218] p-3">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-[11px] uppercase tracking-wide text-[#8ea0b0]">John Carter timeframes</p>
               <span className="ml-auto flex flex-wrap gap-1">
@@ -445,7 +466,7 @@ export default function App() {
               }
             }}
           >
-            {chart && carter ? <Chart bars={chart.bars} carter={carter} visible={visible} offset={offset} /> : <p className="p-6 text-sm text-[#93a0ae]">{chartError}</p>}
+            {chart && carter ? <Chart bars={chart.bars} carter={carter} visible={visible} offset={offset} frame={frame} /> : <p className="p-6 text-sm text-[#93a0ae]">{chartError}</p>}
             <div className="mt-2 flex gap-2">
               <button className="rounded bg-[#182230] px-2 py-1 text-xs" onClick={() => setOffset((value) => value + 10)}>Pan older</button>
               <button className="rounded bg-[#182230] px-2 py-1 text-xs" onClick={() => setOffset((value) => Math.max(0, value - 10))}>Pan newer</button>
@@ -453,8 +474,8 @@ export default function App() {
           </div>
           <div className="grid gap-2 border-t border-[#243140] p-3 md:grid-cols-3">
             <p className="text-sm">EMA stack <strong>{carter?.stack || "UNREAD"}</strong></p>
-            <p className="text-sm">{carter?.squeezeOn ? "SQUEEZE ON" : carter?.squeezeFired ? "SQUEEZE FIRED" : "Squeeze open"} · momentum {carter?.lastMomentum?.toFixed(3) ?? "unread"}</p>
-            <p className="text-sm">2 ATR stop long {money(carter?.stopLong)} · short {money(carter?.stopShort)}</p>
+            <p className="text-sm">{carter?.squeezeOn ? "SQUEEZE ON" : carter?.squeezeFired ? "SQUEEZE FIRED" : "Squeeze open"} · momentum {carter?.lastMomentum?.toFixed(3) ?? "unread"}{frame === "5m" ? ` · 9/18 ${carter?.cross918 || "UNREAD"}` : ""}</p>
+            <p className="text-sm">2 ATR stop long {money(carter?.stopLong)} · short {money(carter?.stopShort)}{chart && carter?.stopLong != null ? ` · long distance ${money(chart.price - carter.stopLong)}` : ""}</p>
           </div>
           <div className="flex flex-wrap gap-2 px-3 pb-3">
             {ALIGN_FRAMES.map((item) => (
@@ -584,6 +605,10 @@ export default function App() {
               <button className="rounded bg-[#241418] px-2 py-1" onClick={() => { setLiveRequested(true); setTicketNote("Live stays locked. Orders stay on the paper sandbox."); }}>LIVE BROKER locked</button>
             </div>
             <p className="mt-2 text-xs text-[#c5d0db]">{ticketNote}</p>
+            <p className="mt-2 text-xs text-[#93a0ae]">Working orders {working.length}</p>
+            <ul className="mt-1 max-h-16 overflow-auto text-[11px] text-[#c5d0db]">
+              {working.map((row) => <li key={row.id}>{row.ticket.orderType} {row.ticket.side} {row.contract.symbol}</li>)}
+            </ul>
             <p className="mt-2 text-xs text-[#93a0ae]">Positions {positions.length}</p>
             <ul className="mt-1 max-h-20 overflow-auto text-[11px] text-[#c5d0db]">
               {positions.map((row) => <li key={row.id}>{row.qty} {row.contract} at {money(row.entry)}</li>)}

@@ -102,10 +102,12 @@ export async function runVerification(paperBalance: number | null): Promise<Chec
 
   try {
     const chart = await fetchChart("SPY", "30m");
+    const session = await fetchChart("SPY", "39m");
+    const half = await fetchChart("SPY", "195m");
     results.push({
       id: "timeframe",
-      ok: chart.bars.length > 20 && chart.price > 0,
-      detail: `SPY 30m ${chart.bars.length} bars, last ${chart.price}. Zoom default is 80 bars.`,
+      ok: chart.bars.length > 20 && session.bars.length > 10 && half.bars.length > 10 && chart.price > 0,
+      detail: `SPY 30m ${chart.bars.length} bars, 39m ${session.bars.length}, 195m ${half.bars.length}, last ${chart.price}. Zoom default is 80 bars.`,
     });
     const carter = readCarter(chart.bars);
     results.push({
@@ -120,12 +122,15 @@ export async function runVerification(paperBalance: number | null): Promise<Chec
   }
 
   try {
-    const chain = await fetchChain("SPY");
-    const sample = chain.contracts.find((row) => row.ask != null && row.bid != null && row.delta != null);
+    const [etf, tech, crypto] = await Promise.all([fetchChain("SPY"), fetchChain("NVDA"), fetchChain("BTC")]);
+    const sample = (chain: typeof etf) => chain.contracts.find((row) => row.ask != null && row.bid != null && row.delta != null);
+    const ok = Boolean(etf.ok && tech.ok && crypto.ok && sample(etf) && sample(tech) && sample(crypto));
     results.push({
       id: "chains",
-      ok: Boolean(chain.ok && sample),
-      detail: chain.ok && sample ? `${chain.contracts.length} SPY contracts from ${chain.source}, with a listed bid, ask, and delta.` : chain.detail || "SPY chain unread",
+      ok,
+      detail: ok
+        ? `SPY ${etf.contracts.length}, NVDA ${tech.contracts.length}, BTC ${crypto.contracts.length} contracts with listed bid, ask, and delta.`
+        : etf.detail || tech.detail || crypto.detail || "A multi-asset option chain was unread",
     });
   } catch (error) {
     results.push({ id: "chains", ok: false, detail: error instanceof Error ? error.message : "Chain unread" });

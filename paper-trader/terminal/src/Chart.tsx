@@ -7,6 +7,7 @@ type Props = {
   carter: CarterRead | null;
   visible: number;
   offset: number;
+  frame: string;
 };
 
 const EMA_COLORS: Array<[keyof Pick<CarterRead, "ema8" | "ema21" | "ema34" | "ema55" | "ema89" | "ema200">, string]> = [
@@ -18,7 +19,7 @@ const EMA_COLORS: Array<[keyof Pick<CarterRead, "ema8" | "ema21" | "ema34" | "em
   ["ema200", "#ff6b7a"],
 ];
 
-export function Chart({ bars, carter, visible, offset }: Props) {
+export function Chart({ bars, carter, visible, offset, frame }: Props) {
   const ref = useRef<HTMLCanvasElement | null>(null);
 
   const [widthTick, setWidthTick] = useState(0);
@@ -126,6 +127,27 @@ export function Chart({ bars, carter, visible, offset }: Props) {
       ctx.stroke();
     }
 
+    if (frame === "5m") {
+      for (const [key, color] of [["ema9", "#f8fafc"], ["ema18", "#fb7185"]] as const) {
+        ctx.strokeStyle = color;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        let started = false;
+        slice.forEach((_, index) => {
+          const value = carter[key][start + index];
+          if (value == null) return;
+          const x = xOf(index);
+          const y = yOf(value);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
     const drawStop = (price: number | null, color: string) => {
       if (price == null) return;
       ctx.strokeStyle = color;
@@ -151,7 +173,7 @@ export function Chart({ bars, carter, visible, offset }: Props) {
       const x = xOf(index);
       ctx.fillRect(x - candleW / 2, momentum >= 0 ? zero - h : zero, candleW, h);
     });
-  }, [bars, carter, visible, offset, widthTick]);
+  }, [bars, carter, visible, offset, widthTick, frame]);
 
   return <canvas ref={ref} className="block w-full" />;
 }

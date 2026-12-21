@@ -3,6 +3,44 @@ import { readPaperBalance, savePaperBalance } from "./brokerAdapters";
 
 const BOOK_KEY = "terminal.paper.positions";
 const AUDIT_KEY = "terminal.paper.audit";
+const WORKING_KEY = "terminal.paper.working";
+
+export type WorkingOrder = {
+  id: string;
+  contract: Contract;
+  ticket: Ticket;
+  stop: number | null;
+  trailPct: number | null;
+  peak: number | null;
+};
+
+export function loadWorking(): WorkingOrder[] {
+  try {
+    const raw = localStorage.getItem(WORKING_KEY);
+    return raw ? (JSON.parse(raw) as WorkingOrder[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveWorking(rows: WorkingOrder[]): void {
+  localStorage.setItem(WORKING_KEY, JSON.stringify(rows));
+}
+
+function restOrder(contract: Contract, ticket: Ticket, stop: number | null, detail: string): { ok: boolean; detail: string; positions: Position[] } {
+  const rows = loadWorking();
+  rows.push({
+    id: `${contract.symbol}-${Date.now()}`,
+    contract,
+    ticket,
+    stop,
+    trailPct: ticket.orderType === "Trailing Stop %" ? ticket.limit : null,
+    peak: contract.bid,
+  });
+  saveWorking(rows);
+  writeAudit(detail);
+  return { ok: true, detail, positions: loadPositions() };
+}
 
 export type Ticket = {
   side: "BUY_TO_OPEN" | "SELL_TO_CLOSE" | "SELL_TO_OPEN";
@@ -54,8 +92,25 @@ export function routeOrder(contract: Contract, ticket: Ticket, stop: number | nu
   if (balance == null) return { ok: false, detail: "Paper balance unread.", positions: loadPositions() };
   if (!(ticket.qty >= 1)) return { ok: false, detail: "Quantity must be at least 1.", positions: loadPositions() };
   const positions = loadPositions();
+  if (ticket.orderType === "Limit") {
+    if (ticket.limit == null || !(ticket.limit > 0)) return { ok: false, detail: "Enter a limit price.", positions };
+    const marketable =
+      ticket.side === "SELL_TO_OPEN" || ticket.side === "SELL_TO_CLOSE"
+        ? contract.bid != null && contract.bid >= ticket.limit
+        : contract.ask != null && contract.ask <= ticket.limit;
+    if (!marketable) return restOrder(contract, ticket, stop, `Paper limit resting at ${ticket.limit.toFixed(2)}.`);
+  }
+  if (ticket.orderType === "Stop-Loss") {
+    if (ticket.limit == null || !(ticket.limit > 0)) return { ok: false, detail: "Enter the stop price.", positions };
+    return restOrder(contract, ticket, stop, `Paper stop resting at ${ticket.limit.toFixed(2)}.`);
+  }
+  if (ticket.orderType === "Trailing Stop %") {
+    if (ticket.side !== "SELL_TO_CLOSE") return { ok: false, detail: "Trailing stop applies to an open paper position.", positions };
+    if (ticket.limit == null || !(ticket.limit > 0)) return { ok: false, detail: "Enter the trailing stop percent.", positions };
+    return restOrder(contract, ticket, stop, `Paper trailing stop resting at ${ticket.limit.toFixed(2)}%.`);
+  }
   if (ticket.side === "SELL_TO_OPEN") {
-    const price = ticket.orderType === "Limit" && ticket.limit != null ? ticket.limit : contract.bid;
+    const price = contract.bid;
     if (price == null || !(price > 0)) return { ok: false, detail: "Bid unread. No fill price was invented.", positions };
     const credit = price * contract.multiplier * ticket.qty;
     positions.push({
@@ -77,7 +132,7 @@ export function routeOrder(contract: Contract, ticket: Ticket, stop: number | nu
     return { ok: true, detail: `Paper short fill ${ticket.qty} at ${price.toFixed(2)}.`, positions };
   }
   if (ticket.side === "BUY_TO_OPEN") {
-    const price = ticket.orderType === "Limit" && ticket.limit != null ? ticket.limit : contract.ask;
+    const price = contract.ask;
     if (price == null || !(price > 0)) return { ok: false, detail: "Ask unread. No fill price was invented.", positions };
     const cost = price * contract.multiplier * ticket.qty;
     if (cost > balance) return { ok: false, detail: "Paper buying power is below the order cost.", positions };
@@ -167,11 +222,44 @@ export function routeSpot(
   return { ok: true, detail: `Paper share close at the last print ${price.toFixed(2)}.`, positions: next };
 }
 
+export function matchWorkingOrders(contracts: Contract[]): Position[] {
+  const kept: WorkingOrder[] = [];
+  for (const order of loadWorking()) {
+    const live = contracts.find((row) => row.symbol === order.contract.symbol) || order.contract;
+    const bid = live.bid;
+    const ask = live.ask;
+    let fill = false;
+    if (order.ticket.orderType === "Limit" && order.ticket.limit != null) {
+      fill =
+        order.ticket.side === "BUY_TO_OPEN"
+          ? ask != null && ask <= order.ticket.limit
+          : bid != null && bid >= order.ticket.limit;
+    } else if (order.ticket.orderType === "Stop-Loss" && order.ticket.limit != null) {
+      fill =
+        order.ticket.side === "BUY_TO_OPEN"
+          ? ask != null && ask >= order.ticket.limit
+          : bid != null && bid <= order.ticket.limit;
+    } else if (order.ticket.orderType === "Trailing Stop %" && order.trailPct != null && bid != null) {
+      const peak = Math.max(order.peak ?? bid, bid);
+      order.peak = peak;
+      fill = bid <= peak * (1 - order.trailPct / 100);
+    }
+    if (!fill) {
+      kept.push(order);
+      continue;
+    }
+    routeOrder(live, { ...order.ticket, orderType: "Market", limit: null }, order.stop);
+  }
+  saveWorking(kept);
+  return loadPositions();
+}
+
 export function managePaperExits(
   contracts: Contract[],
   takeProfitPct: number,
   stopLossPct: number,
   trailPct: number,
+  underlying: number | null,
 ): Position[] {
   const balance = readPaperBalance();
   if (balance == null) return loadPositions();
@@ -192,9 +280,13 @@ export function managePaperExits(
     const take = takeProfitPct > 0 && bid >= position.entry * (1 + takeProfitPct / 100);
     const stop = stopLossPct > 0 && bid <= position.entry * (1 - stopLossPct / 100);
     const trail = trailPct > 0 && bid <= peak * (1 - trailPct / 100);
-    if (take || stop || trail) {
+    const atrHit =
+      underlying != null &&
+      position.stop != null &&
+      ((position.right === "CALL" && underlying <= position.stop) || (position.right === "PUT" && underlying >= position.stop));
+    if (take || stop || trail || atrHit) {
       cash += bid * position.multiplier * position.qty;
-      writeAudit(`Paper exit ${position.contract} at ${bid.toFixed(2)} (${take ? "take profit" : stop ? "stop" : "trail"})`);
+      writeAudit(`Paper exit ${position.contract} at ${bid.toFixed(2)} (${take ? "take profit" : atrHit ? "2 ATR" : stop ? "stop" : "trail"})`);
       continue;
     }
     kept.push({ ...position, peak });

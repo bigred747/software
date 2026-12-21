@@ -433,7 +433,12 @@ async function readBroker(provider) {
       const accounts = await getJson(gateway + "/v1/api/portfolio/accounts");
       const id = Array.isArray(accounts) ? accounts[0]?.accountId || accounts[0]?.id : "";
       if (!id) return blank("IBKR account unread");
-      const summary = await getJson(gateway + `/v1/api/portfolio/${encodeURIComponent(id)}/summary`);
+      let summary;
+      try {
+        summary = await getJson(gateway + `/v1/api/iserver/account/${encodeURIComponent(id)}/summary`);
+      } catch {
+        summary = await getJson(gateway + `/v1/api/portfolio/${encodeURIComponent(id)}/summary`);
+      }
       const equity = num(summary?.netliquidation?.amount ?? summary?.netliquidation);
       const buying = num(summary?.availablefunds?.amount ?? summary?.availablefunds);
       return {
@@ -478,19 +483,28 @@ async function readBroker(provider) {
       if (!response.ok) return blank(`Coinbase accounts HTTP ${response.status}`);
       const rows = (await response.json())?.accounts || [];
       let cash = 0;
+      let total = 0;
       let seen = false;
+      let sawTotal = false;
       for (const row of rows) {
-        const value = num(row?.available_balance?.value);
-        if (value != null && String(row?.available_balance?.currency || "").toUpperCase() === "USD") {
-          cash += value;
+        const available = num(row?.available_balance?.value);
+        const balance = num(row?.total_balance?.value ?? row?.hold?.value);
+        const currency = String(row?.available_balance?.currency || row?.total_balance?.currency || "").toUpperCase();
+        if (currency !== "USD") continue;
+        if (available != null) {
+          cash += available;
           seen = true;
+        }
+        if (balance != null) {
+          total += balance;
+          sawTotal = true;
         }
       }
       return {
         provider,
-        connected: seen,
-        equity: seen ? cash : null,
-        buyingPower: seen ? cash : null,
+        connected: seen || sawTotal,
+        equity: sawTotal ? total : seen ? cash : null,
+        buyingPower: seen ? cash : sawTotal ? total : null,
         cash: seen ? cash : null,
         daytradeCount: null,
         optionsLevel: null,

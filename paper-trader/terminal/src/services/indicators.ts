@@ -77,7 +77,10 @@ export type SqueezePoint = {
 
 export type CarterRead = {
   ema8: Array<number | null>;
+  ema9: Array<number | null>;
+  ema18: Array<number | null>;
   ema21: Array<number | null>;
+  cross918: "BULL" | "BEAR" | "FLAT" | "UNREAD";
   ema34: Array<number | null>;
   ema55: Array<number | null>;
   ema89: Array<number | null>;
@@ -96,6 +99,8 @@ export type CarterRead = {
 export function readCarter(bars: Bar[]): CarterRead {
   const closes = bars.map((bar) => bar.close);
   const ema8 = ema(closes, 8);
+  const ema9 = ema(closes, 9);
+  const ema18 = ema(closes, 18);
   const ema21 = ema(closes, 21);
   const ema34 = ema(closes, 34);
   const ema55 = ema(closes, 55);
@@ -153,9 +158,15 @@ export function readCarter(bars: Bar[]): CarterRead {
   const lastClose = bars[last]?.close;
   const lastSqueeze = squeeze[last];
   const prevMomentum = squeeze[last - 1]?.momentum;
+  const fast = ema9[last];
+  const slow = ema18[last];
+  const cross918 = fast == null || slow == null ? "UNREAD" : fast > slow ? "BULL" : fast < slow ? "BEAR" : "FLAT";
   return {
     ema8,
+    ema9,
+    ema18,
     ema21,
+    cross918,
     ema34,
     ema55,
     ema89,
