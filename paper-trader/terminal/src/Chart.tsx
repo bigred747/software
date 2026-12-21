@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Bar } from "./types";
 import type { CarterRead } from "./services/indicators";
+import { chartFlags, deskBoxes, drawCci, drawPrice, drawSqueeze, drawTmo, drawVolumeWave, visibleSlice } from "./deskChart";
+import { DESK_LAYERS, deskBars, isCrypto, loadDeskFrames, readLayers, readWave, type LayerId, type PaperFrames, type WavePrefs } from "./deskFrames";
+import { fetchChart } from "./services/marketData";
 
 type Props = {
   bars: Bar[];
@@ -8,21 +11,43 @@ type Props = {
   visible: number;
   offset: number;
   frame: string;
+  symbol: string;
 };
 
-const EMA_COLORS: Array<[keyof Pick<CarterRead, "ema8" | "ema21" | "ema34" | "ema55" | "ema89" | "ema200">, string]> = [
-  ["ema8", "#f4f7fb"],
-  ["ema21", "#6ea8ff"],
-  ["ema34", "#3ddc97"],
-  ["ema55", "#e2b15a"],
-  ["ema89", "#c084fc"],
-  ["ema200", "#ff6b7a"],
-];
-
-export function Chart({ bars, carter, visible, offset, frame }: Props) {
-  const ref = useRef<HTMLCanvasElement | null>(null);
-
+export function Chart({ bars, carter, visible, offset, frame, symbol }: Props) {
+  const priceRef = useRef<HTMLCanvasElement | null>(null);
+  const tmoRef = useRef<HTMLCanvasElement | null>(null);
+  const sqzRef = useRef<HTMLCanvasElement | null>(null);
+  const cciRef = useRef<HTMLCanvasElement | null>(null);
+  const volRef = useRef<HTMLCanvasElement | null>(null);
+  const [frames, setFrames] = useState<PaperFrames | null>(null);
+  const [frameError, setFrameError] = useState("");
+  const [layers, setLayers] = useState<Record<LayerId, boolean>>(() => readLayers());
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [wave, setWave] = useState<WavePrefs>(() => readWave());
   const [widthTick, setWidthTick] = useState(0);
+  const [ruler, setRuler] = useState<number | null>(null);
+  const [read, setRead] = useState("Click a candle.");
+  const [openPanes, setOpenPanes] = useState({ tmo: true, sqz: true, cci: true, vol: true });
+  const [vixBars, setVixBars] = useState<Bar[]>([]);
+
+  useEffect(() => {
+    loadDeskFrames().then(setFrames).catch((error: unknown) => setFrameError(error instanceof Error ? error.message : "Desk chart math did not load"));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchChart("^VIX", "1D")
+      .then((payload) => {
+        if (!cancelled) setVixBars(payload.bars);
+      })
+      .catch(() => {
+        if (!cancelled) setVixBars([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const onResize = () => setWidthTick((value) => value + 1);
@@ -30,150 +55,128 @@ export function Chart({ bars, carter, visible, offset, frame }: Props) {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  const history = useMemo(() => deskBars(bars), [bars]);
+  const view = useMemo(() => ({
+    bars: history,
+    carter,
+    visible,
+    offset,
+    frame,
+    symbol,
+    crypto: isCrypto(symbol),
+    layers,
+    wave,
+    vixBars: deskBars(vixBars),
+    fastLen: 10,
+    slowLen: 30,
+    ruler,
+  }), [history, carter, visible, offset, frame, symbol, layers, wave, vixBars, ruler]);
+
   useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const parent = canvas.parentElement;
-    const width = parent?.clientWidth || 800;
-    const height = width < 520 ? 320 : 420;
-    const scale = window.devicePixelRatio || 1;
-    canvas.width = width * scale;
-    canvas.height = height * scale;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.scale(scale, scale);
-    ctx.fillStyle = "#0b1016";
-    ctx.fillRect(0, 0, width, height);
-    if (!bars.length || !carter) {
-      ctx.fillStyle = "#93a0ae";
-      ctx.fillText("Chart unread", 16, 28);
-      return;
-    }
-    const end = Math.max(0, bars.length - offset);
-    const start = Math.max(0, end - visible);
-    const slice = bars.slice(start, end);
-    if (!slice.length) return;
-    const priceTop = 16;
-    const priceHeight = height < 400 ? 200 : 280;
-    const momTop = priceTop + priceHeight + 24;
-    const momHeight = Math.max(48, height - momTop - 12);
-    let min = Math.min(...slice.map((bar) => bar.low));
-    let max = Math.max(...slice.map((bar) => bar.high));
-    for (const [key] of EMA_COLORS) {
-      for (let i = start; i < end; i += 1) {
-        const value = carter[key][i];
-        if (value != null) {
-          min = Math.min(min, value);
-          max = Math.max(max, value);
-        }
-      }
-    }
-    if (carter.stopLong != null) min = Math.min(min, carter.stopLong);
-    if (carter.stopShort != null) max = Math.max(max, carter.stopShort);
-    const pad = (max - min) * 0.06 || 1;
-    min -= pad;
-    max += pad;
-    const xOf = (index: number) => 48 + (index + 0.5) * ((width - 64) / slice.length);
-    const yOf = (price: number) => priceTop + ((max - price) / (max - min)) * priceHeight;
-    const candleW = Math.max(2, ((width - 64) / slice.length) * 0.6);
+    if (!frames || !priceRef.current) return;
+    drawPrice(priceRef.current, frames, view);
+    if (openPanes.tmo && tmoRef.current) drawTmo(tmoRef.current, frames, view);
+    if (openPanes.sqz && sqzRef.current) drawSqueeze(sqzRef.current, frames, view);
+    if (openPanes.cci && cciRef.current) drawCci(cciRef.current, frames, view);
+    if (openPanes.vol && volRef.current) drawVolumeWave(volRef.current, frames, view);
+  }, [frames, view, openPanes, widthTick]);
 
-    ctx.strokeStyle = "#243140";
-    ctx.beginPath();
-    ctx.moveTo(40, priceTop);
-    ctx.lineTo(40, priceTop + priceHeight);
-    ctx.stroke();
-    ctx.fillStyle = "#93a0ae";
-    ctx.font = "11px sans-serif";
-    ctx.fillText(max.toFixed(2), 4, priceTop + 10);
-    ctx.fillText(min.toFixed(2), 4, priceTop + priceHeight);
+  const flags = frames ? chartFlags(frames, view) : [];
+  const boxes = frames ? deskBoxes(frames, view) : [];
 
-    slice.forEach((bar, index) => {
-      const x = xOf(index);
-      const up = bar.close >= bar.open;
-      ctx.strokeStyle = up ? "#3ddc97" : "#ff6b7a";
-      ctx.fillStyle = up ? "#3ddc97" : "#ff6b7a";
-      ctx.beginPath();
-      ctx.moveTo(x, yOf(bar.high));
-      ctx.lineTo(x, yOf(bar.low));
-      ctx.stroke();
-      const top = yOf(Math.max(bar.open, bar.close));
-      const bottom = yOf(Math.min(bar.open, bar.close));
-      ctx.fillRect(x - candleW / 2, top, candleW, Math.max(1, bottom - top));
-      const point = carter.squeeze[start + index];
-      if (point?.on || point?.fired) {
-        ctx.fillStyle = point.on ? "#ff6b7a" : "#3ddc97";
-        ctx.beginPath();
-        ctx.arc(x, priceTop + priceHeight - 8, 3, 0, Math.PI * 2);
-        ctx.fill();
+  const toggle = (id: LayerId) => {
+    setLayers((current) => {
+      const next = { ...current, [id]: !current[id] };
+      try {
+        localStorage.setItem("optionsDeskLayers", JSON.stringify(next));
+      } catch {
+        /* The choice still holds for this page. */
       }
+      return next;
     });
+  };
 
-    for (const [key, color] of EMA_COLORS) {
-      ctx.strokeStyle = color;
-      ctx.beginPath();
-      let started = false;
-      slice.forEach((_, index) => {
-        const value = carter[key][start + index];
-        if (value == null) return;
-        const x = xOf(index);
-        const y = yOf(value);
-        if (!started) {
-          ctx.moveTo(x, y);
-          started = true;
-        } else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
+  const saveWave = (next: WavePrefs) => {
+    setWave(next);
+    try {
+      localStorage.setItem("optionsDeskWave", JSON.stringify(next));
+    } catch {
+      /* The choice still holds for this page. */
     }
+  };
 
-    if (frame === "5m") {
-      for (const [key, color] of [["ema9", "#f8fafc"], ["ema18", "#fb7185"]] as const) {
-        ctx.strokeStyle = color;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        let started = false;
-        slice.forEach((_, index) => {
-          const value = carter[key][start + index];
-          if (value == null) return;
-          const x = xOf(index);
-          const y = yOf(value);
-          if (!started) {
-            ctx.moveTo(x, y);
-            started = true;
-          } else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
-
-    const drawStop = (price: number | null, color: string) => {
-      if (price == null) return;
-      ctx.strokeStyle = color;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(40, yOf(price));
-      ctx.lineTo(width - 8, yOf(price));
-      ctx.stroke();
-      ctx.setLineDash([]);
-    };
-    drawStop(carter.stopLong, "#e2b15a");
-    drawStop(carter.stopShort, "#6ea8ff");
-
-    const moms = slice.map((_, index) => carter.squeeze[start + index]?.momentum ?? 0);
-    const momMax = Math.max(0.01, ...moms.map((value) => Math.abs(value)));
-    const zero = momTop + momHeight / 2;
-    slice.forEach((_, index) => {
-      const point = carter.squeeze[start + index];
-      const momentum = point?.momentum ?? 0;
-      const color = point?.color === "cyan" ? "#22d3ee" : point?.color === "blue" ? "#1d4ed8" : point?.color === "red" ? "#ef4444" : point?.color === "yellow" ? "#eab308" : "#64748b";
-      const h = (Math.abs(momentum) / momMax) * (momHeight / 2 - 4);
-      ctx.fillStyle = color;
-      const x = xOf(index);
-      ctx.fillRect(x - candleW / 2, momentum >= 0 ? zero - h : zero, candleW, h);
-    });
-  }, [bars, carter, visible, offset, widthTick, frame]);
-
-  return <canvas ref={ref} className="block w-full" />;
+  return (
+    <div className="space-y-2">
+      {frameError ? <p className="text-sm text-[#ff6b7a]">{frameError}</p> : null}
+      <div className="flex flex-wrap gap-1">
+        {boxes.map((box) => (
+          <span key={box.k} className="rounded border border-[#2c3a4a] px-2 py-1 text-[11px] text-[#c5d0db]">{box.k} · {box.v}</span>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="rounded bg-[#182230] px-2 py-1 text-xs" onClick={() => setLayersOpen((value) => !value)}>Layers</button>
+        <p className="text-xs text-[#93a0ae]">{read}</p>
+      </div>
+      {layersOpen ? (
+        <div className="flex flex-wrap gap-1">
+          {DESK_LAYERS.map(([id, name]) => (
+            <button key={id} className={`rounded px-2 py-1 text-[11px] ${layers[id] ? "bg-[#1c3a2c] text-[#d7f5e4]" : "bg-[#161e28] text-[#93a0ae]"}`} onClick={() => toggle(id)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="flex flex-wrap gap-1">
+        {flags.map((flag) => (
+          <span key={flag.text} className="rounded bg-[#161e28] px-2 py-1 text-[11px]">{flag.text}</span>
+        ))}
+      </div>
+      <canvas
+        ref={priceRef}
+        className="block w-full"
+        aria-label="Price chart"
+        onClick={(event) => {
+          const canvas = priceRef.current;
+          if (!canvas || !history.length) return;
+          const rect = canvas.getBoundingClientRect();
+          const { start, slice } = visibleSlice(history, visible, offset);
+          const pad = 52;
+          const plotRight = rect.width - 72;
+          const slot = (plotRight - pad) / slice.length;
+          const index = Math.max(0, Math.min(slice.length - 1, Math.floor((event.clientX - rect.left - pad) / slot)));
+          const bar = slice[index];
+          setRuler(start + index);
+          setRead(`${bar.date.slice(0, 16).replace("T", " ")} · O ${bar.open.toFixed(2)} H ${bar.high.toFixed(2)} L ${bar.low.toFixed(2)} C ${bar.close.toFixed(2)}`);
+        }}
+      />
+      {([
+        ["tmo", "TMO 14/5/3", tmoRef],
+        ["sqz", "Squeeze momentum", sqzRef],
+        ["cci", "CCI 50 · 14 · 5", cciRef],
+        ["vol", "Volume Wave · Desk Waves", volRef],
+      ] as const).map(([id, label, ref]) => (
+        <section key={id} className="rounded border border-[#243140]">
+          <button className="flex w-full items-center gap-2 px-2 py-1 text-left text-xs" onClick={() => setOpenPanes((current) => ({ ...current, [id]: !current[id] }))}>
+            <span>{openPanes[id] ? "▾" : "▸"}</span>
+            <span>{label}</span>
+          </button>
+          {id === "vol" && openPanes.vol ? (
+            <div className="flex flex-wrap gap-2 px-2 pb-1 text-[11px] text-[#c5d0db]">
+              <label>n <input className="w-12 bg-[#0d1218]" type="number" min={2} max={80} value={wave.n} onChange={(event) => saveWave({ ...wave, n: Number(event.target.value) || 6 })} /></label>
+              <label>ATRmult <input className="w-14 bg-[#0d1218]" type="number" min={0.1} max={5} step={0.1} value={wave.atrMult} onChange={(event) => saveWave({ ...wave, atrMult: Number(event.target.value) || 0.7 })} /></label>
+              <label>Avg <input className="w-12 bg-[#0d1218]" type="number" min={1} max={80} value={wave.avgLen} onChange={(event) => saveWave({ ...wave, avgLen: Number(event.target.value) || 6 })} /></label>
+              <label>AvgType
+                <select className="bg-[#0d1218]" value={wave.avgType} onChange={(event) => saveWave({ ...wave, avgType: event.target.value === "ema" ? "ema" : "sma" })}>
+                  <option value="sma">SMA</option>
+                  <option value="ema">EMA</option>
+                </select>
+              </label>
+              <label><input type="checkbox" checked={wave.paint} onChange={(event) => saveWave({ ...wave, paint: event.target.checked })} /> Paint candles</label>
+            </div>
+          ) : null}
+          {openPanes[id] ? <canvas ref={ref} className="block w-full" aria-label={label} /> : null}
+        </section>
+      ))}
+    </div>
+  );
 }

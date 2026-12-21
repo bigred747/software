@@ -466,7 +466,12 @@ export default function App() {
               }
             }}
           >
-            {chart && carter ? <Chart bars={chart.bars} carter={carter} visible={visible} offset={offset} frame={frame} /> : <p className="p-6 text-sm text-[#93a0ae]">{chartError}</p>}
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <button className="rounded bg-[#182230] px-3 py-1 text-xs" onClick={() => zoomBy(visible - 10)}>Zoom in</button>
+              <button className="rounded bg-[#182230] px-3 py-1 text-xs" onClick={() => zoomBy(visible + 10)}>Zoom out</button>
+              <span className="text-xs text-[#93a0ae]">{visible} bars</span>
+            </div>
+            {chart && carter ? <Chart bars={chart.bars} carter={carter} visible={visible} offset={offset} frame={frame} symbol={symbol} /> : <p className="p-6 text-sm text-[#93a0ae]">{chartError}</p>}
             <div className="mt-2 flex gap-2">
               <button className="rounded bg-[#182230] px-2 py-1 text-xs" onClick={() => setOffset((value) => value + 10)}>Pan older</button>
               <button className="rounded bg-[#182230] px-2 py-1 text-xs" onClick={() => setOffset((value) => Math.max(0, value - 10))}>Pan newer</button>
