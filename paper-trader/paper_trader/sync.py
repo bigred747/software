@@ -80,7 +80,7 @@ def _request(method: str, token: str, payload: dict | None = None, folder: Path 
     headers = {
         "Accept": "application/json",
         "Authorization": f"Bearer {token}",
-        "User-Agent": "PaperTrader-Desk/2.1.47",
+        "User-Agent": "PaperTrader-Desk/2.1.48",
     }
     if payload is not None:
         body = json.dumps({"book": payload}, separators=(",", ":"))

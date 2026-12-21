@@ -68,6 +68,23 @@ button.opt-sell.opt-buy-no {
   border-color: #ff6b7a;
   color: #ffd0d6;
 }
+.trade-rank-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.trade-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  flex: 0 0 22px;
+}
+.trade-rank.r1 { background: #f5c542; color: #1a1403; box-shadow: 0 0 0 2px #f5c542; }
+.trade-rank.r2 { background: #d5dde6; color: #121820; }
+.trade-rank.r3 { background: #c9844a; color: #1a1008; }
+.pins .trade-rank { margin-right: 6px; }
 button.opt-auto[aria-pressed="true"],
 button.opt-auto[aria-pressed="true"]:hover:not(:disabled) {
   background: #3dd68c;

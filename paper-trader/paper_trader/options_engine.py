@@ -607,6 +607,24 @@ def pick_structure(contracts: list[dict[str, Any]], *, structure: str, spot: flo
     return {"ok": False, "structure": name, "reason": "That Options structure is not on this desk."}
 
 
+def rank_structures(contracts: list[dict[str, Any]], *, spot: float) -> list[dict[str, Any]]:
+    """Rank the readable Options structures. Rank 1 is the best real pick. Unread stays off the list."""
+    names = ("LONG_CALL", "LONG_PUT", "PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD", "CALL_BUTTERFLY")
+    picks = []
+    for name in names:
+        picked = pick_structure(contracts, structure=name, spot=spot)
+        if not picked.get("ok"):
+            continue
+        score = _num(picked.get("score"))
+        picked["rank_score"] = score if score is not None else -1.0
+        picks.append(picked)
+    picks.sort(key=lambda row: (-float(row.get("rank_score") or -1), str(row.get("structure") or "")))
+    top = picks[:3]
+    for index, row in enumerate(top, start=1):
+        row["rank"] = index
+    return top
+
+
 def parse_schwab_chain(payload: dict[str, Any], symbol: str) -> list[dict[str, Any]]:
     """Flatten a Schwab chain payload. Missing fields stay None."""
     rows: list[dict[str, Any]] = []

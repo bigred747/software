@@ -183,7 +183,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.47";
+const VERSION = "2.1.48";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -4984,7 +4984,7 @@ function paintJournalPins(bar, rows, mode) {
     bar.appendChild(empty);
     return;
   }
-  (rows || []).forEach((row) => {
+  (rows || []).forEach((row, index) => {
     if (!row || !row.symbol) return;
     const button = document.createElement("button");
     button.type = "button";
@@ -5037,6 +5037,13 @@ function paintJournalPins(bar, rows, mode) {
         (row.laneWhy ? row.laneWhy + " " : "") +
         (row.seatLabel ? row.seatLabel + ". " : "") +
         "Tap to review the chart. Auto asks Yes before any paper buy. Not a forecast.";
+    }
+    if ((mode === "buys" || mode === "sells") && index < 3) {
+      const badge = document.createElement("span");
+      badge.className = "trade-rank r" + (index + 1);
+      badge.textContent = String(index + 1);
+      badge.title = "Rank " + (index + 1);
+      button.insertBefore(badge, button.firstChild);
     }
     if (row.symbol === current) {
       button.classList.add("on");

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from paper_trader.broker_balance import broker_balance, paper_balance
 from paper_trader.options_book import contract_key, empty_book, find_contract, journal_rows, place_order, place_structure, record_fire, work_orders
-from paper_trader.options_engine import pick_structure
+from paper_trader.options_engine import pick_structure, rank_structures
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -318,6 +318,11 @@ class BrokerBalanceTests(unittest.TestCase):
         )
         self.assertFalse(unread["ok"])
         self.assertIn("unread", unread["detail"])
+        ranked = rank_structures(chain, spot=600)
+        self.assertTrue(ranked)
+        self.assertEqual(ranked[0]["rank"], 1)
+        self.assertLessEqual(len(ranked), 3)
+        self.assertTrue(all(row.get("ok") for row in ranked))
 
     def test_missing_alpaca_keys_stay_unread(self) -> None:
         os.environ.pop("ALPACA_API_KEY", None)

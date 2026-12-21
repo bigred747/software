@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.47">
+  <meta name="paper-build" content="2.1.48">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.47</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.48</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -1327,9 +1327,11 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="strat-orb-inputs">
           <label class="confirm"><input id="opt-confirm" type="checkbox"> Confirm paper option buy or sell</label>
           <button id="opt-auto-buy" class="opt-auto" type="button" aria-pressed="false">Options Auto buy</button>
+          <button id="opt-auto-sell" class="opt-auto" type="button" aria-pressed="false">Options Auto sell</button>
           <button id="opt-auto-pass" class="opt-buy" type="button">Run Options Auto once</button>
         </div>
-        <p id="opt-trade-note" class="muted">Confirm, then Buy or Sell. A call or put Sell closes a long you hold. Sell opens a credit spread. Buy closes that spread. A butterfly has Buy only. Green means the real Schwab quote is there. Red stays refused. No contract is invented.</p>
+        <p class="muted">Manual: check Confirm, then press Buy or Sell on the row. A call or put Buy opens it. Sell closes a long you hold. Sell opens a credit spread. Buy closes that spread. A butterfly is Buy only. Auto: turn on Options Auto buy to open the circle 1 trade, and Options Auto sell to close a call or put at its stop or first target, or a credit spread after half the credit. Confirm is still required. Circle 1 is the best trade on that list. Circle 2 and circle 3 are next. A missing chain stays unread, and those rows get no circle.</p>
+        <p id="opt-trade-note" class="muted">Confirm, then Buy or Sell. Circle 1 beside the button is the best trade. A butterfly has Buy only. No contract is invented.</p>
         <div class="strat-orb-inputs">
           <label>Broker balance
             <select id="broker-provider">
@@ -1430,6 +1432,7 @@ AddOrder(Sell, sellFire);</textarea>
           </div>
           <p id="auto-desk-note-journal" class="muted tiny"></p>
         </section>
+        <p class="muted tiny">Circle 1 is the best buy or sell signal on that list. Circle 2 and circle 3 are next. Tap a pin to review the chart. Auto still asks Yes.</p>
         <div id="journal-buys" class="pins" aria-label="Today buy signals"></div>
         <h3 class="journal-check-head">Sell signals</h3>
         <div id="journal-sells" class="pins" aria-label="Today sell signals"></div>
@@ -2110,30 +2113,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2147"></script>
-  <script src="engine.js?v=2147"></script>
-  <script src="study.js?v=2147"></script>
-  <script src="frames.js?v=2147"></script>
-  <script src="fibs.js?v=2147"></script>
-  <script src="volume_spike_engine.js?v=2147"></script>
-  <script src="volume_spike_ui.js?v=2147"></script>
-  <script src="range_print_engine.js?v=2147"></script>
-  <script src="range_print_ui.js?v=2147"></script>
-  <script src="f401k.js?v=2147"></script>
-  <script src="options_desk.js?v=2147"></script>
-  <script src="master_finance_ui.js?v=2147"></script>
-  <script src="booster.js?v=2147"></script>
-  <script src="desk_tools_engine.js?v=2147"></script>
-  <script src="first_principles_engine.js?v=2147"></script>
-  <script src="future_proof_quant_guard.js?v=2147"></script>
-  <script src="master_elite_engine.js?v=2147"></script>
-  <script src="aegis9_green_signals.js?v=2147"></script>
-  <script src="quant_bridge.js?v=2147"></script>
-  <script src="daily_trade_ledger.js?v=2147"></script>
-  <script src="about_to_fire_radar.js?v=2147"></script>
-  <script src="desk_tools_panel.js?v=2147"></script>
-  <script src="options_tools.js?v=2147"></script>
-  <script src="alerts_ui.js?v=2147"></script>
-  <script src="app.js?v=2147"></script>
+  <script src="live.js?v=2148"></script>
+  <script src="engine.js?v=2148"></script>
+  <script src="study.js?v=2148"></script>
+  <script src="frames.js?v=2148"></script>
+  <script src="fibs.js?v=2148"></script>
+  <script src="volume_spike_engine.js?v=2148"></script>
+  <script src="volume_spike_ui.js?v=2148"></script>
+  <script src="range_print_engine.js?v=2148"></script>
+  <script src="range_print_ui.js?v=2148"></script>
+  <script src="f401k.js?v=2148"></script>
+  <script src="options_desk.js?v=2148"></script>
+  <script src="master_finance_ui.js?v=2148"></script>
+  <script src="booster.js?v=2148"></script>
+  <script src="desk_tools_engine.js?v=2148"></script>
+  <script src="first_principles_engine.js?v=2148"></script>
+  <script src="future_proof_quant_guard.js?v=2148"></script>
+  <script src="master_elite_engine.js?v=2148"></script>
+  <script src="aegis9_green_signals.js?v=2148"></script>
+  <script src="quant_bridge.js?v=2148"></script>
+  <script src="daily_trade_ledger.js?v=2148"></script>
+  <script src="about_to_fire_radar.js?v=2148"></script>
+  <script src="desk_tools_panel.js?v=2148"></script>
+  <script src="options_tools.js?v=2148"></script>
+  <script src="alerts_ui.js?v=2148"></script>
+  <script src="app.js?v=2148"></script>
 </body>
 </html>

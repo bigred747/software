@@ -82,7 +82,19 @@
     try {
       const payload = await getJson("/api/options/scan?symbols=" + encodeURIComponent(symbols) + "&style=" + encodeURIComponent(style) + "&right=" + encodeURIComponent(right));
       if (body) body.replaceChildren();
-      (payload.rows || []).forEach(function (row) {
+      const rankedRows = (payload.rows || []).slice().sort(function (a, b) {
+        const as = a && a.ok && a.score != null ? Number(a.score) : -1;
+        const bs = b && b.ok && b.score != null ? Number(b.score) : -1;
+        return bs - as;
+      });
+      let bestRank = 0;
+      rankedRows.forEach(function (row) {
+        if (row && row.ok && row.score != null && bestRank < 3) {
+          bestRank += 1;
+          row.rank = bestRank;
+        }
+      });
+      rankedRows.forEach(function (row) {
         const tr = document.createElement("tr");
         const pick = row.ok ? (row.structure || "") : (row.reason || "unread");
         const signal = document.createElement("td");
@@ -100,6 +112,13 @@
         stage.addEventListener("click", function () {
           placeOption(row, "buy");
         });
+        if (row.rank >= 1 && row.rank <= 3) {
+          const badge = document.createElement("span");
+          badge.className = "trade-rank r" + row.rank;
+          badge.textContent = String(row.rank);
+          badge.title = "Rank " + row.rank;
+          action.appendChild(badge);
+        }
         const sell = document.createElement("button");
         sell.type = "button";
         sell.className = buyOk ? "opt-sell" : "opt-sell opt-buy-no";
@@ -177,6 +196,13 @@
         buy.className = buyOk ? "opt-buy" : "opt-buy opt-buy-no";
         buy.textContent = "Buy";
         buy.addEventListener("click", function () { placeOption(pick, "buy"); });
+        if (rows.indexOf(row) < 3 && row.score != null && Number(row.ask) > 0) {
+          const badge = document.createElement("span");
+          badge.className = "trade-rank r" + (rows.indexOf(row) + 1);
+          badge.textContent = String(rows.indexOf(row) + 1);
+          badge.title = "Rank " + (rows.indexOf(row) + 1);
+          action.appendChild(badge);
+        }
         const sell = document.createElement("button");
         sell.type = "button";
         sell.className = Number(row.bid) > 0 ? "opt-sell" : "opt-sell opt-buy-no";
@@ -382,9 +408,11 @@
   async function runOptionAuto() {
     const note = $("opt-trade-note");
     const buy = $("opt-auto-buy");
+    const sell = $("opt-auto-sell");
     const buyOn = !!(buy && buy.getAttribute("aria-pressed") === "true");
-    if (!buyOn) {
-      if (note) note.textContent = "Turn Options Auto buy on first.";
+    const sellOn = !!(sell && sell.getAttribute("aria-pressed") === "true");
+    if (!buyOn && !sellOn) {
+      if (note) note.textContent = "Turn Options Auto buy or Options Auto sell on first.";
       return;
     }
     if (!optionConfirmed()) {
@@ -396,7 +424,7 @@
       const payload = await getJson("/api/options/auto", {
         confirmed: true,
         buy: buyOn,
-        sell: false,
+        sell: sellOn,
         symbols: watchSymbols(),
         style: ($("opt-style") && $("opt-style").value) || "AUTO",
         right: ($("opt-right") && $("opt-right").value) || "CALL",
@@ -460,9 +488,11 @@
     if (chain) chain.addEventListener("click", loadChain);
     if (tools) tools.addEventListener("click", runTools);
     const autoBuy = $("opt-auto-buy");
+    const autoSell = $("opt-auto-sell");
     const autoPass = $("opt-auto-pass");
     const balance = $("broker-balance-run");
     if (autoBuy) autoBuy.addEventListener("click", function () { toggleAuto("opt-auto-buy"); });
+    if (autoSell) autoSell.addEventListener("click", function () { toggleAuto("opt-auto-sell"); });
     if (autoPass) autoPass.addEventListener("click", runOptionAuto);
     if (balance) balance.addEventListener("click", readBrokerBalance);
     const confirm = $("opt-confirm");
@@ -470,8 +500,10 @@
     paintOptionSignals();
     setInterval(function () {
       const buy = $("opt-auto-buy");
+      const sell = $("opt-auto-sell");
       const buyOn = !!(buy && buy.getAttribute("aria-pressed") === "true");
-      if (buyOn && optionConfirmed()) runOptionAuto();
+      const sellOn = !!(sell && sell.getAttribute("aria-pressed") === "true");
+      if ((buyOn || sellOn) && optionConfirmed()) runOptionAuto();
     }, 60000);
     [["tool-move", "tool-move-num"], ["tool-days", "tool-days-num"], ["tool-ivshift", "tool-ivshift-num"]].forEach(function (pair) {
       const slider = $(pair[0]);

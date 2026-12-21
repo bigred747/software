@@ -480,14 +480,26 @@
     }
     if (ladder) {
       const live = result.chain_source === "live";
+      const ladderRanks = {};
+      (result.ladder || [])
+        .filter((row) => live && row.buy_ok && Number(row.ask) > 0 && row.expiration && String(row.signal || "").indexOf("GREEN") === 0)
+        .slice()
+        .sort((a, b) => (Number(b.liquidity_score) || 0) - (Number(a.liquidity_score) || 0))
+        .slice(0, 3)
+        .forEach((row, index) => {
+          ladderRanks[String(row.strike) + row.option_type + row.expiration] = index + 1;
+        });
       ladder.innerHTML = (result.ladder || [])
         .map((row) => {
           const green = String(row.signal || "").indexOf("GREEN") === 0;
           const buyOk = live && row.buy_ok && Number(row.ask) > 0 && row.expiration;
+          const rank = ladderRanks[String(row.strike) + row.option_type + row.expiration] || 0;
           return (
             "<tr style=\"background:" +
             (green ? "#D4EDDA" : "#F8D7DA") +
-            '"><td><button type="button" class="opt-buy' +
+            '"><td>' +
+            (rank ? '<span class="trade-rank r' + rank + '" title="Rank ' + rank + '">' + rank + "</span> " : "") +
+            '<button type="button" class="opt-buy' +
             (buyOk ? "" : " opt-buy-no") +
             '" data-opt-buy="1" data-symbol="' +
             esc(result.ticker) +
@@ -595,14 +607,24 @@
         "</div>";
     }
     if (!body) return;
+    const scanRanks = {};
+    (result.rows || [])
+      .filter((row) => row.buy_ok && Number(row.ask) > 0 && row.expiration && String(row.signal || "").indexOf("GREEN") === 0)
+      .slice(0, 3)
+      .forEach((row, index) => {
+        scanRanks[String(row.ticker) + row.strike + row.expiration] = index + 1;
+      });
     body.innerHTML = (result.rows || [])
       .map((row) => {
         const green = String(row.signal || "").indexOf("GREEN") === 0;
         const buyOk = row.buy_ok && Number(row.ask) > 0 && row.expiration;
+        const rank = scanRanks[String(row.ticker) + row.strike + row.expiration] || 0;
         return (
           "<tr style=\"background:" +
           (green ? "#D4EDDA" : "#F8D7DA") +
-          '"><td><button type="button" class="opt-buy' +
+          '"><td>' +
+          (rank ? '<span class="trade-rank r' + rank + '" title="Rank ' + rank + '">' + rank + "</span> " : "") +
+          '<button type="button" class="opt-buy' +
           (buyOk ? "" : " opt-buy-no") +
           '" data-opt-buy="1" data-symbol="' +
           esc(row.ticker) +

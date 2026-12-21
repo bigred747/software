@@ -1366,9 +1366,15 @@ class Desk:
             return {"ok": False, "symbol": symbol, "structure": structure, "reason": str(exc)}
         if not chain.get("ok") or not chain.get("spot"):
             return {"ok": False, "symbol": symbol, "structure": structure, "reason": chain.get("detail") or "Schwab option chain is unread."}
-        picked = pick_structure(list(chain.get("contracts") or []), structure=structure, spot=float(chain["spot"]))
+        from paper_trader.options_engine import rank_structures
+
+        contracts = list(chain.get("contracts") or [])
+        picked = pick_structure(contracts, structure=structure, spot=float(chain["spot"]))
         picked["symbol"] = symbol
         picked["spot"] = chain.get("spot")
+        for row in rank_structures(contracts, spot=float(chain["spot"])):
+            if row.get("structure") == picked.get("structure"):
+                picked["rank"] = row.get("rank")
         return picked
 
     def _options_structure_order(self, raw: dict, structure: str, side: str, source: str, symbol: str) -> dict:
@@ -1533,14 +1539,14 @@ class Desk:
         return view
 
     def options_auto(self, raw: dict) -> dict:
-        """One Auto pass: sell open paper options at stop or TP1, then buy one contract per flat product."""
-        from paper_trader.options_engine import choose_style, select_best
+        """One Auto pass: close paper options at a real stop or target, then open the best ranked structure."""
+        from paper_trader.options_engine import choose_style, rank_structures, select_best
         from paper_trader.schwab_auth import connection_status
         from paper_trader.schwab_client import option_chain
 
-        if not raw.get("buy"):
+        if not raw.get("buy") and not raw.get("sell"):
             view = self.options_book_view()
-            view["detail"] = "Options Auto buy is off."
+            view["detail"] = "Options Auto buy and Options Auto sell are off."
             return view
         symbols = [str(item).upper().strip() for item in (raw.get("symbols") or []) if str(item).strip()]
         if not symbols:
@@ -1550,6 +1556,79 @@ class Desk:
         right = str(raw.get("right") or "CALL").upper()
         style = choose_style(str(raw.get("style") or "AUTO"))
         notes: list[str] = []
+        if raw.get("sell"):
+            self.options_book_view()
+            book = self._load_options()
+            for pos in list(book.get("positions") or []):
+                contract = self._option_contract(
+                    str(pos.get("symbol") or ""),
+                    str(pos.get("expiration") or ""),
+                    float(pos.get("strike") or 0),
+                    str(pos.get("right") or ""),
+                )
+                bid = None
+                try:
+                    bid = float(contract.get("bid")) if isinstance(contract, dict) and contract.get("bid") is not None else None
+                except (TypeError, ValueError):
+                    bid = None
+                stop = pos.get("stop")
+                tp1 = pos.get("tp1")
+                hit = ""
+                if bid is not None and bid > 0 and stop is not None and bid <= float(stop):
+                    hit = "stop"
+                elif bid is not None and bid > 0 and tp1 is not None and bid >= float(tp1):
+                    hit = "tp1"
+                if not hit:
+                    if bid is None or bid <= 0:
+                        notes.append(str(pos.get("symbol") or "") + ": Schwab bid unread. Auto sell stayed off that contract.")
+                    continue
+                try:
+                    sold = self.options_order(
+                        {
+                            "symbol": pos.get("symbol"),
+                            "expiration": pos.get("expiration"),
+                            "strike": pos.get("strike"),
+                            "right": pos.get("right"),
+                            "side": "sell",
+                            "contracts": pos.get("contracts") or 1,
+                            "kind": "market",
+                            "source": "auto sell · " + hit,
+                            "confirmed": True,
+                        }
+                    )
+                    notes.append(str(sold.get("detail") or "auto sell"))
+                except ValueError as exc:
+                    notes.append(str(exc))
+            book = self._load_options()
+            for held_spread in list(book.get("structures") or []):
+                name = str(held_spread.get("structure") or "")
+                if name == "CALL_BUTTERFLY":
+                    notes.append(str(held_spread.get("symbol") or "") + ": butterfly stays buy only. Auto sell skipped it.")
+                    continue
+                if not name.endswith("CREDIT_SPREAD"):
+                    continue
+                credit = abs(float(held_spread.get("entry_cash") or 0))
+                pnl = held_spread.get("pnl")
+                if pnl is None or credit <= 0:
+                    notes.append(str(held_spread.get("symbol") or "") + ": spread mark unread. Auto close stayed off.")
+                    continue
+                if float(pnl) < 0.5 * credit:
+                    continue
+                try:
+                    closed = self.options_order(
+                        {
+                            "symbol": held_spread.get("symbol"),
+                            "structure": name,
+                            "side": "buy",
+                            "contracts": held_spread.get("contracts") or 1,
+                            "kind": "market",
+                            "source": "auto sell · half credit",
+                            "confirmed": True,
+                        }
+                    )
+                    notes.append(str(closed.get("detail") or "auto close"))
+                except ValueError as exc:
+                    notes.append(str(exc))
         if raw.get("buy"):
             held = {str(row.get("symbol") or "") for row in (self.options_book_view().get("positions") or [])}
             if not connection_status().get("connected"):
@@ -1595,15 +1674,27 @@ class Desk:
                             detail="Schwab option chain is unread.",
                         )
                         continue
-                    pick = select_best(
-                        list(chain.get("contracts") or []),
-                        style=style if style != "SPREADS" else "SWING",
-                        spot=float(chain["spot"]),
-                        right=right,
-                        equity=equity,
-                    )
-                    if not pick.get("ok") or str(pick.get("structure") or "") not in {"CALL", "PUT"}:
-                        reason = str(pick.get("reason") or "no single-leg pick")
+                    ranked = rank_structures(list(chain.get("contracts") or []), spot=float(chain["spot"]))
+                    pick = ranked[0] if ranked else None
+                    if not pick:
+                        pick = select_best(
+                            list(chain.get("contracts") or []),
+                            style=style if style != "SPREADS" else "SWING",
+                            spot=float(chain["spot"]),
+                            right=right,
+                            equity=equity,
+                        )
+                    structure = str((pick or {}).get("structure") or "")
+                    if not pick or not pick.get("ok") or structure not in {
+                        "CALL",
+                        "PUT",
+                        "LONG_CALL",
+                        "LONG_PUT",
+                        "PUT_CREDIT_SPREAD",
+                        "CALL_CREDIT_SPREAD",
+                        "CALL_BUTTERFLY",
+                    }:
+                        reason = str((pick or {}).get("reason") or "no ranked structure")
                         notes.append(f"{symbol}: {reason}")
                         self._record_option_fire(
                             source="auto buy",
@@ -1612,22 +1703,25 @@ class Desk:
                             detail=reason,
                         )
                         continue
+                    open_side = "sell" if structure.endswith("CREDIT_SPREAD") else "buy"
                     try:
-                        bought = self.options_order(
-                            {
-                                "symbol": symbol,
-                                "expiration": pick.get("expiration"),
-                                "strike": pick.get("strike"),
-                                "right": pick.get("structure") or right,
-                                "side": "buy",
-                                "contracts": 1,
-                                "kind": "market",
-                                "source": "auto buy",
-                                "stop": pick.get("stop"),
-                                "tp1": pick.get("tp1"),
-                                "confirmed": True,
-                            }
-                        )
+                        order = {
+                            "symbol": symbol,
+                            "side": open_side,
+                            "contracts": 1,
+                            "kind": "market",
+                            "source": "auto buy · rank " + str(pick.get("rank") or 1),
+                            "confirmed": True,
+                        }
+                        if structure in {"PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD", "CALL_BUTTERFLY", "LONG_CALL", "LONG_PUT"}:
+                            order["structure"] = structure
+                        else:
+                            order["expiration"] = pick.get("expiration")
+                            order["strike"] = pick.get("strike")
+                            order["right"] = structure
+                            order["stop"] = pick.get("stop")
+                            order["tp1"] = pick.get("tp1")
+                        bought = self.options_order(order)
                         # Store stop and TP1 from the same scan on the new position.
                         book = self._load_options()
                         for pos in book.get("positions") or []:

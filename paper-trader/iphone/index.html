@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.47">
+  <meta name="paper-build" content="2.1.48">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -85,6 +85,23 @@ button.opt-sell.opt-buy-no {
   border-color: #ff6b7a;
   color: #ffd0d6;
 }
+.trade-rank-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.trade-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  flex: 0 0 22px;
+}
+.trade-rank.r1 { background: #f5c542; color: #1a1403; box-shadow: 0 0 0 2px #f5c542; }
+.trade-rank.r2 { background: #d5dde6; color: #121820; }
+.trade-rank.r3 { background: #c9844a; color: #1a1008; }
+.pins .trade-rank { margin-right: 6px; }
 button.opt-auto[aria-pressed="true"],
 button.opt-auto[aria-pressed="true"]:hover:not(:disabled) {
   background: #3dd68c;
@@ -2665,7 +2682,7 @@ body.ready #mood-clock { width: 88px; height: 88px; }
 <body data-tab="chart">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.47</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.48</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3973,9 +3990,11 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="strat-orb-inputs">
           <label class="confirm"><input id="opt-confirm" type="checkbox"> Confirm paper option buy or sell</label>
           <button id="opt-auto-buy" class="opt-auto" type="button" aria-pressed="false">Options Auto buy</button>
+          <button id="opt-auto-sell" class="opt-auto" type="button" aria-pressed="false">Options Auto sell</button>
           <button id="opt-auto-pass" class="opt-buy" type="button">Run Options Auto once</button>
         </div>
-        <p id="opt-trade-note" class="muted">Confirm, then Buy or Sell. A call or put Sell closes a long you hold. Sell opens a credit spread. Buy closes that spread. A butterfly has Buy only. Green means the real Schwab quote is there. Red stays refused. No contract is invented.</p>
+        <p class="muted">Manual: check Confirm, then press Buy or Sell on the row. A call or put Buy opens it. Sell closes a long you hold. Sell opens a credit spread. Buy closes that spread. A butterfly is Buy only. Auto: turn on Options Auto buy to open the circle 1 trade, and Options Auto sell to close a call or put at its stop or first target, or a credit spread after half the credit. Confirm is still required. Circle 1 is the best trade on that list. Circle 2 and circle 3 are next. A missing chain stays unread, and those rows get no circle.</p>
+        <p id="opt-trade-note" class="muted">Confirm, then Buy or Sell. Circle 1 beside the button is the best trade. A butterfly has Buy only. No contract is invented.</p>
         <div class="strat-orb-inputs">
           <label>Broker balance
             <select id="broker-provider">
@@ -4076,6 +4095,7 @@ AddOrder(Sell, sellFire);</textarea>
           </div>
           <p id="auto-desk-note-journal" class="muted tiny"></p>
         </section>
+        <p class="muted tiny">Circle 1 is the best buy or sell signal on that list. Circle 2 and circle 3 are next. Tap a pin to review the chart. Auto still asks Yes.</p>
         <div id="journal-buys" class="pins" aria-label="Today buy signals"></div>
         <h3 class="journal-check-head">Sell signals</h3>
         <div id="journal-sells" class="pins" aria-label="Today sell signals"></div>
@@ -17420,35 +17440,98 @@ AddOrder(Sell, sellFire);</textarea>
     }
     body.innerHTML = data.rows
       .map(
-        (r) =>
-          "<tr><td>" +
-          r.strat +
-          '</td><td class="' +
-          (r.label === "GREEN" ? "buy" : "sell") +
-          '">' +
-          r.label +
-          '</td><td><button type="button" class="opt-buy" data-opt-structure="' +
-          escapeHtml(r.strat) +
-          '" data-opt-side="buy">Buy</button></td><td>' +
-          (r.strat === "CALL_BUTTERFLY"
-            ? '<span class="muted">Buy only</span>'
-            : '<button type="button" class="opt-sell" data-opt-structure="' +
-              escapeHtml(r.strat) +
-              '" data-opt-side="sell">Sell</button>') +
-          '</td><td class="muted">' +
-          escapeHtml(r.strikes) +
-          "</td><td>" +
-          escapeHtml(r.why) +
-          "</td></tr>"
+        (r) => {
+          const rank = Number(r.rank) || 0;
+          const circle = rank >= 1 && rank <= 3 ? '<span class="trade-rank r' + rank + '" title="Rank ' + rank + '">' + rank + "</span>" : "";
+          const openOnSell = r.strat === "PUT_CREDIT_SPREAD" || r.strat === "CALL_CREDIT_SPREAD";
+          const buyBtn =
+            '<span class="trade-rank-wrap">' +
+            (openOnSell ? "" : circle) +
+            '<button type="button" class="opt-buy" data-opt-structure="' +
+            escapeHtml(r.strat) +
+            '" data-opt-side="buy">Buy</button></span>';
+          const sellBtn =
+            r.strat === "CALL_BUTTERFLY"
+              ? '<span class="muted">Buy only</span>'
+              : '<span class="trade-rank-wrap">' +
+                (openOnSell ? circle : "") +
+                '<button type="button" class="opt-sell" data-opt-structure="' +
+                escapeHtml(r.strat) +
+                '" data-opt-side="sell">Sell</button></span>';
+          return (
+            "<tr><td>" +
+            r.strat +
+            '</td><td class="' +
+            (r.label === "GREEN" ? "buy" : "sell") +
+            '">' +
+            r.label +
+            "</td><td>" +
+            buyBtn +
+            "</td><td>" +
+            sellBtn +
+            '</td><td class="muted">' +
+            escapeHtml(r.strikes) +
+            "</td><td>" +
+            escapeHtml(r.why) +
+            "</td></tr>"
+          );
+        }
       )
       .join("");
+  }
+
+  async function rankDeskRows(data) {
+    if (!data || !data.ready || !data.rows) return data;
+    const names = data.rows.map((row) => row.strat);
+    const picks = await Promise.all(
+      names.map(async (name) => {
+        try {
+          const response = await fetch("/api/options/structure?symbol=" + encodeURIComponent(data.sym) + "&structure=" + encodeURIComponent(name));
+          return await response.json();
+        } catch (error) {
+          return { ok: false, structure: name };
+        }
+      })
+    );
+    const ranked = picks
+      .filter((pick) => pick && pick.ok)
+      .sort((a, b) => (Number(b.score) || -1) - (Number(a.score) || -1))
+      .slice(0, 3);
+    if (!ranked.length) {
+      const bullish = data.conf && (data.conf.score >= 2 || (data.map && data.map.agree === "bull"));
+      const bearish = data.conf && (data.conf.score <= -2 || (data.map && data.map.agree === "bear"));
+      const order = bullish
+        ? ["LONG_CALL", "PUT_CREDIT_SPREAD", "CALL_BUTTERFLY", "CALL_CREDIT_SPREAD", "LONG_PUT"]
+        : bearish
+          ? ["LONG_PUT", "CALL_CREDIT_SPREAD", "CALL_BUTTERFLY", "PUT_CREDIT_SPREAD", "LONG_CALL"]
+          : ["CALL_BUTTERFLY", "PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD", "LONG_CALL", "LONG_PUT"];
+      order.forEach((name) => {
+        const row = data.rows.find((item) => item.strat === name && item.label === "GREEN");
+        if (row && ranked.length < 3) ranked.push({ structure: name, desk: true });
+      });
+    }
+    data.rows.forEach((row) => {
+      row.rank = 0;
+      const hit = ranked.findIndex((pick) => pick.structure === row.strat);
+      if (hit >= 0) row.rank = hit + 1;
+      const pick = picks.find((item) => item && item.structure === row.strat && item.ok);
+      if (pick && pick.expiration) {
+        row.strikes =
+          (row.strikes || "") +
+          " · best expiry " +
+          pick.expiration +
+          (pick.dte != null ? " · " + pick.dte + " DTE" : "") +
+          (pick.strike != null ? " · strike " + pick.strike : "");
+      }
+    });
+    return data;
   }
 
   function paintNote(note, data) {
     if (!note) return;
     note.textContent =
       data && data.ready
-        ? "Buy uses the best Schwab expiration and strike. Sell closes a long call or put, or opens a credit spread. Butterflies are buy only."
+        ? "Circle 1 is the best trade. Circle 2 and 3 are next. A Schwab score replaces the desk rank when the chain is readable. Butterflies are buy only."
         : "Live locked · paper research only · load daily bars via fetchFrameBars.";
   }
 
@@ -17458,7 +17541,7 @@ AddOrder(Sell, sellFire);</textarea>
     const sym = readSymbol();
     deskState.symbol = sym;
     try {
-      const data = await analyzeSymbol(sym);
+      const data = await rankDeskRows(await analyzeSymbol(sym));
       deskState.last = data;
       paintBoard($("opt-desk-board"), data);
       paintRows($("opt-desk-rows"), data);
@@ -17996,14 +18079,26 @@ AddOrder(Sell, sellFire);</textarea>
     }
     if (ladder) {
       const live = result.chain_source === "live";
+      const ladderRanks = {};
+      (result.ladder || [])
+        .filter((row) => live && row.buy_ok && Number(row.ask) > 0 && row.expiration && String(row.signal || "").indexOf("GREEN") === 0)
+        .slice()
+        .sort((a, b) => (Number(b.liquidity_score) || 0) - (Number(a.liquidity_score) || 0))
+        .slice(0, 3)
+        .forEach((row, index) => {
+          ladderRanks[String(row.strike) + row.option_type + row.expiration] = index + 1;
+        });
       ladder.innerHTML = (result.ladder || [])
         .map((row) => {
           const green = String(row.signal || "").indexOf("GREEN") === 0;
           const buyOk = live && row.buy_ok && Number(row.ask) > 0 && row.expiration;
+          const rank = ladderRanks[String(row.strike) + row.option_type + row.expiration] || 0;
           return (
             "<tr style=\"background:" +
             (green ? "#D4EDDA" : "#F8D7DA") +
-            '"><td><button type="button" class="opt-buy' +
+            '"><td>' +
+            (rank ? '<span class="trade-rank r' + rank + '" title="Rank ' + rank + '">' + rank + "</span> " : "") +
+            '<button type="button" class="opt-buy' +
             (buyOk ? "" : " opt-buy-no") +
             '" data-opt-buy="1" data-symbol="' +
             esc(result.ticker) +
@@ -18111,14 +18206,24 @@ AddOrder(Sell, sellFire);</textarea>
         "</div>";
     }
     if (!body) return;
+    const scanRanks = {};
+    (result.rows || [])
+      .filter((row) => row.buy_ok && Number(row.ask) > 0 && row.expiration && String(row.signal || "").indexOf("GREEN") === 0)
+      .slice(0, 3)
+      .forEach((row, index) => {
+        scanRanks[String(row.ticker) + row.strike + row.expiration] = index + 1;
+      });
     body.innerHTML = (result.rows || [])
       .map((row) => {
         const green = String(row.signal || "").indexOf("GREEN") === 0;
         const buyOk = row.buy_ok && Number(row.ask) > 0 && row.expiration;
+        const rank = scanRanks[String(row.ticker) + row.strike + row.expiration] || 0;
         return (
           "<tr style=\"background:" +
           (green ? "#D4EDDA" : "#F8D7DA") +
-          '"><td><button type="button" class="opt-buy' +
+          '"><td>' +
+          (rank ? '<span class="trade-rank r' + rank + '" title="Rank ' + rank + '">' + rank + "</span> " : "") +
+          '<button type="button" class="opt-buy' +
           (buyOk ? "" : " opt-buy-no") +
           '" data-opt-buy="1" data-symbol="' +
           esc(row.ticker) +
@@ -18388,7 +18493,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.47";
+  const VERSION = "2.1.48";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -22338,7 +22443,19 @@ AddOrder(Sell, sellFire);</textarea>
     try {
       const payload = await getJson("/api/options/scan?symbols=" + encodeURIComponent(symbols) + "&style=" + encodeURIComponent(style) + "&right=" + encodeURIComponent(right));
       if (body) body.replaceChildren();
-      (payload.rows || []).forEach(function (row) {
+      const rankedRows = (payload.rows || []).slice().sort(function (a, b) {
+        const as = a && a.ok && a.score != null ? Number(a.score) : -1;
+        const bs = b && b.ok && b.score != null ? Number(b.score) : -1;
+        return bs - as;
+      });
+      let bestRank = 0;
+      rankedRows.forEach(function (row) {
+        if (row && row.ok && row.score != null && bestRank < 3) {
+          bestRank += 1;
+          row.rank = bestRank;
+        }
+      });
+      rankedRows.forEach(function (row) {
         const tr = document.createElement("tr");
         const pick = row.ok ? (row.structure || "") : (row.reason || "unread");
         const signal = document.createElement("td");
@@ -22356,6 +22473,13 @@ AddOrder(Sell, sellFire);</textarea>
         stage.addEventListener("click", function () {
           placeOption(row, "buy");
         });
+        if (row.rank >= 1 && row.rank <= 3) {
+          const badge = document.createElement("span");
+          badge.className = "trade-rank r" + row.rank;
+          badge.textContent = String(row.rank);
+          badge.title = "Rank " + row.rank;
+          action.appendChild(badge);
+        }
         const sell = document.createElement("button");
         sell.type = "button";
         sell.className = buyOk ? "opt-sell" : "opt-sell opt-buy-no";
@@ -22433,6 +22557,13 @@ AddOrder(Sell, sellFire);</textarea>
         buy.className = buyOk ? "opt-buy" : "opt-buy opt-buy-no";
         buy.textContent = "Buy";
         buy.addEventListener("click", function () { placeOption(pick, "buy"); });
+        if (rows.indexOf(row) < 3 && row.score != null && Number(row.ask) > 0) {
+          const badge = document.createElement("span");
+          badge.className = "trade-rank r" + (rows.indexOf(row) + 1);
+          badge.textContent = String(rows.indexOf(row) + 1);
+          badge.title = "Rank " + (rows.indexOf(row) + 1);
+          action.appendChild(badge);
+        }
         const sell = document.createElement("button");
         sell.type = "button";
         sell.className = Number(row.bid) > 0 ? "opt-sell" : "opt-sell opt-buy-no";
@@ -22638,9 +22769,11 @@ AddOrder(Sell, sellFire);</textarea>
   async function runOptionAuto() {
     const note = $("opt-trade-note");
     const buy = $("opt-auto-buy");
+    const sell = $("opt-auto-sell");
     const buyOn = !!(buy && buy.getAttribute("aria-pressed") === "true");
-    if (!buyOn) {
-      if (note) note.textContent = "Turn Options Auto buy on first.";
+    const sellOn = !!(sell && sell.getAttribute("aria-pressed") === "true");
+    if (!buyOn && !sellOn) {
+      if (note) note.textContent = "Turn Options Auto buy or Options Auto sell on first.";
       return;
     }
     if (!optionConfirmed()) {
@@ -22652,7 +22785,7 @@ AddOrder(Sell, sellFire);</textarea>
       const payload = await getJson("/api/options/auto", {
         confirmed: true,
         buy: buyOn,
-        sell: false,
+        sell: sellOn,
         symbols: watchSymbols(),
         style: ($("opt-style") && $("opt-style").value) || "AUTO",
         right: ($("opt-right") && $("opt-right").value) || "CALL",
@@ -22716,9 +22849,11 @@ AddOrder(Sell, sellFire);</textarea>
     if (chain) chain.addEventListener("click", loadChain);
     if (tools) tools.addEventListener("click", runTools);
     const autoBuy = $("opt-auto-buy");
+    const autoSell = $("opt-auto-sell");
     const autoPass = $("opt-auto-pass");
     const balance = $("broker-balance-run");
     if (autoBuy) autoBuy.addEventListener("click", function () { toggleAuto("opt-auto-buy"); });
+    if (autoSell) autoSell.addEventListener("click", function () { toggleAuto("opt-auto-sell"); });
     if (autoPass) autoPass.addEventListener("click", runOptionAuto);
     if (balance) balance.addEventListener("click", readBrokerBalance);
     const confirm = $("opt-confirm");
@@ -22726,8 +22861,10 @@ AddOrder(Sell, sellFire);</textarea>
     paintOptionSignals();
     setInterval(function () {
       const buy = $("opt-auto-buy");
+      const sell = $("opt-auto-sell");
       const buyOn = !!(buy && buy.getAttribute("aria-pressed") === "true");
-      if (buyOn && optionConfirmed()) runOptionAuto();
+      const sellOn = !!(sell && sell.getAttribute("aria-pressed") === "true");
+      if ((buyOn || sellOn) && optionConfirmed()) runOptionAuto();
     }, 60000);
     [["tool-move", "tool-move-num"], ["tool-days", "tool-days-num"], ["tool-ivshift", "tool-ivshift-num"]].forEach(function (pair) {
       const slider = $(pair[0]);
@@ -23083,7 +23220,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.47";
+const VERSION = "2.1.48";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -27885,7 +28022,7 @@ function paintJournalPins(bar, rows, mode) {
     bar.appendChild(empty);
     return;
   }
-  (rows || []).forEach((row) => {
+  (rows || []).forEach((row, index) => {
     if (!row || !row.symbol) return;
     const button = document.createElement("button");
     button.type = "button";
@@ -27938,6 +28075,13 @@ function paintJournalPins(bar, rows, mode) {
         (row.laneWhy ? row.laneWhy + " " : "") +
         (row.seatLabel ? row.seatLabel + ". " : "") +
         "Tap to review the chart. Auto asks Yes before any paper buy. Not a forecast.";
+    }
+    if ((mode === "buys" || mode === "sells") && index < 3) {
+      const badge = document.createElement("span");
+      badge.className = "trade-rank r" + (index + 1);
+      badge.textContent = String(index + 1);
+      badge.title = "Rank " + (index + 1);
+      button.insertBefore(badge, button.firstChild);
     }
     if (row.symbol === current) {
       button.classList.add("on");

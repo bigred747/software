@@ -69,6 +69,13 @@ Left unchanged on purpose:
 5. Stamp the next seal only after tests pass.
 6. Leave a Windows 11 PowerShell runbook in the reply.
 
+## Seal 2.1.48
+
+- Circle 1, 2, and 3 sit beside the Buy or Sell button for the best trades on Options and on Journal buy and sell signals.
+- Circle 1 is the best trade on that list. A missing chain stays unread and gets no circle.
+- Manual Options trades still need Confirm, then Buy or Sell.
+- Options Auto buy opens the circle 1 structure. Options Auto sell closes a call or put at its stop or first target, and closes a credit spread after half the credit. A butterfly stays buy only.
+
 ## Seal 2.1.47
 
 - Options has Buy and Sell. A call or put Sell closes a long you hold. Sell opens a put credit spread or a call credit spread. Buy closes that spread.
