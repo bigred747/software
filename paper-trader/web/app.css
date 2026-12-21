@@ -636,6 +636,9 @@ h2 { font-size: 15px; }
     gap: 6px;
     overflow: visible;
   }
+  .chart-panel .carter-frame-bar {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
   .chart-panel .frame-bar button {
     width: 100%;
     min-height: 36px;

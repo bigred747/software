@@ -28,7 +28,10 @@ _FRAMES = {
     "5m": ("5m", "1mo"),
     "15m": ("15m", "1mo"),
     "30m": ("30m", "60d"),
+    "39m": ("2m", "60d"),
     "1h": ("60m", "3mo"),
+    "78m": ("5m", "60d"),
+    "195m": ("5m", "60d"),
     "4h": ("60m", "6mo"),
     "1D": ("1d", "2y"),
     "1W": ("1wk", "5y"),
@@ -446,6 +449,8 @@ def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
     bars, meta = parse_chart(raw, intraday=interval not in {"1d", "1wk", "1mo"})
     if frame == "4h":
         bars = aggregate_hours(bars, 4)
+    elif frame in {"39m", "78m", "195m"}:
+        bars = aggregate_session(bars, int(frame[:-1]), symbol)
     elif frame == "1Q":
         bars = aggregate_quarters(bars)
     if not bars:
@@ -545,6 +550,33 @@ def _latest_price(meta: dict, stamps: list) -> tuple[int, float]:
     if not choices:
         return regular_time, 0.0
     return max(choices, key=lambda item: item[0])
+
+
+def aggregate_session(bars: list[Bar], bucket: int, symbol: str) -> list[Bar]:
+    """John Carter session bars. Cash stocks and ETFs use 9:30 New York buckets."""
+    row = market_row(symbol)
+    cash = str(row.get("category") or "") in {"stock", "etf"}
+    groups: dict[str, list[Bar]] = {}
+    order: list[str] = []
+    for bar in bars:
+        if " " not in bar.date:
+            continue
+        day, clock = bar.date.split(" ", 1)
+        hour_text, minute_text = clock.split(":")[:2]
+        minute = int(hour_text) * 60 + int(minute_text)
+        weekday = datetime.strptime(day, "%Y-%m-%d").weekday()
+        if cash:
+            if weekday >= 5 or minute < 9 * 60 + 30 or minute >= 16 * 60:
+                continue
+            slot = (minute - (9 * 60 + 30)) // bucket
+        else:
+            slot = minute // bucket
+        key = f"{day}:{slot}"
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(bar)
+    return [_merge(groups[key]) for key in order]
 
 
 def aggregate_hours(bars: list[Bar], size: int) -> list[Bar]:

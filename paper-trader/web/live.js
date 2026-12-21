@@ -19,6 +19,30 @@
     };
   }
 
+  function sessionGroup(bars, bucket, cash) {
+    const groups = {};
+    const order = [];
+    (bars || []).forEach((bar) => {
+      const stamp = String(bar.date || "");
+      if (stamp.indexOf(" ") < 0) return;
+      const day = stamp.slice(0, 10);
+      const clock = stamp.slice(11);
+      const minute = Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+      const weekday = new Date(day + "T12:00:00Z").getUTCDay();
+      if (cash && (weekday === 0 || weekday === 6 || minute < 9 * 60 + 30 || minute >= 16 * 60)) return;
+      const slot = cash ? Math.floor((minute - (9 * 60 + 30)) / bucket) : Math.floor(minute / bucket);
+      const key = day + ":" + slot;
+      if (!groups[key]) {
+        groups[key] = [];
+        order.push(key);
+      }
+      groups[key].push(bar);
+    });
+    const out = order.map((key) => merge(groups[key]));
+    out.asOf = bars && bars.asOf;
+    return out;
+  }
+
   function group(bars, size) {
     const out = [];
     for (let index = 0; index < bars.length; index += size) {
@@ -636,6 +660,13 @@
         return root.PaperFrames.barsFor(dailyBars, root.PaperFrames.frameById(frameId));
       }
       if (frameId === "1D") return cnbcDaily(symbol, category, 800, "frame");
+      if (frameId === "39m" || frameId === "78m" || frameId === "195m") {
+        const bucket = Number(frameId.slice(0, -1));
+        const source = frameId === "39m" ? "1M" : "5M";
+        const bars = await cnbcBars(symbol, category, source, 30, true, "frame");
+        const cash = category === "stock" || category === "etf" || category === "";
+        return sessionGroup(bars, bucket, cash && category !== "future");
+      }
       const scale = { "1m": ["1M", 5, 1], "5m": ["5M", 30, 1], "15m": ["5M", 30, 3], "30m": ["30M", 60, 1], "1h": ["1H", 120, 1], "4h": ["1H", 180, 4] };
       const plan = scale[frameId];
       if (!plan) throw new Error("Unknown timeframe");
@@ -651,6 +682,11 @@
       }
       dailyBars = await withLastTrade(symbol, dailyBars, "frame");
       return root.PaperFrames.barsFor(dailyBars, root.PaperFrames.frameById(frameId));
+    }
+    if (frameId === "39m" || frameId === "78m" || frameId === "195m") {
+      const source = frameId === "39m" ? "1m" : "5m";
+      const bars = await candles(symbol, source, true, "frame");
+      return sessionGroup(bars, Number(frameId.slice(0, -1)), false);
     }
     if (!{ "1m": 1, "5m": 1, "15m": 1, "30m": 1, "1h": 1, "4h": 1, "1D": 1 }[frameId]) throw new Error("Unknown timeframe");
     return withLastTrade(symbol, await candles(symbol, frameId, frameId !== "1D", "frame"), "frame");

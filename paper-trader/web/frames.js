@@ -14,8 +14,20 @@
     { id: "1Q", short: "1Q", label: "Quarterly", kind: "quarter" },
   ];
 
+  const CARTER_FRAMES = [
+    { id: "5m", short: "5m", label: "5 minute", kind: "intra", minutes: 5 },
+    { id: "30m", short: "30m ★", label: "30 minute", kind: "intra", minutes: 30 },
+    { id: "39m", short: "39m", label: "39 minute", kind: "intra", minutes: 39 },
+    { id: "78m", short: "78m", label: "78 minute", kind: "intra", minutes: 78 },
+    { id: "195m", short: "195m ★", label: "195 minute", kind: "intra", minutes: 195 },
+    { id: "1D", short: "1D ★", label: "Daily", kind: "day" },
+    { id: "1W", short: "1W", label: "Weekly", kind: "week" },
+  ];
+
   function frameById(id) {
-    return FRAMES.find((frame) => frame.id === id) || FRAMES[6];
+    return FRAMES.find((frame) => frame.id === id)
+      || CARTER_FRAMES.find((frame) => frame.id === id)
+      || FRAMES[6];
   }
 
   function valueOnPath(points, t) {
@@ -6524,6 +6536,7 @@
     rollingVwap,
     volumeProfile,
     FRAMES,
+    CARTER_FRAMES,
     frameById,
     barsFor,
     analyze,
