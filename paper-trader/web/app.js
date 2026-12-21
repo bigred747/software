@@ -101,7 +101,7 @@ const DEFAULT_STUDY_CODE = [
   "plot EMA50 = ema50;",
   "plot EMA200 = ema200;",
   "def buyFire = ema5 crosses above ema14 and close > ema50;",
-  "def sellFire = ema5 crosses below ema14 or close < ema200;",
+  "def sellFire = ema5 crosses below ema14 and close < ema50;",
   "AddOrder(Buy, buyFire);",
   "AddOrder(Sell, sellFire);",
 ].join("\n");
@@ -186,7 +186,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.58";
+const VERSION = "2.1.59";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -4158,10 +4158,31 @@ function stepZoom(which, direction) {
   paintZoom(count);
 }
 
+function chartStudyBars() {
+  const history = chartHistory();
+  const forming = history.length > 1 && typeof PaperFrames !== "undefined" && PaperFrames.liveBar && PaperFrames.liveBar(history, chartCrypto());
+  return {
+    bars: forming ? history.slice(0, -1) : history.slice(),
+    forming: !!forming,
+  };
+}
+
+function chartStudyValues(values) {
+  const history = chartHistory();
+  const aligned = (values || []).slice(0, history.length);
+  while (aligned.length < history.length) aligned.push(null);
+  return PaperFrames.zoomBars(aligned, state.zoom).bars;
+}
+
 function rerunStudy() {
   if (!state.studyCode || !state.market) return;
   try {
-    state.study = PaperStudy.runStudy(state.studyCode, state.market.bars);
+    const packed = chartStudyBars();
+    const result = PaperStudy.runStudy(state.studyCode, packed.bars);
+    if (packed.forming) {
+      result.plots.forEach((plot) => plot.values.push(null));
+    }
+    state.study = result;
   } catch (error) {
     state.study = null;
     $("study-status").textContent = error.message;
@@ -13715,7 +13736,7 @@ async function fetchFrameBars(symbol, frameId) {
   // (Bug: Options/SPY was painting BTC last when BTC was the open desk chart.)
   const row = (state.frames || []).find((item) => item.id === frameId);
   if (frameId === "1D" && want && want === open && row && row.bars && row.bars.length) return row.bars;
-  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId]) {
+  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId] && state.ef.bars[frameId].length) {
     return state.ef.bars[frameId];
   }
   if (state.offline) {
@@ -14020,8 +14041,9 @@ function sliceToCursor(values) {
 }
 
 function chartHistory() {
-  const symbol = String((state.paper && state.paper.symbol) || (state.market && state.market.symbol) || "");
-  if (state.frameId && state.frameId !== "1D" && state.chartBars && state.chartBars.length && state.chartSymbol === symbol) {
+  const symbol = String((state.paper && state.paper.symbol) || (state.market && state.market.symbol) || "").trim().toUpperCase();
+  const held = String(state.chartSymbol || "").trim().toUpperCase();
+  if (state.frameId && state.frameId !== "1D" && state.chartBars && state.chartBars.length && held === symbol) {
     return state.chartBars;
   }
   return state.market ? sliceToCursor(state.market.bars) : [];
@@ -14039,6 +14061,7 @@ async function showChartFrame(frameId) {
     state.chartBars = null;
     state.chartSymbol = symbol;
     if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    rerunStudy();
     renderFrames();
     redrawStudies();
     return;
@@ -14052,6 +14075,7 @@ async function showChartFrame(frameId) {
     state.chartSymbol = symbol;
     if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
     if ($("status")) $("status").textContent = symbol + " · " + PaperFrames.frameById(state.frameId).label + " · " + bars.length + " bars.";
+    rerunStudy();
     renderFrames();
     redrawStudies();
   } catch (error) {
@@ -14192,15 +14216,19 @@ function drawCandles(retry) {
   const view = PaperFrames.zoomBars(history, state.zoom);
   const bars = view.bars;
   const dropped = view.start;
-  const studyLines = PaperFrames.averages(history, 34);
+  const cryptoForStudy = phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol)));
+  const closedHistory = PaperFrames.closedBars ? PaperFrames.closedBars(history, cryptoForStudy) : history;
+  const formingPad = closedHistory.length < history.length;
+  const padForming = (values) => (formingPad ? values.concat([null]) : values);
+  const studyLines = PaperFrames.averages(closedHistory, 34);
   paintZoom(history.length);
-  const highLine = studyLines.high.slice(dropped);
-  const midLine = studyLines.close.slice(dropped);
-  const lowLine = studyLines.low.slice(dropped);
-  const stack = PaperFrames.stackAverages(history).map((row) => ({ ...row, values: row.values.slice(dropped) }));
+  const highLine = padForming(studyLines.high).slice(dropped);
+  const midLine = padForming(studyLines.close).slice(dropped);
+  const lowLine = padForming(studyLines.low).slice(dropped);
+  const stack = PaperFrames.stackAverages(closedHistory).map((row) => ({ ...row, values: padForming(row.values).slice(dropped) }));
   const pivots = PaperFrames.trendPivots(history);
   const layers = state.layers;
-  const dailyChart = !state.frameId || state.frameId === "1D" || state.chartSymbol !== String((state.paper && state.paper.symbol) || "");
+  const dailyChart = !state.frameId || state.frameId === "1D" || String(state.chartSymbol || "").trim().toUpperCase() !== String((state.paper && state.paper.symbol) || "").trim().toUpperCase();
   const fast = layers.fastslow && dailyChart ? visible(state.market.fast) : [];
   const slow = layers.fastslow && dailyChart ? visible(state.market.slow) : [];
   const compressed = PaperFrames.compression(history, 20);
@@ -14337,12 +14365,8 @@ function drawCandles(retry) {
       ctx.lineTo(x + slot / 2, y(value));
     });
     if (drawing) ctx.stroke();
-    if (layers.readyaim) paintReadyAimStages(ctx, edgeResult.stages, dropped, bars, y, pad, slot, priceBottom);
     paintClearEdgeArrows(ctx, edgeResult.marks, dropped, bars, y, pad, slot, priceBottom);
     ctx.restore();
-  } else if (layers.readyaim) {
-    const staged = currentEdge(history);
-    if (staged && staged.ready) paintReadyAimStages(ctx, staged.stages, dropped, bars, y, pad, slot, priceBottom);
   }
   drawStudy(ctx, bars, y, pad, slot);
   const last = bars.length - 1;
@@ -14393,8 +14417,8 @@ function drawCandles(retry) {
   paintChartFlags(history, bars, squeeze[last] || 0, lastMomentum, priorMomentum);
   paintChartToolBoxes(history);
   const byDate = new Map(bars.map((bar, index) => [bar.date, index]));
-  // Paper fills only — small arrows. Edge clear BUY/SELL arrows are the main signals and do not repaint.
-  (state.paper.markers || []).forEach((marker) => {
+  // Latest paper fill only. Older fills stay in the journal so the candles are not covered in arrows.
+  (state.paper.markers || []).slice(-1).forEach((marker) => {
     const index = byDate.get(marker.date);
     if (index == null) return;
     const bar = bars[index];
@@ -14668,20 +14692,12 @@ function drawStudy(ctx, bars, y, pad, slot) {
   if (!state.study) return;
   let line = 0;
   state.study.plots.forEach((plot) => {
-    const values = visible(plot.values);
+    const values = chartStudyValues(plot.values);
     const numeric = values.filter((value) => value != null);
     const binary = numeric.length > 0 && numeric.every((value) => value === 0 || value === 1);
     const side = plot.side || (/sell|short|down/i.test(plot.name) ? "sell" : /buy|long|up/i.test(plot.name) ? "buy" : "");
     if (binary && side) {
-      values.forEach((value, index) => {
-        if (value !== 1 || (index > 0 && values[index - 1] === 1)) return;
-        const bar = bars[index];
-        if (!bar) return;
-        const x = pad + index * slot + slot / 2;
-        const up = side !== "sell";
-        ctx.fillStyle = up ? "#3ddc97" : "#c62828";
-        drawArrow(ctx, x, up ? y(bar.low) + 28 : y(bar.high) - 28, up);
-      });
+      // Price-chart arrows stay on the closed Edge Fire marks. Study crosses stay off the candles.
       return;
     }
     if (binary) return;
@@ -14740,9 +14756,12 @@ function paintClearEdgeArrows(ctx, marks, dropped, bars, y, pad, slot, priceBott
   ctx.save();
   ctx.font = "bold 11px Segoe UI, sans-serif";
   ctx.textAlign = "center";
-  (marks || []).forEach((mark) => {
+  const visibleMarks = (marks || []).filter((mark) => {
     const index = mark.index - dropped;
-    if (index < 0 || index >= bars.length) return;
+    return index >= 0 && index < bars.length;
+  }).slice(-2);
+  visibleMarks.forEach((mark) => {
+    const index = mark.index - dropped;
     const bar = bars[index];
     const buy = mark.side === "buy";
     const x = pad + index * slot + slot / 2;
@@ -14759,13 +14778,6 @@ function paintClearEdgeArrows(ctx, marks, dropped, bars, y, pad, slot, priceBott
     ctx.fillRect(x - width / 2, tagY - 8, width, 16);
     ctx.fillStyle = "#07090b";
     ctx.fillText(label, x, tagY + 4);
-    const fire = buy && mark.precise ? "FIRE · big4" : "FIRE";
-    const fireW = ctx.measureText(fire).width + 8;
-    const fireY = buy ? tagY + 14 : tagY - 14;
-    ctx.fillStyle = buy ? "rgba(61,220,151,0.92)" : "rgba(255,77,77,0.92)";
-    ctx.fillRect(x - fireW / 2, fireY - 7, fireW, 14);
-    ctx.fillStyle = "#07090b";
-    ctx.fillText(fire, x, fireY + 3);
   });
   ctx.restore();
 }
@@ -18224,13 +18236,13 @@ function restoreDock() {
 $("study-install").addEventListener("click", () => {
   try {
     const code = $("study-code").value;
-    const result = PaperStudy.runStudy(code, (state.market && state.market.bars) || []);
+    const result = PaperStudy.runStudy(code, chartStudyBars().bars);
     const name = ($("study-name").value || "Study").trim().slice(0, 40) || "Study";
     const studies = storedStudies().filter((item) => item.name !== name);
     studies.unshift({ name, code });
     saveStudies(studies);
     state.studyCode = code;
-    state.study = result;
+    rerunStudy();
     fillStudyList();
     $("study-list").value = name;
     drawCandles();
@@ -18259,7 +18271,8 @@ $("study-list").addEventListener("change", () => {
   $("study-code").value = found.code;
   state.studyCode = found.code;
   try {
-    state.study = PaperStudy.runStudy(found.code, (state.market && state.market.bars) || []);
+    rerunStudy();
+    state.study = state.study || PaperStudy.runStudy(found.code, chartStudyBars().bars);
     if (state.market) drawCandles();
     $("study-status").textContent = found.name + " is on the chart. It stays on this device.";
   } catch (error) {
