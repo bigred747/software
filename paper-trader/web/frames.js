@@ -84,7 +84,10 @@
   }
 
   function weekKey(date) {
-    const day = new Date(date + "T00:00:00Z");
+    const text = String(date || "");
+    if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
+    const day = new Date(text.slice(0, 10) + "T00:00:00Z");
+    if (Number.isNaN(day.getTime())) return text.slice(0, 10);
     const weekday = day.getUTCDay() || 7;
     const thursday = new Date(day);
     thursday.setUTCDate(day.getUTCDate() + 4 - weekday);
@@ -703,7 +706,11 @@
       else if (Math.abs(now) < Math.abs(prior) - 1e-9) stage = "Deceleration";
     }
     const weekKey = (date) => {
-      const day = new Date(String(date).slice(0, 10) + "T12:00:00Z");
+      const text = String(date || "");
+      // Quarterly bars are labeled 2026-Q4. That is not a calendar day, and toISOString throws on it.
+      if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
+      const day = new Date(text.slice(0, 10) + "T12:00:00Z");
+      if (Number.isNaN(day.getTime())) return text.slice(0, 10);
       const utc = day.getUTCDay();
       const monday = new Date(day);
       monday.setUTCDate(day.getUTCDate() - ((utc + 6) % 7));

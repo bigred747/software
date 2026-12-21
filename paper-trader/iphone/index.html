@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.59">
+  <meta name="paper-build" content="2.1.60">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3220,7 +3220,7 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
 <body data-tab="home">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.59</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.60</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -7296,7 +7296,10 @@ AddOrder(Sell, sellFire);</textarea>
   }
 
   function weekKey(date) {
-    const day = new Date(date + "T00:00:00Z");
+    const text = String(date || "");
+    if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
+    const day = new Date(text.slice(0, 10) + "T00:00:00Z");
+    if (Number.isNaN(day.getTime())) return text.slice(0, 10);
     const weekday = day.getUTCDay() || 7;
     const thursday = new Date(day);
     thursday.setUTCDate(day.getUTCDate() + 4 - weekday);
@@ -7915,7 +7918,11 @@ AddOrder(Sell, sellFire);</textarea>
       else if (Math.abs(now) < Math.abs(prior) - 1e-9) stage = "Deceleration";
     }
     const weekKey = (date) => {
-      const day = new Date(String(date).slice(0, 10) + "T12:00:00Z");
+      const text = String(date || "");
+      // Quarterly bars are labeled 2026-Q4. That is not a calendar day, and toISOString throws on it.
+      if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
+      const day = new Date(text.slice(0, 10) + "T12:00:00Z");
+      if (Number.isNaN(day.getTime())) return text.slice(0, 10);
       const utc = day.getUTCDay();
       const monday = new Date(day);
       monday.setUTCDate(day.getUTCDate() - ((utc + 6) % 7));
@@ -19149,7 +19156,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.59";
+  const VERSION = "2.1.60";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -23938,7 +23945,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.59";
+const VERSION = "2.1.60";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -37816,7 +37823,7 @@ async function showChartFrame(frameId) {
     if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
     rerunStudy();
     renderFrames();
-    redrawStudies();
+    paintChartFrame();
     return;
   }
   if ($("status")) $("status").textContent = "Loading " + PaperFrames.frameById(wanted).label + "…";
@@ -37832,7 +37839,6 @@ async function showChartFrame(frameId) {
     if ($("status")) $("status").textContent = symbol + " · " + PaperFrames.frameById(wanted).label + " · " + bars.length + " bars.";
     rerunStudy();
     renderFrames();
-    redrawStudies();
   } catch (error) {
     const open = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
     if (open !== symbol) return;
@@ -37844,9 +37850,20 @@ async function showChartFrame(frameId) {
     if ($("status")) $("status").textContent = error.message;
     rerunStudy();
     renderFrames();
-    redrawStudies();
+    paintChartFrame();
+    return;
   } finally {
     if (chartFrameLoad === loadKey) chartFrameLoad = "";
+  }
+  // Bars already landed. A paint error must not snap the chart back to Daily.
+  paintChartFrame();
+}
+
+function paintChartFrame() {
+  try {
+    redrawStudies();
+  } catch (error) {
+    if ($("status")) $("status").textContent = error.message;
   }
 }
 
@@ -38148,29 +38165,24 @@ function drawCandles(retry) {
   const priorMomentum = last === 0 ? allMomentum[dropped - 1] : momentum[last - 1];
   const lastRising = lastMomentum != null && (priorMomentum == null ? lastMomentum >= 0 : lastMomentum > priorMomentum);
   if (width >= 640 && layers.key) {
-    const big4Tone = useBig4Paint && big4Colors ? big4Colors[last] : null;
-    const lastBias = candlePaint && candlePaint.bias ? candlePaint.bias[last] : null;
+    // Chart notes must read the paint already on the tape. The old candle-tone names are gone.
+    const big4Tone = big4Colors ? big4Colors[last] : null;
     const candleLabel = big4Tone === "bull"
       ? "big4indicator green"
       : big4Tone === "bear"
         ? "big4indicator red"
         : big4Tone === "mixed"
           ? "big4indicator gray (mixed)"
-          : lastBias === "down"
-            ? "Candle red (down)"
-            : lastBias === "up"
-              ? "Candle green (up)"
-              : lastBar.close >= lastBar.open
-                ? "Candle green (up)"
-                : "Candle red (down)";
+          : lastBar.close >= lastBar.open
+            ? "Candle green (up)"
+            : "Candle red (down)";
     const candleColor = big4Tone === "bull"
       ? "#3ddc97"
       : big4Tone === "bear"
         ? "#ff4d4d"
         : big4Tone === "mixed"
           ? "#9aa6b2"
-          : (candlePaint && candlePaint.tone && candlePaint.tone[last])
-            || (lastBar.close >= lastBar.open ? "#3ddc97" : "#ff4d4d");
+          : (lastBar.close >= lastBar.open ? "#3ddc97" : "#ff4d4d");
     const key = [
       [candleLabel, candleColor],
       ["Squeeze " + PaperFrames.squeezeName(squeeze[last] || 0), PaperFrames.squeezeTone(squeeze[last] || 0)],

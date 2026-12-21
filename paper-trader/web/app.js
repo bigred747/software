@@ -186,7 +186,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.59";
+const VERSION = "2.1.60";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -14063,7 +14063,7 @@ async function showChartFrame(frameId) {
     if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
     rerunStudy();
     renderFrames();
-    redrawStudies();
+    paintChartFrame();
     return;
   }
   if ($("status")) $("status").textContent = "Loading " + PaperFrames.frameById(wanted).label + "…";
@@ -14079,7 +14079,6 @@ async function showChartFrame(frameId) {
     if ($("status")) $("status").textContent = symbol + " · " + PaperFrames.frameById(wanted).label + " · " + bars.length + " bars.";
     rerunStudy();
     renderFrames();
-    redrawStudies();
   } catch (error) {
     const open = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
     if (open !== symbol) return;
@@ -14091,9 +14090,20 @@ async function showChartFrame(frameId) {
     if ($("status")) $("status").textContent = error.message;
     rerunStudy();
     renderFrames();
-    redrawStudies();
+    paintChartFrame();
+    return;
   } finally {
     if (chartFrameLoad === loadKey) chartFrameLoad = "";
+  }
+  // Bars already landed. A paint error must not snap the chart back to Daily.
+  paintChartFrame();
+}
+
+function paintChartFrame() {
+  try {
+    redrawStudies();
+  } catch (error) {
+    if ($("status")) $("status").textContent = error.message;
   }
 }
 
@@ -14395,29 +14405,24 @@ function drawCandles(retry) {
   const priorMomentum = last === 0 ? allMomentum[dropped - 1] : momentum[last - 1];
   const lastRising = lastMomentum != null && (priorMomentum == null ? lastMomentum >= 0 : lastMomentum > priorMomentum);
   if (width >= 640 && layers.key) {
-    const big4Tone = useBig4Paint && big4Colors ? big4Colors[last] : null;
-    const lastBias = candlePaint && candlePaint.bias ? candlePaint.bias[last] : null;
+    // Chart notes must read the paint already on the tape. The old candle-tone names are gone.
+    const big4Tone = big4Colors ? big4Colors[last] : null;
     const candleLabel = big4Tone === "bull"
       ? "big4indicator green"
       : big4Tone === "bear"
         ? "big4indicator red"
         : big4Tone === "mixed"
           ? "big4indicator gray (mixed)"
-          : lastBias === "down"
-            ? "Candle red (down)"
-            : lastBias === "up"
-              ? "Candle green (up)"
-              : lastBar.close >= lastBar.open
-                ? "Candle green (up)"
-                : "Candle red (down)";
+          : lastBar.close >= lastBar.open
+            ? "Candle green (up)"
+            : "Candle red (down)";
     const candleColor = big4Tone === "bull"
       ? "#3ddc97"
       : big4Tone === "bear"
         ? "#ff4d4d"
         : big4Tone === "mixed"
           ? "#9aa6b2"
-          : (candlePaint && candlePaint.tone && candlePaint.tone[last])
-            || (lastBar.close >= lastBar.open ? "#3ddc97" : "#ff4d4d");
+          : (lastBar.close >= lastBar.open ? "#3ddc97" : "#ff4d4d");
     const key = [
       [candleLabel, candleColor],
       ["Squeeze " + PaperFrames.squeezeName(squeeze[last] || 0), PaperFrames.squeezeTone(squeeze[last] || 0)],
