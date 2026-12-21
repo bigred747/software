@@ -19,6 +19,8 @@ const state = {
   study: null,
   studyCode: "",
   frameId: "1D",
+  chartBars: null,
+  chartSymbol: "",
   zoom: 4,
   layers: {},
   ruler: null,
@@ -184,7 +186,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.53";
+const VERSION = "2.1.60";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -4149,21 +4151,37 @@ function stepZoom(which, direction) {
     renderFrames();
     return;
   }
-  const count = seenBars().length;
+  const count = chartHistory().length;
   state.zoom = PaperFrames.zoomStep(state.zoom, direction, count);
   saveZoomLock();
   redrawStudies();
   paintZoom(count);
 }
 
+function chartShowsFrameBars() {
+  const symbol = String((state.paper && state.paper.symbol) || (state.market && state.market.symbol) || chartHeld() || "").trim().toUpperCase();
+  const held = String(state.chartSymbol || "").trim().toUpperCase();
+  return !!(state.frameId && state.frameId !== "1D" && state.chartBars && state.chartBars.length && held && held === symbol);
+}
+
 function rerunStudy() {
   if (!state.studyCode || !state.market) return;
   try {
-    state.study = PaperStudy.runStudy(state.studyCode, state.market.bars);
+    // Daily stays on the session bars. 39m / 78m / 195m must use that chart's own bars, or the 5 / 14 / 50 lines leave the candles.
+    const bars = chartShowsFrameBars() ? state.chartBars : state.market.bars;
+    state.study = PaperStudy.runStudy(state.studyCode, bars);
   } catch (error) {
     state.study = null;
     $("study-status").textContent = error.message;
   }
+}
+
+function chartStudyValues(values) {
+  if (!chartShowsFrameBars()) return visible(values);
+  const history = state.chartBars;
+  const aligned = (values || []).slice(0, history.length);
+  while (aligned.length < history.length) aligned.push(null);
+  return PaperFrames.zoomBars(aligned, state.zoom).bars;
 }
 
 async function loadMarket(symbol, fetchOpts) {
@@ -4237,7 +4255,7 @@ function render(paper) {
     ? paper.shares.toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " @ " + formatPrice(paper.entry_price)
     : "Flat";
   $("through").textContent = paper.cursor + " / " + paper.total_bars;
-  $("chart-title").textContent = chartProductTitle(paper && paper.symbol) + " · Daily session";
+  $("chart-title").textContent = chartProductTitle(paper && paper.symbol) + " · " + chartFrameTitle();
   paintChartProductLabel();
   paintChartRead(paper);
   renderQuote(paper);
@@ -5588,6 +5606,7 @@ function showChart() {
   }
   requestAnimationFrame(() => {
     if (state.market && state.paper) redrawStudies();
+    reloadChartFrame();
   });
 }
 
@@ -6471,9 +6490,23 @@ function renderFrames() {
     button.setAttribute("aria-pressed", row.id === selectedId ? "true" : "false");
     button.textContent = row.short || row.label;
     button.title = row.label;
-    button.addEventListener("click", () => openFrame(row.id));
+    button.addEventListener("click", () => showChartFrame(row.id));
     bar.appendChild(button);
   });
+  const carter = $("carter-frame-bar");
+  if (carter && PaperFrames.CARTER_FRAMES) {
+    carter.replaceChildren();
+    PaperFrames.CARTER_FRAMES.forEach((frame) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = frame.id === selectedId ? "on" : "flat";
+      button.setAttribute("aria-pressed", frame.id === selectedId ? "true" : "false");
+      button.textContent = frame.short;
+      button.title = frame.label;
+      button.addEventListener("click", () => showChartFrame(frame.id));
+      carter.appendChild(button);
+    });
+  }
   const list = $("frame-list");
   list.replaceChildren();
   rows.forEach((row) => {
@@ -13699,7 +13732,7 @@ async function fetchFrameBars(symbol, frameId) {
   // (Bug: Options/SPY was painting BTC last when BTC was the open desk chart.)
   const row = (state.frames || []).find((item) => item.id === frameId);
   if (frameId === "1D" && want && want === open && row && row.bars && row.bars.length) return row.bars;
-  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId]) {
+  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId] && state.ef.bars[frameId].length) {
     return state.ef.bars[frameId];
   }
   if (state.offline) {
@@ -14003,6 +14036,85 @@ function sliceToCursor(values) {
   return (values || []).slice(0, cursor);
 }
 
+function chartHistory() {
+  if (chartShowsFrameBars()) return state.chartBars;
+  return state.market ? sliceToCursor(state.market.bars) : [];
+}
+
+function chartFrameTitle() {
+  if (!state.frameId || state.frameId === "1D" || typeof PaperFrames === "undefined") return "Daily session";
+  return PaperFrames.frameById(state.frameId).label;
+}
+
+let chartFrameLoad = "";
+
+async function showChartFrame(frameId) {
+  const symbol = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+  const wanted = frameId || "1D";
+  const previousFrame = state.frameId || "1D";
+  const previousBars = state.chartBars;
+  const previousSymbol = state.chartSymbol;
+  const loadKey = symbol + "|" + wanted;
+  if (wanted !== "1D" && chartFrameLoad === loadKey) return;
+  state.frameId = wanted;
+  if (!symbol || wanted === "1D") {
+    state.chartBars = null;
+    state.chartSymbol = symbol;
+    if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    rerunStudy();
+    renderFrames();
+    paintChartFrame();
+    return;
+  }
+  if ($("status")) $("status").textContent = "Loading " + PaperFrames.frameById(wanted).label + "…";
+  chartFrameLoad = loadKey;
+  try {
+    const bars = await fetchFrameBars(symbol, wanted);
+    const open = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+    if (open !== symbol || state.frameId !== wanted) return;
+    if (!bars.length) throw new Error("No market quote for " + symbol + " " + wanted);
+    state.chartBars = bars;
+    state.chartSymbol = symbol;
+    if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    if ($("status")) $("status").textContent = symbol + " · " + PaperFrames.frameById(wanted).label + " · " + bars.length + " bars.";
+    rerunStudy();
+    renderFrames();
+  } catch (error) {
+    const open = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+    if (open !== symbol) return;
+    const kept = String(previousSymbol || "").trim().toUpperCase() === symbol && previousBars && previousBars.length && previousFrame !== "1D";
+    state.frameId = kept ? previousFrame : "1D";
+    state.chartBars = kept ? previousBars : null;
+    state.chartSymbol = symbol;
+    if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    if ($("status")) $("status").textContent = error.message;
+    rerunStudy();
+    renderFrames();
+    paintChartFrame();
+    return;
+  } finally {
+    if (chartFrameLoad === loadKey) chartFrameLoad = "";
+  }
+  // Bars already landed. A paint error must not snap the chart back to Daily.
+  paintChartFrame();
+}
+
+function paintChartFrame() {
+  try {
+    redrawStudies();
+  } catch (error) {
+    if ($("status")) $("status").textContent = error.message;
+  }
+}
+
+function reloadChartFrame() {
+  if (!state.frameId || state.frameId === "1D") return;
+  if (chartShowsFrameBars()) return;
+  const symbol = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+  if (!symbol || chartFrameLoad === symbol + "|" + state.frameId) return;
+  showChartFrame(state.frameId);
+}
+
 function visible(values) {
   const sliced = sliceToCursor(values);
   return PaperFrames.zoomBars(sliced, state.zoom).bars;
@@ -14129,7 +14241,7 @@ function drawCandles(retry) {
   }
   if (canvas.clientWidth < 40) canvas.style.width = "100%";
   if (canvas.clientHeight < 40) canvas.style.minHeight = "420px";
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   const fitted = currentLesson(history);
   const view = PaperFrames.zoomBars(history, state.zoom);
   const bars = view.bars;
@@ -14142,8 +14254,9 @@ function drawCandles(retry) {
   const stack = PaperFrames.stackAverages(history).map((row) => ({ ...row, values: row.values.slice(dropped) }));
   const pivots = PaperFrames.trendPivots(history);
   const layers = state.layers;
-  const fast = layers.fastslow ? visible(state.market.fast) : [];
-  const slow = layers.fastslow ? visible(state.market.slow) : [];
+  const dailyChart = !chartShowsFrameBars();
+  const fast = layers.fastslow && dailyChart ? visible(state.market.fast) : [];
+  const slow = layers.fastslow && dailyChart ? visible(state.market.slow) : [];
   const compressed = PaperFrames.compression(history, 20);
   const squeeze = compressed.level.slice(dropped);
   const allMomentum = compressed.momentum;
@@ -14154,7 +14267,7 @@ function drawCandles(retry) {
   const height = canvas.paperHeight;
   const priceBottom = Math.max(72, height - 10);
   const chartFib = PaperFrames.closedFibRead
-    ? PaperFrames.closedFibRead(history, "1D", phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol))))
+    ? PaperFrames.closedFibRead(history, state.frameId || "1D", phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol))))
     : null;
   const scaleExtras = [];
   [layers.averages ? highLine : [], layers.averages ? midLine : [], layers.averages ? lowLine : [], fast, slow]
@@ -14292,29 +14405,24 @@ function drawCandles(retry) {
   const priorMomentum = last === 0 ? allMomentum[dropped - 1] : momentum[last - 1];
   const lastRising = lastMomentum != null && (priorMomentum == null ? lastMomentum >= 0 : lastMomentum > priorMomentum);
   if (width >= 640 && layers.key) {
-    const big4Tone = useBig4Paint && big4Colors ? big4Colors[last] : null;
-    const lastBias = candlePaint && candlePaint.bias ? candlePaint.bias[last] : null;
+    // Chart notes must read the paint already on the tape. The old candle-tone names are gone.
+    const big4Tone = big4Colors ? big4Colors[last] : null;
     const candleLabel = big4Tone === "bull"
       ? "big4indicator green"
       : big4Tone === "bear"
         ? "big4indicator red"
         : big4Tone === "mixed"
           ? "big4indicator gray (mixed)"
-          : lastBias === "down"
-            ? "Candle red (down)"
-            : lastBias === "up"
-              ? "Candle green (up)"
-              : lastBar.close >= lastBar.open
-                ? "Candle green (up)"
-                : "Candle red (down)";
+          : lastBar.close >= lastBar.open
+            ? "Candle green (up)"
+            : "Candle red (down)";
     const candleColor = big4Tone === "bull"
       ? "#3ddc97"
       : big4Tone === "bear"
         ? "#ff4d4d"
         : big4Tone === "mixed"
           ? "#9aa6b2"
-          : (candlePaint && candlePaint.tone && candlePaint.tone[last])
-            || (lastBar.close >= lastBar.open ? "#3ddc97" : "#ff4d4d");
+          : (lastBar.close >= lastBar.open ? "#3ddc97" : "#ff4d4d");
     const key = [
       [candleLabel, candleColor],
       ["Squeeze " + PaperFrames.squeezeName(squeeze[last] || 0), PaperFrames.squeezeTone(squeeze[last] || 0)],
@@ -14609,7 +14717,7 @@ function drawStudy(ctx, bars, y, pad, slot) {
   if (!state.study) return;
   let line = 0;
   state.study.plots.forEach((plot) => {
-    const values = visible(plot.values);
+    const values = chartStudyValues(plot.values);
     const numeric = values.filter((value) => value != null);
     const binary = numeric.length > 0 && numeric.every((value) => value === 0 || value === 1);
     const side = plot.side || (/sell|short|down/i.test(plot.name) ? "sell" : /buy|long|up/i.test(plot.name) ? "buy" : "");
@@ -15046,7 +15154,7 @@ function paintChartFlags(history, bars, squeezeLevel, momentum, priorMomentum) {
 function drawTmo(target) {
   const canvas = target || $("rsi-chart");
   if (!state.market || !canvas) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const study = PaperFrames.trueMomentum(history, 14, 5, 3);
   const view = PaperFrames.zoomBars(history, state.zoom);
@@ -15130,7 +15238,7 @@ function drawTmo(target) {
 function drawSqueeze(target) {
   const canvas = target || $("sqz-chart");
   if (!state.market || !canvas) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const view = PaperFrames.zoomBars(history, state.zoom);
   const dropped = view.start;
@@ -15184,7 +15292,7 @@ function drawSqueeze(target) {
 function drawCci(target) {
   const canvas = target || $("cci-chart");
   if (!state.market || !canvas || !PaperFrames.cciPane) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const pane = PaperFrames.cciPane(history);
   const view = PaperFrames.zoomBars(history, state.zoom);
@@ -15248,7 +15356,7 @@ function drawCci(target) {
 function drawVolumeWave(target) {
   const canvas = target || $("vol-chart");
   if (!state.market || !canvas || !PaperFrames.volumeWave) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const prefs = readVolumeWavePrefs();
   const study = PaperFrames.volumeWave(history, prefs);
@@ -18697,7 +18805,7 @@ function openStudiesWindow(focus) {
   const head = win.document.getElementById("studies-head");
   if (head) head.textContent = symbol + " · TMO · Squeeze · CCI · Waves";
   const paint = () => {
-    const view = PaperFrames.zoomBars(sliceToCursor(state.market.bars), state.zoom);
+    const view = PaperFrames.zoomBars(chartHistory(), state.zoom);
     const note = win.document.getElementById("note");
     if (note) note.textContent = view.size + " bars · Edge on the main desk";
     drawTmo(win.document.getElementById("tmo"));

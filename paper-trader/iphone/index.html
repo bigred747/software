@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.53">
+  <meta name="paper-build" content="2.1.60">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -575,11 +575,17 @@ h2 { font-size: 15px; }
 .chart-panel > .chart-read,
 .chart-panel > .signal-sum,
 .chart-panel > .signal-strip,
+.chart-panel > .chart-controls,
 .chart-panel > .chart-tools,
 .chart-panel > .study-toolbar,
 .chart-panel > .chart-below,
 .chart-panel > .chart-fold { flex: 0 0 auto; }
-.chart-panel > .study-stack { flex: 1 1 auto; min-height: 0; }
+.chart-panel > .study-stack { flex: 0 0 auto; min-height: auto; }
+.chart-controls {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 6px;
+}
 .chart-tools {
   display: grid;
   gap: 4px;
@@ -646,6 +652,9 @@ h2 { font-size: 15px; }
     grid-template-columns: repeat(10, minmax(0, 1fr));
     gap: 6px;
     overflow: visible;
+  }
+  .chart-panel .carter-frame-bar {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
   }
   .chart-panel .frame-bar button {
     width: 100%;
@@ -1512,6 +1521,15 @@ button.desk-clear-chip { cursor: pointer; }
   border-radius: 50%;
   background: var(--up);
   display: inline-block;
+}
+.options-terminal-frame {
+  display: block;
+  width: 100%;
+  height: min(82vh, 980px);
+  margin: 8px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #090c10;
 }
 .dock-page { display: none; }
 .dock-page.on {
@@ -2863,12 +2881,13 @@ body[data-tab="chart"] .chart-session-line {
   font-weight: 650;
 }
 body[data-tab="chart"] .chart-session-line.regular { color: #b7e0c8; }
-body[data-tab="chart"] .study-stack { order: 3; }
-body[data-tab="chart"] .chart-read { order: 4; }
-body[data-tab="chart"] .chart-tools { order: 5; }
-body[data-tab="chart"] .study-toolbar { order: 6; }
-body[data-tab="chart"] .chart-below { order: 7; }
-body[data-tab="chart"] .chart-fold { order: 8; }
+body[data-tab="chart"] .chart-controls { order: 3; }
+body[data-tab="chart"] .study-stack { order: 4; flex: 0 0 auto; min-height: auto; }
+body[data-tab="chart"] .chart-read { order: 5; }
+body[data-tab="chart"] .chart-tools { order: 6; }
+body[data-tab="chart"] .study-toolbar { order: 7; }
+body[data-tab="chart"] .chart-below { order: 8; }
+body[data-tab="chart"] .chart-fold { order: 9; }
 body[data-tab="chart"] .chart-boxes {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -3201,7 +3220,7 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
 <body data-tab="home">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.53</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.60</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -3448,6 +3467,20 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
         <p id="legend" class="legend"></p>
       </div>
       <p id="chart-session-line" class="chart-session-line">Session price unread</p>
+      <div class="chart-controls" id="chart-controls">
+        <p class="chart-tools-label">John Carter timeframes</p>
+        <div id="carter-frame-bar" class="frame-bar carter-frame-bar" aria-label="John Carter timeframes"></div>
+        <p class="chart-tools-label">Original timeframes</p>
+        <div id="frame-bar" class="frame-bar" aria-label="Original timeframes"></div>
+        <div class="zoom-bar" aria-label="Chart zoom">
+          <button id="zoom-in" type="button">Zoom in</button>
+          <button id="zoom-out" type="button">Zoom out</button>
+          <span id="zoom-label" class="muted">180 bars</span>
+          <button id="layers-toggle" type="button" class="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
+        </div>
+        <div id="layers" class="layers" role="group" aria-label="Chart layers" hidden></div>
+        <div id="chart-flags" class="chart-flags" aria-label="Chart status"></div>
+      </div>
       <p id="desk-status" class="desk-status" role="status"></p>
       <p id="chart-read" class="chart-read">Click a ticker or a candle.</p>
       <button id="signal-sum" type="button" class="signal-sum">Checking the desk…</button>
@@ -3473,16 +3506,6 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
           <div class="desk-clear-chip seat"><span class="k">Range Seat</span><span class="v">—</span></div>
           <div class="desk-clear-chip stage"><span class="k">Cycle</span><span class="v">—</span></div>
         </div>
-        <p class="chart-tools-label">Timeframes</p>
-        <div id="frame-bar" class="frame-bar" aria-label="Timeframes"></div>
-        <div class="zoom-bar" aria-label="Chart zoom">
-          <button id="zoom-in" type="button">Zoom in</button>
-          <button id="zoom-out" type="button">Zoom out</button>
-          <span id="zoom-label" class="muted">180 bars</span>
-          <button id="layers-toggle" type="button" class="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
-        </div>
-        <div id="layers" class="layers" role="group" aria-label="Chart layers" hidden></div>
-        <div id="chart-flags" class="chart-flags" aria-label="Chart status"></div>
       </div>
       <div class="chart-below" aria-label="Tools pages">
         <p class="chart-tools-label">Next pages</p>
@@ -3510,6 +3533,7 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
           <button type="button" data-open-dock="study">Study</button>
+          <button type="button" data-open-dock="alerts">Notifications &amp; Alerts</button>
         </div>
       </div>
       <div class="study-toolbar" role="toolbar" aria-label="Study panes">
@@ -3811,6 +3835,7 @@ body[data-tab="chart"] .study-pane.big[data-pane="price"] #candles {
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
           <button type="button" data-open-dock="study">Study</button>
+          <button type="button" data-open-dock="alerts">Notifications &amp; Alerts</button>
         </div>
         <nav class="home-tabbar" aria-label="Markets Chart Trade Tools">
           <button type="button" data-home-tab="markets">Markets</button>
@@ -4492,6 +4517,8 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Options</h2>
         </div>
+        <p class="muted">Options terminal. Paper sandbox. Live locked. Charts and chains use listed market quotes.</p>
+        <iframe id="options-terminal-frame" class="options-terminal-frame" title="Options terminal" src="/terminal/"></iframe>
         <p class="muted">MAP + SOAP Options desk · product-class strike scanner · GREEN/RED signals. DRY_RUN · Live locked · no Excel.</p>
 
         <div class="strat-orb-inputs">
@@ -5373,6 +5400,30 @@ AddOrder(Sell, sellFire);</textarea>
     };
   }
 
+  function sessionGroup(bars, bucket, cash) {
+    const groups = {};
+    const order = [];
+    (bars || []).forEach((bar) => {
+      const stamp = String(bar.date || "");
+      if (stamp.indexOf(" ") < 0) return;
+      const day = stamp.slice(0, 10);
+      const clock = stamp.slice(11);
+      const minute = Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+      const weekday = new Date(day + "T12:00:00Z").getUTCDay();
+      if (cash && (weekday === 0 || weekday === 6 || minute < 9 * 60 + 30 || minute >= 16 * 60)) return;
+      const slot = cash ? Math.floor((minute - (9 * 60 + 30)) / bucket) : Math.floor(minute / bucket);
+      const key = day + ":" + slot;
+      if (!groups[key]) {
+        groups[key] = [];
+        order.push(key);
+      }
+      groups[key].push(bar);
+    });
+    const out = order.map((key) => merge(groups[key]));
+    out.asOf = bars && bars.asOf;
+    return out;
+  }
+
   function group(bars, size) {
     const out = [];
     for (let index = 0; index < bars.length; index += size) {
@@ -5990,6 +6041,13 @@ AddOrder(Sell, sellFire);</textarea>
         return root.PaperFrames.barsFor(dailyBars, root.PaperFrames.frameById(frameId));
       }
       if (frameId === "1D") return cnbcDaily(symbol, category, 800, "frame");
+      if (frameId === "39m" || frameId === "78m" || frameId === "195m") {
+        const bucket = Number(frameId.slice(0, -1));
+        const source = frameId === "39m" ? "1M" : "5M";
+        const bars = await cnbcBars(symbol, category, source, 30, true, "frame");
+        const cash = category === "stock" || category === "etf" || category === "";
+        return sessionGroup(bars, bucket, cash && category !== "future");
+      }
       const scale = { "1m": ["1M", 5, 1], "5m": ["5M", 30, 1], "15m": ["5M", 30, 3], "30m": ["30M", 60, 1], "1h": ["1H", 120, 1], "4h": ["1H", 180, 4] };
       const plan = scale[frameId];
       if (!plan) throw new Error("Unknown timeframe");
@@ -6005,6 +6063,11 @@ AddOrder(Sell, sellFire);</textarea>
       }
       dailyBars = await withLastTrade(symbol, dailyBars, "frame");
       return root.PaperFrames.barsFor(dailyBars, root.PaperFrames.frameById(frameId));
+    }
+    if (frameId === "39m" || frameId === "78m" || frameId === "195m") {
+      const source = frameId === "39m" ? "1m" : "5m";
+      const bars = await candles(symbol, source, true, "frame");
+      return sessionGroup(bars, Number(frameId.slice(0, -1)), false);
     }
     if (!{ "1m": 1, "5m": 1, "15m": 1, "30m": 1, "1h": 1, "4h": 1, "1D": 1 }[frameId]) throw new Error("Unknown timeframe");
     return withLastTrade(symbol, await candles(symbol, frameId, frameId !== "1D", "frame"), "frame");
@@ -7163,8 +7226,20 @@ AddOrder(Sell, sellFire);</textarea>
     { id: "1Q", short: "1Q", label: "Quarterly", kind: "quarter" },
   ];
 
+  const CARTER_FRAMES = [
+    { id: "5m", short: "5m", label: "5 minute", kind: "intra", minutes: 5 },
+    { id: "30m", short: "30m ★", label: "30 minute", kind: "intra", minutes: 30 },
+    { id: "39m", short: "39m", label: "39 minute", kind: "intra", minutes: 39 },
+    { id: "78m", short: "78m", label: "78 minute", kind: "intra", minutes: 78 },
+    { id: "195m", short: "195m ★", label: "195 minute", kind: "intra", minutes: 195 },
+    { id: "1D", short: "1D ★", label: "Daily", kind: "day" },
+    { id: "1W", short: "1W", label: "Weekly", kind: "week" },
+  ];
+
   function frameById(id) {
-    return FRAMES.find((frame) => frame.id === id) || FRAMES[6];
+    return FRAMES.find((frame) => frame.id === id)
+      || CARTER_FRAMES.find((frame) => frame.id === id)
+      || FRAMES[6];
   }
 
   function valueOnPath(points, t) {
@@ -7221,7 +7296,10 @@ AddOrder(Sell, sellFire);</textarea>
   }
 
   function weekKey(date) {
-    const day = new Date(date + "T00:00:00Z");
+    const text = String(date || "");
+    if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
+    const day = new Date(text.slice(0, 10) + "T00:00:00Z");
+    if (Number.isNaN(day.getTime())) return text.slice(0, 10);
     const weekday = day.getUTCDay() || 7;
     const thursday = new Date(day);
     thursday.setUTCDate(day.getUTCDate() + 4 - weekday);
@@ -7840,7 +7918,11 @@ AddOrder(Sell, sellFire);</textarea>
       else if (Math.abs(now) < Math.abs(prior) - 1e-9) stage = "Deceleration";
     }
     const weekKey = (date) => {
-      const day = new Date(String(date).slice(0, 10) + "T12:00:00Z");
+      const text = String(date || "");
+      // Quarterly bars are labeled 2026-Q4. That is not a calendar day, and toISOString throws on it.
+      if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
+      const day = new Date(text.slice(0, 10) + "T12:00:00Z");
+      if (Number.isNaN(day.getTime())) return text.slice(0, 10);
       const utc = day.getUTCDay();
       const monday = new Date(day);
       monday.setUTCDate(day.getUTCDate() - ((utc + 6) % 7));
@@ -8981,18 +9063,15 @@ AddOrder(Sell, sellFire);</textarea>
       else loAt -= 1;
     }
     if (hiAt < 0 || loAt < 0) return { ready: false, levels: [], detail: "Swing span is flat" };
-    const lastHigh = pivots.highs[hiAt];
-    const lastLow = pivots.lows[loAt];
-    let high = lastHigh;
-    let low = lastLow;
-    if (lastLow.index < lastHigh.index) {
-      pivots.lows.forEach((pivot) => {
-        if (pivot.index < lastHigh.index && pivot.price <= low.price) low = pivot;
-      });
-    } else {
-      pivots.highs.forEach((pivot) => {
-        if (pivot.index < lastLow.index && pivot.price >= high.price) high = pivot;
-      });
+    let high = pivots.highs[hiAt];
+    let low = pivots.lows[loAt];
+    // A closed rally or drop past the last pivot is the current swing, even before the next pivot confirms.
+    const after = Math.max(high.index, low.index);
+    for (let index = after + 1; index < swingBars.length; index += 1) {
+      const bar = swingBars[index];
+      if (!barFinite(bar)) continue;
+      if (Number(bar.high) > high.price) high = { index, price: Number(bar.high) };
+      if (Number(bar.low) < low.price) low = { index, price: Number(bar.low) };
     }
     if (!(high.price > low.price)) return { ready: false, levels: [], detail: "Swing span is flat" };
     const span = high.price - low.price;
@@ -13673,6 +13752,7 @@ AddOrder(Sell, sellFire);</textarea>
     rollingVwap,
     volumeProfile,
     FRAMES,
+    CARTER_FRAMES,
     frameById,
     barsFor,
     analyze,
@@ -13930,25 +14010,25 @@ AddOrder(Sell, sellFire);</textarea>
     let lo = null;
     if (piv.highs.length && piv.lows.length) {
       // Take the latest high and the latest low that form a clean swing.
-      const lastHigh = piv.highs[piv.highs.length - 1];
-      const lastLow = piv.lows[piv.lows.length - 1];
-      // Pair each with the best opposite pivot before/after for a real move.
-      if (lastLow.index < lastHigh.index) {
-        // upswing candidate: low then high
-        let bestLow = lastLow;
-        for (let i = piv.lows.length - 1; i >= 0; i -= 1) {
-          if (piv.lows[i].index < lastHigh.index && piv.lows[i].price <= bestLow.price) bestLow = piv.lows[i];
+      // Latest confirmed swing only. Walking back to an older extreme pulls 78m and 195m off the current move.
+      let hiAt = piv.highs.length - 1;
+      let loAt = piv.lows.length - 1;
+      while (hiAt >= 0 && loAt >= 0 && !(piv.highs[hiAt].price > piv.lows[loAt].price)) {
+        if (piv.highs[hiAt].index >= piv.lows[loAt].index) hiAt -= 1;
+        else loAt -= 1;
+      }
+      if (hiAt >= 0 && loAt >= 0) {
+        hi = piv.highs[hiAt];
+        lo = piv.lows[loAt];
+        const after = Math.max(hi.index, lo.index);
+        for (let index = after + 1; index < window.length; index += 1) {
+          const bar = window[index];
+          const barHigh = Number(bar && bar.high);
+          const barLow = Number(bar && bar.low);
+          if (!(barHigh > 0) || !(barLow > 0)) continue;
+          if (barHigh > hi.price) hi = { index, price: barHigh };
+          if (barLow < lo.price) lo = { index, price: barLow };
         }
-        hi = lastHigh;
-        lo = bestLow;
-      } else {
-        // downswing candidate: high then low
-        let bestHigh = lastHigh;
-        for (let i = piv.highs.length - 1; i >= 0; i -= 1) {
-          if (piv.highs[i].index < lastLow.index && piv.highs[i].price >= bestHigh.price) bestHigh = piv.highs[i];
-        }
-        hi = bestHigh;
-        lo = lastLow;
       }
     }
     // Fallback: window extreme high/low (old behavior) if pivots are thin.
@@ -19076,7 +19156,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.53";
+  const VERSION = "2.1.60";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -23698,6 +23778,8 @@ const state = {
   study: null,
   studyCode: "",
   frameId: "1D",
+  chartBars: null,
+  chartSymbol: "",
   zoom: 4,
   layers: {},
   ruler: null,
@@ -23863,7 +23945,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.53";
+const VERSION = "2.1.60";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -27829,21 +27911,37 @@ function stepZoom(which, direction) {
     renderFrames();
     return;
   }
-  const count = seenBars().length;
+  const count = chartHistory().length;
   state.zoom = PaperFrames.zoomStep(state.zoom, direction, count);
   saveZoomLock();
   redrawStudies();
   paintZoom(count);
 }
 
+function chartShowsFrameBars() {
+  const symbol = String((state.paper && state.paper.symbol) || (state.market && state.market.symbol) || chartHeld() || "").trim().toUpperCase();
+  const held = String(state.chartSymbol || "").trim().toUpperCase();
+  return !!(state.frameId && state.frameId !== "1D" && state.chartBars && state.chartBars.length && held && held === symbol);
+}
+
 function rerunStudy() {
   if (!state.studyCode || !state.market) return;
   try {
-    state.study = PaperStudy.runStudy(state.studyCode, state.market.bars);
+    // Daily stays on the session bars. 39m / 78m / 195m must use that chart's own bars, or the 5 / 14 / 50 lines leave the candles.
+    const bars = chartShowsFrameBars() ? state.chartBars : state.market.bars;
+    state.study = PaperStudy.runStudy(state.studyCode, bars);
   } catch (error) {
     state.study = null;
     $("study-status").textContent = error.message;
   }
+}
+
+function chartStudyValues(values) {
+  if (!chartShowsFrameBars()) return visible(values);
+  const history = state.chartBars;
+  const aligned = (values || []).slice(0, history.length);
+  while (aligned.length < history.length) aligned.push(null);
+  return PaperFrames.zoomBars(aligned, state.zoom).bars;
 }
 
 async function loadMarket(symbol, fetchOpts) {
@@ -27917,7 +28015,7 @@ function render(paper) {
     ? paper.shares.toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " @ " + formatPrice(paper.entry_price)
     : "Flat";
   $("through").textContent = paper.cursor + " / " + paper.total_bars;
-  $("chart-title").textContent = chartProductTitle(paper && paper.symbol) + " · Daily session";
+  $("chart-title").textContent = chartProductTitle(paper && paper.symbol) + " · " + chartFrameTitle();
   paintChartProductLabel();
   paintChartRead(paper);
   renderQuote(paper);
@@ -29268,6 +29366,7 @@ function showChart() {
   }
   requestAnimationFrame(() => {
     if (state.market && state.paper) redrawStudies();
+    reloadChartFrame();
   });
 }
 
@@ -30151,9 +30250,23 @@ function renderFrames() {
     button.setAttribute("aria-pressed", row.id === selectedId ? "true" : "false");
     button.textContent = row.short || row.label;
     button.title = row.label;
-    button.addEventListener("click", () => openFrame(row.id));
+    button.addEventListener("click", () => showChartFrame(row.id));
     bar.appendChild(button);
   });
+  const carter = $("carter-frame-bar");
+  if (carter && PaperFrames.CARTER_FRAMES) {
+    carter.replaceChildren();
+    PaperFrames.CARTER_FRAMES.forEach((frame) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = frame.id === selectedId ? "on" : "flat";
+      button.setAttribute("aria-pressed", frame.id === selectedId ? "true" : "false");
+      button.textContent = frame.short;
+      button.title = frame.label;
+      button.addEventListener("click", () => showChartFrame(frame.id));
+      carter.appendChild(button);
+    });
+  }
   const list = $("frame-list");
   list.replaceChildren();
   rows.forEach((row) => {
@@ -37379,7 +37492,7 @@ async function fetchFrameBars(symbol, frameId) {
   // (Bug: Options/SPY was painting BTC last when BTC was the open desk chart.)
   const row = (state.frames || []).find((item) => item.id === frameId);
   if (frameId === "1D" && want && want === open && row && row.bars && row.bars.length) return row.bars;
-  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId]) {
+  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId] && state.ef.bars[frameId].length) {
     return state.ef.bars[frameId];
   }
   if (state.offline) {
@@ -37683,6 +37796,85 @@ function sliceToCursor(values) {
   return (values || []).slice(0, cursor);
 }
 
+function chartHistory() {
+  if (chartShowsFrameBars()) return state.chartBars;
+  return state.market ? sliceToCursor(state.market.bars) : [];
+}
+
+function chartFrameTitle() {
+  if (!state.frameId || state.frameId === "1D" || typeof PaperFrames === "undefined") return "Daily session";
+  return PaperFrames.frameById(state.frameId).label;
+}
+
+let chartFrameLoad = "";
+
+async function showChartFrame(frameId) {
+  const symbol = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+  const wanted = frameId || "1D";
+  const previousFrame = state.frameId || "1D";
+  const previousBars = state.chartBars;
+  const previousSymbol = state.chartSymbol;
+  const loadKey = symbol + "|" + wanted;
+  if (wanted !== "1D" && chartFrameLoad === loadKey) return;
+  state.frameId = wanted;
+  if (!symbol || wanted === "1D") {
+    state.chartBars = null;
+    state.chartSymbol = symbol;
+    if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    rerunStudy();
+    renderFrames();
+    paintChartFrame();
+    return;
+  }
+  if ($("status")) $("status").textContent = "Loading " + PaperFrames.frameById(wanted).label + "…";
+  chartFrameLoad = loadKey;
+  try {
+    const bars = await fetchFrameBars(symbol, wanted);
+    const open = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+    if (open !== symbol || state.frameId !== wanted) return;
+    if (!bars.length) throw new Error("No market quote for " + symbol + " " + wanted);
+    state.chartBars = bars;
+    state.chartSymbol = symbol;
+    if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    if ($("status")) $("status").textContent = symbol + " · " + PaperFrames.frameById(wanted).label + " · " + bars.length + " bars.";
+    rerunStudy();
+    renderFrames();
+  } catch (error) {
+    const open = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+    if (open !== symbol) return;
+    const kept = String(previousSymbol || "").trim().toUpperCase() === symbol && previousBars && previousBars.length && previousFrame !== "1D";
+    state.frameId = kept ? previousFrame : "1D";
+    state.chartBars = kept ? previousBars : null;
+    state.chartSymbol = symbol;
+    if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    if ($("status")) $("status").textContent = error.message;
+    rerunStudy();
+    renderFrames();
+    paintChartFrame();
+    return;
+  } finally {
+    if (chartFrameLoad === loadKey) chartFrameLoad = "";
+  }
+  // Bars already landed. A paint error must not snap the chart back to Daily.
+  paintChartFrame();
+}
+
+function paintChartFrame() {
+  try {
+    redrawStudies();
+  } catch (error) {
+    if ($("status")) $("status").textContent = error.message;
+  }
+}
+
+function reloadChartFrame() {
+  if (!state.frameId || state.frameId === "1D") return;
+  if (chartShowsFrameBars()) return;
+  const symbol = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+  if (!symbol || chartFrameLoad === symbol + "|" + state.frameId) return;
+  showChartFrame(state.frameId);
+}
+
 function visible(values) {
   const sliced = sliceToCursor(values);
   return PaperFrames.zoomBars(sliced, state.zoom).bars;
@@ -37809,7 +38001,7 @@ function drawCandles(retry) {
   }
   if (canvas.clientWidth < 40) canvas.style.width = "100%";
   if (canvas.clientHeight < 40) canvas.style.minHeight = "420px";
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   const fitted = currentLesson(history);
   const view = PaperFrames.zoomBars(history, state.zoom);
   const bars = view.bars;
@@ -37822,8 +38014,9 @@ function drawCandles(retry) {
   const stack = PaperFrames.stackAverages(history).map((row) => ({ ...row, values: row.values.slice(dropped) }));
   const pivots = PaperFrames.trendPivots(history);
   const layers = state.layers;
-  const fast = layers.fastslow ? visible(state.market.fast) : [];
-  const slow = layers.fastslow ? visible(state.market.slow) : [];
+  const dailyChart = !chartShowsFrameBars();
+  const fast = layers.fastslow && dailyChart ? visible(state.market.fast) : [];
+  const slow = layers.fastslow && dailyChart ? visible(state.market.slow) : [];
   const compressed = PaperFrames.compression(history, 20);
   const squeeze = compressed.level.slice(dropped);
   const allMomentum = compressed.momentum;
@@ -37834,7 +38027,7 @@ function drawCandles(retry) {
   const height = canvas.paperHeight;
   const priceBottom = Math.max(72, height - 10);
   const chartFib = PaperFrames.closedFibRead
-    ? PaperFrames.closedFibRead(history, "1D", phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol))))
+    ? PaperFrames.closedFibRead(history, state.frameId || "1D", phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol))))
     : null;
   const scaleExtras = [];
   [layers.averages ? highLine : [], layers.averages ? midLine : [], layers.averages ? lowLine : [], fast, slow]
@@ -37972,29 +38165,24 @@ function drawCandles(retry) {
   const priorMomentum = last === 0 ? allMomentum[dropped - 1] : momentum[last - 1];
   const lastRising = lastMomentum != null && (priorMomentum == null ? lastMomentum >= 0 : lastMomentum > priorMomentum);
   if (width >= 640 && layers.key) {
-    const big4Tone = useBig4Paint && big4Colors ? big4Colors[last] : null;
-    const lastBias = candlePaint && candlePaint.bias ? candlePaint.bias[last] : null;
+    // Chart notes must read the paint already on the tape. The old candle-tone names are gone.
+    const big4Tone = big4Colors ? big4Colors[last] : null;
     const candleLabel = big4Tone === "bull"
       ? "big4indicator green"
       : big4Tone === "bear"
         ? "big4indicator red"
         : big4Tone === "mixed"
           ? "big4indicator gray (mixed)"
-          : lastBias === "down"
-            ? "Candle red (down)"
-            : lastBias === "up"
-              ? "Candle green (up)"
-              : lastBar.close >= lastBar.open
-                ? "Candle green (up)"
-                : "Candle red (down)";
+          : lastBar.close >= lastBar.open
+            ? "Candle green (up)"
+            : "Candle red (down)";
     const candleColor = big4Tone === "bull"
       ? "#3ddc97"
       : big4Tone === "bear"
         ? "#ff4d4d"
         : big4Tone === "mixed"
           ? "#9aa6b2"
-          : (candlePaint && candlePaint.tone && candlePaint.tone[last])
-            || (lastBar.close >= lastBar.open ? "#3ddc97" : "#ff4d4d");
+          : (lastBar.close >= lastBar.open ? "#3ddc97" : "#ff4d4d");
     const key = [
       [candleLabel, candleColor],
       ["Squeeze " + PaperFrames.squeezeName(squeeze[last] || 0), PaperFrames.squeezeTone(squeeze[last] || 0)],
@@ -38289,7 +38477,7 @@ function drawStudy(ctx, bars, y, pad, slot) {
   if (!state.study) return;
   let line = 0;
   state.study.plots.forEach((plot) => {
-    const values = visible(plot.values);
+    const values = chartStudyValues(plot.values);
     const numeric = values.filter((value) => value != null);
     const binary = numeric.length > 0 && numeric.every((value) => value === 0 || value === 1);
     const side = plot.side || (/sell|short|down/i.test(plot.name) ? "sell" : /buy|long|up/i.test(plot.name) ? "buy" : "");
@@ -38726,7 +38914,7 @@ function paintChartFlags(history, bars, squeezeLevel, momentum, priorMomentum) {
 function drawTmo(target) {
   const canvas = target || $("rsi-chart");
   if (!state.market || !canvas) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const study = PaperFrames.trueMomentum(history, 14, 5, 3);
   const view = PaperFrames.zoomBars(history, state.zoom);
@@ -38810,7 +38998,7 @@ function drawTmo(target) {
 function drawSqueeze(target) {
   const canvas = target || $("sqz-chart");
   if (!state.market || !canvas) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const view = PaperFrames.zoomBars(history, state.zoom);
   const dropped = view.start;
@@ -38864,7 +39052,7 @@ function drawSqueeze(target) {
 function drawCci(target) {
   const canvas = target || $("cci-chart");
   if (!state.market || !canvas || !PaperFrames.cciPane) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const pane = PaperFrames.cciPane(history);
   const view = PaperFrames.zoomBars(history, state.zoom);
@@ -38928,7 +39116,7 @@ function drawCci(target) {
 function drawVolumeWave(target) {
   const canvas = target || $("vol-chart");
   if (!state.market || !canvas || !PaperFrames.volumeWave) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const prefs = readVolumeWavePrefs();
   const study = PaperFrames.volumeWave(history, prefs);
@@ -42381,7 +42569,7 @@ function openStudiesWindow(focus) {
   const head = win.document.getElementById("studies-head");
   if (head) head.textContent = symbol + " · TMO · Squeeze · CCI · Waves";
   const paint = () => {
-    const view = PaperFrames.zoomBars(sliceToCursor(state.market.bars), state.zoom);
+    const view = PaperFrames.zoomBars(chartHistory(), state.zoom);
     const note = win.document.getElementById("note");
     if (note) note.textContent = view.size + " bars · Edge on the main desk";
     drawTmo(win.document.getElementById("tmo"));

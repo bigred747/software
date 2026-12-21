@@ -216,25 +216,25 @@
     let lo = null;
     if (piv.highs.length && piv.lows.length) {
       // Take the latest high and the latest low that form a clean swing.
-      const lastHigh = piv.highs[piv.highs.length - 1];
-      const lastLow = piv.lows[piv.lows.length - 1];
-      // Pair each with the best opposite pivot before/after for a real move.
-      if (lastLow.index < lastHigh.index) {
-        // upswing candidate: low then high
-        let bestLow = lastLow;
-        for (let i = piv.lows.length - 1; i >= 0; i -= 1) {
-          if (piv.lows[i].index < lastHigh.index && piv.lows[i].price <= bestLow.price) bestLow = piv.lows[i];
+      // Latest confirmed swing only. Walking back to an older extreme pulls 78m and 195m off the current move.
+      let hiAt = piv.highs.length - 1;
+      let loAt = piv.lows.length - 1;
+      while (hiAt >= 0 && loAt >= 0 && !(piv.highs[hiAt].price > piv.lows[loAt].price)) {
+        if (piv.highs[hiAt].index >= piv.lows[loAt].index) hiAt -= 1;
+        else loAt -= 1;
+      }
+      if (hiAt >= 0 && loAt >= 0) {
+        hi = piv.highs[hiAt];
+        lo = piv.lows[loAt];
+        const after = Math.max(hi.index, lo.index);
+        for (let index = after + 1; index < window.length; index += 1) {
+          const bar = window[index];
+          const barHigh = Number(bar && bar.high);
+          const barLow = Number(bar && bar.low);
+          if (!(barHigh > 0) || !(barLow > 0)) continue;
+          if (barHigh > hi.price) hi = { index, price: barHigh };
+          if (barLow < lo.price) lo = { index, price: barLow };
         }
-        hi = lastHigh;
-        lo = bestLow;
-      } else {
-        // downswing candidate: high then low
-        let bestHigh = lastHigh;
-        for (let i = piv.highs.length - 1; i >= 0; i -= 1) {
-          if (piv.highs[i].index < lastLow.index && piv.highs[i].price >= bestHigh.price) bestHigh = piv.highs[i];
-        }
-        hi = bestHigh;
-        lo = lastLow;
       }
     }
     // Fallback: window extreme high/low (old behavior) if pivots are thin.

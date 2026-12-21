@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.53">
+  <meta name="paper-build" content="2.1.60">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,7 @@
 <body data-tab="home">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.53</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.60</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -266,6 +266,20 @@
         <p id="legend" class="legend"></p>
       </div>
       <p id="chart-session-line" class="chart-session-line">Session price unread</p>
+      <div class="chart-controls" id="chart-controls">
+        <p class="chart-tools-label">John Carter timeframes</p>
+        <div id="carter-frame-bar" class="frame-bar carter-frame-bar" aria-label="John Carter timeframes"></div>
+        <p class="chart-tools-label">Original timeframes</p>
+        <div id="frame-bar" class="frame-bar" aria-label="Original timeframes"></div>
+        <div class="zoom-bar" aria-label="Chart zoom">
+          <button id="zoom-in" type="button">Zoom in</button>
+          <button id="zoom-out" type="button">Zoom out</button>
+          <span id="zoom-label" class="muted">180 bars</span>
+          <button id="layers-toggle" type="button" class="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
+        </div>
+        <div id="layers" class="layers" role="group" aria-label="Chart layers" hidden></div>
+        <div id="chart-flags" class="chart-flags" aria-label="Chart status"></div>
+      </div>
       <p id="desk-status" class="desk-status" role="status"></p>
       <p id="chart-read" class="chart-read">Click a ticker or a candle.</p>
       <button id="signal-sum" type="button" class="signal-sum">Checking the desk…</button>
@@ -291,16 +305,6 @@
           <div class="desk-clear-chip seat"><span class="k">Range Seat</span><span class="v">—</span></div>
           <div class="desk-clear-chip stage"><span class="k">Cycle</span><span class="v">—</span></div>
         </div>
-        <p class="chart-tools-label">Timeframes</p>
-        <div id="frame-bar" class="frame-bar" aria-label="Timeframes"></div>
-        <div class="zoom-bar" aria-label="Chart zoom">
-          <button id="zoom-in" type="button">Zoom in</button>
-          <button id="zoom-out" type="button">Zoom out</button>
-          <span id="zoom-label" class="muted">180 bars</span>
-          <button id="layers-toggle" type="button" class="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
-        </div>
-        <div id="layers" class="layers" role="group" aria-label="Chart layers" hidden></div>
-        <div id="chart-flags" class="chart-flags" aria-label="Chart status"></div>
       </div>
       <div class="chart-below" aria-label="Tools pages">
         <p class="chart-tools-label">Next pages</p>
@@ -328,6 +332,7 @@
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
           <button type="button" data-open-dock="study">Study</button>
+          <button type="button" data-open-dock="alerts">Notifications &amp; Alerts</button>
         </div>
       </div>
       <div class="study-toolbar" role="toolbar" aria-label="Study panes">
@@ -629,6 +634,7 @@
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
           <button type="button" data-open-dock="study">Study</button>
+          <button type="button" data-open-dock="alerts">Notifications &amp; Alerts</button>
         </div>
         <nav class="home-tabbar" aria-label="Markets Chart Trade Tools">
           <button type="button" data-home-tab="markets">Markets</button>
@@ -1310,6 +1316,8 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Options</h2>
         </div>
+        <p class="muted">Options terminal. Paper sandbox. Live locked. Charts and chains use listed market quotes.</p>
+        <iframe id="options-terminal-frame" class="options-terminal-frame" title="Options terminal" src="/terminal/"></iframe>
         <p class="muted">MAP + SOAP Options desk · product-class strike scanner · GREEN/RED signals. DRY_RUN · Live locked · no Excel.</p>
 
         <div class="strat-orb-inputs">
@@ -2169,30 +2177,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2153"></script>
-  <script src="engine.js?v=2153"></script>
-  <script src="study.js?v=2153"></script>
-  <script src="frames.js?v=2153"></script>
-  <script src="fibs.js?v=2153"></script>
-  <script src="volume_spike_engine.js?v=2153"></script>
-  <script src="volume_spike_ui.js?v=2153"></script>
-  <script src="range_print_engine.js?v=2153"></script>
-  <script src="range_print_ui.js?v=2153"></script>
-  <script src="f401k.js?v=2153"></script>
-  <script src="options_desk.js?v=2153"></script>
-  <script src="master_finance_ui.js?v=2153"></script>
-  <script src="booster.js?v=2153"></script>
-  <script src="desk_tools_engine.js?v=2153"></script>
-  <script src="first_principles_engine.js?v=2153"></script>
-  <script src="future_proof_quant_guard.js?v=2153"></script>
-  <script src="master_elite_engine.js?v=2153"></script>
-  <script src="aegis9_green_signals.js?v=2153"></script>
-  <script src="quant_bridge.js?v=2153"></script>
-  <script src="daily_trade_ledger.js?v=2153"></script>
-  <script src="about_to_fire_radar.js?v=2153"></script>
-  <script src="desk_tools_panel.js?v=2153"></script>
-  <script src="options_tools.js?v=2153"></script>
-  <script src="alerts_ui.js?v=2153"></script>
-  <script src="app.js?v=2153"></script>
+  <script src="live.js?v=2160"></script>
+  <script src="engine.js?v=2160"></script>
+  <script src="study.js?v=2160"></script>
+  <script src="frames.js?v=2160"></script>
+  <script src="fibs.js?v=2160"></script>
+  <script src="volume_spike_engine.js?v=2160"></script>
+  <script src="volume_spike_ui.js?v=2160"></script>
+  <script src="range_print_engine.js?v=2160"></script>
+  <script src="range_print_ui.js?v=2160"></script>
+  <script src="f401k.js?v=2160"></script>
+  <script src="options_desk.js?v=2160"></script>
+  <script src="master_finance_ui.js?v=2160"></script>
+  <script src="booster.js?v=2160"></script>
+  <script src="desk_tools_engine.js?v=2160"></script>
+  <script src="first_principles_engine.js?v=2160"></script>
+  <script src="future_proof_quant_guard.js?v=2160"></script>
+  <script src="master_elite_engine.js?v=2160"></script>
+  <script src="aegis9_green_signals.js?v=2160"></script>
+  <script src="quant_bridge.js?v=2160"></script>
+  <script src="daily_trade_ledger.js?v=2160"></script>
+  <script src="about_to_fire_radar.js?v=2160"></script>
+  <script src="desk_tools_panel.js?v=2160"></script>
+  <script src="options_tools.js?v=2160"></script>
+  <script src="alerts_ui.js?v=2160"></script>
+  <script src="app.js?v=2160"></script>
 </body>
 </html>

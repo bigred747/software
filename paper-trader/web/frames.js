@@ -14,8 +14,20 @@
     { id: "1Q", short: "1Q", label: "Quarterly", kind: "quarter" },
   ];
 
+  const CARTER_FRAMES = [
+    { id: "5m", short: "5m", label: "5 minute", kind: "intra", minutes: 5 },
+    { id: "30m", short: "30m ★", label: "30 minute", kind: "intra", minutes: 30 },
+    { id: "39m", short: "39m", label: "39 minute", kind: "intra", minutes: 39 },
+    { id: "78m", short: "78m", label: "78 minute", kind: "intra", minutes: 78 },
+    { id: "195m", short: "195m ★", label: "195 minute", kind: "intra", minutes: 195 },
+    { id: "1D", short: "1D ★", label: "Daily", kind: "day" },
+    { id: "1W", short: "1W", label: "Weekly", kind: "week" },
+  ];
+
   function frameById(id) {
-    return FRAMES.find((frame) => frame.id === id) || FRAMES[6];
+    return FRAMES.find((frame) => frame.id === id)
+      || CARTER_FRAMES.find((frame) => frame.id === id)
+      || FRAMES[6];
   }
 
   function valueOnPath(points, t) {
@@ -72,7 +84,10 @@
   }
 
   function weekKey(date) {
-    const day = new Date(date + "T00:00:00Z");
+    const text = String(date || "");
+    if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
+    const day = new Date(text.slice(0, 10) + "T00:00:00Z");
+    if (Number.isNaN(day.getTime())) return text.slice(0, 10);
     const weekday = day.getUTCDay() || 7;
     const thursday = new Date(day);
     thursday.setUTCDate(day.getUTCDate() + 4 - weekday);
@@ -691,7 +706,11 @@
       else if (Math.abs(now) < Math.abs(prior) - 1e-9) stage = "Deceleration";
     }
     const weekKey = (date) => {
-      const day = new Date(String(date).slice(0, 10) + "T12:00:00Z");
+      const text = String(date || "");
+      // Quarterly bars are labeled 2026-Q4. That is not a calendar day, and toISOString throws on it.
+      if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
+      const day = new Date(text.slice(0, 10) + "T12:00:00Z");
+      if (Number.isNaN(day.getTime())) return text.slice(0, 10);
       const utc = day.getUTCDay();
       const monday = new Date(day);
       monday.setUTCDate(day.getUTCDate() - ((utc + 6) % 7));
@@ -1832,18 +1851,15 @@
       else loAt -= 1;
     }
     if (hiAt < 0 || loAt < 0) return { ready: false, levels: [], detail: "Swing span is flat" };
-    const lastHigh = pivots.highs[hiAt];
-    const lastLow = pivots.lows[loAt];
-    let high = lastHigh;
-    let low = lastLow;
-    if (lastLow.index < lastHigh.index) {
-      pivots.lows.forEach((pivot) => {
-        if (pivot.index < lastHigh.index && pivot.price <= low.price) low = pivot;
-      });
-    } else {
-      pivots.highs.forEach((pivot) => {
-        if (pivot.index < lastLow.index && pivot.price >= high.price) high = pivot;
-      });
+    let high = pivots.highs[hiAt];
+    let low = pivots.lows[loAt];
+    // A closed rally or drop past the last pivot is the current swing, even before the next pivot confirms.
+    const after = Math.max(high.index, low.index);
+    for (let index = after + 1; index < swingBars.length; index += 1) {
+      const bar = swingBars[index];
+      if (!barFinite(bar)) continue;
+      if (Number(bar.high) > high.price) high = { index, price: Number(bar.high) };
+      if (Number(bar.low) < low.price) low = { index, price: Number(bar.low) };
     }
     if (!(high.price > low.price)) return { ready: false, levels: [], detail: "Swing span is flat" };
     const span = high.price - low.price;
@@ -6524,6 +6540,7 @@
     rollingVwap,
     volumeProfile,
     FRAMES,
+    CARTER_FRAMES,
     frameById,
     barsFor,
     analyze,

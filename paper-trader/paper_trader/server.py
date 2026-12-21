@@ -28,6 +28,7 @@ def json_safe(value):
     return value
 
 from paper_trader import __version__
+from paper_trader import terminal_feed
 from paper_trader import alert_dispatcher
 from paper_trader import order_lifecycle
 from paper_trader import risk_manager
@@ -3011,6 +3012,47 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "GET" and path in STATIC:
             self._static(STATIC[path])
             return
+        if method == "GET" and (path == "/terminal" or path.startswith("/terminal/")):
+            self._terminal_file(path)
+            return
+        if method == "GET" and path == "/api/chart":
+            try:
+                self._json(terminal_feed.load_chart(query.get("symbol") or "SPY", query.get("frame") or "30m"))
+            except Exception as exc:
+                self._json({"ok": False, "detail": str(exc) or "Chart unread"}, 502)
+            return
+        if method == "GET" and path == "/api/options":
+            try:
+                self._json(terminal_feed.load_chain(query.get("symbol") or "SPY"))
+            except Exception as exc:
+                self._json({
+                    "ok": False,
+                    "symbol": str(query.get("symbol") or "SPY").upper(),
+                    "spot": None,
+                    "source": "unread",
+                    "contracts": [],
+                    "detail": str(exc) or "Option chain unread",
+                })
+            return
+        if method == "GET" and path == "/api/broker":
+            try:
+                self._json(terminal_feed.read_broker(query.get("provider") or "paper"))
+            except Exception as exc:
+                self._json({
+                    "provider": query.get("provider") or "paper",
+                    "connected": False,
+                    "equity": None,
+                    "buyingPower": None,
+                    "cash": None,
+                    "daytradeCount": None,
+                    "optionsLevel": None,
+                    "error": str(exc) or "Broker balance unread",
+                    "liveLocked": True,
+                })
+            return
+        if path == "/api/live-order":
+            self._json({"ok": False, "liveLocked": True, "detail": "Live stays locked. Orders stay on the paper sandbox."}, 423)
+            return
         if method == "GET" and path == "/api/health":
             self._json({"ok": True, "bind": "127.0.0.1", "loopback": True, "version": __version__})
             return
@@ -3686,12 +3728,12 @@ class DeskHandler(BaseHTTPRequestHandler):
             raise ValueError("Request must be a JSON object")
         return data
 
-    def _send_bytes(self, body: bytes, content_type: str, status: int = 200) -> None:
+    def _send_bytes(self, body: bytes, content_type: str, status: int = 200, frame: str = "DENY") -> None:
         try:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self._security_headers()
+            self._security_headers(frame)
             self.end_headers()
             self.wfile.write(body)
         except Exception as exc:
@@ -3710,9 +3752,27 @@ class DeskHandler(BaseHTTPRequestHandler):
             if _is_client_gone(exc):
                 return
 
-    def _security_headers(self) -> None:
+    def _security_headers(self, frame: str = "DENY") -> None:
         for name, value in _SECURITY_HEADERS:
-            self.send_header(name, value)
+            self.send_header(name, frame if name == "X-Frame-Options" else value)
+
+    def _terminal_file(self, path: str) -> None:
+        root = Path(__file__).resolve().parents[1] / "web" / "terminal"
+        relative = "index.html" if path in {"/terminal", "/terminal/"} else path[len("/terminal/") :]
+        target = (root / relative).resolve()
+        if root.resolve() not in target.parents and target != root.resolve():
+            self._json({"error": "Not found"}, 404)
+            return
+        if not target.is_file():
+            self._json({"error": "Not found"}, 404)
+            return
+        types = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "text/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".svg": "image/svg+xml",
+        }
+        self._send_bytes(target.read_bytes(), types.get(target.suffix, "application/octet-stream"), frame="SAMEORIGIN")
 
     def _file_download(self, path: Path, content_type: str) -> None:
         if not path.is_file():

@@ -6,7 +6,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.53";
+  const VERSION = "2.1.60";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
