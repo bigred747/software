@@ -1818,6 +1818,93 @@
     return { highs, lows };
   }
 
+  function fibRangeAtr(bars) {
+    const list = bars || [];
+    let sum = 0;
+    let n = 0;
+    const from = Math.max(1, list.length - 14);
+    for (let index = from; index < list.length; index += 1) {
+      const high = Number(list[index].high);
+      const low = Number(list[index].low);
+      const prev = Number(list[index - 1].close);
+      const tr = Math.max(high - low, Math.abs(high - prev), Math.abs(low - prev));
+      if (tr > 0) {
+        sum += tr;
+        n += 1;
+      }
+    }
+    return n ? sum / n : 0;
+  }
+
+  function fibSwingLegs(pivots) {
+    const points = [];
+    (pivots.highs || []).forEach((pivot) => points.push({ index: pivot.index, price: pivot.price, side: "H" }));
+    (pivots.lows || []).forEach((pivot) => points.push({ index: pivot.index, price: pivot.price, side: "L" }));
+    points.sort((a, b) => a.index - b.index || (a.side === "L" ? -1 : 1));
+    const legs = [];
+    points.forEach((point) => {
+      const last = legs[legs.length - 1];
+      if (!last || last.side !== point.side) {
+        legs.push(point);
+        return;
+      }
+      if (point.side === "H" && point.price >= last.price) legs[legs.length - 1] = point;
+      if (point.side === "L" && point.price <= last.price) legs[legs.length - 1] = point;
+    });
+    const swings = [];
+    for (let index = 1; index < legs.length; index += 1) {
+      const start = legs[index - 1];
+      const end = legs[index];
+      const high = start.side === "H" ? start : end;
+      const low = start.side === "L" ? start : end;
+      if (!(high.price > low.price)) continue;
+      swings.push({
+        high,
+        low,
+        upswing: low.index <= high.index,
+        span: high.price - low.price,
+      });
+    }
+    return swings;
+  }
+
+  // Latest swing that is large enough to be the move, not the last noise wiggle.
+  // Anchors stay on confirmed closed pivots, so a forming bar cannot move them.
+  function fibSwingFromClosed(closed, frameId) {
+    const width = fibPivotWidth(frameId);
+    const id = String(frameId || "1D");
+    const take = id === "1M" || id === "1Q" ? 80 : id === "1m" || id === "5m" ? 240 : 160;
+    const swingBars = closed.length > take ? closed.slice(-take) : closed;
+    const base = closed.length - swingBars.length;
+    if (swingBars.length < width * 2 + 8) return null;
+    const swings = fibSwingLegs(confirmedPivots(swingBars, width));
+    if (!swings.length) return null;
+    const recent = swings.slice(-6);
+    const widest = recent.reduce((best, swing) => (swing.span > best.span ? swing : best), recent[0]);
+    const lastClose = Number(swingBars[swingBars.length - 1].close) || widest.high.price;
+    const floor = Math.max(fibRangeAtr(swingBars) * 3, lastClose * 0.004, widest.span * 0.35);
+    let chosen = null;
+    for (let index = swings.length - 1; index >= 0; index -= 1) {
+      if (swings[index].span >= floor) {
+        chosen = swings[index];
+        break;
+      }
+    }
+    if (!chosen) chosen = widest;
+    return {
+      upswing: chosen.upswing,
+      high: chosen.high.price,
+      low: chosen.low.price,
+      highAt: base + chosen.high.index,
+      lowAt: base + chosen.low.index,
+      from: base + Math.min(chosen.high.index, chosen.low.index),
+      to: base + Math.max(chosen.high.index, chosen.low.index),
+      close: lastClose,
+      span: chosen.span,
+      method: "pivot",
+    };
+  }
+
   // Closed confirmed swing pivots only. A forming bar never moves the anchors.
   function closedFibRead(bars, frameId, crypto, now) {
     const source = bars || [];
@@ -1825,58 +1912,29 @@
     source.forEach((bar, index) => {
       if (barIsConfirmed(bar, index, source, !!crypto, now) && barFinite(bar)) closed.push(bar);
     });
-    const width = fibPivotWidth(frameId);
-    const id = String(frameId || "1D");
-    const take = id === "1M" || id === "1Q" ? 80 : id === "1m" || id === "5m" ? 240 : 160;
-    const swingBars = closed.length > take ? closed.slice(-take) : closed;
-    if (swingBars.length < width * 2 + 8) {
+    const swing = fibSwingFromClosed(closed, frameId);
+    if (!swing) {
       return { ready: false, levels: [], detail: "Need confirmed closed pivots" };
     }
-    const pivots = confirmedPivots(swingBars, width);
-    if (!pivots.highs.length || !pivots.lows.length) {
-      return { ready: false, levels: [], detail: "No confirmed swing pivots" };
-    }
-    let hiAt = pivots.highs.length - 1;
-    let loAt = pivots.lows.length - 1;
-    // Latest confirmed pivots can invert after a new low above an old high. Step back to the last valid swing.
-    while (hiAt >= 0 && loAt >= 0 && !(pivots.highs[hiAt].price > pivots.lows[loAt].price)) {
-      if (pivots.highs[hiAt].index >= pivots.lows[loAt].index) hiAt -= 1;
-      else loAt -= 1;
-    }
-    if (hiAt < 0 || loAt < 0) return { ready: false, levels: [], detail: "Swing span is flat" };
-    const lastHigh = pivots.highs[hiAt];
-    const lastLow = pivots.lows[loAt];
-    let high = lastHigh;
-    let low = lastLow;
-    if (lastLow.index < lastHigh.index) {
-      pivots.lows.forEach((pivot) => {
-        if (pivot.index < lastHigh.index && pivot.price <= low.price) low = pivot;
-      });
-    } else {
-      pivots.highs.forEach((pivot) => {
-        if (pivot.index < lastLow.index && pivot.price >= high.price) high = pivot;
-      });
-    }
-    if (!(high.price > low.price)) return { ready: false, levels: [], detail: "Swing span is flat" };
-    const span = high.price - low.price;
-    const upswing = low.index <= high.index;
     const levels = [];
     FIB_RETRACE.forEach((row) => {
-      const price = upswing ? high.price - span * row.ratio : low.price + span * row.ratio;
+      const price = swing.upswing ? swing.high - swing.span * row.ratio : swing.low + swing.span * row.ratio;
       levels.push({ ratio: row.ratio, label: row.label, price, color: row.color, kind: "retrace" });
     });
     FIB_EXTEND.forEach((row) => {
-      const price = upswing ? low.price + span * row.ratio : high.price - span * row.ratio;
+      const price = swing.upswing ? swing.low + swing.span * row.ratio : swing.high - swing.span * row.ratio;
       levels.push({ ratio: row.ratio, label: row.label, price, color: row.color, kind: "extend" });
     });
     return {
       ready: true,
-      high: high.price,
-      low: low.price,
-      upswing,
+      high: swing.high,
+      low: swing.low,
+      highAt: swing.highAt,
+      lowAt: swing.lowAt,
+      upswing: swing.upswing,
       levels,
       closedCount: closed.length,
-      detail: "Closed-bar Fib · " + (upswing ? "upswing" : "downswing"),
+      detail: "Closed-bar Fib · " + (swing.upswing ? "upswing" : "downswing"),
     };
   }
 
@@ -6560,6 +6618,7 @@
     big4Indicator,
     big4Candles,
     closedFibRead,
+    fibSwingFromClosed,
     paintClosedFibs,
     fibTenFrameSync,
     priceScale,
