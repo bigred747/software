@@ -1,0 +1,435 @@
+{
+  "meals": [
+    {
+      "id": "b17",
+      "title": "Cinnamon Raisin Oat Bowl",
+      "category": "Breakfast",
+      "prepMinutes": 9,
+      "calories": 330,
+      "protein": 10,
+      "carbs": 60,
+      "fat": 6,
+      "tags": [
+        "Quick Prep",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Oat milk replaces dairy milk.",
+      "ingredients": [
+        "1/2 cup rolled oats",
+        "1 cup unsweetened oat milk",
+        "1 tbsp raisins",
+        "1/2 tsp cinnamon"
+      ],
+      "instructions": [
+        "Simmer oats in oat milk for 5 minutes.",
+        "Stir in raisins and cinnamon.",
+        "Serve warm."
+      ]
+    },
+    {
+      "id": "b18",
+      "title": "Tomato Basil Egg Toast",
+      "category": "Breakfast",
+      "prepMinutes": 12,
+      "calories": 360,
+      "protein": 18,
+      "carbs": 32,
+      "fat": 16,
+      "tags": [
+        "Quick Prep",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter on the toast.",
+      "ingredients": [
+        "2 slices dairy-free bread",
+        "2 eggs",
+        "1/2 cup chopped tomato",
+        "Fresh basil",
+        "1 tsp olive oil"
+      ],
+      "instructions": [
+        "Toast the bread.",
+        "Scramble the eggs in olive oil.",
+        "Top with tomato and basil."
+      ]
+    },
+    {
+      "id": "b19",
+      "title": "Peach Almond Chia Jar",
+      "category": "Breakfast",
+      "prepMinutes": 8,
+      "calories": 340,
+      "protein": 11,
+      "carbs": 40,
+      "fat": 14,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Almond milk replaces dairy milk.",
+      "ingredients": [
+        "3 tbsp chia seeds",
+        "3/4 cup unsweetened almond milk",
+        "1/2 peach, sliced",
+        "1 tbsp sliced almonds"
+      ],
+      "instructions": [
+        "Stir chia seeds and almond milk.",
+        "Chill until thick.",
+        "Top with peach and almonds."
+      ]
+    },
+    {
+      "id": "b20",
+      "title": "Herb Potato and Egg Skillet",
+      "category": "Breakfast",
+      "prepMinutes": 20,
+      "calories": 390,
+      "protein": 16,
+      "carbs": 36,
+      "fat": 18,
+      "tags": [
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter.",
+      "ingredients": [
+        "1 cup diced potato",
+        "2 eggs",
+        "1 tbsp olive oil",
+        "Fresh parsley",
+        "Salt and pepper"
+      ],
+      "instructions": [
+        "Cook potato in olive oil until tender.",
+        "Add eggs and cook until set.",
+        "Finish with parsley."
+      ]
+    },
+    {
+      "id": "l17",
+      "title": "Lemon Herb Chicken Salad",
+      "category": "Lunch",
+      "prepMinutes": 15,
+      "calories": 400,
+      "protein": 36,
+      "carbs": 12,
+      "fat": 22,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Olive oil and lemon replace mayonnaise.",
+      "ingredients": [
+        "5 oz cooked chicken, chopped",
+        "2 cups greens",
+        "1 tbsp olive oil",
+        "1 tbsp lemon juice",
+        "Fresh herbs"
+      ],
+      "instructions": [
+        "Toss chicken and greens.",
+        "Dress with olive oil and lemon.",
+        "Finish with herbs."
+      ]
+    },
+    {
+      "id": "l18",
+      "title": "Tomato White Bean Soup",
+      "category": "Lunch",
+      "prepMinutes": 22,
+      "calories": 340,
+      "protein": 16,
+      "carbs": 48,
+      "fat": 8,
+      "tags": [
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Broth replaces a cream soup base.",
+      "ingredients": [
+        "1 can white beans",
+        "1.5 cups crushed tomatoes",
+        "2 cups vegetable broth",
+        "1 tsp olive oil",
+        "Fresh basil"
+      ],
+      "instructions": [
+        "Warm olive oil and tomatoes.",
+        "Add beans and broth.",
+        "Simmer 15 minutes and finish with basil."
+      ]
+    },
+    {
+      "id": "l19",
+      "title": "Avocado Quinoa Lettuce Cups",
+      "category": "Lunch",
+      "prepMinutes": 12,
+      "calories": 380,
+      "protein": 12,
+      "carbs": 42,
+      "fat": 18,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Avocado replaces a creamy dressing.",
+      "ingredients": [
+        "3/4 cup cooked quinoa",
+        "1/2 avocado",
+        "4 lettuce leaves",
+        "1/2 cup cherry tomatoes",
+        "1 tsp lime juice"
+      ],
+      "instructions": [
+        "Mash avocado with lime.",
+        "Stir in quinoa and tomatoes.",
+        "Spoon into lettuce leaves."
+      ]
+    },
+    {
+      "id": "l20",
+      "title": "Turkey Rice Vegetable Bowl",
+      "category": "Lunch",
+      "prepMinutes": 16,
+      "calories": 450,
+      "protein": 34,
+      "carbs": 48,
+      "fat": 12,
+      "tags": [
+        "High Protein",
+        "Quick Prep",
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces a creamy sauce.",
+      "ingredients": [
+        "5 oz cooked turkey",
+        "3/4 cup cooked rice",
+        "1 cup steamed broccoli",
+        "1 tsp olive oil",
+        "Black pepper"
+      ],
+      "instructions": [
+        "Warm the rice and turkey.",
+        "Add broccoli.",
+        "Finish with olive oil and pepper."
+      ]
+    },
+    {
+      "id": "d17",
+      "title": "Baked Salmon with Rice and Peas",
+      "category": "Dinner",
+      "prepMinutes": 24,
+      "calories": 540,
+      "protein": 38,
+      "carbs": 46,
+      "fat": 20,
+      "tags": [
+        "High Protein",
+        "Gluten-Free",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter.",
+      "ingredients": [
+        "6 oz salmon",
+        "3/4 cup cooked rice",
+        "1/2 cup peas",
+        "1 tbsp olive oil",
+        "Lemon wedge"
+      ],
+      "instructions": [
+        "Bake salmon with olive oil at 400°F for 12 minutes.",
+        "Warm rice and peas.",
+        "Serve with lemon."
+      ]
+    },
+    {
+      "id": "d18",
+      "title": "Chicken and Vegetable Tray Bake",
+      "category": "Dinner",
+      "prepMinutes": 35,
+      "calories": 500,
+      "protein": 40,
+      "carbs": 32,
+      "fat": 20,
+      "tags": [
+        "High Protein",
+        "Gluten-Free",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces butter.",
+      "ingredients": [
+        "6 oz chicken breast",
+        "1 cup zucchini and pepper",
+        "1 tbsp olive oil",
+        "1 tsp garlic powder"
+      ],
+      "instructions": [
+        "Heat the oven to 425°F.",
+        "Toss chicken and vegetables with olive oil and garlic powder.",
+        "Roast 25 minutes."
+      ]
+    },
+    {
+      "id": "d19",
+      "title": "Tomato Basil Pasta",
+      "category": "Dinner",
+      "prepMinutes": 20,
+      "calories": 520,
+      "protein": 16,
+      "carbs": 84,
+      "fat": 12,
+      "tags": [
+        "Quick Prep",
+        "Anti-Inflammatory",
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Olive oil and nutritional yeast replace butter and parmesan.",
+      "ingredients": [
+        "6 oz pasta",
+        "1.5 cups crushed tomatoes",
+        "1 tbsp olive oil",
+        "Fresh basil",
+        "1 tbsp nutritional yeast"
+      ],
+      "instructions": [
+        "Cook the pasta.",
+        "Warm tomatoes with olive oil.",
+        "Toss together with basil and nutritional yeast."
+      ]
+    },
+    {
+      "id": "d20",
+      "title": "Ginger Tofu Vegetable Stir-Fry",
+      "category": "Dinner",
+      "prepMinutes": 20,
+      "calories": 460,
+      "protein": 24,
+      "carbs": 50,
+      "fat": 16,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Coconut aminos replace a creamy sauce.",
+      "ingredients": [
+        "8 oz firm tofu",
+        "2 cups mixed vegetables",
+        "1 tbsp olive oil",
+        "1 tsp grated ginger",
+        "2 tbsp coconut aminos",
+        "3/4 cup cooked rice"
+      ],
+      "instructions": [
+        "Brown tofu in olive oil.",
+        "Add vegetables and ginger.",
+        "Stir in coconut aminos and serve over rice."
+      ]
+    },
+    {
+      "id": "s17",
+      "title": "Orange Almond Snack Plate",
+      "category": "Snacks",
+      "prepMinutes": 4,
+      "calories": 200,
+      "protein": 6,
+      "carbs": 20,
+      "fat": 12,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Almonds replace a cheese snack.",
+      "ingredients": [
+        "1 orange",
+        "12 almonds"
+      ],
+      "instructions": [
+        "Peel the orange.",
+        "Serve with almonds."
+      ]
+    },
+    {
+      "id": "s18",
+      "title": "Frozen Banana Bites",
+      "category": "Snacks",
+      "prepMinutes": 10,
+      "calories": 160,
+      "protein": 2,
+      "carbs": 36,
+      "fat": 2,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free"
+      ],
+      "dairyFreeSwapNote": "Banana replaces a dairy frozen treat.",
+      "ingredients": [
+        "1 banana, sliced",
+        "1 tsp chia seeds"
+      ],
+      "instructions": [
+        "Slice the banana.",
+        "Sprinkle with chia seeds.",
+        "Freeze for 30 minutes if you want them colder."
+      ]
+    },
+    {
+      "id": "s19",
+      "title": "Tomato Cucumber Snack Bowl",
+      "category": "Snacks",
+      "prepMinutes": 6,
+      "calories": 90,
+      "protein": 2,
+      "carbs": 10,
+      "fat": 5,
+      "tags": [
+        "Quick Prep",
+        "Gluten-Free",
+        "Anti-Inflammatory"
+      ],
+      "dairyFreeSwapNote": "Olive oil replaces a creamy dip.",
+      "ingredients": [
+        "1 cup chopped cucumber and tomato",
+        "1 tsp olive oil",
+        "Pinch of salt"
+      ],
+      "instructions": [
+        "Chop the vegetables.",
+        "Toss with olive oil and salt.",
+        "Serve cold."
+      ]
+    },
+    {
+      "id": "s20",
+      "title": "Cocoa Oat Snack Squares",
+      "category": "Snacks",
+      "prepMinutes": 20,
+      "calories": 210,
+      "protein": 6,
+      "carbs": 30,
+      "fat": 8,
+      "tags": [
+        "Balanced Energy"
+      ],
+      "dairyFreeSwapNote": "Oat milk and cocoa replace a dairy dessert bar.",
+      "ingredients": [
+        "1 cup rolled oats",
+        "1/2 cup unsweetened oat milk",
+        "1 tbsp cocoa powder",
+        "1 tbsp maple syrup"
+      ],
+      "instructions": [
+        "Stir oats, oat milk, cocoa, and maple syrup.",
+        "Press into a small dish.",
+        "Chill 15 minutes and cut into squares."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Allison and Lisa Brummer Meal Planners",
+  "short_name": "Allison and Lisa",
+  "description": "Meal planners for Allison Brummer and Lisa Brummer.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f4ee",
+  "theme_color": "#1f3a28",
+  "icons": [
+    { "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
