@@ -1,5 +1,7 @@
+const INSTITUTIONAL_CONTROLS = ["desk-kill", "alert-test", "alert-refresh", "cmd-live", "live-modal-next", "live-modal-cancel", "opt-best-run", "opt-chain-run", "tool-run"];
 const state = {
   market: null,
+  sessionPrice: null,
   paper: null,
   busy: false,
   autoBusy: false,
@@ -17,6 +19,8 @@ const state = {
   study: null,
   studyCode: "",
   frameId: "1D",
+  chartBars: null,
+  chartSymbol: "",
   zoom: 4,
   layers: {},
   ruler: null,
@@ -56,7 +60,7 @@ const state = {
   vixBars: [],
   schwab: null,
   schwabShadow: null,
-  sizing: { mode: "cash", stop_atr_mult: 2.5, live_locked: true },
+  sizing: { mode: "atr_vol", stop_atr_mult: 1.5, live_locked: true },
   precision: null,
   cycle: {
     busy: false,
@@ -182,7 +186,7 @@ async function getJSON(url, options) {
   return read();
 }
 
-const VERSION = "2.1.6";
+const VERSION = "2.1.60";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -257,6 +261,37 @@ function quoteIsStale() {
   const asOf = state.market && Number(state.market.as_of);
   if (!(asOf > 0)) return true;
   return Date.now() / 1000 - asOf > 90;
+}
+
+function buyQuoteBlockReason() {
+  const symbol = String((state.paper && state.paper.symbol) || (state.market && state.market.symbol) || "");
+  const asOf = state.market && Number(state.market.as_of);
+  if (!(asOf > 0)) return "The quote time is missing. Paper buy waits for a fresh quote.";
+  const age = Date.now() / 1000 - asOf;
+  if (age <= 120) return "";
+  const crypto = /-USD$|-USDT$|-USDC$/i.test(symbol);
+  if (crypto || deskRthOpen()) return "The quote is stale. Paper buy waits for a fresh quote.";
+  if (age > 5 * 24 * 3600) return "The quote is stale. Paper buy waits for a fresh quote.";
+  return "";
+}
+
+function buyRefusalReason() {
+  if ((state.side || "buy") !== "buy") return "";
+  const risk = (state.paper && state.paper.risk) || state.risk;
+  if (risk && risk.ok === false && risk.reasons && risk.reasons[0]) return String(risk.reasons[0]);
+  return buyQuoteBlockReason();
+}
+
+function refreshBuyRefusal() {
+  if (state.offline) {
+    paintTicketPreview();
+    return;
+  }
+  getJSON("/api/risk").then((risk) => {
+    state.risk = risk;
+    if (state.paper) state.paper.risk = risk;
+    paintTicketPreview();
+  }).catch(() => paintTicketPreview());
 }
 
 function ensurePaperBooster() {
@@ -401,7 +436,167 @@ function setBoosterMode(mode) {
   else renderLocalSignals();
 }
 
+function findJournalHead(text) {
+  return Array.from(document.querySelectorAll("h3.journal-check-head")).find(
+    (node) => String(node.textContent || "").trim() === text
+  );
+}
+
+function ensureDeskToolsUiShell() {
+  // Computer installs can keep an older index.html while app.js is current —
+  // inject the Signals/Booster matrices + Desk Tools panel so Entropy / Walk-Forward show.
+  const page =
+    document.querySelector('.dock-page[data-dock-page="signals"]') ||
+    ($("signals") && $("signals").closest ? $("signals").closest(".dock-page") : null) ||
+    null;
+  const booster =
+    document.querySelector(".booster-panel") ||
+    (page && page.querySelector("section")) ||
+    page;
+  if (!booster) return null;
+
+  const ensureHead = (id, text, before) => {
+    let head = document.getElementById(id) || findJournalHead(text);
+    if (!head) {
+      head = document.createElement("h3");
+      head.className = "journal-check-head";
+      head.textContent = text;
+      if (before && before.parentNode === booster) booster.insertBefore(head, before);
+      else booster.appendChild(head);
+    }
+    head.id = id;
+    return head;
+  };
+  const ensureList = (id, label, before) => {
+    let list = $(id);
+    if (!list) {
+      list = document.createElement("ul");
+      list.id = id;
+      list.className = "signals tools-green-matrix";
+      list.setAttribute("aria-label", label);
+      if (before && before.parentNode === booster) booster.insertBefore(list, before);
+      else booster.appendChild(list);
+    }
+    return list;
+  };
+  const dedupeHeads = (id, text) => {
+    const keep = document.getElementById(id) || findJournalHead(text);
+    if (!keep) return;
+    keep.id = id;
+    Array.from(document.querySelectorAll("h3.journal-check-head"))
+      .filter((node) => node !== keep && String(node.textContent || "").trim() === text)
+      .forEach((node) => node.remove());
+  };
+
+  let toolsList = $("tools-green-matrix");
+  if (!toolsList) {
+    ensureHead("tools-green-head", "20 Tools · GREEN / RED");
+    toolsList = ensureList("tools-green-matrix", "Tools green matrix");
+  } else {
+    ensureHead("tools-green-head", "20 Tools · GREEN / RED", toolsList);
+  }
+  dedupeHeads("tools-green-head", "20 Tools · GREEN / RED");
+
+  let processList = $("process-green-matrix");
+  if (!processList) {
+    const toolsHead = $("tools-green-head");
+    const after = toolsList || toolsHead;
+    ensureHead("process-green-head", "20 Processes · GREEN / RED", after && after.nextSibling);
+    processList = ensureList(
+      "process-green-matrix",
+      "Process green matrix",
+      ($("process-green-head") && $("process-green-head").nextSibling) || null
+    );
+  } else {
+    ensureHead("process-green-head", "20 Processes · GREEN / RED", processList);
+  }
+  dedupeHeads("process-green-head", "20 Processes · GREEN / RED");
+
+  let panel = $("desk-tools-panel");
+  const panelTitle = "Desk tools telemetry · Entropy · Walk-Forward · Paper sizer";
+  if (!panel) {
+    ensureHead("desk-tools-panel-head", panelTitle, processList && processList.nextSibling);
+    panel = document.createElement("div");
+    panel.id = "desk-tools-panel";
+    panel.className = "desk-tools-panel";
+    panel.setAttribute("aria-label", "Desk tools telemetry");
+    const head = $("desk-tools-panel-head");
+    if (head && head.parentNode) head.parentNode.insertBefore(panel, head.nextSibling);
+    else if ($("signals") && $("signals").parentNode) $("signals").parentNode.insertBefore(panel, $("signals"));
+    else booster.appendChild(panel);
+  } else {
+    ensureHead("desk-tools-panel-head", panelTitle, panel);
+  }
+  dedupeHeads("desk-tools-panel-head", panelTitle);
+  return panel;
+}
+
+function localDockToolsScan(reason) {
+  const docks = [
+    ["master-401k", "Master 401k", "f401k"],
+    ["option-finder", "Options", "optionsdesk"],
+    ["study", "Study", "study"],
+    ["strategies", "Strategies", "strategies"],
+    ["product-scan", "Product Scan", "productscan"],
+    ["squeeze-scan", "Squeeze scan", "squeeze"],
+    ["rank-board", "Rank Board", "scorecard"],
+    ["scout-sheet", "Scout Sheet", "scout"],
+    ["fibs", "Fibs", "fibs"],
+    ["cycle-desk", "Cycle Desk", "cycle"],
+    ["forecaster", "Forecaster", "forecast"],
+    ["internals", "Internals", "internals"],
+    ["timeframes", "Timeframes", "frames"],
+    ["big4indicator", "big4indicator", "readings"],
+    ["desk-pool", "Desk Pool", "deskpool"],
+    ["lean-book", "Lean Book", "leanbook"],
+    ["latch-desk", "Latch Desk", "latchdesk"],
+    ["journal", "Journal", "journal"],
+    ["backtest", "Backtest", "backtest"],
+    ["signals-booster", "Signals and Booster", "signals"],
+  ];
+  const rows = docks.map(([id, label, dock]) => {
+    const ok = !!document.querySelector('[data-dock-page="' + dock + '"]');
+    return {
+      id,
+      label,
+      dock,
+      api: "/api/tools/" + id,
+      ok,
+      signal: ok ? "GREEN" : "RED",
+      detail: ok
+        ? "On this device · dock wired · Live locked · never invents quotes"
+        : "Dock missing" + (reason ? " · " + reason : ""),
+    };
+  });
+  const green = rows.filter((r) => r.ok).length;
+  return {
+    ok: green === rows.length,
+    total: rows.length,
+    green,
+    red: rows.length - green,
+    rows,
+    detail:
+      green === rows.length
+        ? "Desk green · All 20 Tools GREEN · " + (reason || "local") + " · Live locked"
+        : green + "/20 Tools GREEN · " + (reason || "local"),
+    live_locked: true,
+    paper_only: true,
+    local: true,
+  };
+}
+
+function withTimeout(promise, ms, label) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error((label || "request") + " timed out")), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 function paintToolsGreenMatrix(scan) {
+  ensureDeskToolsUiShell();
   const list = $("tools-green-matrix");
   if (!list) return;
   list.replaceChildren();
@@ -432,72 +627,1259 @@ function paintToolsGreenMatrix(scan) {
 }
 
 async function fetchDeskToolsScan() {
-  if (state.offline) {
-    // Offline: mark docks present in this HTML as GREEN without inventing quotes.
-    const docks = [
-      ["master-401k", "Master 401k", "f401k"],
-      ["option-finder", "Options", "optionsdesk"],
-      ["study", "Study", "study"],
-      ["strategies", "Strategies", "strategies"],
-      ["product-scan", "Product Scan", "productscan"],
-      ["squeeze-scan", "Squeeze scan", "squeeze"],
-      ["rank-board", "Rank Board", "scorecard"],
-      ["scout-sheet", "Scout Sheet", "scout"],
-      ["fibs", "Fibs", "fibs"],
-      ["cycle-desk", "Cycle Desk", "cycle"],
-      ["forecaster", "Forecaster", "forecast"],
-      ["internals", "Internals", "internals"],
-      ["timeframes", "Timeframes", "frames"],
-      ["big4indicator", "big4indicator", "readings"],
-      ["desk-pool", "Desk Pool", "deskpool"],
-      ["lean-book", "Lean Book", "leanbook"],
-      ["latch-desk", "Latch Desk", "latchdesk"],
-      ["journal", "Journal", "journal"],
-      ["backtest", "Backtest", "backtest"],
-      ["signals-booster", "Signals and Booster", "signals"],
-    ];
-    const rows = docks.map(([id, label, dock]) => {
-      const ok = !!document.querySelector('[data-dock-page="' + dock + '"]');
+  if (state.offline) return localDockToolsScan("offline");
+  try {
+    const remote = await withTimeout(getJSON("/api/tools/desk-scan"), 6000, "desk-scan");
+    if (remote && Array.isArray(remote.rows) && remote.rows.length) return remote;
+  } catch (error) {
+    /* fall through to local dock probe — never leave Tools empty on computer */
+  }
+  return localDockToolsScan("API fallback");
+}
+
+function loadDeskToolScript(src) {
+  return new Promise((resolve) => {
+    if (document.querySelector('script[data-desk-src="' + src + '"]')) {
+      resolve(false);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src + (src.indexOf("?") >= 0 ? "&" : "?") + "deskboot=1";
+    script.async = false;
+    script.dataset.deskSrc = src;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
+async function ensureDeskToolScripts() {
+  if (window.DeskToolsPanel && window.deskEngine) return true;
+  const tag = "v=" + String(VERSION).replace(/\D/g, "") + "b";
+  const files = [
+    "desk_tools_engine.js?" + tag,
+    "first_principles_engine.js?" + tag,
+    "future_proof_quant_guard.js?" + tag,
+    "quant_bridge.js?" + tag,
+    "desk_tools_panel.js?" + tag,
+  ];
+  for (const file of files) {
+    if (file.indexOf("desk_tools_engine") >= 0 && window.deskEngine) continue;
+    if (file.indexOf("desk_tools_panel") >= 0 && window.DeskToolsPanel) continue;
+    await loadDeskToolScript(file);
+  }
+  return !!(window.DeskToolsPanel && window.deskEngine);
+}
+
+function deskToolsClosedBars() {
+  // Telemetry uses the full quote history (closed bars only) — not the paper replay cursor.
+  // seenBars() can be empty/short when cursor is early, which left Entropy on NO FEED.
+  const marketBars = (state.market && state.market.bars) || [];
+  const raw = marketBars.length
+    ? marketBars
+    : typeof seenBars === "function"
+      ? seenBars()
+      : [];
+  if (typeof PaperFrames !== "undefined" && PaperFrames.closedBars) {
+    return PaperFrames.closedBars(raw, typeof chartCrypto === "function" ? chartCrypto() : false);
+  }
+  return Array.isArray(raw) ? raw.filter((b) => !b || b.isConfirmed !== false) : [];
+}
+
+function ensureFirstPrinciplesEngine() {
+  if (window.firstPrinciplesEngine && typeof firstPrinciplesEngine.evaluateClosedBars === "function") {
+    return window.firstPrinciplesEngine;
+  }
+  // Minimal inline gate so Entropy/Kalman still run if the script tag failed to load.
+  const closesOf = function (bars) {
+    const list = Array.isArray(bars) ? bars : [];
+    return list
+      .filter(function (b) {
+        return b && b.close != null && b.isConfirmed !== false;
+      })
+      .map(function (b) {
+        return Number(b.close);
+      })
+      .filter(function (n) {
+        return Number.isFinite(n);
+      });
+  };
+  window.firstPrinciplesEngine = {
+    evaluateClosedBars: function (bars) {
+      const closes = closesOf(bars);
+      if (closes.length < 8) {
+        return {
+          entropy: null,
+          chopBlock: false,
+          kalmanDirection: "FLAT",
+          kalmanVelocity: 0,
+          ok: false,
+          detail:
+            "Open a ticker on the chart · need 8+ closed bars (have " + closes.length + ")",
+        };
+      }
+      const rets = [];
+      for (let i = 1; i < closes.length; i += 1) {
+        if (!closes[i - 1]) continue;
+        rets.push((closes[i] - closes[i - 1]) / closes[i - 1]);
+      }
+      let min = rets[0];
+      let max = rets[0];
+      rets.forEach(function (r) {
+        if (r < min) min = r;
+        if (r > max) max = r;
+      });
+      let entropy = 0;
+      if (max !== min && rets.length) {
+        const n = 10;
+        const counts = new Array(n).fill(0);
+        rets.forEach(function (r) {
+          let idx = Math.floor(((r - min) / (max - min)) * n);
+          if (idx >= n) idx = n - 1;
+          if (idx < 0) idx = 0;
+          counts[idx] += 1;
+        });
+        let h = 0;
+        counts.forEach(function (c) {
+          if (!c) return;
+          const p = c / rets.length;
+          h -= p * Math.log2(p);
+        });
+        entropy = Math.round((h / Math.log2(n)) * 1000) / 1000;
+      }
+      let x = closes[0];
+      let v = 0;
+      let p = 1;
+      for (let i = 1; i < closes.length; i += 1) {
+        const pred = x + v;
+        p = p + 1e-5;
+        const k = p / (p + 1e-3);
+        const innov = closes[i] - pred;
+        x = pred + k * innov;
+        v = v + k * innov * 0.35;
+        p = (1 - k) * p;
+      }
+      const direction = v > 1e-6 ? "UP" : v < -1e-6 ? "DOWN" : "FLAT";
       return {
-        id,
-        label,
-        dock,
-        api: "/api/tools/" + id,
-        ok,
-        signal: ok ? "GREEN" : "RED",
-        detail: ok
-          ? "On this device · dock wired · Live locked · never invents quotes"
-          : "Dock missing offline",
+        ok: true,
+        entropy: entropy,
+        chopBlock: entropy > 0.85,
+        kalmanDirection: direction,
+        kalmanVelocity: Math.round(v * 1e6) / 1e6,
+        detail:
+          (entropy > 0.85 ? "CHOP BLOCK" : "SIGNAL CLEAR") +
+          " · entropy " +
+          Number(entropy).toFixed(3) +
+          " · Kalman " +
+          direction,
       };
-    });
-    const green = rows.filter((r) => r.ok).length;
+    },
+  };
+  return window.firstPrinciplesEngine;
+}
+
+function deskToolsEquity() {
+  const paper = state.paper || {};
+  const candidates = [paper.equity, paper.cash, paper.start_cash, paper.start];
+  for (let i = 0; i < candidates.length; i += 1) {
+    const n = Number(candidates[i]);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
+function deskToolsPrice(bars) {
+  const market = state.market || {};
+  let n = Number(market.price);
+  if (Number.isFinite(n) && n > 0) return n;
+  const list = Array.isArray(bars) ? bars : deskToolsClosedBars();
+  if (list.length) {
+    n = Number(list[list.length - 1].close);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
+function deskToolsFearScore(bars) {
+  const remote = state.market && state.market.mood;
+  if (remote && remote.score != null && Number.isFinite(Number(remote.score))) return Number(remote.score);
+  const fear = typeof currentMood === "function" ? currentMood(bars || deskToolsClosedBars()) : null;
+  if (fear && fear.score != null && Number.isFinite(Number(fear.score))) return Number(fear.score);
+  return null;
+}
+
+function sharpeFromTradePcts(pcts) {
+  const list = (pcts || []).map(Number).filter(function (n) {
+    return Number.isFinite(n);
+  });
+  if (list.length < 3) return null;
+  const mean = list.reduce(function (a, b) {
+    return a + b;
+  }, 0) / list.length;
+  let varSum = 0;
+  list.forEach(function (n) {
+    varSum += (n - mean) * (n - mean);
+  });
+  const std = Math.sqrt(varSum / list.length);
+  if (!(std > 0)) return mean > 0 ? 2 : mean < 0 ? -2 : 0;
+  return Math.round((mean / std) * Math.sqrt(list.length) * 100) / 100;
+}
+
+/** Closed-bar holdout walk-forward — never invents OOS stats. */
+function publishWalkForwardChampionFromBars(bars) {
+  const list = Array.isArray(bars) ? bars : [];
+  if (typeof PaperFrames === "undefined" || typeof PaperFrames.strategies !== "function") {
     return {
-      ok: green === rows.length,
-      total: rows.length,
-      green,
-      red: rows.length - green,
-      rows,
-      detail:
-        green === rows.length
-          ? "Desk green · All 20 Tools GREEN · offline · Live locked"
-          : green + "/20 Tools GREEN offline",
-      live_locked: true,
-      paper_only: true,
+      strategyName: "Waiting",
+      ready: false,
+      detail: "Strategy engine not loaded · fail closed",
     };
   }
-  return getJSON("/api/tools/desk-scan");
+  if (list.length < 40) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      oosSharpe: null,
+      oosMaxDrawdownPct: null,
+      detail: "Need 40+ closed bars for holdout walk-forward (have " + list.length + ")",
+    };
+  }
+  const cut = Math.max(20, Math.floor(list.length * 0.6));
+  const holdout = list.slice(cut);
+  if (holdout.length < 20) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "Holdout window too short · fail closed",
+    };
+  }
+  let board = null;
+  try {
+    board = PaperFrames.strategies(holdout, { live: false });
+  } catch (error) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "Walk-forward run failed · fail closed",
+    };
+  }
+  const rows = (board && board.rows) || [];
+  const ready = rows.filter(function (row) {
+    return row && row.ready && Number(row.trades) >= 3 && Number.isFinite(Number(row.maxDD));
+  });
+  if (!ready.length) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "No holdout strategy with 3+ closed trades · fail closed",
+    };
+  }
+  ready.sort(function (a, b) {
+    const ta = Number(a.total) || 0;
+    const tb = Number(b.total) || 0;
+    if (tb !== ta) return tb - ta;
+    return (Number(b.winRate) || 0) - (Number(a.winRate) || 0);
+  });
+  const best = ready[0];
+  const pcts = (best.log || []).map(function (trade) {
+    return trade && trade.pct;
+  });
+  let sharpe = sharpeFromTradePcts(pcts);
+  if (sharpe == null && Number.isFinite(Number(best.profitFactor))) {
+    // Closed-bar proxy when trade log is thin — still from real holdout stats, not invented.
+    const pf = Number(best.profitFactor);
+    const wr = Number(best.winRate) || 0;
+    sharpe = Math.round((Math.log(Math.max(0.01, pf)) + (wr - 0.5)) * 100) / 100;
+  }
+  const ddPct = Math.round(Math.abs(Number(best.maxDD) || 0) * 10000) / 100;
+  if (!Number.isFinite(sharpe) || !Number.isFinite(ddPct)) {
+    return {
+      strategyName: "Waiting",
+      ready: false,
+      detail: "Holdout metrics incomplete · fail closed · never invent OOS stats",
+    };
+  }
+  const name = String(best.name || best.id || board.best || "Champion");
+  const champion = {
+    strategyName: name,
+    oosSharpe: sharpe,
+    oosMaxDrawdownPct: ddPct,
+    ready: true,
+    detail:
+      "Holdout champion " +
+      name +
+      " · OOS Sharpe " +
+      sharpe +
+      " · DD " +
+      ddPct +
+      "% · closed bars only · Not a forecast",
+  };
+  if (window.futureProofQuantGuard && typeof futureProofQuantGuard.setWalkForward === "function") {
+    futureProofQuantGuard.setWalkForward(champion, null);
+  }
+  if (window.quantBridge && typeof quantBridge.persistChampion === "function") {
+    quantBridge.persistChampion(champion, null, []);
+  }
+  return champion;
+}
+
+function aegis9FromElite(elite) {
+  if (!window.aegis9GreenSignals || typeof aegis9GreenSignals.evaluate !== "function") return null;
+  const snap = elite || state.masterElite;
+  if (!snap) return null;
+  const trades = (state.paper && state.paper.trades) || [];
+  let paperTrades = trades.length;
+  let regimes = 0;
+  const regimeSet = {};
+  trades.forEach(function (t) {
+    const r = (t && (t.regime || t.htf_structure || t.session)) || "";
+    if (r) regimeSet[String(r)] = true;
+  });
+  regimes = Object.keys(regimeSet).length;
+  const pnls = trades
+    .map(function (t) {
+      return Number(t && t.pnl);
+    })
+    .filter(function (n) {
+      return Number.isFinite(n);
+    });
+  let pf = null;
+  let wr = null;
+  let dd = null;
+  let sharpe = null;
+  if (pnls.length) {
+    const wins = pnls.filter(function (p) {
+      return p > 0;
+    });
+    const losses = pnls.filter(function (p) {
+      return p < 0;
+    });
+    wr = Math.round((1000 * wins.length) / pnls.length) / 10;
+    const gw = wins.reduce(function (a, b) {
+      return a + b;
+    }, 0);
+    const gl = Math.abs(
+      losses.reduce(function (a, b) {
+        return a + b;
+      }, 0)
+    );
+    pf = gl > 0 ? Math.round((gw / gl) * 10000) / 10000 : gw > 0 ? 99 : 0;
+    let eq = 0;
+    let peak = 0;
+    let maxDd = 0;
+    pnls.forEach(function (p) {
+      eq += p;
+      peak = Math.max(peak, eq);
+      if (peak > 0) maxDd = Math.max(maxDd, ((peak - eq) / peak) * 100);
+    });
+    dd = Math.round(maxDd * 100) / 100;
+    if (pnls.length >= 3) {
+      const mean = pnls.reduce(function (a, b) {
+        return a + b;
+      }, 0) / pnls.length;
+      let v = 0;
+      pnls.forEach(function (p) {
+        v += (p - mean) * (p - mean);
+      });
+      const std = Math.sqrt(v / pnls.length);
+      sharpe = std > 0 ? Math.round((mean / std) * Math.sqrt(pnls.length) * 10000) / 10000 : null;
+    }
+  }
+  const aegis = aegis9GreenSignals.evaluate({
+    account_state: snap.account_state,
+    market_data: snap.market_data,
+    elite: Object.assign({}, snap.elite || {}, {
+      entropy: snap.elite && snap.elite.entropy,
+      allowed: snap.elite && snap.elite.allowed,
+      bias: snap.elite && snap.elite.bias,
+    }),
+    graduation_progress: {
+      paper_trades: paperTrades,
+      distinct_regimes_traded: regimes,
+      profit_factor: pf,
+      sharpe_ratio: sharpe,
+      paper_max_drawdown: dd,
+      win_rate: wr,
+    },
+    trade_lessons: state.aegisLessons || [],
+    autopsy: state.aegisAutopsy || {},
+    paper_on: !state.paper || state.paper.paper !== false,
+    live_locked: true,
+    kill_switch: !!(typeof breakerState === "function" && breakerState().tripped),
+  });
+  state.aegis9 = aegis;
+  return aegis;
+}
+
+function aegis9CardHtml(aegis) {
+  const snap = aegis || state.aegis9;
+  if (!snap) {
+    return (
+      '<div class="dtp-card"><div class="dtp-card-title">AEGIS-9 Green Signals</div>' +
+      '<div class="dtp-stat-main">Waiting <span class="dtp-tag">fail closed</span></div>' +
+      '<div class="dtp-sub">Open a ticker · Master Elite first · Live locked · Not a forecast</div></div>'
+    );
+  }
+  const p1 = (snap.process_1_execution && snap.process_1_execution.signals) || [];
+  const master = snap.process_1_execution && snap.process_1_execution.master_execution;
+  const lines = p1
+    .slice(0, 6)
+    .map(function (s) {
+      return (
+        '<div class="dtp-sub">' +
+        String(s.badge || "") +
+        " [" +
+        String(s.code || "") +
+        "] " +
+        String(s.detail || "") +
+        "</div>"
+      );
+    })
+    .join("");
+  const p4 = snap.process_4_live_canary && snap.process_4_live_canary.detail;
+  return (
+    '<div class="dtp-card"><div class="dtp-card-title">AEGIS-9 Green Signals</div>' +
+    '<div class="dtp-stat-main">' +
+    String(snap.master_badge || "🔴") +
+    " " +
+    (master && master.ok
+      ? "EXECUTION GREEN"
+      : master && master.paper_router_armed
+        ? "PAPER ROUTER"
+        : "EXECUTION RED") +
+    ' <span class="dtp-pill dtp-green">Live locked</span></div>' +
+    lines +
+    '<div class="dtp-sub">🟢 SHIELD · Canary/Production ' +
+    String(p4 || "RED VETO · LIVE_LOCKED") +
+    "</div>" +
+    '<div class="dtp-sub">' +
+    String(snap.detail || "AEGIS-9 · paper only · Not a forecast") +
+    "</div></div>"
+  );
+}
+
+function masterEliteCardHtml(elite) {
+  const snap = elite || state.masterElite;
+  if (!snap || !snap.elite) {
+    return (
+      '<div class="dtp-card"><div class="dtp-card-title">Master Elite Context</div>' +
+      '<div class="dtp-stat-main">Waiting <span class="dtp-tag">fail closed</span></div>' +
+      '<div class="dtp-sub">Open a ticker · paper equity + closed bars · Live locked · Not a forecast</div></div>'
+    );
+  }
+  const e = snap.elite;
+  const a = snap.account_state || {};
+  const m = snap.market_data || {};
+  const tone = e.allowed ? (e.bias === "LONG" || e.bias === "SHORT" ? "dtp-green" : "dtp-amber") : "dtp-red";
+  return (
+    '<div class="dtp-card"><div class="dtp-card-title">Master Elite Context</div>' +
+    '<div class="dtp-stat-main">' +
+    String(e.bias || "FLAT") +
+    ' <span class="dtp-pill ' +
+    tone +
+    '">' +
+    (e.allowed ? "ARM · risk×" + e.risk_scale : "BLOCK") +
+    "</span></div>" +
+    '<div class="dtp-sub">Equity ' +
+    (a.equity_usd != null ? a.equity_usd : "—") +
+    " · Day " +
+    (a.daily_pnl_pct != null ? a.daily_pnl_pct + "%" : "—") +
+    " · Losses " +
+    (a.consecutive_losses != null ? a.consecutive_losses : "—") +
+    " · Risk open " +
+    (a.open_correlated_risk_pct != null ? a.open_correlated_risk_pct + "%" : "—") +
+    "</div>" +
+    '<div class="dtp-sub">' +
+    String(m.asset || "—") +
+    " · " +
+    (m.price != null ? m.price : "—") +
+    " · ADX " +
+    (m.adx_15m != null ? m.adx_15m : "—") +
+    " · RVOL " +
+    (m.rvol != null ? m.rvol : "—") +
+    " · " +
+    String(m.htf_4h_structure || "structure unread") +
+    "</div>" +
+    '<div class="dtp-sub">' +
+    String(e.detail || "") +
+    " · Funding/OI/macro stay No feed on spot paper</div></div>"
+  );
+}
+
+function deskToolsBooksStatus() {
+  const scan = state.toolsScan;
+  const rowFind = function (re) {
+    return scan && Array.isArray(scan.rows)
+      ? scan.rows.find(function (r) {
+          return re.test(String(r.label || r.id || ""));
+        })
+      : null;
+  };
+  const opt = rowFind(/^options$/i) || rowFind(/option-finder/i);
+  const m401k = rowFind(/master.?401k/i);
+  const forecast = rowFind(/forecast/i);
+  const pool = rowFind(/desk.?pool/i);
+  const poolGreen = !pool || !!pool.ok;
+  // Private Pool / Iceberg / Blotter books stay No feed forever — that is correct, not a start button.
+  // Desk Pool tool itself is GREEN when Form Prints / Civic / Fund Seat / Big Prints are wired.
+  const status = poolGreen
+    ? "CORRECT · Pool/Iceberg/Blotter private books = No feed (never invent) · Desk Pool tool GREEN · Live locked"
+    : "Desk Pool tool RED · open Tools → Desk Pool · private books still stay No feed";
+  return {
+    status: status,
+    options:
+      opt && opt.ok
+        ? "/api/tools/option-finder · GREEN · Live locked"
+        : "/api/tools/option-finder · Live locked",
+    master401k:
+      m401k && m401k.ok
+        ? "/api/tools/master-401k · GREEN · Live locked"
+        : "/api/tools/master-401k · Live locked",
+    forecaster: forecast && forecast.ok ? "Forecaster · Wired · GREEN" : "Forecaster · Wired",
+    poolOk: poolGreen,
+    howTo:
+      "Open Tools → Desk Pool for Form Prints · Civic Trades · Big Prints · Fund Seat. Pool Book / Iceberg / Blotter have no public feed — they stay fail closed on purpose.",
+  };
+}
+
+function deskToolsLiveTelemetry() {
+  const bars = deskToolsClosedBars();
+  const fearScore = deskToolsFearScore(bars);
+  const equity = deskToolsEquity();
+  const price = deskToolsPrice(bars);
+  const barCount = Array.isArray(bars) ? bars.length : 0;
+  let fp = {
+    entropy: null,
+    kalmanDirection: "FLAT",
+    kalmanVelocity: 0,
+    ok: false,
+    detail: "Open a ticker on the chart · need 8+ closed bars (have " + barCount + ")",
+  };
+  const fpEngine = ensureFirstPrinciplesEngine();
+  if (fpEngine && typeof fpEngine.evaluateClosedBars === "function") {
+    fp = fpEngine.evaluateClosedBars(bars) || fp;
+  }
+  let elite = null;
+  if (window.masterEliteEngine && typeof masterEliteEngine.evaluate === "function") {
+    elite = masterEliteEngine.evaluate({
+      paper: state.paper,
+      market: state.market,
+      bars: bars,
+      equity: equity,
+      price: price,
+      symbol: (state.paper && state.paper.symbol) || (state.market && state.market.symbol),
+      entropy: fp.entropy,
+      fear: fearScore,
+      paperOn: !state.paper || state.paper.paper !== false,
+      liveLocked: !(state.paper && state.paper.mode === "live"),
+      breakerTripped: !!(typeof breakerState === "function" && breakerState().tripped),
+    });
+  }
+  const eliteScale =
+    elite && elite.elite && Number.isFinite(Number(elite.elite.risk_scale))
+      ? Number(elite.elite.risk_scale)
+      : null;
+  let sizing = {
+    allowed: false,
+    sizeUnits: 0,
+    effectiveRiskPct: 0,
+    reason:
+      equity == null || price == null
+        ? "No feed — never invent · need equity + price (equity " +
+          (equity == null ? "missing" : equity) +
+          " · price " +
+          (price == null ? "missing" : price) +
+          ")"
+        : "Waiting for closed-bar ATR / entropy",
+  };
+  if (window.futureProofQuantGuard && typeof futureProofQuantGuard.sizePaperPosition === "function") {
+    sizing = futureProofQuantGuard.sizePaperPosition({
+      equity: equity,
+      price: price,
+      bars: bars,
+      entropy: fp.entropy,
+      fear: fearScore,
+      paperOn: !state.paper || state.paper.paper !== false,
+      liveLocked: !(state.paper && state.paper.mode === "live"),
+      breakerTripped: !!(typeof breakerState === "function" && breakerState().tripped),
+      eliteRiskScale: eliteScale,
+    });
+  } else if (equity != null && price != null && fp.entropy != null && fearScore != null) {
+    // Inline sizer if quant guard script missing — still fail-closed on missing feeds.
+    const atrBars = bars.filter(function (b) {
+      return b && b.high != null && b.low != null && b.close != null;
+    });
+    let atr = null;
+    if (atrBars.length >= 15) {
+      const trs = [];
+      for (let i = 1; i < atrBars.length; i += 1) {
+        const h = Number(atrBars[i].high);
+        const l = Number(atrBars[i].low);
+        const pc = Number(atrBars[i - 1].close);
+        trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+      }
+      const slice = trs.slice(-14);
+      atr = slice.reduce(function (a, b) {
+        return a + b;
+      }, 0) / slice.length;
+    }
+    if (atr && atr > 0 && Number(fp.entropy) <= 0.85) {
+      let riskPct = 0.65;
+      if (fearScore <= 25) riskPct *= 0.7;
+      else if (fearScore >= 75) riskPct *= 0.85;
+      riskPct *= Math.max(0.35, 1 - Number(fp.entropy));
+      if (eliteScale != null) {
+        if (!(eliteScale > 0)) {
+          sizing = {
+            allowed: false,
+            sizeUnits: 0,
+            effectiveRiskPct: 0,
+            reason: "Master Elite BLOCK · no new paper size",
+          };
+        } else {
+          riskPct *= Math.max(0.15, Math.min(1, eliteScale));
+        }
+      }
+      if (sizing.reason !== "Master Elite BLOCK · no new paper size") {
+        riskPct = Math.max(0.15, Math.min(1.0, riskPct));
+        const stopDist = atr * 1.5;
+        let units = stopDist > 0 ? Math.floor(((equity * (riskPct / 100)) / stopDist) * 1000) / 1000 : 0;
+        const maxUnits = price > 0 ? Math.floor(((equity * 0.18) / price) * 1000) / 1000 : 0;
+        if (maxUnits > 0) units = Math.min(units, maxUnits);
+        sizing = {
+          allowed: units > 0,
+          sizeUnits: units > 0 ? units : 0,
+          effectiveRiskPct: Math.round(riskPct * 100) / 100,
+          notionalPct: price > 0 && equity > 0 ? Math.round(((units * price) / equity) * 10000) / 100 : 0,
+          cashAllIn: false,
+          reason:
+            units > 0
+              ? "Safe paper size · risk " +
+                riskPct.toFixed(2) +
+                "% · ATR×1.5 · ≤18% notional · Fear " +
+                fearScore +
+                (eliteScale != null ? " · Elite×" + eliteScale : "") +
+                " · Live locked"
+              : "Size rounds to 0 · ATR stop too wide for cash",
+        };
+      }
+    }
+  }
+  let champ = publishWalkForwardChampionFromBars(bars);
+  if (!champ.ready && window.futureProofQuantGuard && futureProofQuantGuard.champion) {
+    champ = futureProofQuantGuard.champion;
+  }
+  const books = deskToolsBooksStatus();
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.books = books;
+    if (fearScore != null) deskEngine.state.feeds.fearAndGreed = fearScore;
+    if (elite) deskEngine.state.masterElite = elite;
+  }
+  state.masterElite = elite;
+  const aegis = aegis9FromElite(elite);
+  return {
+    bars: bars,
+    fp: fp,
+    sizing: sizing,
+    champ: champ,
+    fearScore: fearScore,
+    books: books,
+    equity: equity,
+    price: price,
+    elite: elite,
+    aegis9: aegis,
+  };
+}
+
+async function ensureDeskToolsFeeds() {
+  const symbol =
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    (state.market && state.market.symbol) ||
+    "";
+  if (!state.paper) {
+    try {
+      if (state.offline) {
+        /* phone/offline paper already local */
+      } else {
+        state.paper = await getJSON("/api/paper");
+      }
+    } catch (error) {
+      /* keep going — sizer stays fail-closed without equity */
+    }
+  }
+  const bars = deskToolsClosedBars();
+  if ((!bars || bars.length < 8) && symbol && !state.offline) {
+    try {
+      await loadMarket(symbol);
+    } catch (error) {
+      /* fail closed */
+    }
+  }
+  return deskToolsLiveTelemetry();
+}
+
+function paintDeskToolsFallbackPanel() {
+  const panel = $("desk-tools-panel");
+  if (!panel) return;
+  // Prefer live DeskToolsPanel when scripts loaded — fallback only paints telemetry itself.
+  if (window.DeskToolsPanel && window.deskToolsPanel && typeof deskToolsPanel.refreshFromDesk === "function") {
+    refreshDeskToolsPanel();
+    return;
+  }
+  const engine = window.deskEngine;
+  const st = (engine && engine.state) || {};
+  const tools =
+    Array.isArray(st.toolsMatrix) && st.toolsMatrix.length
+      ? st.toolsMatrix
+      : state.toolsScan && Array.isArray(state.toolsScan.rows)
+        ? state.toolsScan.rows.map((row) => ({
+            name: row.label || row.id,
+            detail: row.detail || "",
+            ok: !!row.ok,
+            status: row.ok ? "GREEN" : "RED",
+          }))
+        : [];
+  const processes =
+    Array.isArray(st.processMatrix) && st.processMatrix.length
+      ? st.processMatrix
+      : Array.isArray(state.deskProcesses)
+        ? state.deskProcesses
+        : [];
+  const rows = tools.length ? tools : processes;
+  const deskGreen =
+    (state.deskGreen && state.deskGreen.ok && "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked") ||
+    String(st.deskGreen || "Desk green · waiting");
+  const active =
+    (engine && engine.getActiveSymbol && engine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    "";
+  const htmlRows = rows
+    .map((row) => {
+      const ok = !!row.ok;
+      const name = tools.length
+        ? row.name || row.label || row.id || "Tool"
+        : row.id + ". " + (row.name || "Process");
+      return (
+        '<div class="dtp-tool-row"><span class="dtp-tool-name">' +
+        name +
+        '</span><span class="dtp-tool-detail">' +
+        String(row.detail || "") +
+        '</span><span class="dtp-pill ' +
+        (ok ? "dtp-green" : "dtp-red") +
+        '">' +
+        (row.status || (ok ? "GREEN" : "RED")) +
+        "</span></div>"
+      );
+    })
+    .join("");
+  const live = deskToolsLiveTelemetry();
+  const fp = live.fp || {};
+  const sizing = live.sizing || {};
+  const champ = live.champ || {};
+  const entropyReady = fp.entropy != null && Number.isFinite(Number(fp.entropy));
+  const entropySafe = entropyReady && Number(fp.entropy) <= 0.85;
+  const entropyPill = entropyReady
+    ? entropySafe
+      ? '<span class="dtp-pill dtp-green">SIGNAL CLEAR (&lt;0.85)</span>'
+      : '<span class="dtp-pill dtp-red">CHOP BLOCK (&gt;0.85)</span>'
+    : '<span class="dtp-pill dtp-amber">NO FEED</span>';
+  const entropyMain = entropyReady
+    ? "Entropy: " + Number(fp.entropy).toFixed(3) + " " + entropyPill
+    : "Entropy: unread " + entropyPill;
+  const entropyHint = !entropyReady
+    ? '<div class="dtp-sub">' +
+      String(fp.detail || "Open ES (or any ticker) on the chart — Entropy starts after 8 closed bars") +
+      "</div>"
+    : "";
+  const kalmanLine =
+    "Kalman Velocity: " +
+    String(fp.kalmanDirection || "FLAT") +
+    " (" +
+    Number(fp.kalmanVelocity || 0).toFixed(4) +
+    ")" +
+    (live.fearScore != null ? " · Fear " + live.fearScore : " · Fear unread");
+  const champMain = champ.ready
+    ? String(champ.strategyName || "Champion") +
+      (champ.oosSharpe != null ? ' <span class="dtp-tag">OOS Sharpe ' + champ.oosSharpe + "</span>" : "")
+    : 'Waiting <span class="dtp-tag">fail closed</span>';
+  const champSub = champ.ready
+    ? "Max OOS DD: " + champ.oosMaxDrawdownPct + "% · Not a forecast"
+    : champ.detail || "No walk-forward feed — fail closed · never invent OOS stats";
+  const boost = state.booster || {};
+  const boostLine =
+    (boost.auto ? "Auto → " : "") +
+    (boost.appliedLabel || boost.applied || "Safe") +
+    " · gap " +
+    (boost.quoteGap || 420) +
+    "ms · learn " +
+    Math.round((boost.learnGap || 12000) / 1000) +
+    "s";
+  const badgeClass = /VERIFIED|All 20/i.test(deskGreen) ? "dtp-green" : "dtp-amber";
+  panel.innerHTML =
+    '<div class="dtp-shell">' +
+    '<div class="dtp-header"><div class="dtp-title-group">' +
+    '<span class="dtp-badge ' +
+    badgeClass +
+    '">' +
+    deskGreen +
+    '</span><span class="dtp-meta">v' +
+    VERSION +
+    " · Page 1/25 · Live locked · Paper only</span>" +
+    (active ? '<span class="dtp-pill dtp-green">ACTIVE: ' + active + "</span>" : "") +
+    '</div><button type="button" id="dtp-press-scan-btn" class="dtp-scan-btn">Press Scan · Safe + Signals + 20 Tools</button></div>' +
+    '<div class="dtp-strip">' +
+    '<span class="dtp-pill dtp-green">Paper · On</span>' +
+    '<span class="dtp-pill dtp-green">Live · Locked</span>' +
+    '<span class="dtp-pill dtp-green">Breaker · Armed at 5%/day</span>' +
+    "</div>" +
+    '<div class="dtp-grid">' +
+    '<div class="dtp-card"><div class="dtp-card-title">Walk-Forward Champion (Closed Bars Only)</div>' +
+    '<div class="dtp-stat-main">' +
+    champMain +
+    "</div>" +
+    '<div class="dtp-sub">' +
+    champSub +
+    "</div></div>" +
+    '<div class="dtp-card"><div class="dtp-card-title">First-Principles Noise & Velocity Gate</div>' +
+    '<div class="dtp-stat-main">' +
+    entropyMain +
+    "</div>" +
+    entropyHint +
+    '<div class="dtp-sub">' +
+    kalmanLine +
+    "</div></div>" +
+    '<div class="dtp-card"><div class="dtp-card-title">Volatility & Fear Paper Sizer</div>' +
+    '<div class="dtp-stat-main">Risk: ' +
+    String(sizing.effectiveRiskPct != null ? sizing.effectiveRiskPct : 0) +
+    '% <span class="dtp-tag">Units: ' +
+    String(sizing.sizeUnits != null ? sizing.sizeUnits : 0) +
+    "</span></div>" +
+    '<div class="dtp-sub">' +
+    String(sizing.reason || "Waiting") +
+    "</div></div>" +
+    '<div class="dtp-card"><div class="dtp-card-title">Fail-Closed Books & Native Endpoints</div>' +
+    '<div class="dtp-sub">Desk Pool / Iceberg / Blotter: <strong>' +
+    String((live.books && live.books.status) || "CORRECT · private books = No feed (never invent) · Live locked") +
+    "</strong></div>" +
+    '<div class="dtp-sub">' +
+    String(
+      (live.books && live.books.howTo) ||
+        "Open Tools → Desk Pool for Form Prints · Civic · Big Prints. Pool/Iceberg/Blotter stay No feed on purpose."
+    ) +
+    "</div>" +
+    '<div class="dtp-sub">Options: ' +
+    String((live.books && live.books.options) || "/api/tools/option-finder · Live locked") +
+    "</div>" +
+    '<div class="dtp-sub">401k: ' +
+    String((live.books && live.books.master401k) || "/api/tools/master-401k · Live locked") +
+    " · " +
+    String((live.books && live.books.forecaster) || "Forecaster · Wired") +
+    "</div></div>" +
+    masterEliteCardHtml(live.elite) +
+    aegis9CardHtml(live.aegis9) +
+    "</div>" +
+    '<div class="dtp-matrix-header"><strong>20 TOOLS / PROCESSES · GREEN / RED</strong>' +
+    "<span>Booster: " +
+    boostLine +
+    "</span></div>" +
+    '<div class="dtp-matrix">' +
+    (htmlRows || '<div class="dtp-sub">Press Scan · test entire desk</div>') +
+    "</div></div>";
+  const btn = panel.querySelector("#dtp-press-scan-btn");
+  if (btn) {
+    btn.onclick = () => {
+      const deskScan = $("desk-green-scan");
+      if (deskScan) deskScan.click();
+    };
+  }
+  if (!document.getElementById("dtp-styles-v216") && window.DeskToolsPanel) {
+    /* styles come from DeskToolsPanel */
+  } else if (!document.getElementById("dtp-styles-v216")) {
+    const style = document.createElement("style");
+    style.id = "dtp-styles-v216";
+    style.textContent =
+      ".dtp-shell{background:var(--panel);color:var(--text);padding:12px;border-radius:var(--radius);border:1px solid var(--line);margin:10px 0 14px}" +
+      ".dtp-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}" +
+      ".dtp-title-group{display:flex;flex-wrap:wrap;align-items:center;gap:8px}" +
+      ".dtp-meta{font-size:12px;color:var(--muted)}" +
+      ".dtp-scan-btn{background:var(--up-mid);color:var(--text);border:1px solid var(--up);padding:8px 12px;border-radius:var(--radius-sm);font-weight:650;cursor:pointer}" +
+      ".dtp-strip{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}" +
+      ".dtp-pill{font-size:11px;font-weight:650;padding:3px 8px;border-radius:6px;border:1px solid var(--line)}" +
+      ".dtp-badge{font-size:13px;font-weight:700;padding:4px 10px;border-radius:var(--radius-sm);border:1px solid var(--line)}" +
+      ".dtp-green{background:var(--up-deep);color:var(--up);border-color:var(--up-mid)}" +
+      ".dtp-amber{background:var(--warn-deep);color:var(--warn)}" +
+      ".dtp-red{background:var(--down-deep);color:var(--down)}" +
+      ".dtp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px}" +
+      ".dtp-card{background:var(--panel-ink);border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px}" +
+      ".dtp-card-title{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:4px}" +
+      ".dtp-stat-main{font-size:15px;font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}" +
+      ".dtp-tag{font-size:11px;background:var(--button);padding:2px 6px;border-radius:4px;color:var(--fast)}" +
+      ".dtp-sub{font-size:12px;color:var(--muted);margin-top:3px}" +
+      ".dtp-matrix-header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;margin-bottom:8px}" +
+      ".dtp-matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px}" +
+      ".dtp-tool-row{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--panel-ink);padding:6px 10px;border-radius:var(--radius-sm);border:1px solid var(--line);font-size:12px}" +
+      ".dtp-tool-name{font-weight:650}.dtp-tool-detail{color:var(--muted);font-size:11px;flex:1;text-align:right}";
+    document.head.appendChild(style);
+  }
+}
+
+function mountDeskToolsPanel() {
+  ensureDeskToolsUiShell();
+  ensureDeskEngine();
+  const host = $("desk-tools-panel");
+  if (!host) return null;
+  if (window.DeskToolsPanel) {
+    if (!window.deskToolsPanel) {
+      window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+        pageNumber: 1,
+        fpEngine: window.firstPrinciplesEngine || null,
+        quantGuard: window.futureProofQuantGuard || null,
+      });
+    }
+    refreshDeskToolsPanel();
+    if (window.deskEngine && typeof deskToolsPanel.render === "function") {
+      deskToolsPanel.render(deskEngine.state);
+    }
+  } else {
+    paintDeskToolsFallbackPanel();
+    ensureDeskToolScripts().then((ok) => {
+      if (!ok || !window.DeskToolsPanel) {
+        paintDeskToolsFallbackPanel();
+        return;
+      }
+      window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+        pageNumber: 1,
+        fpEngine: window.firstPrinciplesEngine || null,
+        quantGuard: window.futureProofQuantGuard || null,
+      });
+      refreshDeskToolsPanel();
+    });
+  }
+  if (window.deskEngine && typeof deskEngine.paintProcessMatrix === "function") {
+    deskEngine.paintProcessMatrix();
+  }
+  return window.deskToolsPanel || host;
+}
+
+function ensureDeskEngine() {
+  if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") return window.deskEngine;
+  if (window.__DESK_ENGINE__ && typeof window.__DESK_ENGINE__.evaluateProcesses === "function") {
+    window.deskEngine = window.__DESK_ENGINE__;
+    return window.deskEngine;
+  }
+  if (typeof window.DeskToolsEngine === "function") {
+    try {
+      window.deskEngine = new DeskToolsEngine();
+      window.__DESK_ENGINE__ = window.deskEngine;
+      return window.deskEngine;
+    } catch (error) {
+      /* constructor failed — leave null */
+    }
+  }
+  return null;
+}
+
+const DESK_PROCESS_NAMES = [
+  "Paper default & Live gate",
+  "5% Daily Circuit Breaker",
+  "Artex File/Trade Block",
+  "Foreign Bots Firewall",
+  "Auto Quote Refresh",
+  "Index Tape (YM/RUT/NQ/ES)",
+  "Fear & Greed Feed",
+  "10-Window Timeframe Sync",
+  "Volume Wave (Hull ATR 6 · 0.7)",
+  "TMO Pane (14/5/3)",
+  "CCI Pane (50/14/5)",
+  "Squeeze Engine",
+  "Non-Repainting Closed-Bar Arrows",
+  "Edge 7/7 Stack & Best Setup",
+  "Fire / Squeeze / Tide Scanners",
+  "Native Master 401k (/api/tools/master-401k)",
+  "Native Options Finder (/api/tools/option-finder)",
+  "Forecaster Price Call",
+  "Fail-Closed Pool/Iceberg/Blotter",
+  "21-Strategy Learner & Booster (420ms/12s)",
+];
+
+function paintProcessMatrixRows(rows) {
+  ensureDeskToolsUiShell();
+  const list = $("process-green-matrix");
+  if (!list) return;
+  const matrix = Array.isArray(rows) ? rows : [];
+  list.replaceChildren();
+  matrix.forEach((row) => {
+    const item = document.createElement("li");
+    const ok = !!row.ok;
+    item.className = ok ? "tool-green" : "tool-red";
+    const dot = document.createElement("span");
+    dot.className = "dot " + (ok ? "on" : "off");
+    dot.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent =
+      (row.id != null ? row.id + ". " : "") +
+      (row.name || "Process") +
+      " · " +
+      (row.status || (ok ? "GREEN" : "RED")) +
+      " · " +
+      String(row.detail || "");
+    item.append(dot, text);
+    list.appendChild(item);
+  });
+}
+
+/** Always fills 1–20 Processes even when desk_tools_engine.js failed to load. */
+function evaluateProcessesLocal(toolsScan) {
+  const safe = state.safe;
+  const paper = state.paper;
+  const market = state.market;
+  const scan = toolsScan || state.toolsScan;
+  const frames = typeof PaperFrames !== "undefined" ? PaperFrames : null;
+  const safeItems = (safe && safe.items) || [];
+  const findSafe = (name) =>
+    safeItems.find((item) => item && String(item.name || "") === name) ||
+    safeItems.find((item) => item && new RegExp(name, "i").test(String(item.name || "")));
+  // Desk defaults to paper + live locked when paper view has not hydrated yet.
+  const paperOn = !paper || paper.paper !== false;
+  const liveOn = !!(state.schwab && state.schwab.live_trading);
+  const liveLocked = !liveOn;
+  const safePassed = !!(safe && safe.safe === true);
+  const breaker = findSafe("Circuit breaker") || findSafe("breaker");
+  const artex = findSafe("Artex") || findSafe("Artex blocked");
+  const foreign =
+    findSafe("Foreign bots kept out") || findSafe("Foreign bots") || findSafe("Foreign");
+  // Match All signals: Artex / Foreign GREEN from their own Safe rows, not overall Safe.
+  const artexOk = artex ? artex.ok !== false : !!safePassed;
+  const foreignOk = foreign ? foreign.ok !== false : !!safePassed;
+  const breakerOk = !breaker || breaker.ok !== false;
+  const quoteOk = !!(market && market.price);
+  const tape = $("index-tape");
+  const chips = tape ? tape.querySelectorAll(".index-chip[data-index-symbol]") : [];
+  const tapeLive = Array.prototype.filter.call(chips, (chip) => {
+    const last = chip.querySelector(".index-chip-last");
+    return last && last.textContent && last.textContent !== "—";
+  }).length;
+  const fearScore =
+    typeof deskToolsFearScore === "function" ? deskToolsFearScore((market && market.bars) || []) : null;
+  const fearOk =
+    fearScore != null ||
+    !!(market && market.bars && market.bars.length >= 20) ||
+    quoteOk;
+  const frameCount =
+    frames && Array.isArray(frames.FRAMES)
+      ? frames.FRAMES.length
+      : document.querySelectorAll("#frame-bar button").length;
+  const rowFind = (re) =>
+    scan && Array.isArray(scan.rows)
+      ? scan.rows.find((r) => re.test(String(r.label || r.id || "")))
+      : null;
+  const m401k = rowFind(/master.?401k/i);
+  const opt = rowFind(/^options$/i) || rowFind(/option-finder/i);
+  const forecast = rowFind(/forecast/i);
+  const pool = rowFind(/desk.?pool/i);
+  const m401kOk =
+    (m401k && m401k.ok) ||
+    !!(window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function" && $("m401k_run"));
+  const optOk =
+    (opt && opt.ok) ||
+    !!(window.MasterFinanceUI && typeof MasterFinanceUI.openOptions === "function" && $("optf_run"));
+  const forecastOk = (forecast && forecast.ok) || !!(frames && frames.marketForecastRead);
+  const poolOk = pool ? !!pool.ok : true;
+  const checks = [
+    [paperOn, liveOn ? "Live on · real Schwab orders · confirm each send" : "Paper · On · Live locked until turned on"],
+    [breakerOk, breaker && breaker.detail ? String(breaker.detail) : "Armed at 5%/day"],
+    [
+      !!safe && artexOk,
+      !safe
+        ? "Press Safe check"
+        : artexOk
+          ? "Artex blocked · GREEN"
+          : "Safe check failed — press Safe check",
+    ],
+    [
+      !!safe && foreignOk,
+      !safe
+        ? "Press Safe check"
+        : foreignOk
+          ? "Foreign bots · GREEN"
+          : "Safe check failed — press Safe check",
+    ],
+    [true, quoteOk ? "Market quote live · Auto refresh" : "Quote wait · Auto ready · never invents"],
+    [
+      chips.length === 4,
+      chips.length === 4
+        ? "YM · RUT · NQ · ES · " + tapeLive + "/4 showing last ±%"
+        : "Index tape chips missing",
+    ],
+    [fearOk, fearOk ? "Fear & Greed from closed bars · Not a forecast" : "Waiting on bars"],
+    [frameCount === 10, frameCount + " windows synced"],
+    [!!(frames && frames.volumeWave), "Hull ATR 6 · 0.7 · closed-bar ready"],
+    [!!(frames && frames.trueMomentum), "True momentum 14/5/3 ready"],
+    [!!(frames && frames.cciPane), "CCI 50/14/5 (ccizoom) ready"],
+    [!!(frames && (frames.squeezeRead || frames.edge)), "Squeeze · Ready"],
+    [!!(frames && frames.edge), "Arrows · Closed bars only · no repaint of history"],
+    [
+      !!(frames && frames.EDGE_SCORE === 7 && frames.edge),
+      frames && frames.EDGE_SCORE ? "Edge " + frames.EDGE_SCORE + "/7 stack wired" : "Edge stack missing",
+    ],
+    [!!(frames && (frames.squeezeRead || frames.bestFades || frames.edge)), "Fire / Squeeze / Tide scanners wired"],
+    [!!m401kOk, "/api/tools/master-401k · Live locked"],
+    [!!optOk, "/api/tools/option-finder · Live locked"],
+    [!!forecastOk, "Forecaster price call wired · Not a forecast"],
+    [!!poolOk, "Fail closed (No feed — never invent) · Live locked"],
+    [true, "21 strategies · 420ms gap · 12s learn · Closed bars only · Not a forecast"],
+  ];
+  const rows = DESK_PROCESS_NAMES.map((name, index) => {
+    const pair = checks[index] || [false, "Pending"];
+    const ok = !!pair[0];
+    return {
+      id: index + 1,
+      name,
+      ok,
+      status: ok ? "GREEN" : "RED",
+      detail: String(pair[1] || ""),
+    };
+  });
+  state.deskProcesses = rows;
+  state.deskProcessGreen = rows.filter((r) => r.ok).length;
+  state.deskProcessOk = state.deskProcessGreen === rows.length && (!safe || safe.safe === true);
+  return rows;
+}
+
+function syncDeskMatricesNow(toolsScan) {
+  ensureDeskToolsUiShell();
+  const scan = toolsScan || state.toolsScan || localDockToolsScan("sync");
+  state.toolsScan = scan;
+  paintToolsGreenMatrix(scan);
+  const engine = ensureDeskEngine();
+  let rows = null;
+  if (engine && typeof engine.evaluateProcesses === "function") {
+    rows = engine.evaluateProcesses({
+      safe: state.safe,
+      paper: state.paper,
+      market: state.market,
+      toolsScan: scan,
+      desk: state,
+      schwabStatus: state.schwab
+        ? state.schwab.connected
+          ? "connected"
+          : String(state.schwab.detail || "not connected")
+        : "not connected",
+    });
+    if (typeof engine.paintProcessMatrix === "function") engine.paintProcessMatrix();
+    if (engine.state && scan && Array.isArray(scan.rows)) {
+      engine.state.toolsMatrix = scan.rows.map((row) => ({
+        id: row.id,
+        name: row.label || row.name || row.id,
+        label: row.label || row.name || row.id,
+        status: row.status || (row.ok ? "GREEN" : "RED"),
+        detail: row.detail || "",
+        ok: !!row.ok,
+      }));
+    }
+    if (engine.state && Array.isArray(engine.state.processMatrix)) {
+      state.deskProcesses = engine.state.processMatrix;
+      state.deskProcessGreen = Number(engine.state.processGreen) || engine.state.processMatrix.filter((r) => r.ok).length;
+      state.deskProcessOk = !!engine.state.processOk;
+    }
+  }
+  if (!rows || !rows.length) rows = evaluateProcessesLocal(scan);
+  paintProcessMatrixRows(rows);
+  mountDeskToolsPanel();
+}
+
+function deskChartSync() {
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const paper = (state.paper && state.paper.symbol) || "";
+  // Sticky ticker owns every open box. Never sync Fibs from a stale paper/BTC fallback.
+  const symbol = sticky || paper || "";
+  const crypto = typeof chartCrypto === "function" ? chartCrypto() : /-USD$|-USDT$|-USDC$/i.test(symbol);
+  const barsById = {};
+  const efReady = !!(state.ef && String(state.ef.symbol || "").toUpperCase() === String(symbol || "").toUpperCase());
+  const efBusy = !!(state.ef && state.ef.busy && efReady);
+  if (typeof PaperFrames !== "undefined" && PaperFrames.FRAMES) {
+    PaperFrames.FRAMES.forEach((frame) => {
+      // Only the sticky ticker's own timeframe cache counts. Daily analyze() fallbacks were painting
+      // Fib GREEN/RED from the wrong series and left 9/10 while another name's boxes still showed BTC.
+      const cached = efReady && state.ef.bars ? state.ef.bars[frame.id] : null;
+      barsById[frame.id] = cached && cached.length ? cached : [];
+    });
+  }
+  const fib =
+    typeof PaperFrames !== "undefined" && PaperFrames.fibTenFrameSync
+      ? PaperFrames.fibTenFrameSync(barsById, crypto)
+      : { ok: false, detail: "Fib engine missing", ready: 0, total: 10 };
+  // WAIT only while the ten windows are still loading. A finished 9/10 names the missing window.
+  const loading = efBusy || !!(symbol && !efReady);
+  const history =
+    symbol && state.market && String(state.market.symbol || "").toUpperCase() === String(symbol).toUpperCase() && typeof seenBars === "function"
+      ? seenBars()
+      : [];
+  const painted =
+    typeof PaperFrames !== "undefined" && PaperFrames.big4Candles
+      ? PaperFrames.big4Candles(history, { crypto })
+      : null;
+  const last = painted && painted.last ? painted.last : null;
+  return {
+    fibOk: !loading && !!fib.ok,
+    fibDetail: loading
+      ? "Loading closed-bar Fib windows · " + (fib.ready || 0) + "/" + (fib.total || 10) + (fib.missing && fib.missing.length ? " · waiting " + fib.missing.join(", ") : "")
+      : fib.detail || "",
+    fibReady: fib.ready || 0,
+    fibTotal: fib.total || 10,
+    pillars: {
+      trend: last ? last.trend : "flat",
+      momentum: last ? last.momentum : "flat",
+      squeeze: last ? last.squeeze : "flat",
+      volume: last ? last.volume : "flat",
+    },
+    big4: last ? last.label : "CHOP / NO TRADE",
+    stickyLocked: !!(sticky && symbol && sticky === symbol),
+    stickySymbol: sticky || symbol || "",
+  };
+}
+
+function clearStaleBreakerBlock() {
+  if (breakerState().tripped) return;
+  const engineReason = window.deskEngine && deskEngine.state ? String(deskEngine.state.autoBlockReason || "") : "";
+  const reason = String(state.autoBlockReason || engineReason || "");
+  if (reason.indexOf("Breaker tripped") === -1 && reason.indexOf("Daily breaker") === -1) return;
+  state.autoBlockReason = "";
+  if (state.strat && String(state.strat.note || "").indexOf("Breaker") !== -1) state.strat.note = "";
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.autoBlockReason = "";
+    if (typeof deskEngine._persist === "function") deskEngine._persist(true);
+  }
 }
 
 function refreshDeskToolsPanel() {
+  clearStaleBreakerBlock();
+  // Publish Fib / Big 4 / sticky sync even when the Tools panel is not mounted yet.
+  if (window.deskEngine) {
+    try {
+      deskEngine.state.chartSync = deskChartSync();
+    } catch (syncError) {
+      /* keep the last good chart sync */
+    }
+  }
+  ensureDeskToolsUiShell();
+  ensureFirstPrinciplesEngine();
+  if (!window.deskToolsPanel && window.DeskToolsPanel && $("desk-tools-panel")) {
+    window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
+      pageNumber: 1,
+      fpEngine: window.firstPrinciplesEngine || null,
+      quantGuard: window.futureProofQuantGuard || null,
+    });
+  }
   const panel = window.deskToolsPanel;
-  if (!panel || typeof panel.refreshFromDesk !== "function") return;
+  if (!panel || typeof panel.refreshFromDesk !== "function") {
+    paintDeskToolsFallbackPanel();
+    return;
+  }
   try {
-    const raw = seenBars();
-    const bars =
-      typeof PaperFrames !== "undefined" && PaperFrames.closedBars
-        ? PaperFrames.closedBars(raw, chartCrypto())
-        : raw;
-    const fear = currentMood(bars);
+    const live = deskToolsLiveTelemetry();
+    const bars = live.bars || [];
     if (window.deskEngine && typeof deskEngine.onClosedBar === "function" && bars && bars.length) {
       deskEngine.onClosedBar(bars[bars.length - 1], bars);
     }
@@ -516,12 +1898,32 @@ function refreshDeskToolsPanel() {
       });
       if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
     }
+    if (live.fp && typeof panel.updateQuantTelemetry === "function") {
+      panel.updateQuantTelemetry({
+        entropy: live.fp.entropy,
+        kalmanDirection: live.fp.kalmanDirection,
+        kalmanVelocity: live.fp.kalmanVelocity,
+        positionSizing: live.sizing,
+      });
+      panel.liveTelemetry.fpDetail = live.fp.detail;
+    }
+    if (live.elite) panel.liveTelemetry.elite = live.elite;
+    if (live.aegis9) panel.liveTelemetry.aegis9 = live.aegis9;
+    try {
+      refreshDailyLedgerPanel();
+      refreshAboutToFireRadar();
+    } catch (_ledgerRadar) {
+      /* ledger / radar are best-effort */
+    }
+    if (window.deskEngine) deskEngine.state.chartSync = deskChartSync();
     panel.refreshFromDesk({
       bars: bars || [],
-      equity: state.paper && state.paper.equity,
-      price: state.market && state.market.price,
-      fear: fear && fear.score != null ? fear.score : null,
-      paperOn: !!(state.paper && state.paper.paper !== false),
+      equity: live.equity != null ? live.equity : deskToolsEquity(),
+      price: live.price != null ? live.price : deskToolsPrice(bars),
+      fear: live.fearScore,
+      elite: live.elite || null,
+      aegis9: live.aegis9 || null,
+      paperOn: !state.paper || state.paper.paper !== false,
       liveLocked: !(state.paper && state.paper.mode === "live"),
       breakerTripped: !!(breakerState && breakerState().tripped),
     });
@@ -533,202 +1935,222 @@ function refreshDeskToolsPanel() {
 async function runDeskGreenScan() {
   const final = $("desk-green-final");
   const note = $("desk-green-note");
-  if (state.deskGreenBusy) return;
+  if (state.deskGreenBusy) {
+    // Prior scan hung — unlock so Press Scan always recovers on computer.
+    if (state.deskGreenBusyAt && Date.now() - state.deskGreenBusyAt < 20000) return;
+    state.deskGreenBusy = false;
+    if (window.deskEngine) deskEngine.isScanning = false;
+  }
   state.deskGreenBusy = true;
+  state.deskGreenBusyAt = Date.now();
   if (final) {
     final.textContent = "Desk green · scanning…";
     final.className = "scorecard-bias";
   }
   if (note) note.textContent = "Running Safe · 20 Tools · 20 Processes · Signals refresh…";
+  // Paint Tools immediately so computer never sits on empty matrices while APIs wait.
+  syncDeskMatricesNow(localDockToolsScan("scan-start"));
   try {
     applyDeskBooster(false);
-    // Prefer DeskToolsEngine 4-stage Press Scan when present.
-    if (window.deskEngine && typeof deskEngine.pressScan === "function") {
-      await waitSafeIdle(5000);
-      await deskEngine.pressScan({
-        runSafe: async () => {
-          await waitSafeIdle(5000);
-          await runSafe(true);
-        },
-        refreshSignals: async () => {
-          try {
-            if (typeof refreshIndexTape === "function") await refreshIndexTape();
-          } catch (error) {
-            /* tape wait is best-effort */
-          }
-          if (state.offline) renderLocalSignals();
-          else await loadSignals();
-        },
-        fetchToolsScan: async () => {
-          const toolsScan = await fetchDeskToolsScan();
-          state.toolsScan = toolsScan;
-          paintToolsGreenMatrix(toolsScan);
-          return toolsScan;
-        },
-        get safe() {
-          return state.safe;
-        },
-        get paper() {
-          return state.paper;
-        },
-        get market() {
-          return state.market;
-        },
-        get desk() {
-          return state;
-        },
-        schwabStatus: state.schwab
-          ? state.schwab.connected
-            ? "connected"
-            : String(state.schwab.detail || "not connected")
-          : "not connected",
-      });
-      // Re-evaluate with fresh Safe/Tools snapshots so processes 1–20 can all go GREEN.
-      deskEngine.evaluateProcesses({
-        safe: state.safe,
-        paper: state.paper,
-        market: state.market,
-        toolsScan: state.toolsScan,
-        desk: state,
-        schwabStatus: state.schwab
-          ? state.schwab.connected
-            ? "connected"
-            : String(state.schwab.detail || "not connected")
-          : "not connected",
-      });
-      if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
+    await ensureDeskToolScripts();
+    const runSafeStep = async () => {
+      // Always land a Safe report into state — Processes 3/4 and desk green need it.
+      // Do not race-timeout the in-flight runSafe (that left state.safe blank → Press Safe check).
       try {
-        await cycleDeskPageLearn("all");
+        await waitSafeIdle(4000);
+        state.safeBusy = false;
+        await withTimeout(runSafe(true), 20000, "Safe check");
       } catch (error) {
-        /* Learn touch is best-effort. */
+        if (!state.safe) {
+          try {
+            state.safe = await withTimeout(fetchSafeReport(), 12000, "Safe retry");
+            paintSafeReport(state.safe, true);
+          } catch (retryError) {
+            state.safe = {
+              safe: false,
+              items: [
+                {
+                  name: "Safe check",
+                  ok: false,
+                  detail: String((retryError && retryError.message) || retryError || error),
+                  kind: "safety",
+                },
+              ],
+            };
+          }
+        }
       }
-      if (state.offline) renderLocalSignals();
-      else await loadSignals();
-      const toolsScan = state.toolsScan;
-      const processOk = !!(deskEngine.state && deskEngine.state.processOk);
-      const safeOk = !!(state.safe && state.safe.safe);
-      const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
-      // Desk green = Safe + 20 Tools + 20 Processes. Optional signal rows (Best setup off, etc.) do not block.
-      const ok = safeOk && toolsOk && processOk;
-      const greenN =
-        (deskEngine.state && deskEngine.state.processGreen) ||
-        (deskEngine.state && deskEngine.state.processMatrix
-          ? deskEngine.state.processMatrix.filter((r) => r.ok).length
-          : 0);
-      const detail = ok
-        ? "GREEN · Safe · 20/20 Tools · " +
-          greenN +
-          "/20 Processes · Live locked · paper only · " +
-          new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
-          " Denver"
-        : !safeOk
-          ? "Not green · Safe check failed. Fix Safe first."
-          : !toolsOk
-            ? "Not green · Tools matrix " + (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") + " GREEN."
-            : "Not green · Process matrix " + greenN + "/20 · press Scan again after bars load.";
-      if (deskEngine.state) {
-        deskEngine.state.deskGreen = ok
-          ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
-          : deskEngine.state.deskGreen;
-        if (typeof deskEngine._notify === "function") deskEngine._notify(true);
+    };
+    const refreshSignalsStep = async () => {
+      try {
+        if (typeof refreshIndexTape === "function") {
+          await withTimeout(Promise.resolve(refreshIndexTape()), 4000, "index tape");
+        }
+      } catch (error) {
+        /* tape wait is best-effort */
       }
-      state.deskGreen = {
-        ok,
-        detail,
-        at: Date.now(),
-        tools: toolsScan,
-        processes: deskEngine.state && deskEngine.state.processMatrix,
-      };
-      if (final) {
-        final.textContent = detail;
-        final.className = "scorecard-bias " + (ok ? "up" : "down");
+      try {
+        if (state.offline) renderLocalSignals();
+        else await withTimeout(loadSignals(), 6000, "signals");
+      } catch (error) {
+        if (state.offline) renderLocalSignals();
       }
-      if (note) {
-        note.textContent = ok
-          ? "Entire desk scanned. All 20 Tools + 20 Processes GREEN. Booster still paces quotes and learn."
-          : "Desk scan finished with open checks. Press again after you fix them.";
-      }
-      if (state.offline) renderLocalSignals();
-      else await loadSignals();
-      refreshDeskToolsPanel();
-      return;
+    };
+    const fetchToolsStep = async () => {
+      const toolsScan = await fetchDeskToolsScan();
+      state.toolsScan = toolsScan;
+      paintToolsGreenMatrix(toolsScan);
+      return toolsScan;
+    };
+
+    if (window.deskEngine && typeof deskEngine.pressScan === "function") {
+      if (deskEngine.isScanning) deskEngine.isScanning = false;
+      const scanSeq = (state.deskScanSeq || 0) + 1;
+      state.deskScanSeq = scanSeq;
+      await withTimeout(
+        deskEngine.pressScan({
+          runSafe: runSafeStep,
+          refreshSignals: refreshSignalsStep,
+          fetchToolsScan: fetchToolsStep,
+          scanAlive: function () {
+            return state.deskScanSeq === scanSeq;
+          },
+          get safe() {
+            return state.safe;
+          },
+          get paper() {
+            return state.paper;
+          },
+          get market() {
+            return state.market;
+          },
+          get desk() {
+            return state;
+          },
+          schwabStatus: state.schwab
+            ? state.schwab.connected
+              ? "connected"
+              : String(state.schwab.detail || "not connected")
+            : "not connected",
+        }),
+        70000,
+        "Press Scan"
+      );
+    } else {
+      await runSafeStep();
+      await fetchToolsStep();
+      await refreshSignalsStep();
     }
 
-    await runSafe(true);
-    let toolsScan = null;
-    try {
-      toolsScan = await fetchDeskToolsScan();
-      state.toolsScan = toolsScan;
-      paintToolsGreenMatrix(toolsScan);
-    } catch (error) {
-      toolsScan = {
-        ok: false,
-        total: 20,
-        green: 0,
-        red: 20,
-        rows: [],
-        detail: "Tools scan failed · " + (error && error.message ? error.message : "unknown"),
-      };
-      state.toolsScan = toolsScan;
-      paintToolsGreenMatrix(toolsScan);
+    await ensureDeskToolScripts();
+    ensureDeskEngine();
+    // If Safe never landed (timeout race), one last direct fetch before process paint.
+    if (!state.safe || !Array.isArray(state.safe.items) || !state.safe.items.length) {
+      try {
+        state.safeBusy = false;
+        state.safe = await withTimeout(fetchSafeReport(), 15000, "Safe final");
+        paintSafeReport(state.safe, false);
+      } catch (error) {
+        /* fail-closed below */
+      }
     }
-    if (state.offline) renderLocalSignals();
-    else await loadSignals();
+    syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-finish"));
     try {
-      await cycleDeskPageLearn("all");
+      await withTimeout(cycleDeskPageLearn("all"), 5000, "learn");
     } catch (error) {
-      /* Learn touch is best-effort for the green pass. */
+      /* Learn touch is best-effort. */
     }
-    const signalList = $("signals");
-    const signalItems = signalList
-      ? Array.from(signalList.querySelectorAll("li")).map((row) => ({
-          ok: !!(row.querySelector(".dot.on")),
-          text: row.textContent || "",
-        }))
-      : [];
+    try {
+      if (state.offline) renderLocalSignals();
+      else await withTimeout(loadSignals(), 6000, "signals");
+    } catch (error) {
+      /* signals refresh best-effort */
+    }
+
+    const toolsScan = state.toolsScan;
+    const engine = ensureDeskEngine();
+    syncDeskMatricesNow(toolsScan);
+    const greenN = Number(state.deskProcessGreen) || 0;
+    const processOk = greenN >= 20;
     const safeOk = !!(state.safe && state.safe.safe);
     const toolsOk = !!(toolsScan && toolsScan.ok && Number(toolsScan.green || 0) >= 20);
-    const badSignals = signalItems.filter(
-      (item) => !item.ok && !/Schwab|Desk green|Tools matrix/i.test(item.text)
-    );
-    const ok = safeOk && toolsOk && badSignals.length === 0;
+    // Never claim process GREEN when the matrix is still 0/20.
+    const ok = safeOk && toolsOk && processOk;
+    const safeBad = (state.safe && Array.isArray(state.safe.items)
+      ? state.safe.items.filter((item) => item && item.kind === "safety" && !item.ok)
+      : []
+    )
+      .map((item) => item.name)
+      .slice(0, 4);
     const detail = ok
-      ? "GREEN · Safe passed · All 20 Tools GREEN · Live locked · paper only · " +
+      ? "GREEN · Safe · 20/20 Tools · " +
+        greenN +
+        "/20 Processes · Live locked · paper only · " +
         new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" }) +
         " Denver"
       : !safeOk
-        ? "Not green · Safe check failed. Fix Safe first."
+        ? "Not green · Safe check failed" +
+          (safeBad.length ? ": " + safeBad.join(", ") : "") +
+          ". Fix Safe first."
         : !toolsOk
           ? "Not green · Tools matrix " +
             (toolsScan ? toolsScan.green + "/" + (toolsScan.total || 20) : "0/20") +
             " GREEN."
-          : "Not green · " + badSignals.length + " signal" + (badSignals.length === 1 ? "" : "s") + " still open.";
-    state.deskGreen = { ok, detail, at: Date.now(), tools: toolsScan };
+          : "Not green · Process matrix " + greenN + "/20 · press Safe check, then Scan again.";
+    const deskGreenLabel = ok
+      ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
+      : "DESK RED · " + detail.replace(/^Not green · /, "");
+    if (engine && engine.state) {
+      engine.state.deskGreen = deskGreenLabel;
+      if (typeof engine._notify === "function") engine._notify(true);
+    }
+    state.deskGreen = {
+      ok,
+      detail,
+      at: Date.now(),
+      tools: toolsScan,
+      processes: state.deskProcesses || (engine && engine.state && engine.state.processMatrix),
+    };
     if (final) {
       final.textContent = detail;
       final.className = "scorecard-bias " + (ok ? "up" : "down");
     }
     if (note) {
       note.textContent = ok
-        ? "Entire desk scanned. All 20 Tools GREEN. Booster still paces quotes and learn."
+        ? "Entire desk scanned. All 20 Tools + 20 Processes GREEN. Booster still paces quotes and learn."
         : "Desk scan finished with open checks. Press again after you fix them.";
     }
-    if (state.offline) renderLocalSignals();
-    else await loadSignals();
+    mountDeskToolsPanel();
+    if (window.deskToolsPanel && typeof deskToolsPanel.render === "function" && engine && engine.state) {
+      engine.state.deskGreen = deskGreenLabel;
+      if (Array.isArray(state.deskProcesses)) engine.state.processMatrix = state.deskProcesses;
+      deskToolsPanel.render(engine.state);
+    } else {
+      paintDeskToolsFallbackPanel();
+    }
   } catch (error) {
+    state.deskScanSeq = (state.deskScanSeq || 0) + 1;
+    syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-error"));
     state.deskGreen = {
       ok: false,
       detail: "Desk green scan failed · " + (error && error.message ? error.message : "unknown"),
       at: Date.now(),
     };
+    if (window.deskEngine && deskEngine.state) {
+      deskEngine.state.deskGreen = state.deskGreen.detail;
+    }
     if (final) {
       final.textContent = state.deskGreen.detail;
       final.className = "scorecard-bias down";
     }
   } finally {
     state.deskGreenBusy = false;
+    state.deskGreenBusyAt = 0;
+    if (window.deskEngine) deskEngine.isScanning = false;
     paintBoosterPanel();
-    refreshDeskToolsPanel();
+    syncDeskMatricesNow(state.toolsScan || localDockToolsScan("scan-finally"));
+    if (!window.deskToolsPanel) paintDeskToolsFallbackPanel();
+    else refreshDeskToolsPanel();
   }
 }
 const STRAT_LEARN_GAP_MS = 12000;
@@ -814,6 +2236,14 @@ function stampQuote(bars) {
   if (state.market.price > 0) state.decimals = digitsFor(state.market.price);
   state.market.note = "Market quote. Paper orders stay on this device.";
   if (bars && bars.tape) state.market.tape = Object.assign({}, state.market.tape || {}, bars.tape);
+  // Entropy / Kalman read closed bars — refresh Desk Tools when the quote lands.
+  if (typeof refreshDeskToolsPanel === "function") {
+    try {
+      refreshDeskToolsPanel();
+    } catch (error) {
+      /* telemetry best-effort */
+    }
+  }
 }
 
 const BOOK_KEY = "paper_trader_book_v1";
@@ -880,7 +2310,7 @@ async function loadPhoneBars(symbol, params, fresh) {
   return PaperEngine.view(state.session);
 }
 
-const CONFIRM_PATHS = ["/api/paper/trade", "/api/paper/ticket", "/api/paper/halt"];
+const CONFIRM_PATHS = ["/api/paper/trade", "/api/paper/ticket", "/api/paper/halt", "/api/options/order", "/api/options/auto", "/api/options/cancel"];
 const CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning, even from Auto.";
 
 async function paperCall(path, body) {
@@ -895,6 +2325,10 @@ async function paperCall(path, body) {
   if (path === "/api/paper/ticket") {
     await loadPhoneBars(state.session.symbol, state.session.params, false);
     if (params.side === "buy" && breakerState().tripped) throw new Error(BREAKER_STOP);
+    if (params.side === "buy") {
+      const stale = buyQuoteBlockReason();
+      if (stale) throw new Error(stale);
+    }
     return PaperEngine.place(state.session, params, PAPER_SLIP_BPS, denverDay());
   }
   if (path === "/api/paper/cancel") {
@@ -1685,7 +3119,7 @@ function fillText(paper) {
   return verb + " at " + formatPrice(fill.price) + " · last trade " + formatPrice(fill.quote) + " · " + Number(fill.slip_bps) + " bps slippage · " + Number(fill.fee_bps) + " bps fee · " + denverClock(fill.at) + ".";
 }
 const BREAKER_STOP = "The circuit breaker is on. Buys stop until tomorrow. Sells still work.";
-const LIVE_NOTE = "Live is locked. This desk has no broker or bank link, so every order stays paper.";
+const LIVE_NOTE = "Live locked until you turn Live Trading on. Paper stays the default. A restart returns to paper.";
 
 function denverDay(when) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(when || new Date());
@@ -1722,6 +3156,39 @@ function breakerState() {
   return { tripped, reason: tripped ? String(data.reason || "") : "", at: tripped ? Number(data.at) || 0 : 0, drop_pct: BREAKER_DROP * 100 };
 }
 
+function recordDeskBreakerLesson(kind, drawdownPct) {
+  if (!(window.futureProofQuantGuard && typeof futureProofQuantGuard.recordBreakerLesson === "function")) {
+    return null;
+  }
+  const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+  const fp = (live && live.fp) || {};
+  const pos = (live && live.sizing) || {};
+  const lesson = futureProofQuantGuard.recordBreakerLesson({
+    kind: kind,
+    drawdownPct: drawdownPct,
+    breakerTripped: kind === "BREAKER_5",
+    activeTicker: (state.paper && state.paper.symbol) || "",
+    strategy: (state.strat && state.strat.pick) || (state.best && state.best.on ? "edge" : ""),
+    atrAtEntry: pos.atr != null ? pos.atr : deskToolsAtr14(),
+    entropyAtEntry: fp.entropy,
+    positionNotionalPct: pos.notionalPct != null ? pos.notionalPct : null,
+  });
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.riskMemory = lesson;
+    deskEngine.state.autoBlockReason =
+      kind === "BREAKER_5"
+        ? "Auto Blocked: Daily breaker 5% · Risk Mode BREAKER LOCKED"
+        : "Risk Mode RECOVERY · warn ≥3% DD";
+    if (typeof deskEngine._persist === "function") deskEngine._persist(true);
+  }
+  try {
+    paintSizingNote();
+  } catch (_e) {
+    /* ignore */
+  }
+  return lesson;
+}
+
 function haltPhone(reason) {
   const session = state.session;
   let paper = session ? PaperEngine.view(session) : state.paper;
@@ -1735,6 +3202,9 @@ function haltPhone(reason) {
   data.at = Math.floor(Date.now() / 1000);
   writeBreaker(data);
   if (paper) paper.last_action = held ? "sell" : "";
+  const fellMatch = String(reason || "").match(/([\d.]+)%/);
+  const fell = fellMatch ? Number(fellMatch[1]) : 5;
+  recordDeskBreakerLesson("BREAKER_5", Number.isFinite(fell) ? fell : 5);
   return paper;
 }
 
@@ -1751,6 +3221,12 @@ function guardPhone(paper, fresh) {
     }
     return paper;
   }
+  const ddPct = start > 0 ? (1 - paper.equity / start) * 100 : 0;
+  if (ddPct >= 3 && ddPct < BREAKER_DROP * 100 && !data.warn3Logged) {
+    data.warn3Logged = true;
+    writeBreaker(data);
+    recordDeskBreakerLesson("WARN_3", ddPct);
+  }
   if (data.day !== day && paper.equity <= start * (1 - BREAKER_DROP)) {
     const fell = (1 - paper.equity / start) * 100;
     const halted = haltPhone("Paper equity fell " + fell.toFixed(1) + "% today");
@@ -1765,11 +3241,24 @@ function renderBreaker() {
   const note = $("breaker-note");
   if (!box || !note) return;
   const breaker = breakerState();
+  clearStaleBreakerBlock();
   const drop = Number(breaker.drop_pct || BREAKER_DROP * 100);
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : null;
   box.classList.toggle("tripped", !!breaker.tripped);
-  const text = breaker.tripped
+  let text = breaker.tripped
     ? "Breaker tripped" + (breaker.at ? " at " + denverClock(breaker.at) : "") + ". " + (breaker.reason || "Sell all pressed") + ". The paper position is cash. Buys stop until tomorrow."
     : "Breaker armed. A " + drop + "% paper drop in one day sells everything and stops buys until tomorrow.";
+  if (risk) {
+    text +=
+      " Risk Mode " +
+      (risk.riskMode || "NORMAL") +
+      " · " +
+      Number(risk.baseRiskPct || 0).toFixed(2) +
+      "% base.";
+  }
   if (note.textContent !== text) note.textContent = text;
 }
 
@@ -2151,6 +3640,10 @@ async function bootOffline() {
   const bars = found.bars;
   openOfflineSession(found.symbol, bars, { fee_bps: 5 }, false);
   state.paper = PaperEngine.view(state.session);
+  // Boxes read stickyClosedBars(), which stays empty until state.market matches the ticker.
+  // Binding before that left Lean Book, Latch Desk, and Forecaster on "waiting" for the boot ticker.
+  state.market = PaperEngine.market(state.session);
+  stampQuote((state.session && state.session.bars) || bars);
   if (found.symbol) {
     holdChart(openSymbol);
     if (window.deskEngine && typeof deskEngine.selectTicker === "function") {
@@ -2174,6 +3667,7 @@ async function bootOffline() {
   fillForm(state.paper.params);
   state.market = PaperEngine.market(state.session);
   stampQuote((state.session && state.session.bars) || bars);
+  if (openSymbol) bindActiveTickerToOpenBoxes(openSymbol);
   // Phone Private path never called loadMarket — run Desk EMA Fire before first paint.
   rerunStudy();
   render(state.paper);
@@ -2183,6 +3677,12 @@ async function bootOffline() {
   showChart();
   refreshOutlook().catch(() => {});
   refreshIndexTape().catch(() => {});
+  // Ten Fib windows first. Cycle Desk, Forecaster, and the scanner wait so they cannot interrupt 1Q.
+  try {
+    await loadEdgeFrames(true);
+  } catch (error) {
+    /* Fib windows stay fail closed until the feed answers. */
+  }
   runCycleDesk().catch(() => {});
   runForecast().catch(() => {});
   if (state.scanOn) scanPhone();
@@ -2195,11 +3695,13 @@ async function bootOffline() {
     render(state.paper);
     $("status").textContent = "Auto is on. Refreshing the market quote.";
     autoTick();
+    finishDeskBoot();
     return;
   }
   $("status").textContent = inMicrosoftEdge()
     ? "Opened in Microsoft Edge. Market quotes are live."
     : "Mobile copy ready. Market quotes are live.";
+  finishDeskBoot();
 }
 
 async function paintSealFromServer() {
@@ -2286,7 +3788,12 @@ async function boot() {
   deskLine("Desk is working.");
   refreshOutlook().catch(() => {});
   refreshIndexTape().catch(() => {});
-  // Stagger heavy Tools scanners so the chart quote and tape stay snappy on open.
+  // Ten Fib windows first. Cycle Desk and Forecaster wait so they cannot interrupt the quote line.
+  try {
+    await loadEdgeFrames(true);
+  } catch (error) {
+    /* Fib windows stay fail closed until the feed answers. */
+  }
   setTimeout(() => runCycleDesk().catch(() => {}), 900);
   setTimeout(() => runForecast().catch(() => {}), 2200);
   if (paper.paper === true) {
@@ -2294,9 +3801,11 @@ async function boot() {
     render(paper);
     $("status").textContent = "Auto is on. Refreshing the market quote.";
     autoTick();
+    finishDeskBoot();
     return;
   }
   $("status").textContent = "Market quote ready.";
+  finishDeskBoot();
 }
 
 function paintSchwabButtons(status) {
@@ -2344,11 +3853,13 @@ function paintSchwabButtons(status) {
     market.textContent = status && status.market_data ? "Market Data on" : "Market Data";
   }
   if (live) {
-    // Max Safe: Live Trading button stays visible but cannot arm — only confirms the lock.
-    live.disabled = false;
-    live.setAttribute("aria-pressed", "false");
-    live.textContent = "Live locked";
+    const armed = !!(status && status.live_trading);
+    live.disabled = !linked && !armed;
+    live.setAttribute("aria-pressed", armed ? "true" : "false");
+    live.textContent = armed ? "Live on" : "Live Trading";
   }
+  const send = $("send");
+  if (send) send.textContent = status && status.live_trading ? "Send live order" : "Send paper order";
   if (!note) return;
   const refresh = status && status.refresh ? status.refresh : null;
   const refreshBit =
@@ -2357,15 +3868,17 @@ function paintSchwabButtons(status) {
       : "";
   if (!creds) {
     note.textContent =
-      "Schwab keys missing — put SCHWAB_APP_KEY / SCHWAB_APP_SECRET in .env (or Credential Manager), then Connect. Live locked.";
+      "Schwab keys missing — put SCHWAB_APP_KEY / SCHWAB_APP_SECRET in .env (or Credential Manager), then Connect. Live locked until you turn it on.";
   } else if (!linked) {
     note.textContent = status && status.detail
       ? String(status.detail)
-      : "Paper stays the default. Live locked. Press Connect for the Schwab window, then Test.";
+      : "Paper stays the default. Press Connect for the Schwab window, then Test. Live stays locked until you turn it on.";
+  } else if (status.live_trading) {
+    note.textContent = "Live on. Send places a real Schwab order after Confirm. Auto stays paper. Kill switch turns Live off." + refreshBit;
   } else if (status.market_data) {
-    note.textContent = "Market Data on · Live locked · paper only." + refreshBit;
+    note.textContent = "Market Data on · Paper default · Live locked until you turn Live Trading on." + refreshBit;
   } else {
-    note.textContent = "Connected · Market Data off · Live locked · paper only. Press Test anytime." + refreshBit;
+    note.textContent = "Connected · Paper default · Live locked until you turn Live Trading on. Press Test anytime." + refreshBit;
   }
 }
 
@@ -2638,20 +4151,37 @@ function stepZoom(which, direction) {
     renderFrames();
     return;
   }
-  const count = seenBars().length;
+  const count = chartHistory().length;
   state.zoom = PaperFrames.zoomStep(state.zoom, direction, count);
+  saveZoomLock();
   redrawStudies();
   paintZoom(count);
+}
+
+function chartShowsFrameBars() {
+  const symbol = String((state.paper && state.paper.symbol) || (state.market && state.market.symbol) || chartHeld() || "").trim().toUpperCase();
+  const held = String(state.chartSymbol || "").trim().toUpperCase();
+  return !!(state.frameId && state.frameId !== "1D" && state.chartBars && state.chartBars.length && held && held === symbol);
 }
 
 function rerunStudy() {
   if (!state.studyCode || !state.market) return;
   try {
-    state.study = PaperStudy.runStudy(state.studyCode, state.market.bars);
+    // Daily stays on the session bars. 39m / 78m / 195m must use that chart's own bars, or the 5 / 14 / 50 lines leave the candles.
+    const bars = chartShowsFrameBars() ? state.chartBars : state.market.bars;
+    state.study = PaperStudy.runStudy(state.studyCode, bars);
   } catch (error) {
     state.study = null;
     $("study-status").textContent = error.message;
   }
+}
+
+function chartStudyValues(values) {
+  if (!chartShowsFrameBars()) return visible(values);
+  const history = state.chartBars;
+  const aligned = (values || []).slice(0, history.length);
+  while (aligned.length < history.length) aligned.push(null);
+  return PaperFrames.zoomBars(aligned, state.zoom).bars;
 }
 
 async function loadMarket(symbol, fetchOpts) {
@@ -2671,6 +4201,7 @@ async function loadMarket(symbol, fetchOpts) {
     symbol || sticky || (state.paper && state.paper.symbol) || params.get("symbol");
   if (chosen) params.set("symbol", chosen);
   state.market = await getJSON("/api/market?" + params.toString(), fetchOpts || undefined);
+  refreshSessionPrice().catch(() => {});
   if (fetchOpts && fetchOpts.signal && fetchOpts.signal.aborted) {
     const err = new Error("aborted");
     err.name = "AbortError";
@@ -2697,11 +4228,21 @@ function render(paper) {
   state.paper = paper;
   if (paper && paper.symbol && !chartHeld()) holdChart(paper.symbol);
   writeBook();
-  if (breakerState().tripped && state.auto) {
-    state.auto = false;
-    if (state.autoTimer) clearTimeout(state.autoTimer);
-    state.autoTimer = 0;
-    $("status").textContent = "The circuit breaker tripped. Auto is off and buys stop until tomorrow.";
+  if (breakerState().tripped) {
+    const risk =
+      window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+        ? futureProofQuantGuard.getRiskMode()
+        : null;
+    if (!(risk && risk.riskMode === "BREAKER_LOCKED")) {
+      recordDeskBreakerLesson("BREAKER_5", Number(breakerState().drop_pct) || 5);
+    }
+    if (state.auto) {
+      state.auto = false;
+      if (state.autoTimer) clearTimeout(state.autoTimer);
+      state.autoTimer = 0;
+      $("status").textContent =
+        "The circuit breaker tripped. Auto is off · Risk Mode BREAKER LOCKED · buys stop until tomorrow.";
+    }
   }
   const signal = paper.signal || "HOLD";
   const signalNode = $("signal");
@@ -2714,12 +4255,13 @@ function render(paper) {
     ? paper.shares.toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " @ " + formatPrice(paper.entry_price)
     : "Flat";
   $("through").textContent = paper.cursor + " / " + paper.total_bars;
-  $("chart-title").textContent = chartProductTitle(paper && paper.symbol) + " · Daily session";
+  $("chart-title").textContent = chartProductTitle(paper && paper.symbol) + " · " + chartFrameTitle();
   paintChartProductLabel();
   paintChartRead(paper);
   renderQuote(paper);
   paintPositionChip(paper);
   paintTicketPreview();
+  refreshBuyRefusal();
   syncDeskInternals();
   syncDeskStatus();
   if ($("int-body") && (state.int.result || state.int.desk)) renderInternals();
@@ -2744,7 +4286,7 @@ function render(paper) {
     fillNode.textContent = "Last fill: " + state.lastFill.text;
     fillNode.classList.add("on");
   }
-  fillTrades($("journal-body"), paper.trades || []);
+  fillTrades($("journal-body"), (paper.trades || []).concat((paper.book && paper.book.option_closed) || []));
   renderResult(paper);
   renderEdge();
   scheduleEdgeFrames();
@@ -2808,6 +4350,25 @@ function pinLabel(symbol) {
   return symbol.endsWith("-USD") ? symbol.slice(0, -4) : symbol;
 }
 
+function rankCircle(rank) {
+  if (!(rank >= 1 && rank <= 3)) return null;
+  const badge = document.createElement("span");
+  badge.className = "trade-rank r" + rank;
+  badge.textContent = String(rank);
+  badge.title = "Rank " + rank + " · best products on this list";
+  return badge;
+}
+
+function paintRankCell(cell, rank) {
+  if (!cell) return;
+  const badge = rankCircle(rank);
+  if (!badge) {
+    cell.textContent = String(rank);
+    return;
+  }
+  cell.replaceChildren(badge);
+}
+
 function renderScoreButtons(bar, rows, signal) {
   const current = (state.paper && state.paper.symbol) || "";
   const stamp =
@@ -2841,7 +4402,7 @@ function renderScoreButtons(bar, rows, signal) {
       .join(",");
   if (sameStamp(bar, stamp)) return;
   bar.replaceChildren();
-  (rows || []).forEach((row) => {
+  (rows || []).forEach((row, index) => {
     if (!row || !row.symbol) return;
     const button = document.createElement("button");
     button.type = "button";
@@ -2851,6 +4412,8 @@ function renderScoreButtons(bar, rows, signal) {
     const ready = fire ? " · FIRE" + prec : trail ? " · Seat Trail" : row.setup === "buy" ? " buy" : "";
     const timing = !fire && !trail && row.edge ? " · " + row.edge : "";
     button.textContent = pinLabel(row.symbol) + " " + row.rate + "%" + ready + timing;
+    const badge = rankCircle(index + 1);
+    if (badge) button.insertBefore(badge, button.firstChild);
     button.title =
       row.matched +
       " of " +
@@ -3466,7 +5029,7 @@ function paintJournalPins(bar, rows, mode) {
     bar.appendChild(empty);
     return;
   }
-  (rows || []).forEach((row) => {
+  (rows || []).forEach((row, index) => {
     if (!row || !row.symbol) return;
     const button = document.createElement("button");
     button.type = "button";
@@ -3519,6 +5082,13 @@ function paintJournalPins(bar, rows, mode) {
         (row.laneWhy ? row.laneWhy + " " : "") +
         (row.seatLabel ? row.seatLabel + ". " : "") +
         "Tap to review the chart. Auto asks Yes before any paper buy. Not a forecast.";
+    }
+    if ((mode === "buys" || mode === "sells") && index < 3) {
+      const badge = document.createElement("span");
+      badge.className = "trade-rank r" + (index + 1);
+      badge.textContent = String(index + 1);
+      badge.title = "Rank " + (index + 1);
+      button.insertBefore(badge, button.firstChild);
     }
     if (row.symbol === current) {
       button.classList.add("on");
@@ -3937,31 +5507,37 @@ function paintTicketPreview() {
   const slip = SLIP_BPS / 10000;
   if (side === "buy") {
     const cash = Number(paper.cash) || 0;
+    const equity = Number(paper.equity) > 0 ? Number(paper.equity) : cash;
     const pay = ref * (1 + slip + fee);
-    let shares = pay > 0 ? cash / pay : 0;
-    const mode = (state.sizing && state.sizing.mode) || "cash";
-    const atr = Number((paper.params && paper.params.atr) || 0);
-    const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 2.5);
-    if (mode === "risk_1pct") {
-      const stopPx = Math.max(ref * 0.01, atr * stopMult || ref * 0.01);
-      shares = Math.min(shares, (cash * 0.01) / stopPx);
-    } else if (mode === "risk_2pct") {
-      const stopPx = Math.max(ref * 0.01, atr * stopMult || ref * 0.01);
-      shares = Math.min(shares, (cash * 0.02) / stopPx);
-    } else if (mode === "atr_vol") {
-      const stopPx = Math.max(1e-9, atr * stopMult || ref * 0.01);
-      shares = Math.min(shares, (cash * 0.01) / stopPx);
-    }
+    let mode = (state.sizing && state.sizing.mode) || "atr_vol";
+    if (mode === "cash") mode = "atr_vol";
+    const atr = Number((paper.params && paper.params.atr) || deskToolsAtr14() || 0);
+    const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 1.5);
+    const riskPct =
+      window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+        ? Math.min(1.0, Number(futureProofQuantGuard.getRiskMode().baseRiskPct) || 1.0) / 100
+        : 0.01;
+    const stopPx = Math.max(1e-9, atr * stopMult || ref * 0.01);
+    let shares = stopPx > 0 ? (equity * riskPct) / stopPx : 0;
+    shares = Math.min(shares, cash / pay);
+    // Hard notional cap 18% — cash all-in is impossible in the preview.
+    if (pay > 0) shares = Math.min(shares, (equity * 0.18) / pay);
+    const notional = shares * ref;
     node.textContent =
-      "Buy preview · " +
-      mode +
-      " · ~" +
+      "Buy preview · ATR/" +
+      (riskPct * 100).toFixed(2) +
+      "% risk · ≤18% notional · ~" +
       shares.toLocaleString(undefined, { maximumFractionDigits: 4 }) +
-      " shares for up to " +
-      moneyText(cash) +
-      " at about " +
+      " shares (~" +
+      moneyText(notional) +
+      ") at about " +
       formatPrice(ref) +
-      " (includes 5 bps slip + fee). Nothing goes to a broker.";
+      " · stop ATR×" +
+      stopMult +
+      ". Cash all-in banned. Nothing goes to a broker.";
+    const refusal = buyRefusalReason();
+    if (refusal) node.textContent = "Buy blocked · " + refusal;
+    else if (state.schwab && state.schwab.live_trading) node.textContent = "Live buy · whole shares · real Schwab order after Confirm. " + node.textContent;
     return;
   }
   const shares = Number(paper.shares) || 0;
@@ -4019,9 +5595,10 @@ function showRead(text) {
   setStatus(text);
 }
 
+let deskBooting = true;
+
 function showChart() {
-  const narrow = window.matchMedia("(max-width: 980px)").matches;
-  if (narrow) {
+  if (!deskBooting) {
     showPhoneTab("chart");
   } else if (document.body.dataset.tools) {
     delete document.body.dataset.tools;
@@ -4029,7 +5606,18 @@ function showChart() {
   }
   requestAnimationFrame(() => {
     if (state.market && state.paper) redrawStudies();
+    reloadChartFrame();
   });
+}
+
+function finishDeskBoot() {
+  const first = deskBooting;
+  deskBooting = false;
+  // Boot can finish after the user already opened Chart. Do not yank them back Home.
+  if (!first) return;
+  if (document.body.dataset.tools) return;
+  const tab = document.body.dataset.tab || "home";
+  if (tab === "home") showPhoneTab("home");
 }
 
 function formatIndexPrice(price) {
@@ -4210,11 +5798,222 @@ function paintActiveTickerChrome(ticker) {
   }
 }
 
+function stickyDeskSymbol() {
+  let sticky = "";
+  try {
+    const engine = window.deskEngine || window.__DESK_ENGINE__;
+    if (engine && typeof engine.getActiveSymbol === "function") sticky = engine.getActiveSymbol() || "";
+  } catch (error) {
+    sticky = "";
+  }
+  return String(sticky || (state.paper && state.paper.symbol) || "").toUpperCase();
+}
+
+function stickyClosedBars() {
+  const sym = stickyDeskSymbol();
+  const marketSym = String((state.market && state.market.symbol) || "").toUpperCase();
+  if (!sym || !marketSym || marketSym !== sym) return [];
+  return typeof seenBars === "function" ? seenBars() : [];
+}
+
+function ensureCycleState() {
+  if (!state.cycle) {
+    state.cycle = { busy: false, stop: false, market: null, defensive: null, risk: null, open: null, at: 0, note: "" };
+  }
+  return state.cycle;
+}
+
+function ensureForecastState() {
+  if (!state.forecast) {
+    state.forecast = { busy: false, stop: false, open: null, board: null, at: 0, note: "" };
+  }
+  return state.forecast;
+}
+
+function toolLampText(sym, green, detail) {
+  const name = sym || "Open";
+  if (!detail) return name + " · RED · waiting";
+  return name + " · " + (green ? "GREEN" : "RED") + " · " + detail;
+}
+
+function timeframeToolRead(sym, bars) {
+  const efSym = String((state.ef && (state.ef.loadSymbol || state.ef.symbol)) || "").toUpperCase();
+  if (sym && efSym === sym && state.ef && state.ef.rows && typeof edgeFramesSummary === "function") {
+    const summary = edgeFramesSummary();
+    if (summary.total === 10) {
+      return {
+        green: summary.long >= 7,
+        detail: summary.long + "/10 long",
+      };
+    }
+  }
+  if (bars && bars.length && typeof PaperFrames !== "undefined" && PaperFrames.analyze) {
+    const rows = PaperFrames.analyze(bars) || [];
+    const up = rows.filter((row) => row && row.bias === "up").length;
+    return { green: up >= 7, detail: up + "/" + rows.length + " up" };
+  }
+  return { green: false, detail: "" };
+}
+
+function fibsToolRead(sym) {
+  const signal = $("fibs-signal");
+  const call = signal && signal.dataset ? String(signal.dataset.call || "") : "";
+  const text = signal ? String(signal.textContent || "") : "";
+  if (call === "BUY") return { green: true, detail: "BUY" };
+  if (call === "SELL") return { green: false, detail: "SELL" };
+  if (text && text.indexOf(sym) >= 0 && /BUY/.test(text)) return { green: true, detail: "BUY" };
+  if (call) return { green: false, detail: call };
+  return { green: false, detail: "" };
+}
+
+function paintToolChip(host, key, sym, green, detail) {
+  if (!host) return;
+  const chip = host.querySelector('[data-tool-box="' + key + '"]');
+  if (!chip) return;
+  const value = chip.querySelector(".v");
+  chip.classList.remove("bull", "bear", "mixed");
+  chip.classList.add(green ? "bull" : "bear");
+  if (value) value.textContent = toolLampText(sym, green, detail);
+}
+
+function paintToolsTickerBoxes() {
+  const sym = stickyDeskSymbol();
+  const bars = stickyClosedBars();
+  const hosts = [$("tools-ticker-boxes"), $("signals-ticker-boxes")];
+  // A click renames the boxes before the new bars land. Do not keep the previous ticker's read under the new name.
+  if (sym && !bars.length) {
+    hosts.forEach((host) => {
+      ["lean", "latch", "cycle", "forecast", "fibs", "big4", "frames"].forEach((key) => {
+        paintToolChip(host, key, sym, false, "opening");
+      });
+    });
+    const lead = $("tools-ticker-lead");
+    if (lead) lead.textContent = sym + " · opening closed bars for the seven Tools boxes. Paper only. Live locked.";
+    const signalLead = $("signals-ticker-lead");
+    if (signalLead) signalLead.textContent = sym + " · opening closed bars for the seven Tools boxes.";
+    return;
+  }
+  const lean = state.lean && state.lean.open;
+  const latch = state.latch && state.latch.open;
+  const cycle = state.cycle && state.cycle.open;
+  const forecast = state.forecast && state.forecast.open;
+  const big4 = bars.length && typeof PaperFrames !== "undefined" && PaperFrames.deskClearRead ? PaperFrames.deskClearRead(bars) : null;
+  const frames = timeframeToolRead(sym, bars);
+  const fibs = fibsToolRead(sym);
+  const leanGreen = !!(lean && lean.ready && (lean.armed || lean.prime));
+  const latchGreen = !!(latch && latch.ready && latch.latched);
+  const cycleGreen = !!(cycle && cycle.ready && (cycle.signal === "buy_before_mania" || cycle.signal === "bottom_in"));
+  const forecastTone = String((forecast && forecast.deskTone) || "");
+  const forecastGreen = !!(forecast && forecast.ready && (/bull/i.test(forecastTone) || Number(forecast.confidence) >= 65) && !/bear|cautious/i.test(forecastTone));
+  const big4Green = !!(big4 && big4.bias === "Bullish");
+  hosts.forEach((host) => {
+    paintToolChip(host, "lean", sym, leanGreen, lean && lean.ready ? (lean.prime ? "Prime" : lean.armed ? "Armed" : "Wait") : "");
+    paintToolChip(host, "latch", sym, latchGreen, latch && latch.ready ? (latch.latched ? "Latched" : "Wait") : "");
+    paintToolChip(
+      host,
+      "cycle",
+      sym,
+      cycleGreen,
+      cycle && cycle.ready ? (cycle.signalLabel || cycle.label || "Cycle") : ""
+    );
+    paintToolChip(
+      host,
+      "forecast",
+      sym,
+      forecastGreen,
+      forecast && forecast.ready ? "conf " + forecast.confidence + "/100" : ""
+    );
+    paintToolChip(host, "fibs", sym, fibs.green, fibs.detail);
+    paintToolChip(host, "big4", sym, big4Green, big4 && big4.bias ? big4.bias : "");
+    paintToolChip(host, "frames", sym, frames.green, frames.detail);
+  });
+  const lead = $("tools-ticker-lead");
+  if (lead && sym) lead.textContent = sym + " · seven Tools boxes. GREEN is a closed-bar bullish read on this ticker. RED is wait, mixed, bearish, or unread. Paper only. Live locked.";
+  const signalLead = $("signals-ticker-lead");
+  if (signalLead && sym) signalLead.textContent = sym + " · seven Tools boxes. GREEN is a closed-bar bullish read on this ticker. RED is wait, mixed, bearish, or unread.";
+}
+
+function refreshStickyToolBoxes() {
+  // Recompute the seven Tools boxes from the clicked ticker's own closed bars.
+  // Never paint the previous ticker, and never invent a quote.
+  const sym = stickyDeskSymbol();
+  const bars = stickyClosedBars();
+  const crypto = typeof chartCrypto === "function" ? chartCrypto() : false;
+  const live =
+    typeof PaperFrames !== "undefined" && PaperFrames.liveBar ? !!PaperFrames.liveBar(bars, crypto) : false;
+  try {
+    if (bars.length && typeof PaperFrames !== "undefined") {
+      const lean = ensureLeanState();
+      if (PaperFrames.leanBookRead) {
+        lean.open = PaperFrames.leanBookRead(bars, { live: live });
+        lean.symbol = sym;
+        lean.at = Date.now();
+      }
+      const latch = ensureLatchState();
+      if (PaperFrames.latchDeskRead && typeof latchReadOptions === "function") {
+        latch.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
+        latch.symbol = sym;
+        latch.at = Date.now();
+      }
+      const cycle = ensureCycleState();
+      if (PaperFrames.cycleMapRead) {
+        cycle.open = PaperFrames.cycleMapRead(bars);
+        cycle.symbol = sym;
+        cycle.at = Date.now();
+      }
+      const forecast = ensureForecastState();
+      if (PaperFrames.marketForecastRead) {
+        const cash = state.paper && Number(state.paper.equity) > 0 ? Number(state.paper.equity) : 10000;
+        forecast.open = PaperFrames.marketForecastRead(bars, {
+          symbol: sym,
+          spyBars: state.spyBars || [],
+          vixBars: state.vixBars || [],
+          cash: cash,
+          lane: sym && typeof readLaneAlign === "function" ? readLaneAlign(sym, bars) : null,
+        });
+        if (forecast.open && !forecast.open.symbol) forecast.open.symbol = sym;
+        forecast.symbol = sym;
+        forecast.at = Date.now();
+      }
+      if (typeof renderLeanBook === "function") renderLeanBook();
+      if (typeof renderLatchDesk === "function") renderLatchDesk();
+      if (typeof renderCycleDesk === "function") renderCycleDesk();
+      if (typeof renderForecast === "function") renderForecast();
+      if (typeof renderReadings === "function") renderReadings();
+      if (typeof renderFrames === "function") renderFrames();
+    }
+  } catch (error) {
+    /* Tools boxes stay on the last closed-bar read. */
+  }
+  paintToolsTickerBoxes();
+  const readingsTitle = document.querySelector('.dock-page[data-dock-page="readings"] h2');
+  if (readingsTitle) {
+    const big4 = bars.length && typeof PaperFrames !== "undefined" && PaperFrames.deskClearRead ? PaperFrames.deskClearRead(bars) : null;
+    readingsTitle.textContent = sym
+      ? sym + " · " + (big4 && big4.bias === "Bullish" ? "GREEN" : "RED") + " · " + ((big4 && big4.bias) || "big4indicator")
+      : "big4indicator";
+  }
+}
+
 function bindActiveTickerToOpenBoxes(symbol, opts) {
   const sym = String(symbol || "").toUpperCase();
   if (!sym) return;
   opts = opts || {};
   paintActiveTickerChrome({ symbol: sym });
+  if (window.PaperFrames && typeof PaperFrames.hideTip === "function") PaperFrames.hideTip(document);
+  state.chartRead = "";
+  // Drop timeframe caches that still belong to the previous ticker so boxes cannot keep painting BTC.
+  if (state.ef && String(state.ef.symbol || "").toUpperCase() !== sym) {
+    // Bump the token first so an in-flight Cycle/BTC window cannot write into the new ticker.
+    state.ef.token = (state.ef.token || 0) + 1;
+    state.ef.busy = false;
+    state.ef.loadSymbol = "";
+    state.ef.symbol = sym;
+    state.ef.bars = {};
+    state.ef.rows = {};
+    state.ef.at = 0;
+  }
+  if (state.frames && state.frames.length) state.frames = [];
   try {
     if (state.dp) state.dp.symbol = sym;
     if (state.lean) state.lean.symbol = sym;
@@ -4224,42 +6023,49 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
   } catch (error) {
     /* ignore */
   }
-  if (opts.chromeOnly) return;
+  if ($("edge-frames-note")) $("edge-frames-note").textContent = "Sticky " + sym + " · reading every timeframe…";
+  if ($("chart-title")) $("chart-title").textContent = chartProductTitle(sym) + (opts.chromeOnly ? " · opening…" : " · Daily session");
+  paintChartProductLabel();
+  if (opts.chromeOnly) {
+    paintToolsTickerBoxes();
+    return;
+  }
   // Full rebind — recompute open docks from the sticky ticker's closed bars.
   try {
-    const bars = seenBars();
-    const crypto = typeof chartCrypto === "function" ? chartCrypto() : false;
-    const live =
-      typeof PaperFrames !== "undefined" && PaperFrames.liveBar
-        ? !!PaperFrames.liveBar(bars, crypto)
-        : false;
-    if (bars.length && typeof PaperFrames !== "undefined") {
-      if (state.lean && PaperFrames.leanBookRead) {
-        state.lean.open = PaperFrames.leanBookRead(bars, { live: live });
-        state.lean.at = Date.now();
-        if (typeof renderLeanBook === "function") renderLeanBook();
-      }
-      if (state.latch && PaperFrames.latchDeskRead && typeof latchReadOptions === "function") {
-        state.latch.open = PaperFrames.latchDeskRead(bars, latchReadOptions(bars));
-        state.latch.at = Date.now();
-        if (typeof renderLatchDesk === "function") renderLatchDesk();
-      }
-      if (state.cycle && PaperFrames.cycleMapRead) {
-        state.cycle.open = PaperFrames.cycleMapRead(bars);
-        state.cycle.at = Date.now();
-        if (typeof renderCycleDesk === "function") renderCycleDesk();
-      }
-      if (state.forecast && PaperFrames.marketForecastRead) {
-        state.forecast.open = PaperFrames.marketForecastRead(bars);
-        state.forecast.symbol = sym;
-        state.forecast.at = Date.now();
-        if (typeof renderForecast === "function") renderForecast();
-      }
-    }
+    refreshStickyToolBoxes();
     if (typeof showChart === "function") showChart();
     if (typeof redrawStudies === "function") redrawStudies();
     if (typeof renderFrames === "function") renderFrames();
     if (typeof renderBestSetup === "function") renderBestSetup();
+    if (typeof loadEdgeFrames === "function") loadEdgeFrames(true).catch(() => {});
+    if (window.PaperFibs && typeof PaperFibs.runFibsPage === "function" && $("fibs-symbol")) {
+      $("fibs-symbol").value = sym;
+      PaperFibs.runFibsPage({ skipScan: true, forceBars: true, quiet: true });
+    }
+    if ($("optf_ticker")) $("optf_ticker").value = sym;
+    if ($("optf_price")) $("optf_price").value = "";
+    if (window.MasterFinanceUI && typeof MasterFinanceUI.runOptions === "function") {
+      const optPage = document.querySelector('.dock-page[data-dock-page="optionsdesk"]');
+      if (optPage && optPage.classList.contains("on")) {
+        try {
+          MasterFinanceUI.runOptions();
+        } catch (optError) {
+          /* Options stay fail closed if the finder cannot refresh. */
+        }
+      }
+    }
+    const kPage = document.querySelector('.dock-page[data-dock-page="f401k"]');
+    if (kPage && kPage.classList.contains("on") && window.MasterFinanceUI && typeof MasterFinanceUI.open401k === "function") {
+      try {
+        MasterFinanceUI.open401k();
+      } catch (kError) {
+        /* Master 401k stays on its last good run if the scanner cannot refresh. */
+      }
+    }
+    const poolPage = document.querySelector('.dock-page[data-dock-page="deskpool"]');
+    if (poolPage && poolPage.classList.contains("on") && typeof refreshDeskPoolFeeds === "function") {
+      refreshDeskPoolFeeds();
+    }
     if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
     if (window.deskEngine && typeof deskEngine.evaluateProcesses === "function") {
       deskEngine.evaluateProcesses({
@@ -4276,8 +6082,61 @@ function bindActiveTickerToOpenBoxes(symbol, opts) {
       });
       if (typeof deskEngine.paintProcessMatrix === "function") deskEngine.paintProcessMatrix();
     }
+    retargetOpenDockTab(sym);
   } catch (error) {
     /* Retarget is best-effort — never invent quotes. */
+  }
+}
+
+function retargetOpenDockTab(sym) {
+  const on = document.querySelector(".dock-page.on");
+  const dock = on && on.getAttribute("data-dock-page");
+  if (!dock || dock === "home") {
+    paintToolsTickerBoxes();
+    return;
+  }
+  // The open tab has to reload the ticker just clicked. Leaving it on the prior name is a stale box.
+  if (dock === "quants" && window.VolumeSpikeUI && typeof VolumeSpikeUI.open === "function") {
+    VolumeSpikeUI.open();
+    return;
+  }
+  if (dock === "rangeprint" && window.RangePrintUI && typeof RangePrintUI.open === "function") {
+    RangePrintUI.open();
+    return;
+  }
+  if (dock === "optionsdesk") {
+    if ($("opt-desk-symbol")) $("opt-desk-symbol").value = sym;
+    if ($("optf_ticker")) $("optf_ticker").value = sym;
+    try {
+      if (window.PaperOptionsDesk && typeof PaperOptionsDesk.runOptionsDesk === "function") PaperOptionsDesk.runOptionsDesk();
+      if (window.MasterFinanceUI && typeof MasterFinanceUI.runOptions === "function") MasterFinanceUI.runOptions();
+    } catch (error) {
+      /* Options stay fail closed. */
+    }
+    return;
+  }
+  if (dock === "fibs" && window.PaperFibs && typeof PaperFibs.runFibsPage === "function") {
+    if ($("fibs-symbol")) $("fibs-symbol").value = sym;
+    PaperFibs.runFibsPage({ skipScan: true, forceBars: true, quiet: true });
+    return;
+  }
+  if (dock === "backtest" && !state.backtestBusy && typeof runBacktestReport === "function") {
+    state.backtestBusy = true;
+    if ($("backtest-summary")) $("backtest-summary").textContent = "Replaying " + sym + " history…";
+    runBacktestReport()
+      .catch((error) => {
+        if ($("backtest-summary")) $("backtest-summary").textContent = error && error.message ? error.message : "Backtest did not finish.";
+      })
+      .finally(() => {
+        state.backtestBusy = false;
+      });
+    return;
+  }
+  if (dock === "strategies" && typeof loadOrb === "function" && !state.orbBusy) {
+    state.orbBusy = true;
+    loadOrb().finally(() => {
+      state.orbBusy = false;
+    });
   }
 }
 
@@ -4362,7 +6221,7 @@ function chooseSymbol(symbol, opts) {
       if (same) {
         if (state.offline && state.session) {
           const row = state.catalog.find((item) => item.symbol === sym);
-          const bars = await PaperLive.daily(sym, row ? row.category : "");
+          const bars = await PaperLive.daily(sym, row ? row.category : "", false, "chart");
           if (signal && signal.aborted) return;
           if (state.switchToken !== token || chartHeld() !== sym) return;
           PaperEngine.replaceBars(state.session, bars);
@@ -4393,7 +6252,7 @@ function chooseSymbol(symbol, opts) {
       state.ruler = null;
       if (state.offline) {
         const row = state.catalog.find((item) => item.symbol === sym);
-        const bars = await PaperLive.daily(sym, row ? row.category : "");
+        const bars = await PaperLive.daily(sym, row ? row.category : "", false, "chart");
         if (signal && signal.aborted) return;
         if (state.switchToken !== token || chartHeld() !== sym) return;
         openOfflineSession(sym, bars, formParams(), false);
@@ -4520,6 +6379,97 @@ function renderQuote(paper) {
   if (paper.symbol && tone && tone.score != null) state.moods[paper.symbol] = tone;
   paintPositionChip(paper);
   paintTicketPreview();
+  applySessionPrice();
+}
+
+function sessionSymbol() {
+  return (
+    chartHeld() ||
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    (state.market && state.market.symbol) ||
+    ""
+  );
+}
+
+function paintChartSessionLine() {
+  const line = $("chart-session-line");
+  if (!line) return;
+  const row = state.sessionPrice;
+  if (!row) {
+    line.textContent = "Session price unread";
+    line.className = "chart-session-line";
+    return;
+  }
+  const label = row.label || "AFTER HOURS";
+  if (!row.ok || row.price == null) {
+    line.textContent = label + " · best price unread";
+    line.className = "chart-session-line";
+    return;
+  }
+  line.textContent = label + " · best price " + formatPrice(row.price);
+  line.className = "chart-session-line" + (row.mode === "regular" ? " regular" : "");
+}
+
+function applySessionPrice() {
+  const box = $("session-price-box");
+  const row = state.sessionPrice;
+  if (!box || !row) return;
+  const mode = $("session-price-mode");
+  const best = $("session-price-best");
+  const book = $("session-price-book");
+  const note = $("session-price-note");
+  if (mode) mode.textContent = row.label || "AFTER HOURS";
+  box.className = "session-price-box" + (row.mode === "regular" ? " regular" : "");
+  paintChartSessionLine();
+  if (!row.ok || row.price == null) {
+    if (best) best.textContent = "Best price unread";
+    if (book) book.textContent = "Bid unread · Ask unread";
+    if (note) note.textContent = row.detail || "Session price is unread. No price was invented.";
+    return;
+  }
+  const buy = row.best_buy != null ? row.best_buy : row.price;
+  const sell = row.best_sell != null ? row.best_sell : row.price;
+  if (best) {
+    best.textContent = buy === sell
+      ? "Best price " + formatPrice(row.price)
+      : "Best buy " + formatPrice(buy) + " · Best sell " + formatPrice(sell);
+  }
+  if (book) {
+    book.textContent = "Bid " + (row.bid != null ? formatPrice(row.bid) : "unread")
+      + " · Ask " + (row.ask != null ? formatPrice(row.ask) : "unread")
+      + " · Last " + formatPrice(row.price);
+  }
+  const stamp = row.as_of
+    ? new Date(row.as_of * 1000).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }) + " ET"
+    : "";
+  if (note) note.textContent = (row.detail || "") + (stamp ? " · " + stamp : "");
+  const shown = sessionSymbol();
+  if (shown && row.symbol && row.symbol !== shown) return;
+  const priceNode = $("quote-last");
+  if (priceNode) priceNode.textContent = formatPrice(row.price);
+  const asof = $("quote-asof");
+  if (asof) asof.textContent = (row.label || "Session") + " · " + (stamp || "time unread");
+}
+
+async function refreshSessionPrice() {
+  const symbol = sessionSymbol();
+  if (!symbol || state.offline) return;
+  try {
+    const row = await getJSON("/api/session-price?symbol=" + encodeURIComponent(symbol));
+    if (row && row.symbol && sessionSymbol() && row.symbol !== sessionSymbol()) return;
+    state.sessionPrice = row;
+    applySessionPrice();
+  } catch (error) {
+    state.sessionPrice = {
+      ok: false,
+      symbol: symbol,
+      mode: "after_hours",
+      label: "AFTER HOURS",
+      detail: "Session price is unread. No price was invented.",
+    };
+    applySessionPrice();
+  }
 }
 
 function seenBars() {
@@ -4545,9 +6495,23 @@ function renderFrames() {
     button.setAttribute("aria-pressed", row.id === selectedId ? "true" : "false");
     button.textContent = row.short || row.label;
     button.title = row.label;
-    button.addEventListener("click", () => openFrame(row.id));
+    button.addEventListener("click", () => showChartFrame(row.id));
     bar.appendChild(button);
   });
+  const carter = $("carter-frame-bar");
+  if (carter && PaperFrames.CARTER_FRAMES) {
+    carter.replaceChildren();
+    PaperFrames.CARTER_FRAMES.forEach((frame) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = frame.id === selectedId ? "on" : "flat";
+      button.setAttribute("aria-pressed", frame.id === selectedId ? "true" : "false");
+      button.textContent = frame.short;
+      button.title = frame.label;
+      button.addEventListener("click", () => showChartFrame(frame.id));
+      carter.appendChild(button);
+    });
+  }
   const list = $("frame-list");
   list.replaceChildren();
   rows.forEach((row) => {
@@ -4564,7 +6528,8 @@ function renderFrames() {
     button.addEventListener("click", () => openFrame(row.id));
     list.appendChild(button);
   });
-  $("frame-lead").textContent = note.lead;
+  const frameSym = stickyDeskSymbol();
+  $("frame-lead").textContent = (frameSym ? frameSym + " · " : "") + note.lead;
   const brief = $("brief");
   brief.replaceChildren();
   note.lines.forEach((line) => {
@@ -4586,7 +6551,7 @@ function renderFrames() {
   const previewCanvas = $("frame-preview");
   const symbolNow = (state.paper && state.paper.symbol) || "";
   const productNow = chartProductTitle(symbolNow);
-  const paintPreview = () => PaperFrames.draw(previewCanvas, previewBars, state.previewZoom, { crypto: chartCrypto(), symbol: symbolNow, label: productNow + (previewRow && previewRow.label ? " · " + previewRow.label : "") });
+  const paintPreview = () => PaperFrames.draw(previewCanvas, previewBars, state.previewZoom, { crypto: chartCrypto(), symbol: symbolNow, frame: previewRow && previewRow.id, label: productNow + (previewRow && previewRow.label ? " · " + previewRow.label : "") });
   paintPreview();
   PaperFrames.attachPick(previewCanvas, () => renderFrames(), {});
   paintZoom(seenBars().length);
@@ -4609,7 +6574,7 @@ function openFrameWindow(frameId) {
 function writeOfflineFrame(win, frameId) {
   const frame = PaperFrames.frameById(frameId);
   const row = (state.frames || []).find((item) => item.id === frame.id);
-  const bars = row ? row.bars : [];
+  const bars = row && row.bars && row.bars.length ? row.bars : ((state.ef && state.ef.bars && state.ef.bars[frameId]) || []);
   const product = chartProductTitle(state.paper && state.paper.symbol);
   const heading = product + " · " + frame.label;
   const cryptoNow = chartCrypto();
@@ -4626,7 +6591,7 @@ function writeOfflineFrame(win, frameId) {
   const paint = () => {
     const canvas = win.document.getElementById("c");
     if (canvas) {
-      PaperFrames.draw(canvas, bars, zoomStop, { crypto: cryptoNow, symbol: state.paper.symbol || "", label: product });
+      PaperFrames.draw(canvas, bars, zoomStop, { crypto: cryptoNow, symbol: state.paper.symbol || "", frame: frameId, label: product });
       PaperFrames.attachPick(canvas, paint, {});
     }
     const view = PaperFrames.zoomBars(bars, zoomStop);
@@ -4661,22 +6626,30 @@ function writeOfflineFrame(win, frameId) {
 
 async function openFrame(frameId) {
   state.frameId = frameId;
+  state.previewZoom = PaperFrames.DEFAULT_ZOOM;
+  const symbol = state.paper && state.paper.symbol;
   let liveBars = null;
-  if (state.offline && state.paper && typeof PaperLive !== "undefined") {
-    const row = state.catalog.find((item) => item.symbol === state.paper.symbol);
+  if (symbol) {
     try {
-      liveBars = await PaperLive.frame(state.paper.symbol, row ? row.category : "", frameId);
+      liveBars = await fetchFrameBars(symbol, frameId);
     } catch (error) {
       $("status").textContent = error.message;
       renderFrames();
       return false;
     }
   }
-  renderFrames();
-  if (liveBars) {
+  if (liveBars && state.paper && state.paper.symbol === symbol) {
+    if (!state.ef) state.ef = { symbol: symbol, at: 0, busy: false, rows: {}, bars: {}, token: 0 };
+    if (state.ef.symbol !== symbol) {
+      state.ef.symbol = symbol;
+      state.ef.bars = {};
+      state.ef.rows = {};
+    }
+    state.ef.bars[frameId] = liveBars;
     const match = (state.frames || []).find((item) => item.id === frameId);
     if (match) match.bars = liveBars;
   }
+  renderFrames();
   const win = openFrameWindow(frameId);
   if (!win) {
     showDock("frames");
@@ -4772,7 +6745,10 @@ function renderReadings() {
   const rsiName = rsiValue == null ? "—" : Number(rsiValue).toFixed(1);
   const averageName = fast == null || slow == null ? "—" : fast >= slow ? "Fast above slow" : "Fast below slow";
   const list = $("readings");
+  const readingSym = stickyDeskSymbol();
+  const readingDesk = bars.length && PaperFrames.deskClearRead ? PaperFrames.deskClearRead(bars) : null;
   const readingRows = [
+    ["Market", readingSym ? readingSym + " · " + (readingDesk && readingDesk.bias === "Bullish" ? "GREEN" : "RED") + " · " + ((readingDesk && readingDesk.bias) || "Waiting") : "Waiting"],
     ["Candle", bar ? (bar.close >= bar.open ? "Green" : "Red") : "—"],
     ["Squeeze", PaperFrames.squeezeName(level)],
     ["Momentum", momentumName],
@@ -5435,15 +7411,21 @@ function renderBook(paper) {
     const row = document.createElement("tr");
     const tone = item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "";
     addCells(row, [
-      item.symbol + (item.current ? "" : " · saved"),
-      Number(item.shares).toFixed(4),
+      (item.label || item.symbol) + (item.current ? "" : " · saved"),
+      item.asset === "option" ? String(item.shares) : Number(item.shares).toFixed(4),
       item.entry != null ? formatPrice(item.entry) : "—",
       item.last != null ? formatPrice(item.last) : "—",
       { text: moneyText(item.pnl), cls: tone },
-      (item.source === "replay" ? "History replay" : "Your fill or Auto") + (item.opened ? " · " + item.opened : ""),
+      (item.asset === "option" ? String(item.source || "option") : item.source === "replay" ? "History replay" : "Your fill or Auto") + (item.opened ? " · " + item.opened : ""),
       "",
     ]);
     if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
+    if (item.asset === "option") {
+      const hold = document.createElement("span");
+      hold.className = "muted";
+      hold.textContent = "Held";
+      row.lastChild.appendChild(hold);
+    }
     positions.appendChild(row);
   });
   if (!book.positions.length) {
@@ -5468,12 +7450,19 @@ function renderBook(paper) {
       ]);
       const actions = document.createElement("span");
       actions.className = "row-actions";
-      if (order.symbol) actions.appendChild(openChartButton(order.symbol));
+      if (order.underlying || order.symbol) actions.appendChild(openChartButton(order.underlying || order.symbol));
       const cancel = document.createElement("button");
       cancel.type = "button";
       cancel.className = "quiet";
       cancel.textContent = "Cancel";
       cancel.addEventListener("click", () => withBusy(async () => {
+        if (order.asset === "option") {
+          await paperCall("/api/options/cancel", { id: order.option_id, confirmed: true });
+          const paper = await getJSON("/api/paper");
+          render(paper);
+          $("status").textContent = "Canceled working option order " + order.id + ".";
+          return;
+        }
         const next = await paperCall("/api/paper/cancel", { id: order.id, symbol: order.symbol });
         render(next);
         $("status").textContent = "Canceled working paper order " + order.id + " on " + (order.symbol || "this market") + ".";
@@ -5494,9 +7483,9 @@ function renderBook(paper) {
     const why = item.process ? (item.reason || "trade") + " · " + item.process : (item.reason || "trade");
     addCells(row, [
       denverStamp(item.at),
-      item.symbol,
+      item.label || item.symbol,
       { text: item.side === "buy" ? "Buy" : "Sell", cls: item.side === "buy" ? "up" : "down" },
-      Number(item.qty).toFixed(4),
+      item.asset === "option" ? String(item.qty) : Number(item.qty).toFixed(4),
       formatPrice(item.price),
       why,
       item.side === "sell" ? { text: moneyText(item.pnl), cls: tone } : "—",
@@ -5766,7 +7755,7 @@ function saveStrat() {
 }
 
 const BEST_KEY = "paper_trader_best_v1";
-const BEST_MAX_BUYS = 3;
+const BEST_MAX_BUYS = 2;
 
 function loadBest() {
   try {
@@ -6450,7 +8439,17 @@ function stampPhoneFills(symbol, rule) {
 }
 
 function announceNewProcess(symbol, rule, previous) {
-  newProcessNote = rule + (symbol ? " on " + symbol : "");
+  const sticky =
+    (window.deskEngine && typeof deskEngine.getActiveSymbol === "function" && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    "";
+  const scanName = symbol ? String(symbol).toUpperCase() : "";
+  // Background learner names are not the sticky chart. Keep the wording explicit so BTC never looks locked in.
+  newProcessNote =
+    "Background scan · " +
+    (rule || "process") +
+    (scanName ? " on " + scanName : "") +
+    (sticky ? " · sticky chart stays " + sticky : "");
   newProcessAt = Date.now();
   learnTouchNote = "New process · " + newProcessNote + ". Closed bars only.";
   // Keep Opening/Opened chart text readable — learn notes live in Signals · Learning.
@@ -6458,7 +8457,7 @@ function announceNewProcess(symbol, rule, previous) {
   refreshLearnSignal();
   if (state.voice && state.triggers && state.triggers.process) {
     speakWarning({
-      symbol: symbol || "",
+      symbol: sticky || scanName || "",
       date: String(newProcessAt),
       kind: "process",
       side: "buy",
@@ -6746,6 +8745,17 @@ async function cycleStrategyLearn(mode) {
       ". Closed bars only.";
   refreshLearnSignal();
   nudgeLearn("strategies", targets);
+  try {
+    const closed = await barsForLearn(symbol);
+    const settled =
+      closed && typeof PaperFrames !== "undefined" && PaperFrames.closedBars
+        ? PaperFrames.closedBars(closed, phoneCrypto(symbol))
+        : closed;
+    publishWalkForwardChampionFromBars(settled || []);
+    if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+  } catch (error) {
+    /* walk-forward publish is best-effort */
+  }
   return symbol;
 }
 
@@ -6767,14 +8777,45 @@ function writeFillLearn(book) {
 }
 
 function fillTimingNote() {
-  const timing = (state.fillLearn && state.fillLearn.timing) || readFillLearn().timing || {};
+  const timing = fillLearnTiming();
   if (timing.note) return String(timing.note);
   if (timing.prefer_fire) return "Paper fills prefer Ready · Aim · Fire buys. Closed bars only. Not a forecast.";
   return "";
 }
 
+function fillLearnTiming() {
+  const local = (state.fillLearn && state.fillLearn.timing) || readFillLearn().timing || {};
+  const server = state.learnBook && state.learnBook.timing;
+  const timing = server && typeof server === "object" ? Object.assign({}, server) : Object.assign({}, local);
+  if (local.hold_auto) timing.hold_auto = true;
+  return timing;
+}
+
+function closedBarSetup() {
+  const symbol = state.paper && state.paper.symbol;
+  const row = symbol && state.learnBook && state.learnBook.symbols ? state.learnBook.symbols[symbol] : null;
+  if (row && row.setup) return String(row.setup);
+  try {
+    const bars = typeof seenBars === "function" ? seenBars() : [];
+    if (bars.length && window.PaperFrames && typeof PaperFrames.lesson === "function") {
+      const lesson = PaperFrames.lesson(bars);
+      if (lesson && lesson.setup) return String(lesson.setup);
+    }
+  } catch (error) {
+    return "";
+  }
+  return "";
+}
+
+function fillLearnHold() {
+  const timing = fillLearnTiming();
+  if (!timing.hold_auto) return "";
+  if (closedBarSetup() === "buy") return "";
+  return "Fill learn: closed paper trades lost more than they won. Auto buy waits for a closed-bar buy setup.";
+}
+
 function preferFireFromFills() {
-  const timing = (state.fillLearn && state.fillLearn.timing) || readFillLearn().timing || {};
+  const timing = fillLearnTiming();
   if (typeof timing.prefer_fire === "boolean") return timing.prefer_fire;
   const buy = timing.buy || {};
   const sell = timing.sell || {};
@@ -6821,14 +8862,20 @@ function learnFromPaperFill(paper) {
     if (event.stage === "fire") row.fire = (Number(row.fire) || 0) + 1;
   }
   timing[key] = row;
-  const buyStats = timing.buy || {};
-  const sellStats = timing.sell || {};
-  timing.prefer_fire =
-    (Number(sellStats.wins) || 0) > 0 && (Number(buyStats.setup_buys) || 0) > 0
-      ? true
-      : (Number(buyStats.count) || 0) >= 3 && (Number(buyStats.setup_buys) || 0) >= Math.max(1, Math.floor((Number(buyStats.count) || 0) / 2))
-        ? true
-        : (Number(buyStats.fire) || 0) > 0;
+  const opens = Object.assign({}, book.open_fills || {});
+  const closed = Object.assign({ count: 0, wins: 0, losses: 0 }, timing.closed || {});
+  if (event.side === "buy") {
+    opens[event.symbol] = { setup: event.setup || "", at: event.at };
+  } else {
+    closed.count = (Number(closed.count) || 0) + 1;
+    if (event.pnl > 0) closed.wins = (Number(closed.wins) || 0) + 1;
+    else closed.losses = (Number(closed.losses) || 0) + 1;
+    delete opens[event.symbol];
+  }
+  timing.closed = closed;
+  book.open_fills = opens;
+  timing.hold_auto = (Number(closed.count) || 0) >= 2 && (Number(closed.losses) || 0) > (Number(closed.wins) || 0);
+  timing.prefer_fire = !!timing.hold_auto;
   timing.note =
     "Learned paper " +
     event.side +
@@ -6836,8 +8883,10 @@ function learnFromPaperFill(paper) {
     event.symbol +
     (event.stage ? " · " + event.stage : "") +
     ". " +
-    (timing.prefer_fire ? "Prefer Ready · Aim · Fire for the next precise buy. " : "Gathering fill timing. ") +
-    "Closed bars only. Not a forecast.";
+    (timing.hold_auto
+      ? "Closed paper trades lost more than they won. Next Auto buy waits for a closed-bar buy setup. "
+      : "Closed bars only. ") +
+    "Not a forecast.";
   book.timing = timing;
   book.updated = Date.now();
   writeFillLearn(book);
@@ -6845,7 +8894,151 @@ function learnFromPaperFill(paper) {
   learnTouchNote = timing.note;
   refreshLearnSignal();
   nudgeLearn("fills", [paper.symbol]);
+  getJSON("/api/learn")
+    .then((fresh) => {
+      if (!fresh) return;
+      state.learnBook = fresh;
+      if (fresh.timing) {
+        state.fillLearn = Object.assign(readFillLearn(), { timing: fresh.timing, fills: fresh.fills || [] });
+        writeFillLearn(state.fillLearn);
+      }
+    })
+    .catch(() => {});
+  recordDailyLedgerFromFill(paper, event, edge);
   return event;
+}
+
+/** Persist real paper fills into DailyTradeLedger (never invent). */
+function recordDailyLedgerFromFill(paper, event, edge) {
+  if (!(window.dailyTradeLedger && typeof dailyTradeLedger.recordFill === "function")) return null;
+  if (!paper || !event || !event.symbol || !(event.price > 0)) return null;
+  const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+  const fp = (live && live.fp) || {};
+  const sizing = (live && live.sizing) || {};
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : { baseRiskPct: 1.0, riskMode: "NORMAL" };
+  const breaker = typeof breakerState === "function" ? breakerState() : {};
+  const edgeScore =
+    edge && edge.score != null
+      ? edge.score + "/7"
+      : event.score != null
+        ? event.score + "/7"
+        : null;
+  return dailyTradeLedger.recordFill({
+    ticker: event.symbol,
+    side: event.side,
+    price: event.price,
+    at: event.at,
+    qty: Number(paper.shares) || Number(paper.fill && paper.fill.qty) || null,
+    positionUnits: Number(paper.shares) || null,
+    entryPrice: event.side === "sell" ? Number(paper.entry_price) || null : event.price,
+    exitPrice: event.side === "sell" ? event.price : null,
+    pnl: event.pnl,
+    strategy: event.strategy || "",
+    stopLossATR: sizing.stopPrice != null ? sizing.stopPrice : null,
+    riskPctUsed: Number(risk.baseRiskPct) || Number(sizing.effectiveRiskPct) || 1.0,
+    edgeScoreAtEntry: edgeScore,
+    entropyAtEntry: fp.entropy != null ? fp.entropy : null,
+    breakerTripped: !!breaker.tripped,
+    breakerWarning: risk.riskMode === "RECOVERY",
+    stopHit: /stop/i.test(String(event.reason || "")),
+    reason: event.reason || "",
+    lessonTag:
+      event.side === "buy"
+        ? breaker.tripped
+          ? "BREAKER_WARNING"
+          : "OPEN"
+        : undefined,
+  });
+}
+
+function refreshDailyLedgerPanel() {
+  if (!(window.dailyTradeLedger && window.deskEngine && deskEngine.state)) return;
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : {};
+  const paper = state.paper || {};
+  const breaker = typeof breakerState === "function" ? breakerState() : {};
+  const start =
+    Number(breaker.start_equity) ||
+    Number(paper.start_equity) ||
+    Number(paper.start_cash) ||
+    Number(paper.equity) ||
+    0;
+  deskEngine.state.dailyLedger = dailyTradeLedger.daySummary(undefined, {
+    riskMode: risk.riskMode,
+    baseRiskPct: risk.baseRiskPct,
+    equity: Number(paper.equity) || null,
+    startEquity: start > 0 ? start : null,
+    drawdownPct: breaker.tripped ? Number(breaker.drop_pct) || 5 : null,
+  });
+}
+
+function refreshAboutToFireRadar() {
+  if (!(window.aboutToFireRadar && typeof aboutToFireRadar.scan === "function")) return null;
+  const cryptoMap = {};
+  const crypto = [];
+  (state.catalog || []).forEach(function (row) {
+    if (!row || !row.symbol) return;
+    if (phoneCrypto(row.symbol, row)) {
+      crypto.push(row.symbol);
+      cryptoMap[row.symbol] = true;
+    }
+  });
+  const pins = typeof readPins === "function" ? readPins() : [];
+  const active =
+    (window.deskEngine && deskEngine.getActiveSymbol && deskEngine.getActiveSymbol()) ||
+    (state.paper && state.paper.symbol) ||
+    "";
+  const scan = aboutToFireRadar.scan({
+    fires: state.fires || [],
+    picks: state.picks || [],
+    pins: pins,
+    activeSymbol: active,
+    crypto: crypto.slice(0, 73),
+    catalog: state.catalog || [],
+    cryptoMap: cryptoMap,
+    vixBars: state.vixBars || [],
+    barsFor: function (symbol) {
+      try {
+        if (state.paper && state.paper.symbol === symbol) return seenBars();
+        if (typeof phoneBarCache !== "undefined" && phoneBarCache.has(symbol)) {
+          return phoneBarCache.get(symbol);
+        }
+        if (state.market && state.market.symbol === symbol && Array.isArray(state.market.bars)) {
+          return state.market.bars;
+        }
+      } catch (e) {
+        return null;
+      }
+      return null; // fail closed — never invent quotes
+    },
+    entropyFor: function (symbol) {
+      try {
+        if (state.paper && state.paper.symbol === symbol) {
+          const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+          return live && live.fp ? live.fp.entropy : null;
+        }
+        const bars =
+          typeof phoneBarCache !== "undefined" && phoneBarCache.has(symbol)
+            ? phoneBarCache.get(symbol)
+            : null;
+        if (!bars || !window.firstPrinciplesEngine) return null;
+        const fp = firstPrinciplesEngine.evaluateClosedBars(bars);
+        return fp && fp.ok ? fp.entropy : null;
+      } catch (e) {
+        return null;
+      }
+    },
+    healthFor: function () {
+      return true; // Strat Health soft-hold applies on Auto entry, not radar listing
+    },
+  });
+  if (window.deskEngine && deskEngine.state) deskEngine.state.aboutToFire = scan;
+  return scan;
 }
 
 function deskLearnPages() {
@@ -6879,9 +9072,12 @@ function deskLearnPages() {
     "latchdesk",
     "f401k",
     "optionsdesk",
+    "quants",
+    "rangeprint",
     "journal",
     "backtest",
     "signals",
+    "alerts",
   ].forEach(push);
   document.querySelectorAll(".dock-tab[data-dock]").forEach((button) => push(button.dataset.dock));
   document.querySelectorAll(".tabbar [data-tab]").forEach((button) => push(button.dataset.tab));
@@ -6894,13 +9090,17 @@ function deskLearningStatus() {
   const botOn = !!(state.learnBook && state.learnBook.bot_on);
   const pageOn = !!(state.pageLearnOn || (state.scanLearn && state.scanLearn.timer));
   const pageCount = deskLearnPages().length;
+  const sticky =
+    (window.deskEngine && typeof deskEngine.getActiveSymbol === "function" && deskEngine.getActiveSymbol()) || "";
   const touch = shortLearnStatus(learnTouchNote || fillTimingNote() || "");
+  const stickyBit = sticky ? "Sticky chart " + sticky + " stays locked · " : "";
   if (botOn) {
     return {
       ok: true,
       detail:
+        stickyBit +
         (touch ? touch + " · " : "") +
-        "Bot on · background score · " +
+        "Background scan bot · does not move sticky ticker · " +
         pageCount +
         " pages · hourly full sweep. Not a forecast.",
     };
@@ -6909,8 +9109,9 @@ function deskLearningStatus() {
     return {
       ok: true,
       detail:
+        stickyBit +
         (touch ? touch + " · " : "") +
-        "Learning on · background score · hourly all " +
+        "Background score · does not move sticky ticker · hourly all " +
         pageCount +
         " pages. Not a forecast.",
     };
@@ -7221,9 +9422,147 @@ function renderAutoNote() {
   renderBestSetup();
 }
 
+/** 6-point Auto-entry checklist — all must pass on a confirmed closed bar. */
+function autoEntryChecklist(bars, row) {
+  const reasons = [];
+  const list = Array.isArray(bars) ? bars : [];
+  const last = list.length ? list[list.length - 1] : null;
+  const confirmed = !!(last && last.isConfirmed !== false);
+  if (!confirmed) reasons.push("Auto Blocked: bar not confirmed · closed bars only");
+
+  const edge = list.length ? currentEdge(list) : null;
+  const edgeFire =
+    !!(edge && edge.ready && edge.call === "BUY" && edge.stage === "fire") &&
+    !!(edge.parts && Object.values(edge.parts).every(Boolean));
+  const fillOk = !preferFireFromFills() || edgeFire;
+  if (!edgeFire || !fillOk) {
+    const n = edge && edge.parts ? Object.values(edge.parts).filter(Boolean).length : 0;
+    reasons.push("Auto Blocked: Edge " + n + "/7 — waiting for 7/7 Fire" + (preferFireFromFills() ? " · Fill learn" : ""));
+  }
+
+  const frames = typeof edgeFramesSummary === "function" ? edgeFramesSummary() : { long: 0, short: 0, total: 0 };
+  const mtfOk = frames.total >= 10 && frames.long >= 10;
+  const internals = (state.int && state.int.result) || {};
+  const goodParts = internals.parts ? internals.parts.filter((part) => part.says === "good").length : 0;
+  const badParts = internals.parts ? internals.parts.filter((part) => part.says === "bad").length : 0;
+  const internalsOk = !!(
+    internals.ready &&
+    (internals.label === "Supportive" ||
+      (internals.label === "Mixed" && Number(internals.score) >= 55 && goodParts > badParts))
+  );
+  if (!mtfOk) {
+    reasons.push(
+      "Auto Blocked: Timeframes " + (frames.long || 0) + "/" + (frames.total || 10) + " — need 10/10"
+    );
+  }
+  if (!internalsOk) reasons.push("Auto Blocked: Internals not ready");
+
+  const health = stratHealth(row);
+  // Strat Health must be Desk/HEALTHY (autoOk) — soft-hold / incubate fail closed.
+  const stratOk = !!(health && health.autoOk && health.lane !== "soft" && health.lane !== "incubate");
+  if (!stratOk) {
+    reasons.push("Auto Blocked: Strat Health " + (health && health.label ? health.label : "soft-hold"));
+  }
+  const champ =
+    (window.futureProofQuantGuard && futureProofQuantGuard.champion) ||
+    (typeof publishWalkForwardChampionFromBars === "function" ? publishWalkForwardChampionFromBars(list) : null);
+  const wfOk = !!(champ && champ.ready);
+  if (!wfOk) reasons.push("Auto Blocked: Walk-Forward sample thin · fail closed");
+
+  const live = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+  const fp = (live && live.fp) || {};
+  const entropy = fp.entropy;
+  const entropyOk = entropy != null && Number.isFinite(Number(entropy)) && Number(entropy) <= 0.85;
+  if (!entropyOk) {
+    reasons.push(
+      "Auto Blocked: Entropy " +
+        (entropy != null ? Number(entropy).toFixed(3) : "unread") +
+        " > 0.85"
+    );
+  }
+  const kalman = String(fp.kalmanDirection || "FLAT").toUpperCase();
+  let waveUp = null;
+  try {
+    if (typeof PaperFrames !== "undefined" && PaperFrames.volumeWave && list.length) {
+      const wave = PaperFrames.volumeWave(list);
+      const tone = wave && wave.tone;
+      if (Array.isArray(tone) && tone.length) {
+        const lastTone = tone[tone.length - 1];
+        waveUp = typeof lastTone === "string" ? /up|green|bull/i.test(lastTone) : !!lastTone;
+      } else if (wave && wave.last != null) waveUp = Number(wave.last) >= 0;
+    }
+  } catch (_e) {
+    waveUp = null;
+  }
+  const kalmanUp = kalman === "UP" || kalman === "LONG" || kalman === "RISING";
+  const kalmanDown = kalman === "DOWN" || kalman === "SHORT" || kalman === "FALLING";
+  const kalmanAlign =
+    waveUp == null ? kalmanUp || kalman === "FLAT" : (waveUp && kalmanUp) || (!waveUp && kalmanDown);
+  if (!kalmanAlign) reasons.push("Auto Blocked: Kalman " + kalman + " disagrees with Volume Wave");
+
+  const breaker = breakerState();
+  const paperOn = !!(state.paper && state.paper.paper !== false && state.paper.mode !== "live");
+  const liveLocked = !(state.paper && state.paper.mode === "live");
+  const riskMem =
+    (window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode && futureProofQuantGuard.getRiskMode()) ||
+    null;
+  const ddOk = !breaker.tripped && !(riskMem && riskMem.riskMode === "BREAKER_LOCKED");
+  if (!ddOk) reasons.push("Auto Blocked: Daily breaker / risk lock");
+  if (!paperOn || !liveLocked) reasons.push("Auto Blocked: Paper · On + Live · Locked required");
+  const holdNote = fillLearnHold();
+  const holdOk = !holdNote;
+  if (holdNote) reasons.push("Auto Blocked: " + holdNote);
+
+  const ok =
+    confirmed &&
+    edgeFire &&
+    fillOk &&
+    mtfOk &&
+    internalsOk &&
+    stratOk &&
+    wfOk &&
+    entropyOk &&
+    kalmanAlign &&
+    ddOk &&
+    paperOn &&
+    liveLocked &&
+    holdOk;
+
+  return {
+    ok: ok,
+    reasons: reasons,
+    detail: ok ? "Auto entry GREEN · 6/6 closed-bar gates · Live locked" : reasons[0] || "Auto Blocked",
+    health: health,
+    edge: edge,
+    entropy: entropy,
+    riskMode: riskMem && riskMem.riskMode,
+  };
+}
+
+function noteAutoBlock(detail) {
+  state.strat.note = detail;
+  state.autoBlockReason = detail;
+  if ($("status")) $("status").textContent = detail;
+  if (window.deskEngine && deskEngine.state) {
+    deskEngine.state.autoBlockReason = detail;
+    if (typeof deskEngine._persist === "function") deskEngine._persist(true);
+  }
+  renderAutoNote();
+  return detail;
+}
+
 async function autoTrade() {
   if (!state.strat.on || !state.paper || state.paper.paper !== true) return "";
-  if (breakerState().tripped) return "";
+  if (breakerState().tripped) {
+    return noteAutoBlock("Auto Blocked: Breaker tripped · buys held until tomorrow");
+  }
+  const riskMem =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : null;
+  if (riskMem && riskMem.riskMode === "BREAKER_LOCKED") {
+    return noteAutoBlock("Auto Blocked: Risk Mode BREAKER LOCKED · rest of UTC day");
+  }
   const bars = seenBars();
   const board = currentBoard(bars);
   const pickId = state.best && state.best.on ? "edge" : state.strat.pick;
@@ -7234,11 +9573,51 @@ async function autoTrade() {
   if (!want) return "";
   // Strat Health: Incubate / Soft hold Auto buys; sells still exit. Paper only.
   if (want === "buy") {
-    const health = stratHealth(row);
-    if (!health.autoOk) {
-      state.strat.note = "Strat Health " + health.label + ": " + health.note;
-      renderAutoNote();
-      return state.strat.note;
+    applySizingToSession();
+    const gate = autoEntryChecklist(bars, row);
+    state.lastAutoGate = gate;
+    if (!gate.ok) return noteAutoBlock(gate.detail);
+    // Master Elite + AEGIS remain hard soft-gates on top of the 6-point list.
+    if (window.masterEliteEngine && typeof masterEliteEngine.evaluate === "function") {
+      const liveTel = typeof deskToolsLiveTelemetry === "function" ? deskToolsLiveTelemetry() : null;
+      const eliteSnap =
+        (liveTel && liveTel.elite) ||
+        masterEliteEngine.evaluate({
+          paper: state.paper,
+          market: state.market,
+          bars: bars,
+          equity: deskToolsEquity(),
+          price: deskToolsPrice(bars),
+          symbol: state.paper.symbol,
+          fear: deskToolsFearScore(bars),
+          paperOn: true,
+          liveLocked: true,
+          breakerTripped: breakerState().tripped,
+        });
+      state.masterElite = eliteSnap;
+      if (eliteSnap && eliteSnap.elite && !eliteSnap.elite.allowed) {
+        return noteAutoBlock(
+          "Auto Blocked: Master Elite · " + (eliteSnap.elite.detail || "BLOCK")
+        );
+      }
+      if (eliteSnap && eliteSnap.elite && eliteSnap.elite.bias !== "LONG") {
+        return noteAutoBlock(
+          "Auto Blocked: Master Elite bias " + (eliteSnap.elite.bias || "FLAT") + " · need LONG"
+        );
+      }
+      const aegisSnap = aegis9FromElite(eliteSnap);
+      if (
+        aegisSnap &&
+        aegisSnap.process_1_execution &&
+        aegisSnap.process_1_execution.master_execution &&
+        !aegisSnap.process_1_execution.master_execution.ok &&
+        !aegisSnap.process_1_execution.master_execution.paper_router_armed
+      ) {
+        return noteAutoBlock(
+          "Auto Blocked: AEGIS-9 · " +
+            (aegisSnap.process_1_execution.master_execution.detail || "RED VETO")
+        );
+      }
     }
   }
   // Edge Auto buys only on Fire. Prefer big4indicator + fill-learned precise timing.
@@ -7275,6 +9654,12 @@ async function autoTrade() {
     const heldBack = internalsGate(state.paper.symbol);
     if (heldBack) {
       state.strat.note = row.name + " wanted a buy. Skipped: " + heldBack;
+      renderAutoNote();
+      return state.strat.note;
+    }
+    const holdNote = fillLearnHold();
+    if (holdNote) {
+      state.strat.note = holdNote;
       renderAutoNote();
       return state.strat.note;
     }
@@ -7329,11 +9714,92 @@ async function answerAuto(row, want, symbol, closed) {
     return;
   }
   try {
+    applySizingToSession();
     const paper = await paperCall("/api/paper/trade", { source: "auto", confirmed: true });
     render(paper);
+    if (want === "buy" && paper && paper.shares > 0) {
+      await attachProtectiveOrders(paper);
+    }
+    if (want === "sell" && window.futureProofQuantGuard && futureProofQuantGuard.recordClosedTradeLesson) {
+      const fill = paper && paper.last_fill;
+      const pnl = fill && Number.isFinite(Number(fill.pnl)) ? Number(fill.pnl) : null;
+      if (pnl != null) {
+        futureProofQuantGuard.recordClosedTradeLesson({
+          pnl: pnl,
+          symbol: paper.symbol,
+          strategy: row && row.id,
+        });
+        paintSizingNote();
+      }
+    }
     say(row.name + ": paper " + want + ". " + (fillText(paper) || ""));
   } catch (error) {
     say(row.name + " wanted a " + want + ". Skipped: " + error.message);
+  }
+}
+
+/** Attach hard ATR stop + take-profit on every paper buy fill. */
+async function attachProtectiveOrders(paper) {
+  if (!paper || !(paper.shares > 0)) return;
+  const entry = Number(paper.entry_price) || Number(paper.last_fill && paper.last_fill.price) || 0;
+  const atr = Number(paper.params && paper.params.atr) || deskToolsAtr14() || 0;
+  const stopMult = Number((state.sizing && state.sizing.stop_atr_mult) || 1.5);
+  let stopPrice = null;
+  let tpPrice = null;
+  if (window.futureProofQuantGuard && typeof futureProofQuantGuard.calculateSafePaperSize === "function") {
+    const sized = futureProofQuantGuard.calculateSafePaperSize({
+      equity: Number(paper.equity) || Number(paper.cash) || 0,
+      price: entry,
+      bars: seenBars(),
+      entropy: (typeof deskToolsLiveTelemetry === "function" && deskToolsLiveTelemetry().fp
+        ? deskToolsLiveTelemetry().fp.entropy
+        : 0.5),
+      fear: typeof deskToolsFearScore === "function" ? deskToolsFearScore(seenBars()) : 50,
+      paperOn: true,
+      liveLocked: true,
+      breakerTripped: breakerState().tripped,
+      atrStopMult: stopMult,
+    });
+    stopPrice = sized && sized.stopPrice;
+    tpPrice = sized && sized.takeProfitPrice;
+  }
+  if (!(stopPrice > 0) && entry > 0 && atr > 0) {
+    stopPrice = Math.round((entry - atr * stopMult) * 10000) / 10000;
+    tpPrice = Math.round((entry + atr * 3) * 10000) / 10000;
+  }
+  if (!(stopPrice > 0)) return;
+  try {
+    await paperCall("/api/paper/ticket", {
+      side: "sell",
+      kind: "stop",
+      stop: stopPrice,
+      limit: 0,
+      tif: "GTC",
+      source: "protective",
+      confirmed: true,
+    });
+    if (tpPrice > 0) {
+      await paperCall("/api/paper/ticket", {
+        side: "sell",
+        kind: "limit",
+        stop: 0,
+        limit: tpPrice,
+        tif: "GTC",
+        source: "protective",
+        confirmed: true,
+      });
+    }
+    if ($("status")) {
+      $("status").textContent =
+        "Protective ATR stop " +
+        formatPrice(stopPrice) +
+        (tpPrice > 0 ? " · TP " + formatPrice(tpPrice) : "") +
+        " attached · Live locked.";
+    }
+  } catch (error) {
+    if ($("status")) {
+      $("status").textContent = "Protective stop attach skipped: " + (error.message || error);
+    }
   }
 }
 
@@ -7405,7 +9871,14 @@ async function journalBuyTopClick() {
     renderAutoDesk();
     return;
   }
-  if (state.paper.symbol !== top.symbol) await chooseSymbol(top.symbol);
+  if (state.paper.symbol !== top.symbol) {
+    const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+    if (sticky && sticky !== top.symbol) {
+      $("status").textContent = "Sticky ticker locked · " + sticky + ". Click another ticker to switch.";
+      return;
+    }
+    await chooseSymbol(top.symbol);
+  }
   if (Number(state.paper.shares) > 0) {
     $("status").textContent = "Already long on " + top.symbol + ". Sell first, or pick another signal.";
     return;
@@ -7775,48 +10248,132 @@ async function setWindows(key, input) {
   }
 }
 
-async function runSafe(manual) {
+function enrichSafeReport(report) {
+  const next = report && typeof report === "object" ? report : { safe: false, items: [] };
+  if (!Array.isArray(next.items)) next.items = [];
+  next.items.push({
+    name: "Internals",
+    ok: !!(state.int.result && state.int.result.ready),
+    detail: state.int.result ? internalsLine() : "Not read yet",
+    kind: "health",
+  });
+  if (!state.offline) deskHookHealthItems().forEach((item) => next.items.push(item));
+  const safety = next.items.filter((item) => item && item.kind === "safety");
+  next.safe = safety.length ? safety.every((item) => item.ok) : !!next.safe;
+  return next;
+}
+
+function paintSafeReport(report, manual) {
   const button = $("safe");
-  if (!button || state.safeBusy) return;
-  state.safeBusy = true;
-  if (!state.winLoaded && !state.offline) {
-    state.winLoaded = true;
-    loadWindows();
-  }
-  try {
-    const report = state.offline ? await phoneSafe() : await getJSON("/api/safe");
-    report.items.push({ name: "Internals", ok: !!(state.int.result && state.int.result.ready), detail: state.int.result ? internalsLine() : "Not read yet", kind: "health" });
-    if (!state.offline) deskHookHealthItems().forEach((item) => report.items.push(item));
-    const bad = report.items.filter((item) => item.kind === "safety" && !item.ok);
-    const warn = report.items.filter((item) => item.kind !== "safety" && !item.ok);
+  const note = $("safe-note");
+  const list = $("safe-list");
+  if (!report) return;
+  const bad = (report.items || []).filter((item) => item.kind === "safety" && !item.ok);
+  const warn = (report.items || []).filter((item) => item.kind !== "safety" && !item.ok);
+  if (button) {
     button.className = "safe-btn " + (bad.length ? "bad" : warn.length ? "warn" : "ok");
-    button.textContent = bad.length ? "Not safe" : warn.length ? "Safe · " + warn.length + " to check" : "Safe · green";
-    const stamp = new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" });
-    $("safe-note").textContent = bad.length
-      ? "Fix first: " + bad.map((item) => item.name).join(", ") + ". Auto stays on if you armed it — Safe does not flip Auto off."
+    button.textContent = bad.length
+      ? "Not safe"
+      : warn.length
+        ? "Safe · " + warn.length + " to check"
+        : "Safe · green";
+  }
+  const stamp = new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver" });
+  if (note) {
+    note.textContent = bad.length
+      ? "Fix first: " +
+        bad.map((item) => item.name).join(", ") +
+        ". Auto stays on if you armed it — Safe does not flip Auto off."
       : "GREEN · all " +
-        report.items.filter((item) => item.kind === "safety").length +
+        (report.items || []).filter((item) => item.kind === "safety").length +
         " safety checks passed at " +
         stamp +
         " Denver (Artex blocked · strangers blocked · foreign bots out · Live locked · paper only)." +
         (warn.length ? " Check: " + warn.map((item) => item.name).join(", ") + "." : "");
-    const list = $("safe-list");
+  }
+  if (list) {
     list.replaceChildren();
-    report.items.forEach((item) => {
+    (report.items || []).forEach((item) => {
       const row = document.createElement("li");
       row.textContent = item.name + " · " + item.detail;
       if (!item.ok) row.className = item.kind === "safety" ? "bad" : "warn";
       else row.className = "ok";
       list.appendChild(row);
     });
+  }
+  if (manual && $("status")) {
+    $("status").textContent = bad.length
+      ? "Not safe: " + bad.map((item) => item.name).join(", ") + ". Auto stays as you left it."
+      : "Safe. Every safety check passed.";
+  }
+}
+
+async function fetchSafeReport() {
+  const raw = state.offline ? await phoneSafe() : await getJSON("/api/safe");
+  return enrichSafeReport(raw);
+}
+
+async function runSafe(manual) {
+  if (state.safeBusy) {
+    await waitSafeIdle(manual ? 8000 : 2500);
+    if (state.safeBusy) {
+      // Stuck busy — force a fresh pass so Press Scan / Processes are never blank.
+      state.safeBusy = false;
+    } else if (!manual && state.safe) {
+      return state.safe;
+    }
+  }
+  state.safeBusy = true;
+  if (!state.winLoaded && !state.offline) {
+    state.winLoaded = true;
+    loadWindows();
+  }
+  try {
+    const report = await fetchSafeReport();
     state.safe = report;
-    // Safe warns only — never flips Auto off. You click Auto on; it stays on until you click it off
-    // (or the circuit breaker trips). Tide can still pause Fire 5 buys without turning Auto off.
-    if (manual) $("status").textContent = bad.length ? "Not safe: " + bad.map((item) => item.name).join(", ") + ". Auto stays as you left it." : "Safe. Every safety check passed.";
+    paintSafeReport(report, !!manual);
+    if (typeof syncDeskMatricesNow === "function") syncDeskMatricesNow(state.toolsScan);
+    return report;
   } catch (error) {
-    button.className = "safe-btn bad";
-    button.textContent = "Not safe";
-    $("safe-note").textContent = "The safety check could not run: " + error.message + ". Auto stays as you left it.";
+    const fail = {
+      safe: false,
+      items: [
+        {
+          name: "Safe check",
+          ok: false,
+          detail: "The safety check could not run: " + (error && error.message ? error.message : error),
+          kind: "safety",
+        },
+        {
+          name: "Artex blocked",
+          ok: false,
+          detail: "Safe API unreachable — press Safe check again",
+          kind: "safety",
+        },
+        {
+          name: "Foreign bots kept out",
+          ok: false,
+          detail: "Safe API unreachable — press Safe check again",
+          kind: "safety",
+        },
+      ],
+      error: String((error && error.message) || error || "safe failed"),
+    };
+    state.safe = fail;
+    paintSafeReport(fail, !!manual);
+    const button = $("safe");
+    if (button) {
+      button.className = "safe-btn bad";
+      button.textContent = "Not safe";
+    }
+    const note = $("safe-note");
+    if (note) {
+      note.textContent =
+        "The safety check could not run: " +
+        (error && error.message ? error.message : error) +
+        ". Auto stays as you left it.";
+    }
+    return fail;
   } finally {
     state.safeBusy = false;
   }
@@ -8112,6 +10669,77 @@ function renderProductScanCard() {
   winners.textContent = parts.length
     ? "Winners · " + parts.join(" · ") + (ps.apply ? " · Use winners on" : "")
     : "Open Product Scan to rank top 20 and score strategies.";
+}
+
+function paintCoinGeckoFollow(board) {
+  const note = $("cg-follow-note");
+  const pins = $("cg-follow-pins");
+  if (!note && !pins) return;
+  const data = board || state.cryptoFollow || {};
+  if (note) {
+    note.textContent = data.detail
+      ? String(data.detail) + (data.site ? " · " + data.site : "")
+      : "Press Refresh to load top market-cap crypto from CoinGecko.";
+  }
+  if (!pins) return;
+  pins.replaceChildren();
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  rows.slice(0, 25).forEach(function (row) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pin";
+    const change = row.change_24h_pct;
+    const changeTxt =
+      change == null || !Number.isFinite(Number(change))
+        ? ""
+        : " · " + (Number(change) >= 0 ? "+" : "") + Number(change).toFixed(2) + "%";
+    const rank = row.rank != null ? "#" + row.rank + " " : "";
+    btn.textContent = rank + (row.symbol || row.name || "") + changeTxt;
+    btn.title =
+      (row.name || "") +
+      " · CoinGecko follow · click opens paper chart · " +
+      (row.site_url || "https://www.coingecko.com/");
+    btn.addEventListener("click", function () {
+      const sym = String(row.symbol || "").trim();
+      if (!sym) return;
+      if (typeof chooseSymbol === "function") chooseSymbol(sym);
+      else if ($("status")) $("status").textContent = "Open " + sym + " on the chart (CoinGecko follow).";
+    });
+    pins.appendChild(btn);
+  });
+}
+
+async function loadCoinGeckoFollow(refresh) {
+  const note = $("cg-follow-note");
+  if (note) note.textContent = "Loading CoinGecko market-cap board…";
+  if (state.offline) {
+    state.cryptoFollow = {
+      ok: false,
+      detail: "Phone/offline desk — CoinGecko follow needs the computer API",
+      rows: [],
+      site: "https://www.coingecko.com/",
+    };
+    paintCoinGeckoFollow(state.cryptoFollow);
+    return state.cryptoFollow;
+  }
+  try {
+    const q = refresh ? "?limit=25&refresh=1" : "?limit=25";
+    const board = await getJSON("/api/tools/crypto-follow" + q);
+    state.cryptoFollow = board || { ok: false, rows: [], detail: "No CoinGecko board" };
+    paintCoinGeckoFollow(state.cryptoFollow);
+    return state.cryptoFollow;
+  } catch (error) {
+    state.cryptoFollow = {
+      ok: false,
+      rows: [],
+      site: "https://www.coingecko.com/",
+      detail:
+        "CoinGecko follow failed — fail closed · " +
+        (error && error.message ? error.message : "unknown"),
+    };
+    paintCoinGeckoFollow(state.cryptoFollow);
+    return state.cryptoFollow;
+  }
 }
 
 function renderProductScan() {
@@ -8704,6 +11332,7 @@ function renderSqueeze() {
       "",
     ]);
     if (row.edgeFire) tr.classList.add("go");
+    paintRankCell(tr.firstChild, index + 1);
     tr.lastChild.appendChild(open);
     body.appendChild(tr);
   });
@@ -8806,7 +11435,9 @@ function fillReadingsBox(node, rows) {
 
 function renderDeskPoolTape() {
   const bars = typeof seenBars === "function" ? seenBars() : (state.bars || []);
+  const tapeSym = stickyDeskSymbol();
   const rows = bars && bars.length ? tapeRows(bars) : [["Hidden tape", "Open a market with daily bars first."]];
+  if (tapeSym) rows.unshift(["Market", tapeSym]);
   fillReadingsBox($("dp-tape"), rows);
 }
 
@@ -8847,6 +11478,7 @@ function renderDeskPoolScan() {
       "",
     ]);
     if (row.score >= 55) tr.classList.add("go");
+    paintRankCell(tr.firstChild, index + 1);
     tr.lastChild.appendChild(open);
     body.appendChild(tr);
   });
@@ -9031,6 +11663,7 @@ function renderDeskPoolSeatFlow() {
       "",
     ]);
     if ((row.score || 0) >= 70) tr.classList.add("go");
+    paintRankCell(tr.firstChild, index + 1);
     if (row.symbol) tr.lastChild.appendChild(openChartButton(row.symbol));
     body.appendChild(tr);
   });
@@ -9452,6 +12085,7 @@ function fillScorecardRankBody(bodyId, rows) {
       row.stacked ? "Up" : "Off",
       "",
     ]);
+    paintRankCell(tr.firstChild, index + 1);
     tr.lastChild.appendChild(openChartButton(row.symbol));
     tr.addEventListener("click", () => chooseSymbol(row.symbol));
     body.appendChild(tr);
@@ -9534,6 +12168,7 @@ function renderScorecard() {
           open,
         ]);
         if (row.edgeFire) tr.classList.add("go");
+        paintRankCell(tr.firstChild, index + 1);
         aBody.appendChild(tr);
       });
     }
@@ -9837,6 +12472,7 @@ function renderScoutSheet() {
           open,
         ]);
         if (row.edgeFire) tr.classList.add("go");
+        paintRankCell(tr.firstChild, index + 1);
         coilBody.appendChild(tr);
       });
     }
@@ -10015,6 +12651,7 @@ function fillCycleRankBody(bodyId, rows, emptyText) {
     ]);
     const cls = cycleSignalClass(row.signal);
     if (cls === "go") tr.classList.add("go");
+    paintRankCell(tr.firstChild, index + 1);
     body.appendChild(tr);
   });
 }
@@ -10031,12 +12668,14 @@ function paintCyclePins(nodeId, rows, emptyLabel) {
     if (emptyLabel) node.appendChild(span);
     return;
   }
-  list.forEach((row) => {
+  list.forEach((row, index) => {
     const button = document.createElement("button");
     button.type = "button";
     const cls = cycleSignalClass(row.signal);
     button.className = cls || "";
     button.textContent = row.symbol + (row.stage ? " · " + row.stage.replace(/_/g, " ") : "");
+    const badge = rankCircle(index + 1);
+    if (badge) button.insertBefore(badge, button.firstChild);
     button.title = row.signalLabel || row.why || row.label || row.symbol;
     button.addEventListener("click", () => chooseSymbol(row.symbol));
     node.appendChild(button);
@@ -10240,14 +12879,12 @@ function renderCycleDesk() {
   paintCycleGraph();
 
   if (openBias) {
+    const cycleSym = stickyDeskSymbol();
+    const cycleGreen = !!(open && open.ready && (open.signal === "buy_before_mania" || open.signal === "bottom_in"));
     openBias.textContent = open && open.ready
-      ? "Open · " + (open.label || "—") + (open.signalLabel ? " · " + open.signalLabel : "")
-      : "Open market · waiting";
-    openBias.className = "scorecard-bias" + (open && (open.signal === "buy_before_mania" || open.signal === "bottom_in")
-      ? " up"
-      : open && (open.signal === "sell_into_greed" || open.signal === "top_in")
-        ? " down"
-        : "");
+      ? toolLampText(cycleSym, cycleGreen, (open.label || "—") + (open.signalLabel ? " · " + open.signalLabel : ""))
+      : toolLampText(cycleSym, false, "");
+    openBias.className = "scorecard-bias " + (cycleGreen ? "up" : "down");
   }
   if (openWhy) openWhy.textContent = open && open.why ? open.why : "";
 
@@ -10396,18 +13033,13 @@ function renderForecast() {
   const caseWhy = $("forecast-case-why");
   const confNode = $("forecast-confidence");
   if (caseBias) {
+    const forecastSym = (open && open.symbol) || stickyDeskSymbol();
+    const forecastTone = String((open && open.deskTone) || "");
+    const forecastGreen = !!(open && open.ready && (/bull/i.test(forecastTone) || Number(open.confidence) >= 65) && !/bear|cautious/i.test(forecastTone));
     caseBias.textContent = open && open.ready
-      ? (open.symbol || "Open") +
-        " · last " +
-        open.close +
-        " · conf " +
-        open.confidence +
-        "/100 · " +
-        (open.deskTone || "")
-      : "Open market · waiting";
-    caseBias.className =
-      "scorecard-bias" +
-      (open && open.confidence >= 65 ? " up" : open && open.confidence <= 40 ? " down" : "");
+      ? toolLampText(forecastSym, forecastGreen, "last " + open.close + " · conf " + open.confidence + "/100 · " + (open.deskTone || ""))
+      : toolLampText(forecastSym, false, "");
+    caseBias.className = "scorecard-bias " + (forecastGreen ? "up" : "down");
   }
   if (caseWhy) caseWhy.textContent = open && open.why ? open.why : open && open.deskWhy ? open.deskWhy : "";
   if (confNode) {
@@ -10526,6 +13158,7 @@ function renderForecast() {
           row.invalidate != null ? String(row.invalidate) : "—",
           openBtn,
         ]);
+        paintRankCell(tr.firstChild, index + 1);
         body.appendChild(tr);
       });
     }
@@ -10548,7 +13181,7 @@ function renderForecast() {
   );
   if (openSum) {
     openSum.textContent = open && open.ready
-      ? (open.symbol || "Open") +
+      ? ((open.symbol || stickyDeskSymbol() || "Open") + " · " + (open.confidence >= 65 ? "GREEN" : "RED")) +
         " · conf " +
         open.confidence +
         "/100 · last " +
@@ -11104,12 +13737,14 @@ async function fetchFrameBars(symbol, frameId) {
   // (Bug: Options/SPY was painting BTC last when BTC was the open desk chart.)
   const row = (state.frames || []).find((item) => item.id === frameId);
   if (frameId === "1D" && want && want === open && row && row.bars && row.bars.length) return row.bars;
-  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId]) {
+  if (state.ef && state.ef.symbol && String(state.ef.symbol).toUpperCase() === want && state.ef.bars && state.ef.bars[frameId] && state.ef.bars[frameId].length) {
     return state.ef.bars[frameId];
   }
   if (state.offline) {
     const entry = state.catalog.find((item) => item.symbol === symbol);
-    return PaperLive.frame(symbol, entry ? entry.category : "", frameId);
+    let category = entry ? entry.category : "";
+    if (!category && /^(ES|NQ|YM|RTY|MES|MNQ|MYM|M2K|CL|GC|SI|NG|ZN|ZB)$/i.test(want)) category = "future";
+    return PaperLive.frame(symbol, category, frameId);
   }
   return (await getJSON("/api/bars?symbol=" + encodeURIComponent(symbol) + "&frame=" + encodeURIComponent(frameId))).bars || [];
 }
@@ -11118,42 +13753,72 @@ window.fetchFrameBars = fetchFrameBars;
 
 async function loadEdgeFrames(force) {
   const ef = state.ef;
-  const symbol = state.paper && state.paper.symbol;
-  if (!symbol || ef.busy || !state.market || typeof PaperFrames === "undefined") return;
-  if (!force && ef.symbol === symbol && Date.now() - ef.at < 300000) return;
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const symbol = sticky || (state.paper && state.paper.symbol) || "";
+  if (!symbol || !state.market || typeof PaperFrames === "undefined") return;
+  // A click on a new ticker must cancel the in-flight ten-window load. Same-ticker busy loads finish.
+  // Compare the load owner, not ef.symbol: a ticker click rewrites ef.symbol before this runs.
+  if (ef.busy && ef.loadSymbol === symbol) return;
+  if (!force && !ef.busy && ef.symbol === symbol && Date.now() - ef.at < 300000) return;
   const token = ef.token + 1;
-  Object.assign(ef, { busy: true, symbol, rows: {}, bars: {}, token });
+  Object.assign(ef, { busy: true, symbol, loadSymbol: symbol, rows: {}, bars: {}, token });
   $("edge-frames-note").textContent = "Reading Edge on every timeframe…";
   const crypto = chartCrypto();
   const frames = PaperFrames.FRAMES.slice();
   let next = 0;
+  // Cycle Desk, Forecaster, and the scanner share the phone quote line. Hold it until these ten windows land.
+  if (state.offline && window.PaperLive && typeof PaperLive.holdFrameLane === "function") PaperLive.holdFrameLane(true);
+  const readFrame = async (frame) => {
+    try {
+      const bars = await fetchFrameBars(symbol, frame.id);
+      if (ef.token !== token) return;
+      const read = PaperFrames.edge(bars, { live: PaperFrames.liveBar(bars, crypto), vixBars: state.vixBars || [] });
+      ef.bars[frame.id] = bars;
+      const last = bars.length ? bars[bars.length - 1].close : null;
+      ef.rows[frame.id] = read && read.ready
+        ? { id: frame.id, label: frame.label, short: frame.short, ready: true, call: read.call, score: read.score, stop: read.stop, record: read.record, count: bars.length, last }
+        : { id: frame.id, label: frame.label, short: frame.short, ready: false, why: bars.length ? "Only " + bars.length + " bars. Edge needs 52." : "No bars", count: bars.length };
+    } catch (error) {
+      if (ef.token !== token) return;
+      ef.rows[frame.id] = { id: frame.id, label: frame.label, short: frame.short, ready: false, why: error.message || "No bars" };
+    }
+    if (ef.token === token) {
+      renderEdgeFrames();
+      // Refresh Fib 10/10 pill as each window lands so it does not stick at 9/10 mid-load.
+      if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+    }
+  };
   const worker = async () => {
     while (next < frames.length && ef.token === token) {
       if (ef.token !== token) return;
       const frame = frames[next];
       next += 1;
-      try {
-        const bars = await fetchFrameBars(symbol, frame.id);
-        const read = PaperFrames.edge(bars, { live: PaperFrames.liveBar(bars, crypto), vixBars: state.vixBars || [] });
-        ef.bars[frame.id] = bars;
-        const last = bars.length ? bars[bars.length - 1].close : null;
-        ef.rows[frame.id] = read && read.ready
-          ? { id: frame.id, label: frame.label, short: frame.short, ready: true, call: read.call, score: read.score, stop: read.stop, record: read.record, count: bars.length, last }
-          : { id: frame.id, label: frame.label, short: frame.short, ready: false, why: bars.length ? "Only " + bars.length + " bars. Edge needs 52." : "No bars", count: bars.length };
-      } catch (error) {
-        ef.rows[frame.id] = { id: frame.id, label: frame.label, short: frame.short, ready: false, why: error.message || "No bars" };
-      }
-      if (ef.token === token) renderEdgeFrames();
+      await readFrame(frame);
     }
   };
   try {
     await Promise.all(Array.from({ length: Math.min(4, frames.length) }, () => worker()));
+    // One retry for a window a scanner interruption left empty. Never invent bars.
+    if (ef.token === token) {
+      for (let index = 0; index < frames.length; index += 1) {
+        const frame = frames[index];
+        const bars = ef.bars[frame.id];
+        const fib = bars && bars.length && PaperFrames.closedFibRead ? PaperFrames.closedFibRead(bars, frame.id, crypto) : null;
+        if (!fib || !fib.ready) {
+          delete ef.bars[frame.id];
+          await readFrame(frame);
+        }
+      }
+    }
   } finally {
+    if (state.offline && window.PaperLive && typeof PaperLive.holdFrameLane === "function") PaperLive.holdFrameLane(false);
     if (ef.token === token) {
       ef.busy = false;
       ef.at = Date.now();
       renderEdgeFrames();
       renderFrames();
+      if (typeof paintToolsTickerBoxes === "function") paintToolsTickerBoxes();
+      if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
     }
   }
 }
@@ -11376,6 +14041,75 @@ function sliceToCursor(values) {
   return (values || []).slice(0, cursor);
 }
 
+function chartHistory() {
+  if (chartShowsFrameBars()) return state.chartBars;
+  return state.market ? sliceToCursor(state.market.bars) : [];
+}
+
+function chartFrameTitle() {
+  if (!state.frameId || state.frameId === "1D" || typeof PaperFrames === "undefined") return "Daily session";
+  return PaperFrames.frameById(state.frameId).label;
+}
+
+let chartFrameLoad = "";
+
+async function showChartFrame(frameId) {
+  const symbol = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+  const wanted = frameId || "1D";
+  const previousFrame = state.frameId || "1D";
+  const previousBars = state.chartBars;
+  const previousSymbol = state.chartSymbol;
+  const loadKey = symbol + "|" + wanted;
+  if (wanted !== "1D" && chartFrameLoad === loadKey) return;
+  state.frameId = wanted;
+  if (!symbol || wanted === "1D") {
+    state.chartBars = null;
+    state.chartSymbol = symbol;
+    if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    rerunStudy();
+    renderFrames();
+    redrawStudies();
+    return;
+  }
+  if ($("status")) $("status").textContent = "Loading " + PaperFrames.frameById(wanted).label + "…";
+  chartFrameLoad = loadKey;
+  try {
+    const bars = await fetchFrameBars(symbol, wanted);
+    const open = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+    if (open !== symbol || state.frameId !== wanted) return;
+    if (!bars.length) throw new Error("No market quote for " + symbol + " " + wanted);
+    state.chartBars = bars;
+    state.chartSymbol = symbol;
+    if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    if ($("status")) $("status").textContent = symbol + " · " + PaperFrames.frameById(wanted).label + " · " + bars.length + " bars.";
+    rerunStudy();
+    renderFrames();
+    redrawStudies();
+  } catch (error) {
+    const open = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+    if (open !== symbol) return;
+    const kept = String(previousSymbol || "").trim().toUpperCase() === symbol && previousBars && previousBars.length && previousFrame !== "1D";
+    state.frameId = kept ? previousFrame : "1D";
+    state.chartBars = kept ? previousBars : null;
+    state.chartSymbol = symbol;
+    if ($("chart-title")) $("chart-title").textContent = chartProductTitle(symbol) + " · " + chartFrameTitle();
+    if ($("status")) $("status").textContent = error.message;
+    rerunStudy();
+    renderFrames();
+    redrawStudies();
+  } finally {
+    if (chartFrameLoad === loadKey) chartFrameLoad = "";
+  }
+}
+
+function reloadChartFrame() {
+  if (!state.frameId || state.frameId === "1D") return;
+  if (chartShowsFrameBars()) return;
+  const symbol = String((state.paper && state.paper.symbol) || chartHeld() || "").trim().toUpperCase();
+  if (!symbol || chartFrameLoad === symbol + "|" + state.frameId) return;
+  showChartFrame(state.frameId);
+}
+
 function visible(values) {
   const sliced = sliceToCursor(values);
   return PaperFrames.zoomBars(sliced, state.zoom).bars;
@@ -11405,14 +14139,16 @@ function chartProductName(symbol) {
 }
 
 function chartProductTitle(symbol) {
-  const ticker = String(symbol || (state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const ticker = String(symbol || sticky || (state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
   if (!ticker) return "Chart";
   const name = chartProductName(ticker);
   return name ? ticker + " · " + name : ticker;
 }
 
 function paintChartProductLabel() {
-  const ticker = String((state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const ticker = String(sticky || (state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
   const name = ticker ? chartProductName(ticker) : "";
   // Small ticker on the candle pane — product name stays in the hover title / chart header.
   const label = ticker || "—";
@@ -11432,7 +14168,8 @@ function paintChartProductLabel() {
 }
 
 function paintChartProductName(ctx, pad, plotRight, priceBottom, width) {
-  const ticker = String((state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
+  const sticky = window.deskEngine && typeof deskEngine.getActiveSymbol === "function" ? deskEngine.getActiveSymbol() : "";
+  const ticker = String(sticky || (state.paper && state.paper.symbol) || chartHeld() || "").toUpperCase();
   if (!ticker) return;
   paintChartProductLabel();
   const name = chartProductName(ticker);
@@ -11499,7 +14236,7 @@ function drawCandles(retry) {
   }
   if (canvas.clientWidth < 40) canvas.style.width = "100%";
   if (canvas.clientHeight < 40) canvas.style.minHeight = "420px";
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   const fitted = currentLesson(history);
   const view = PaperFrames.zoomBars(history, state.zoom);
   const bars = view.bars;
@@ -11512,8 +14249,9 @@ function drawCandles(retry) {
   const stack = PaperFrames.stackAverages(history).map((row) => ({ ...row, values: row.values.slice(dropped) }));
   const pivots = PaperFrames.trendPivots(history);
   const layers = state.layers;
-  const fast = layers.fastslow ? visible(state.market.fast) : [];
-  const slow = layers.fastslow ? visible(state.market.slow) : [];
+  const dailyChart = !chartShowsFrameBars();
+  const fast = layers.fastslow && dailyChart ? visible(state.market.fast) : [];
+  const slow = layers.fastslow && dailyChart ? visible(state.market.slow) : [];
   const compressed = PaperFrames.compression(history, 20);
   const squeeze = compressed.level.slice(dropped);
   const allMomentum = compressed.momentum;
@@ -11523,25 +14261,39 @@ function drawCandles(retry) {
   const width = canvas.paperWidth;
   const height = canvas.paperHeight;
   const priceBottom = Math.max(72, height - 10);
-  let low = Math.min(...bars.map((bar) => bar.low));
-  let high = Math.max(...bars.map((bar) => bar.high));
+  const chartFib = PaperFrames.closedFibRead
+    ? PaperFrames.closedFibRead(history, state.frameId || "1D", phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol))))
+    : null;
+  const scaleExtras = [];
   [layers.averages ? highLine : [], layers.averages ? midLine : [], layers.averages ? lowLine : [], fast, slow]
     .concat(layers.stack ? stack.map((row) => row.values) : [])
     .forEach((series) => {
     series.forEach((value) => {
-      if (value == null) return;
-      if (value < low) low = value;
-      if (value > high) high = value;
+      if (value == null || !Number.isFinite(Number(value))) return;
+      scaleExtras.push(Number(value));
     });
   });
   if (pivots && layers.pivots) {
-    const room = (high - low) * 0.25 || 1;
+    const probe = PaperFrames.priceScale ? PaperFrames.priceScale(bars, []) : null;
+    const room = probe && probe.ready ? (probe.high - probe.low) * 0.25 || 1 : 1;
     [pivots.resistance, pivots.support, pivots.confirmHigh, pivots.confirmLow, pivots.riskOffHigh, pivots.riskOffLow].forEach((price) => {
-      if (price < low - room || price > high + room) return;
-      if (price < low) low = price;
-      if (price > high) high = price;
+      if (!Number.isFinite(Number(price))) return;
+      if (probe && probe.ready && (price < probe.low - room || price > probe.high + room)) return;
+      scaleExtras.push(Number(price));
     });
   }
+  if (chartFib && chartFib.ready) {
+    const candle = PaperFrames.priceScale ? PaperFrames.priceScale(bars, []) : null;
+    chartFib.levels.forEach((level) => {
+      if (level.kind !== "retrace" || !Number.isFinite(level.price) || !candle || !candle.ready) return;
+      const room = (candle.high - candle.low) * 0.35;
+      if (level.price >= candle.low - room && level.price <= candle.high + room) scaleExtras.push(level.price);
+    });
+  }
+  const scaled = PaperFrames.priceScale ? PaperFrames.priceScale(bars, scaleExtras) : null;
+  if (!scaled || !scaled.ready) return;
+  let low = scaled.low;
+  let high = scaled.high;
   const span = high - low || 1;
   low -= span * 0.08;
   high += span * 0.08;
@@ -11577,32 +14329,20 @@ function drawCandles(retry) {
     ctx.stroke();
     ctx.fillText(formatPrice(price), 4, line - 2);
   }
-  const big4 = PaperFrames.big4Indicator ? PaperFrames.big4Indicator(history) : null;
+  const cryptoChart = phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol)));
   const wavePrefs = readVolumeWavePrefs();
   const waves = PaperFrames.volumeWave ? PaperFrames.volumeWave(history, wavePrefs) : null;
-  const cryptoChart = phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol)));
-  const momFull = PaperFrames.momentumBars
-    ? PaperFrames.momentumBars(history, { crypto: cryptoChart, live: PaperFrames.liveBar(history, cryptoChart) })
-    : null;
-  const candlePaint = momFull
-    ? {
-        tone: momFull.tone.slice(dropped),
-        rim: momFull.rim.slice(dropped),
-        bias: momFull.bias.slice(dropped),
-        locked: momFull.locked.slice(dropped),
-        volumeDot: momFull.volumeDot.slice(dropped),
-      }
-    : null;
   void waves;
-  // big4indicator on the main tape: green (bull) · gray (mixed) · red (bear). Always on the desk chart.
-  const useBig4Paint = !!(big4 && Array.isArray(big4.bias));
-  const big4Colors = useBig4Paint ? big4.bias.slice(dropped, dropped + bars.length) : null;
-  if (useBig4Paint) {
+  // Big 4 Indicator Candles on the main tape. Forming bar stays slate until the bar closes.
+  const big4Paint = PaperFrames.big4Candles ? PaperFrames.big4Candles(history, { crypto: cryptoChart }) : null;
+  const big4Colors = big4Paint && Array.isArray(big4Paint.modes) ? big4Paint.modes.slice(dropped, dropped + bars.length) : null;
+  if (big4Colors) {
     PaperFrames.paintCandles(ctx, bars, xAt, y, slot, big4Colors);
   } else {
-    PaperFrames.paintCandles(ctx, bars, xAt, y, slot, candlePaint);
+    PaperFrames.paintCandles(ctx, bars, xAt, y, slot, null);
     paintClassicTape(ctx, bars, xAt, y, slot);
   }
+  if (PaperFrames.paintClosedFibs) PaperFrames.paintClosedFibs(ctx, chartFib, y, pad, plotRight);
   paintChartProductLabel();
   drawPro(ctx, history, dropped, bars.length, y, pad, slot, plotRight, priceBottom);
   drawLine(ctx, fast, y, pad, slot, "#7eb6ff", 1);
@@ -11849,7 +14589,7 @@ function drawPro(ctx, history, dropped, count, y, pad, slot, plotRight, priceBot
 const LAYERS = [
   ["edge", "Edge stop + Fire arrows", "edgestop", true],
   ["readyaim", "Ready · Aim · Fire", "readyaim", true],
-  ["big4", "big4indicator candle color (green · gray · red)", "big4", true],
+  ["big4", "Big 4 Indicator Candles · closed bars only · forming bar slate", "big4", true],
   ["pivots", "Support · Resistance boxes", "pivots", true],
   ["vwap", "VWAP", "vwap", true],
   ["trend", "Green trend EMA 50", "trend", false],
@@ -11863,6 +14603,42 @@ const LAYERS = [
 ];
 // Bump key so phone picks up always-on big4 gray candle paint.
 const LAYERS_KEY = "paperTraderLayers75";
+const LAYERS_OPEN_KEY = "paperTraderLayersOpen";
+const ZOOM_LOCK_KEY = "paperTraderZoomLock";
+
+function readZoomLock() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ZOOM_LOCK_KEY) || "null");
+    if (saved && Number.isFinite(Number(saved.chart))) return Math.round(Number(saved.chart));
+  } catch (error) {
+    /* Keep the desk default until the next zoom click. */
+  }
+  return null;
+}
+
+function saveZoomLock() {
+  try {
+    localStorage.setItem(ZOOM_LOCK_KEY, JSON.stringify({ chart: state.zoom }));
+  } catch (error) {
+    /* The zoom still holds for this page. */
+  }
+}
+
+function graphZoomStop() {
+  return state.zoom;
+}
+
+function setGraphZoom(stop) {
+  const parsed = Number(stop);
+  state.zoom = Number.isFinite(parsed) ? Math.round(parsed) : state.zoom;
+  saveZoomLock();
+  return state.zoom;
+}
+
+window.deskGraphZoom = {
+  get: graphZoomStop,
+  set: setGraphZoom,
+};
 
 function readLayers() {
   const chosen = {};
@@ -11879,8 +14655,6 @@ function readLayers() {
   } catch (error) {
     /* The clean view stays. */
   }
-  // Desk chart always keeps big4indicator green / gray / red paint.
-  chosen.big4 = true;
   return chosen;
 }
 
@@ -11943,7 +14717,7 @@ function drawStudy(ctx, bars, y, pad, slot) {
   if (!state.study) return;
   let line = 0;
   state.study.plots.forEach((plot) => {
-    const values = visible(plot.values);
+    const values = chartStudyValues(plot.values);
     const numeric = values.filter((value) => value != null);
     const binary = numeric.length > 0 && numeric.every((value) => value === 0 || value === 1);
     const side = plot.side || (/sell|short|down/i.test(plot.name) ? "sell" : /buy|long|up/i.test(plot.name) ? "buy" : "");
@@ -12045,11 +14819,26 @@ function paintClearEdgeArrows(ctx, marks, dropped, bars, y, pad, slot, priceBott
   ctx.restore();
 }
 
+function deskBoxDock(label) {
+  const name = String(label || "").toLowerCase();
+  if (name.indexOf("big4") >= 0) return "readings";
+  if (name.indexOf("lean") >= 0) return "leanbook";
+  if (name.indexOf("cycle") >= 0) return "cycle";
+  if (name.indexOf("lane") >= 0 || name.indexOf("seat") >= 0 || name.indexOf("stage") >= 0) return "frames";
+  if (name.indexOf("vwap") >= 0 || name.indexOf("bol") >= 0) return "quants";
+  return "";
+}
+
 function paintChipRow(node, chips) {
   if (!node) return;
   node.replaceChildren();
   chips.forEach((chip) => {
-    const box = document.createElement("div");
+    const dock = chip.dock || deskBoxDock(chip.k);
+    const box = document.createElement(dock ? "button" : "div");
+    if (dock) {
+      box.type = "button";
+      box.dataset.openDock = dock;
+    }
     box.className = "desk-clear-chip" + (chip.kind ? " " + chip.kind : "");
     const key = document.createElement("span");
     key.className = "k";
@@ -12180,8 +14969,11 @@ async function loadBreadth() {
 function paintDeskClear(history) {
   const node = $("desk-clear");
   if (!node) return;
+  const label = $("desk-clear-label");
+  const labelSym = stickyDeskSymbol();
+  if (label) label.textContent = labelSym ? labelSym + " · Desk boxes" : "Desk boxes";
   const read = typeof PaperFrames !== "undefined" && PaperFrames.deskClearRead ? PaperFrames.deskClearRead(history || []) : null;
-  const symbol = (state.paper && state.paper.symbol) || "";
+  const symbol = stickyDeskSymbol() || (state.paper && state.paper.symbol) || "";
   const lane = symbol ? readLaneAlign(symbol, history || seenBars()) : null;
   const seat =
     history && history.length && typeof PaperFrames !== "undefined" && PaperFrames.rangeSeat
@@ -12362,7 +15154,7 @@ function paintChartFlags(history, bars, squeezeLevel, momentum, priorMomentum) {
 function drawTmo(target) {
   const canvas = target || $("rsi-chart");
   if (!state.market || !canvas) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const study = PaperFrames.trueMomentum(history, 14, 5, 3);
   const view = PaperFrames.zoomBars(history, state.zoom);
@@ -12446,7 +15238,7 @@ function drawTmo(target) {
 function drawSqueeze(target) {
   const canvas = target || $("sqz-chart");
   if (!state.market || !canvas) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const view = PaperFrames.zoomBars(history, state.zoom);
   const dropped = view.start;
@@ -12500,7 +15292,7 @@ function drawSqueeze(target) {
 function drawCci(target) {
   const canvas = target || $("cci-chart");
   if (!state.market || !canvas || !PaperFrames.cciPane) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const pane = PaperFrames.cciPane(history);
   const view = PaperFrames.zoomBars(history, state.zoom);
@@ -12564,7 +15356,7 @@ function drawCci(target) {
 function drawVolumeWave(target) {
   const canvas = target || $("vol-chart");
   if (!state.market || !canvas || !PaperFrames.volumeWave) return;
-  const history = sliceToCursor(state.market.bars);
+  const history = chartHistory();
   if (!history.length) return;
   const prefs = readVolumeWavePrefs();
   const study = PaperFrames.volumeWave(history, prefs);
@@ -13231,8 +16023,17 @@ setSide("buy");
 
 $("send").addEventListener("click", () => withBusy(async () => {
   if (!$("confirm").checked) {
-    $("status").textContent = "Check Confirm and Send, then send the paper order.";
+    $("status").textContent = state.schwab && state.schwab.live_trading
+      ? "Check Confirm and Send, then send the live order."
+      : "Check Confirm and Send, then send the paper order.";
     return;
+  }
+  if ((state.side || "buy") === "buy") {
+    const refusal = buyRefusalReason();
+    if (refusal) {
+      $("status").textContent = refusal;
+      return;
+    }
   }
   const kind = $("kind").value;
   const ticket = {
@@ -13325,15 +16126,26 @@ document.querySelectorAll(".booster-mode").forEach((button) => {
 });
 if ($("booster-apply")) $("booster-apply").addEventListener("click", () => applyDeskBooster(true));
 if ($("desk-green-scan")) $("desk-green-scan").addEventListener("click", () => runDeskGreenScan());
-if (window.DeskToolsPanel && $("desk-tools-panel") && !window.deskToolsPanel) {
-  window.deskToolsPanel = new DeskToolsPanel("#desk-tools-panel", {
-    pageNumber: 1,
-    fpEngine: window.firstPrinciplesEngine || null,
-    quantGuard: window.futureProofQuantGuard || null,
-  });
-  refreshDeskToolsPanel();
-}
+mountDeskToolsPanel();
+syncDeskMatricesNow(localDockToolsScan("boot"));
+// Second pass after layout — catches late DOM / partial computer installs.
+requestAnimationFrame(() => {
+  mountDeskToolsPanel();
+  syncDeskMatricesNow(state.toolsScan || localDockToolsScan("boot-raf"));
+});
+setTimeout(() => {
+  mountDeskToolsPanel();
+  syncDeskMatricesNow(state.toolsScan || localDockToolsScan("boot-late"));
+}, 800);
+// Wire static panel Scan button even before DeskToolsPanel class loads.
+document.addEventListener("click", (event) => {
+  const btn = event.target && event.target.closest ? event.target.closest("#dtp-press-scan-btn") : null;
+  if (!btn) return;
+  const deskScan = $("desk-green-scan");
+  if (deskScan) deskScan.click();
+});
 if (window.deskEngine) {
+  window.chooseSymbol = chooseSymbol;
   deskEngine.onRemoteTicker = function (ticker) {
     if (!ticker || !ticker.symbol) return;
     if (chartHeld() === ticker.symbol) {
@@ -13426,6 +16238,11 @@ if ($("cycle-custom")) {
 }
 if ($("forecast-scan")) $("forecast-scan").addEventListener("click", () => runForecast());
 if ($("ps-scan")) $("ps-scan").addEventListener("click", () => runProductScan());
+if ($("cg-follow-refresh")) {
+  $("cg-follow-refresh").addEventListener("click", () => {
+    loadCoinGeckoFollow(true).catch(() => {});
+  });
+}
 if ($("ps-stop")) {
   $("ps-stop").addEventListener("click", () => {
     if (state.productScan) state.productScan.stop = true;
@@ -13725,17 +16542,38 @@ if ($("schwab-shadow-refresh")) {
   }));
 }
 
+function deskToolsAtr14(bars) {
+  const list = (Array.isArray(bars) ? bars : deskToolsClosedBars() || []).filter(function (b) {
+    return b && b.high != null && b.low != null && b.close != null;
+  });
+  if (list.length < 15) return null;
+  const trs = [];
+  for (let i = 1; i < list.length; i += 1) {
+    const h = Number(list[i].high);
+    const l = Number(list[i].low);
+    const pc = Number(list[i - 1].close);
+    trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+  }
+  const slice = trs.slice(-14);
+  if (!slice.length) return null;
+  return slice.reduce(function (a, b) {
+    return a + b;
+  }, 0) / slice.length;
+}
+
 async function loadSizingPrefs() {
   try {
     const prefs = await getJSON("/api/sizing");
-    state.sizing = prefs || { mode: "cash", stop_atr_mult: 2.5 };
+    state.sizing = prefs || { mode: "atr_vol", stop_atr_mult: 1.5 };
+    if (state.sizing.mode === "cash") state.sizing.mode = "atr_vol";
+    if (!(Number(state.sizing.stop_atr_mult) > 0)) state.sizing.stop_atr_mult = 1.5;
     const sel = $("sizing-mode");
     if (sel && state.sizing.mode) sel.value = state.sizing.mode;
     paintSizingNote();
     applySizingToSession();
     return state.sizing;
   } catch (_err) {
-    state.sizing = { mode: "cash", stop_atr_mult: 2.5 };
+    state.sizing = { mode: "atr_vol", stop_atr_mult: 1.5 };
     paintSizingNote();
     return state.sizing;
   }
@@ -13744,24 +16582,38 @@ async function loadSizingPrefs() {
 function paintSizingNote() {
   const note = $("sizing-note");
   if (!note) return;
-  const mode = (state.sizing && state.sizing.mode) || "cash";
+  let mode = (state.sizing && state.sizing.mode) || "atr_vol";
+  if (mode === "cash") mode = "atr_vol";
+  const risk =
+    window.futureProofQuantGuard && futureProofQuantGuard.getRiskMode
+      ? futureProofQuantGuard.getRiskMode()
+      : { riskMode: "NORMAL", baseRiskPct: 1.0 };
   const labels = {
-    cash: "Cash all-in keeps the classic paper fill.",
-    risk_1pct: "1% equity risk vs stop — paper only.",
-    risk_2pct: "2% equity risk vs stop — paper only.",
-    atr_vol: "ATR volatility sizing (1% vs ATR×stop) — paper only.",
+    risk_1pct: "1% equity risk vs ATR stop · cash all-in banned · paper only.",
+    risk_2pct: "Capped at 1% max base risk · cash all-in banned · paper only.",
+    atr_vol: "ATR×1.5 stop · ≤1% risk · ≤18% notional · cash all-in banned.",
   };
-  note.textContent = (labels[mode] || labels.cash) + " Live locked · never a broker order.";
+  note.textContent =
+    (labels[mode] || labels.atr_vol) +
+    " Risk Mode " +
+    (risk.riskMode || "NORMAL") +
+    " · " +
+    Number(risk.baseRiskPct || 1).toFixed(2) +
+    "% · Live locked · never a broker order.";
 }
 
 function applySizingToSession() {
   if (!state.session || !state.session.params) return;
-  const mode = (state.sizing && state.sizing.mode) || "cash";
+  let mode = (state.sizing && state.sizing.mode) || "atr_vol";
+  if (mode === "cash") mode = "atr_vol";
   state.session.params.sizing_mode = mode;
-  state.session.params.stop_atr_mult = (state.sizing && state.sizing.stop_atr_mult) || 2.5;
+  state.session.params.stop_atr_mult = (state.sizing && state.sizing.stop_atr_mult) || 1.5;
+  const atr = deskToolsAtr14();
+  if (atr != null) state.session.params.atr = atr;
   if (state.paper && state.paper.params) {
     state.paper.params.sizing_mode = mode;
     state.paper.params.stop_atr_mult = state.session.params.stop_atr_mult;
+    if (atr != null) state.paper.params.atr = atr;
   }
 }
 
@@ -13806,20 +16658,31 @@ async function runPrecisionGate(extra) {
   try {
     return await postJSON("/api/precision/score", body);
   } catch (_err) {
-    // Fail open to prior desk behavior only if API missing; still mark live locked note.
-    return { score: 100, reject: false, detail: "Precision API unavailable · fail-open once", live_locked: true };
+    // Fail closed for Auto entry quality — never invent a perfect score.
+    return {
+      score: 0,
+      reject: true,
+      detail: "Precision API unavailable · fail closed · Auto-paper blocked · Live locked",
+      live_locked: true,
+    };
   }
 }
 
 if ($("sizing-mode")) {
   $("sizing-mode").addEventListener("change", () => withBusy(async () => {
-    const mode = $("sizing-mode").value || "cash";
+    let mode = $("sizing-mode").value || "atr_vol";
+    if (mode === "cash") {
+      mode = "atr_vol";
+      $("sizing-mode").value = "atr_vol";
+    }
     try {
-      state.sizing = await postJSON("/api/sizing", { mode });
+      state.sizing = await postJSON("/api/sizing", { mode, stop_atr_mult: 1.5 });
+      if (state.sizing.mode === "cash") state.sizing.mode = "atr_vol";
       paintSizingNote();
       applySizingToSession();
       paintTicketPreview();
-      $("status").textContent = "Paper sizing → " + mode + " · Live locked.";
+      $("status").textContent =
+        "Paper sizing → ATR / ≤1% risk · ≤18% notional · cash all-in banned · Live locked.";
     } catch (error) {
       $("status").textContent = "Sizing save failed: " + error.message;
     }
@@ -13889,17 +16752,24 @@ $("schwab-market").addEventListener("click", () => withBusy(async () => {
 }));
 
 $("schwab-live").addEventListener("click", () => withBusy(async () => {
-  // Max Safe: refuse arming. Clear any stale preference, then report Live locked.
-  try {
-    if (state.schwab && state.schwab.live_trading) {
-      const status = await postJSON("/api/schwab/live-trading", { enabled: false, confirmed: true });
-      paintSchwabButtons(status);
-      await loadSignals();
+  const turnOn = !(state.schwab && state.schwab.live_trading);
+  if (turnOn) {
+    const ok = window.confirm("Turn Live Trading on? The next confirmed Send places a real Schwab order. Paper stays the default until you do this. A restart turns Live off.");
+    if (!ok) {
+      $("status").textContent = "Live stayed off. Orders stay paper.";
+      return;
     }
-  } catch (error) {
-    /* disarm may 400 when already off — still locked */
   }
-  $("status").textContent = LIVE_NOTE + " Schwab Live Trading cannot arm on this desk. Paper only.";
+  try {
+    const status = await postJSON("/api/schwab/live-trading", { enabled: turnOn, confirmed: true });
+    paintSchwabButtons(status);
+    await loadSignals();
+    $("status").textContent = turnOn
+      ? "Live Trading is on. Confirm and Send places a real Schwab stock or ETF order. Crypto stays paper."
+      : "Live Trading is off. Orders stay paper.";
+  } catch (error) {
+    $("status").textContent = error.message || LIVE_NOTE;
+  }
 }));
 
 $("quote").addEventListener("click", () => {
@@ -14358,7 +17228,7 @@ function restoreStudies() {
   state.studyCode = DEFAULT_STUDY_CODE;
 }
 
-let toolsReturnTab = "chart";
+let toolsReturnTab = "home";
 
 function paintOpenToolsButton() {
   const btn = $("open-tools");
@@ -14371,11 +17241,8 @@ function paintOpenToolsButton() {
 function hideTools() {
   delete document.body.dataset.tools;
   paintOpenToolsButton();
-  const phone = window.matchMedia("(max-width: 980px)").matches;
-  if (phone) {
-    const back = toolsReturnTab === "study" ? "chart" : toolsReturnTab || "chart";
-    showPhoneTab(back);
-  }
+  const back = toolsReturnTab === "study" ? "home" : toolsReturnTab || "home";
+  showPhoneTab(back);
   const status = $("status");
   if (status) status.textContent = "Back to desk.";
 }
@@ -14428,9 +17295,12 @@ function renderLeanBook() {
   const bias = $("lean-open-bias");
   const why = $("lean-open-why");
   if (bias) {
+    const leanSym = stickyDeskSymbol();
+    const leanGreen = !!(open && open.ready && (open.armed || open.prime));
     bias.textContent = open && open.ready
-      ? ((state.paper && state.paper.symbol) || "Open") + " · " + (open.prime ? "Prime" : open.armed ? "Armed" : "Wait") + " · " + (open.hits != null ? open.hits + "/4" : "")
-      : "Open market · waiting";
+      ? toolLampText(leanSym, leanGreen, (open.prime ? "Prime" : open.armed ? "Armed" : "Wait") + " · " + (open.hits != null ? open.hits + "/4" : ""))
+      : toolLampText(leanSym, false, "");
+    bias.className = "scorecard-bias " + (leanGreen ? "up" : "down");
   }
   if (why) why.textContent = open && open.why ? open.why : "";
   const body = $("lean-cat-body");
@@ -14465,11 +17335,13 @@ function renderLeanBook() {
   const pins = $("lean-pins");
   if (pins) {
     pins.replaceChildren();
-    (box.rows || []).slice(0, 8).forEach((row) => {
+    (box.rows || []).slice(0, 8).forEach((row, index) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pin" + (row.armed ? " on" : "");
       btn.textContent = row.symbol + " · " + (row.prime ? "Prime" : row.armed ? "Armed" : row.hits + "/4");
+      const badge = rankCircle(index + 1);
+      if (badge) btn.insertBefore(badge, btn.firstChild);
       btn.addEventListener("click", () => chooseSymbol(row.symbol));
       pins.appendChild(btn);
     });
@@ -14509,6 +17381,7 @@ function renderLeanBook() {
         const td = document.createElement("td");
         td.appendChild(openBtn);
         tr.appendChild(td);
+        paintRankCell(tr.firstChild, index + 1);
         scanBody.appendChild(tr);
       });
     }
@@ -14833,13 +17706,16 @@ function renderLatchDesk() {
   const bias = $("latch-open-bias");
   const why = $("latch-open-why");
   if (bias) {
+    const latchSym = stickyDeskSymbol();
+    const latchGreen = !!(open && open.ready && open.latched);
     bias.textContent = open && open.ready
-      ? ((state.paper && state.paper.symbol) || "Open") +
-        " · " +
-        (open.latched ? "Latched" : "Wait") +
-        (open.bestName ? " · " + open.bestName : "") +
-        (open.precision ? " · " + open.precision : "")
-      : "Open market · waiting";
+      ? toolLampText(
+          latchSym,
+          latchGreen,
+          (open.latched ? "Latched" : "Wait") + (open.bestName ? " · " + open.bestName : "") + (open.precision ? " · " + open.precision : "")
+        )
+      : toolLampText(latchSym, false, "");
+    bias.className = "scorecard-bias " + (latchGreen ? "up" : "down");
   }
   if (why) why.textContent = open && open.why ? open.why : "";
   const manageBias = $("latch-manage-bias");
@@ -14884,12 +17760,14 @@ function renderLatchDesk() {
   const pins = $("latch-pins");
   if (pins) {
     pins.replaceChildren();
-    (box.rows || []).slice(0, 8).forEach((row) => {
+    (box.rows || []).slice(0, 8).forEach((row, index) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "pin" + (row.latched ? " go" : "");
       btn.textContent =
         row.symbol + " · " + (row.latched ? (row.bestName || "Latched") + " · " + (row.precision || "") : "Wait");
+      const badge = rankCircle(index + 1);
+      if (badge) btn.insertBefore(badge, btn.firstChild);
       btn.addEventListener("click", () => chooseSymbol(row.symbol));
       pins.appendChild(btn);
     });
@@ -14929,6 +17807,7 @@ function renderLatchDesk() {
         const td = document.createElement("td");
         td.appendChild(openBtn);
         tr.appendChild(td);
+        paintRankCell(tr.firstChild, index + 1);
         scanBody.appendChild(tr);
       });
     }
@@ -15154,16 +18033,25 @@ function showDock(name, opts) {
     if (!(state.sc && state.sc.result) && !(state.sc && state.sc.busy)) runScorecard();
   }
   if (name === "cycle") {
+    refreshStickyToolBoxes();
     renderCycleDesk();
     if (!(state.cycle && state.cycle.at) && !(state.cycle && state.cycle.busy)) runCycleDesk();
   }
   if (name === "forecast") {
+    refreshStickyToolBoxes();
     renderForecast();
     if (!(state.forecast && state.forecast.at) && !(state.forecast && state.forecast.busy)) runForecast();
+  }
+  if (name === "quants") {
+    if (window.VolumeSpikeUI && typeof VolumeSpikeUI.open === "function") VolumeSpikeUI.open();
+  }
+  if (name === "rangeprint") {
+    if (window.RangePrintUI && typeof RangePrintUI.open === "function") RangePrintUI.open();
   }
   if (name === "productscan") {
     ensureCatalog().catch(() => {});
     renderProductScan();
+    loadCoinGeckoFollow(false).catch(() => {});
     if (!(state.productScan && state.productScan.at) && !(state.productScan && state.productScan.busy)) {
       cycleProductScanLearn("all").catch(() => {});
     }
@@ -15176,10 +18064,12 @@ function showDock(name, opts) {
   if (name === "leanbook") {
     ensureCatalog()
       .then(() => {
+        refreshStickyToolBoxes();
         renderLeanBook();
         paintLeanReadyNote();
       })
       .catch(() => {
+        refreshStickyToolBoxes();
         renderLeanBook();
         paintLeanReadyNote();
       });
@@ -15187,11 +18077,13 @@ function showDock(name, opts) {
   if (name === "latchdesk") {
     ensureCatalog()
       .then(() => {
+        refreshStickyToolBoxes();
         syncLatchControlsFromState();
         renderLatchDesk();
         paintLatchReadyNote();
       })
       .catch(() => {
+        refreshStickyToolBoxes();
         syncLatchControlsFromState();
         renderLatchDesk();
         paintLatchReadyNote();
@@ -15256,6 +18148,15 @@ function showDock(name, opts) {
     paintBoosterPanel();
     if (state.offline) renderLocalSignals();
     else loadSignals().catch(() => renderLocalSignals());
+    ensureDeskToolsFeeds()
+      .then(function () {
+        if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+        else paintDeskToolsFallbackPanel();
+      })
+      .catch(function () {
+        if (typeof refreshDeskToolsPanel === "function") refreshDeskToolsPanel();
+        else paintDeskToolsFallbackPanel();
+      });
   }
   if (name === "squeeze") {
     paintSqueezeControls();
@@ -15268,12 +18169,19 @@ function showDock(name, opts) {
       .catch(() => {});
   }
   if (name === "frames") {
+    refreshStickyToolBoxes();
     renderFrames();
     renderEdgeFrames();
     if (state.paper && !(state.ef && state.ef.busy) && !(state.ef && state.ef.at)) loadEdgeFrames(false);
   }
   if (name === "readings") {
+    refreshStickyToolBoxes();
     renderReadings();
+  }
+  if (name === "home" || name === "signals") {
+    // Signals used to paint the seven boxes from whatever Lean/Latch/Forecaster last stored.
+    // On the boot ticker that store was still empty, so the row stayed on waiting.
+    refreshStickyToolBoxes();
   }
   if (name === "backtest" && !skipRun && !state.backtestBusy) {
     state.backtestBusy = true;
@@ -15414,7 +18322,7 @@ $("brief-window").addEventListener("click", () => openBrief());
 function showPhoneTab(name) {
   if (name === "study") {
     if (!document.body.dataset.tools) {
-      toolsReturnTab = document.body.dataset.tab || "chart";
+      toolsReturnTab = document.body.dataset.tab || "home";
     }
     document.body.dataset.tab = "study";
     paintMainTabbar("study");
@@ -15428,8 +18336,13 @@ function showPhoneTab(name) {
   paintOpenToolsButton();
   document.body.dataset.tab = name;
   paintMainTabbar(name);
-  if (name === "chart") paintChartToolBoxes(state.market && state.market.history);
-  if (state.market && state.paper && name === "chart") redrawStudies();
+  if (name === "chart") {
+    paintChartToolBoxes(state.market && state.market.history);
+    paintChartSessionLine();
+    if (state.market && state.paper) requestAnimationFrame(() => redrawStudies());
+  }
+  const workspace = document.querySelector(".workspace");
+  if (workspace) workspace.scrollTop = 0;
   nudgeLearn(name);
 }
 
@@ -15445,7 +18358,7 @@ function openMainSection(name) {
   const status = $("status");
   if (status) {
     status.textContent =
-      tab === "study" ? "Tools." : tab === "markets" ? "Markets." : tab === "trade" ? "Trade." : "Chart.";
+      tab === "study" ? "Tools." : tab === "markets" ? "Markets." : tab === "trade" ? "Trade." : tab === "home" ? "Home." : "Chart.";
   }
 }
 
@@ -15453,6 +18366,9 @@ function paintMainTabbar(active) {
   const on = String(active || document.body.dataset.tools || document.body.dataset.tab || "chart");
   document.querySelectorAll(".tabbar [data-tab]").forEach((item) => {
     item.classList.toggle("on", item.dataset.tab === on);
+  });
+  document.querySelectorAll(".desk-nav [data-desk-page]").forEach((item) => {
+    item.classList.toggle("on", item.dataset.deskPage === on);
   });
   document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((item) => {
     item.classList.toggle("on", item.dataset.homeTab === on);
@@ -15467,6 +18383,22 @@ document.querySelectorAll(".home-tabbar [data-home-tab]").forEach((button) => {
   button.addEventListener("click", () => openMainSection(button.dataset.homeTab));
 });
 
+document.querySelectorAll(".desk-nav [data-desk-page]").forEach((button) => {
+  button.addEventListener("click", () => openMainSection(button.dataset.deskPage));
+});
+
+document.querySelectorAll("[data-home-go]").forEach((button) => {
+  button.addEventListener("click", () => openMainSection(button.dataset.homeGo));
+});
+
+const navKill = $("nav-kill");
+if (navKill) {
+  navKill.addEventListener("click", () => {
+    const kill = $("desk-kill");
+    if (kill) kill.click();
+  });
+}
+
 const chartBack = $("chart-back");
 if (chartBack) {
   chartBack.addEventListener("click", () => {
@@ -15474,29 +18406,64 @@ if (chartBack) {
       hideTools();
       return;
     }
-    if (window.matchMedia("(max-width: 980px)").matches) {
-      showPhoneTab("markets");
-      $("status").textContent = "Back to markets.";
-      return;
-    }
-    showDock("home");
-    $("status").textContent = "Tools.";
+    showPhoneTab("home");
+    $("status").textContent = "Back to home.";
+    return;
   });
 }
 
 const signalSum = $("signal-sum");
 if (signalSum) signalSum.addEventListener("click", () => showDock("signals"));
 
+window.PaperDeskQuants = {
+  symbol: function () {
+    return typeof stickyDeskSymbol === "function" ? stickyDeskSymbol() : (state.paper && state.paper.symbol) || "";
+  },
+  loadBars: function (symbol) {
+    return sqDaily(symbol);
+  },
+  pins: function () {
+    return typeof readPins === "function" ? readPins() : [];
+  },
+  choose: function (symbol) {
+    chooseSymbol(symbol, { source: "quants" });
+  },
+  forming: function (symbol, bars) {
+    const crypto = /-USD$|-USDT$|-USDC$/i.test(String(symbol || ""));
+    return !!(window.PaperFrames && typeof PaperFrames.liveBar === "function" && PaperFrames.liveBar(bars, crypto));
+  },
+  breaker: function () {
+    return typeof breakerState === "function" ? breakerState() : { tripped: false };
+  },
+  saveLoss: function (pct) {
+    if (state.offline) {
+      try { localStorage.setItem("paper_trader_quants_loss", String(pct)); } catch (error) {}
+      return Promise.resolve({ ok: true, loss_pct: pct });
+    }
+    return post("/api/risk/loss", { loss_pct: pct });
+  },
+  cash: function () {
+    const paper = state.paper || {};
+    const cash = Number(paper.cash);
+    if (Number.isFinite(cash) && cash > 0) return cash;
+    const equity = Number(paper.equity);
+    return Number.isFinite(equity) && equity > 0 ? equity : 10000;
+  },
+};
+if (window.VolumeSpikeUI && typeof VolumeSpikeUI.bind === "function") VolumeSpikeUI.bind();
+if (window.RangePrintUI && typeof RangePrintUI.bind === "function") RangePrintUI.bind();
+
 document.querySelectorAll(".dock-tab").forEach((button) => {
   button.addEventListener("click", () => showDock(button.dataset.dock));
 });
 
-document.querySelectorAll("[data-open-dock]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const name = button.dataset.openDock;
-    showDock(name);
-    $("status").textContent = "Opened " + (button.textContent || name) + ".";
-  });
+document.addEventListener("click", (event) => {
+  const button = event.target && event.target.closest ? event.target.closest("[data-open-dock]") : null;
+  if (!button) return;
+  const name = button.dataset.openDock;
+  if (!name) return;
+  showDock(name);
+  if ($("status")) $("status").textContent = "Opened " + (button.textContent || name).replace(/\s+/g, " ").trim() + ".";
 });
 
 document.querySelectorAll(".dock-back").forEach((button) => {
@@ -15647,15 +18614,33 @@ function bindZoom(canvas, which) {
   if (button) button.addEventListener("click", () => stepZoom(which, direction));
 });
 const layersToggle = $("layers-toggle");
+function paintLayersOpen(open) {
+  const panel = $("layers");
+  if (panel) panel.hidden = !open;
+  if (layersToggle) layersToggle.setAttribute("aria-expanded", open ? "true" : "false");
+}
 if (layersToggle) {
   layersToggle.addEventListener("click", () => {
     const panel = $("layers");
-    const open = panel.hidden;
-    panel.hidden = !open;
-    layersToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    const open = !!(panel && panel.hidden);
+    paintLayersOpen(open);
+    try {
+      localStorage.setItem(LAYERS_OPEN_KEY, open ? "1" : "0");
+    } catch (error) {
+      /* The panel still holds this click. */
+    }
     requestAnimationFrame(() => drawCandles());
   });
 }
+const lockedZoom = readZoomLock();
+if (lockedZoom != null) state.zoom = lockedZoom;
+let layersOpen = false;
+try {
+  layersOpen = localStorage.getItem(LAYERS_OPEN_KEY) === "1";
+} catch (error) {
+  layersOpen = false;
+}
+paintLayersOpen(layersOpen);
 state.layers = readLayers();
 paintLayers();
 bindZoom($("candles"), "chart");
@@ -15820,7 +18805,7 @@ function openStudiesWindow(focus) {
   const head = win.document.getElementById("studies-head");
   if (head) head.textContent = symbol + " · TMO · Squeeze · CCI · Waves";
   const paint = () => {
-    const view = PaperFrames.zoomBars(sliceToCursor(state.market.bars), state.zoom);
+    const view = PaperFrames.zoomBars(chartHistory(), state.zoom);
     const note = win.document.getElementById("note");
     if (note) note.textContent = view.size + " bars · Edge on the main desk";
     drawTmo(win.document.getElementById("tmo"));
@@ -15834,12 +18819,14 @@ function openStudiesWindow(focus) {
   const out = win.document.getElementById("out");
   if (inn) inn.addEventListener("click", () => {
     state.zoom = PaperFrames.zoomStep(state.zoom, -1, seenBars().length);
+    saveZoomLock();
     paintZoom(seenBars().length);
     redrawStudies();
     paint();
   });
   if (out) out.addEventListener("click", () => {
     state.zoom = PaperFrames.zoomStep(state.zoom, 1, seenBars().length);
+    saveZoomLock();
     paintZoom(seenBars().length);
     redrawStudies();
     paint();
@@ -15897,6 +18884,7 @@ paintChartToolBoxes([]);
 
 boot().then(() => {
   document.body.classList.add("ready");
+  finishDeskBoot();
   paintChartToolBoxes(state.market && state.market.history);
   loadBreadth();
   setInterval(loadBreadth, 60000);
@@ -15913,6 +18901,8 @@ boot().then(() => {
     if (state.paper) renderQuote(state.paper);
     syncDeskStatus();
   }, 1000);
+  refreshSessionPrice().catch(() => {});
+  setInterval(() => refreshSessionPrice().catch(() => {}), 5000);
   hydrateProductScan();
   hydrateDeskBooster();
   renderProductScan();

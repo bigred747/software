@@ -19,7 +19,7 @@ function paint() {
   const crypto = /-USD$/.test(symbol);
   if (note) note.textContent = cached.note + moodLine + " Lesson: " + fitted.rule + ". " + PaperFrames.edgeLine(cached.bars, crypto) + ". Click any candle for its price box.";
   const canvas = document.getElementById("frame-chart");
-  PaperFrames.draw(canvas, cached.bars, zoomStop, { crypto, symbol, label: symbol + " · " + PaperFrames.frameById(frameId).label });
+  PaperFrames.draw(canvas, cached.bars, zoomStop, { crypto, symbol, frame: frameId, label: symbol + " · " + PaperFrames.frameById(frameId).label });
   PaperFrames.attachPick(canvas, paint, {});
   const view = PaperFrames.zoomBars(cached.bars, zoomStop);
   const label = document.getElementById("zoom-label");

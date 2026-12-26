@@ -30,6 +30,9 @@ class ServerTests(unittest.TestCase):
 
         self._quotes = quotes.load_bars
         quotes.load_bars = lambda symbol, refresh=False: load_symbol(symbol)
+        from paper_trader.schwab_auth import set_live_trading
+
+        set_live_trading(False, confirmed=True)
         self.folder = tempfile.TemporaryDirectory()
         state = Path(self.folder.name) / "paper_state.json"
         self.server = create_server(state, 0)
@@ -41,6 +44,9 @@ class ServerTests(unittest.TestCase):
         from paper_trader import quotes
 
         quotes.load_bars = self._quotes
+        from paper_trader.schwab_auth import set_live_trading
+
+        set_live_trading(False, confirmed=True)
         self.server.shutdown()
         self.server.server_close()
         self.folder.cleanup()
@@ -271,6 +277,29 @@ class ServerTests(unittest.TestCase):
             book = desk.learn_view()
             self.assertTrue(book.get("last_fill"))
             self.assertIn("timing", book)
+            taught_sell = record_fill_lesson(path, "BTC-USD", "sell", 99.0, reason="trade", pnl=-20.0, bars=bars)
+            taught_buy = record_fill_lesson(path, "ETH-USD", "buy", 50.0, reason="auto", pnl=0.0, bars=bars)
+            taught_loss = record_fill_lesson(path, "ETH-USD", "sell", 48.0, reason="trade", pnl=-4.0, bars=bars)
+            self.assertEqual(taught_loss["timing"]["closed"]["count"], 2)
+            self.assertTrue(taught_loss["timing"]["hold_auto"])
+            self.assertIn("lost more", taught_loss["timing"]["note"])
+            self.assertEqual(taught_buy["fill"]["side"], "buy")
+            self.assertEqual(taught_sell["fill"]["side"], "sell")
+            with patch("paper_trader.quotes.load_bars", side_effect=ValueError("bars unread")):
+                remembered = record_fill_lesson(path, "SPY", "buy", 2.5, reason="option manual", pnl=0.0)
+            self.assertEqual(remembered["fill"]["symbol"], "SPY")
+            self.assertEqual(remembered["fill"]["side"], "buy")
+            desk.learn_path = path
+            with patch("paper_trader.quotes.load_bars", return_value=bars):
+                desk._learn_option_fill(
+                    {"symbol": "QQQ", "side": "buy", "price": 1.25, "pnl": 0.0, "reason": "option auto buy"}
+                )
+            option_book = desk.learn_view()
+            self.assertEqual(option_book["last_fill"]["symbol"], "QQQ")
+            self.assertEqual(option_book["last_fill"]["reason"], "option auto buy")
+            with patch("paper_trader.quotes.load_bars", return_value=bars):
+                hold = desk.fill_learn_hold("BTC-USD")
+            self.assertIn("closed-bar buy setup", hold)
 
     def test_bot_on_desk_pages_and_strategies_auto_register(self) -> None:
         from paper_trader.learn import desk_pages, page_snapshot, register_desk_page
@@ -294,9 +323,19 @@ class ServerTests(unittest.TestCase):
             "internals",
             "frames",
             "readings",
+            "scout",
+            "fibs",
+            "deskpool",
+            "leanbook",
+            "latchdesk",
+            "f401k",
+            "optionsdesk",
+            "quants",
+            "rangeprint",
             "journal",
             "backtest",
             "signals",
+            "alerts",
         ):
             self.assertIn(needed, ids)
         register_desk_page("custom-ship", "Custom shipped page")
@@ -423,7 +462,7 @@ class ServerTests(unittest.TestCase):
     def test_live_stays_locked_and_sell_all_answers(self) -> None:
         status, raw = self.open("/api/paper/mode", "POST", {"mode": "live"})
         self.assertEqual(status, 400)
-        self.assertIn(b"Live is locked", raw)
+        self.assertIn(b"Live is off", raw)
         status, raw = self.open("/api/paper/halt", "POST", {"confirmed": True})
         self.assertEqual(status, 200)
         payload = json.loads(raw)
@@ -553,7 +592,7 @@ class ServerTests(unittest.TestCase):
             self.assertIn(name, names)
         live = next(item for item in report["items"] if item["name"] == "Live locked")
         self.assertTrue(live["ok"])
-        self.assertIn("cannot arm", live["detail"])
+        self.assertIn("Live locked until you turn Live Trading on", live["detail"])
         scripts = next(item for item in report["items"] if item["name"] == "Foreign scripts refused")
         self.assertTrue(scripts["ok"])
         schwab = next(item for item in report["items"] if item["name"] == "Schwab credentials")

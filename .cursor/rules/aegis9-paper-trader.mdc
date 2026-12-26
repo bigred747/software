@@ -1,0 +1,26 @@
+---
+description: AEGIS-9 V5.0 Green Signal telemetry on Paper Trader — paper only, Live locked.
+globs: ["paper-trader/**/*.py", "paper-trader/**/*.js", "paper-trader/**/*.json"]
+alwaysApply: false
+---
+
+# AEGIS-9 on Paper Trader (adapted)
+
+Build Green Signal telemetry across Paper / Learning / Canary / Live **stages**.
+
+## Non-negotiable desk invariants
+
+- Paper only. **Live locked.** Never unlock Live. Never auto-promote to real capital.
+- Never invent quotes, funding, OI, spreads, or macro calendars (fail closed / No feed).
+- Closed bars only for structure, RVOL, ATR, ADX.
+- SIG-2D (live exchange trade keys), SIG-4 (Canary), SIG-5 (Production) stay `🔴 RED VETO · LIVE_LOCKED`.
+- Auto-demote shield stays armed on paper; quarantine is the default.
+
+## Implement via
+
+- `paper_trader/aegis9/telemetry_signals.py` — `GreenSignalMonitor`
+- `paper_trader/aegis9/strategist.py` — `TradeDecision` JSON (deterministic; no invented LLM fills)
+- `web/aegis9_green_signals.js` — desk UI mirror
+- `GET/POST /api/tools/aegis9`
+
+See `paper-trader/docs/AEGIS-9.md`.

@@ -76,9 +76,12 @@ _DESK_PAGES: list[tuple[str, str]] = [
     ("latchdesk", "Latch Desk · Edge Latch · Coil Latch · Twin Rail · Desk Manage"),
     ("f401k", "Master 401k · IRS limits · k401 scanner · GREEN signals · /api/tools/master-401k"),
     ("optionsdesk", "Options · product-class strikes · scanner · GREEN/RED · /api/tools/option-finder"),
+    ("quants", "Quants & Volume Spikes · regime · RVOL · closed bars"),
+    ("rangeprint", "Range Print · closed-bar range"),
     ("journal", "Journal · paper fills and timing"),
     ("backtest", "Backtest · closed-bar replay"),
     ("signals", "Signals · desk checks"),
+    ("alerts", "Notifications & Alerts · queued desk alerts"),
 ]
 
 
@@ -206,6 +209,18 @@ def page_snapshot(
                 "note": "Tools home: full-screen desk index. Bot-on keeps every Tools page warm.",
             }
         )
+    elif page == "fibs":
+        base.update({"note": "Fibs Lab: closed-bar retracements and extensions. Bot-on keeps the daily lesson warm."})
+    elif page == "f401k":
+        base.update({"note": "Master 401k: IRS limits and scanner stay on the page. Bot-on keeps the closed-bar lesson warm."})
+    elif page == "optionsdesk":
+        base.update({"note": "Options: Schwab chain only. Bot-on keeps the underlying closed-bar lesson warm. No contract is invented."})
+    elif page == "quants":
+        base.update({"note": "Quants & Volume Spikes: regime, RVOL, and volume spikes from closed bars. Bot-on keeps that lesson warm."})
+    elif page == "rangeprint":
+        base.update({"note": "Range Print: closed-bar range. Bot-on keeps the daily lesson warm."})
+    elif page == "alerts":
+        base.update({"note": "Notifications & Alerts: queued desk alerts. Bot-on keeps the closed-bar lesson warm. Alerts do not place orders."})
     else:
         # New registered pages still get a warm pass from the closed-bar lesson.
         base.update({"rule": lesson.get("rule") or "", "setup": lesson.get("setup") or "", "auto": True})
@@ -874,15 +889,28 @@ def record_fill_lesson(
     if not _SYMBOL.fullmatch(symbol or ""):
         raise ValueError(f"Unknown market {symbol}. Search the list.")
     action = "buy" if str(side or "").lower() == "buy" else "sell"
-    loaded = bars if bars is not None else quotes.load_bars(symbol, refresh=True)
-    lesson = score_row(loaded, symbol)
+    lesson = {"rule": "", "setup": "", "mood": {}, "seen": 0, "matched": 0, "as_of": ""}
+    loaded = bars
+    if loaded is None:
+        try:
+            loaded = quotes.load_bars(symbol, refresh=True)
+        except (ValueError, OSError):
+            try:
+                loaded = quotes.load_bars(symbol, refresh=False)
+            except (ValueError, OSError):
+                loaded = []
+    if loaded:
+        try:
+            lesson = score_row(loaded, symbol)
+        except (ValueError, OSError, TypeError, IndexError):
+            lesson = {"rule": "", "setup": "", "mood": {}, "seen": 0, "matched": 0, "as_of": ""}
     event = {
         "at": time.time(),
         "symbol": symbol,
         "side": action,
         "price": float(price or 0),
         "pnl": float(pnl or 0),
-        "reason": str(reason or "")[:40],
+        "reason": str(reason or "")[:80],
         "as_of": lesson.get("as_of") or "",
         "rule": lesson.get("rule") or "",
         "setup": lesson.get("setup") or "",
@@ -913,19 +941,74 @@ def record_fill_lesson(
         row["last_as_of"] = event["as_of"]
         row["last_rule"] = rule
         timing[key] = row
-        # Prefer Fire-style buys when past paper sells showed a win after a squeeze-dot setup buy.
-        prefer_fire = False
-        buy_row = dict(timing.get("buy") or {})
-        sell_row = dict(timing.get("sell") or {})
-        if int(buy_row.get("setup_buys") or 0) > 0 and int(sell_row.get("wins") or 0) > 0:
-            prefer_fire = True
-        elif int(buy_row.get("count") or 0) >= 3 and int(buy_row.get("setup_buys") or 0) >= max(1, int(buy_row.get("count") or 0) // 2):
-            prefer_fire = True
+        opens = dict(saved.get("open_fills") or {})
+        closed = dict(timing.get("closed") or {"count": 0, "wins": 0, "losses": 0, "setup_wins": 0, "setup_losses": 0, "pnl": 0.0})
+        rule_book = dict(timing.get("by_rule") or {})
+        if action == "buy":
+            opens[symbol] = {
+                "setup": event["setup"],
+                "rule": rule,
+                "price": event["price"],
+                "at": event["at"],
+                "reason": event["reason"],
+            }
+        else:
+            opened = opens.pop(symbol, None) if isinstance(opens.get(symbol), dict) else None
+            closed["count"] = int(closed.get("count") or 0) + 1
+            closed["pnl"] = round(float(closed.get("pnl") or 0) + float(pnl or 0), 4)
+            won = float(pnl or 0) > 0
+            if won:
+                closed["wins"] = int(closed.get("wins") or 0) + 1
+            else:
+                closed["losses"] = int(closed.get("losses") or 0) + 1
+            opened_setup = str((opened or {}).get("setup") or "")
+            opened_rule = str((opened or {}).get("rule") or rule)
+            if opened_setup == "buy" and won:
+                closed["setup_wins"] = int(closed.get("setup_wins") or 0) + 1
+            elif opened_setup == "buy":
+                closed["setup_losses"] = int(closed.get("setup_losses") or 0) + 1
+            if opened_rule:
+                scored = dict(rule_book.get(opened_rule) or {"closed": 0, "wins": 0, "losses": 0, "pnl": 0.0})
+                scored["closed"] = int(scored.get("closed") or 0) + 1
+                scored["pnl"] = round(float(scored.get("pnl") or 0) + float(pnl or 0), 4)
+                if won:
+                    scored["wins"] = int(scored.get("wins") or 0) + 1
+                else:
+                    scored["losses"] = int(scored.get("losses") or 0) + 1
+                rule_book[opened_rule] = scored
+            event["opened_setup"] = opened_setup
+            event["opened_rule"] = opened_rule
+            saved["last_fill"] = event
+        saved["open_fills"] = opens
+        timing["closed"] = closed
+        timing["by_rule"] = rule_book
+        closed_n = int(closed.get("count") or 0)
+        wins = int(closed.get("wins") or 0)
+        losses = int(closed.get("losses") or 0)
+        setup_wins = int(closed.get("setup_wins") or 0)
+        setup_losses = int(closed.get("setup_losses") or 0)
+        # After real closed paper trades, tighten the next Auto buy when results were weak
+        # or when setup buys were the ones that closed green. One fill is not enough.
+        hold_auto = closed_n >= 2 and losses > wins
+        prefer_fire = hold_auto or (setup_wins > setup_losses and setup_wins > 0)
         timing["prefer_fire"] = prefer_fire
+        timing["hold_auto"] = hold_auto
+        if closed_n < 2:
+            lesson_note = "Still gathering closed paper trades. "
+        elif hold_auto:
+            lesson_note = "Closed paper trades lost more than they won. Next Auto buy waits for a closed-bar buy setup. "
+        elif prefer_fire:
+            lesson_note = "Setup buys closed green more often. Prefer Ready · Aim · Fire. "
+        else:
+            lesson_note = "Closed paper trades are in the lesson book. "
         timing["note"] = (
-            "Paper fills teach timing on closed bars. "
-            + ("Prefer Ready · Aim · Fire buys with a squeeze-dot setup. " if prefer_fire else "Still gathering fill timing. ")
-            + "Not a forecast."
+            "Learned paper "
+            + action
+            + " on "
+            + symbol
+            + ". "
+            + lesson_note
+            + "Closed bars only. Not a forecast."
         )
         saved["timing"] = timing
         saved["updated"] = time.time()
@@ -1272,10 +1355,28 @@ def spawn_learner(root: Path) -> None:
     subprocess.Popen(command, **options)
 
 
+def _learner_covers_desk(state_path: Path) -> bool:
+    """True when the running score already lists every current desk page."""
+    saved = _load(state_path)
+    try:
+        passes = int(saved.get("passes") or 0)
+    except (TypeError, ValueError):
+        passes = 0
+    rows = saved.get("desk_pages") if isinstance(saved.get("desk_pages"), list) else []
+    # A score that has only beaten, and has not finished a pass, has not written pages yet.
+    if passes < 1 and not rows:
+        return True
+    have = {str(row.get("id") or "") for row in rows if isinstance(row, dict)}
+    want = {key for key, _label in desk_pages()}
+    return bool(want) and want.issubset(have)
+
+
 def ensure_learner(root: Path, state_path: Path, spawn=None, wait: float = 2.0) -> bool:
     """Start the scorer when it is not already running. Leave a live one alone."""
-    if learner_healthy(state_path):
+    if learner_healthy(state_path) and _learner_covers_desk(state_path):
         return True
+    if learner_healthy(state_path) and not _learner_covers_desk(state_path):
+        stop_learner(state_path, killer=end_learner_pid)
     if lock_holder(state_path.with_name("learn.lock")):
         return False
     start = spawn or (lambda: spawn_learner(root))

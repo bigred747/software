@@ -387,27 +387,98 @@
     }
     body.innerHTML = data.rows
       .map(
-        (r) =>
-          "<tr><td>" +
-          r.strat +
-          '</td><td class="' +
-          (r.label === "GREEN" ? "buy" : "sell") +
-          '">' +
-          r.label +
-          "</td><td>" +
-          escapeHtml(r.why) +
-          "</td><td class=\"muted\">" +
-          escapeHtml(r.strikes) +
-          "</td></tr>"
+        (r) => {
+          const rank = Number(r.rank) || 0;
+          const circle = rank >= 1 && rank <= 3 ? '<span class="trade-rank r' + rank + '" title="Rank ' + rank + '">' + rank + "</span>" : "";
+          const openOnSell = r.strat === "PUT_CREDIT_SPREAD" || r.strat === "CALL_CREDIT_SPREAD";
+          const buyBtn =
+            '<span class="trade-rank-wrap">' +
+            (openOnSell ? "" : circle) +
+            '<button type="button" class="opt-buy" data-opt-structure="' +
+            escapeHtml(r.strat) +
+            '" data-opt-side="buy">Buy</button></span>';
+          const sellBtn =
+            r.strat === "CALL_BUTTERFLY"
+              ? '<span class="muted">Buy only</span>'
+              : '<span class="trade-rank-wrap">' +
+                (openOnSell ? circle : "") +
+                '<button type="button" class="opt-sell" data-opt-structure="' +
+                escapeHtml(r.strat) +
+                '" data-opt-side="sell">Sell</button></span>';
+          return (
+            "<tr><td>" +
+            r.strat +
+            '</td><td class="' +
+            (r.label === "GREEN" ? "buy" : "sell") +
+            '">' +
+            r.label +
+            "</td><td>" +
+            buyBtn +
+            "</td><td>" +
+            sellBtn +
+            '</td><td class="muted">' +
+            escapeHtml(r.strikes) +
+            "</td><td>" +
+            escapeHtml(r.why) +
+            "</td></tr>"
+          );
+        }
       )
       .join("");
+  }
+
+  async function rankDeskRows(data) {
+    if (!data || !data.ready || !data.rows) return data;
+    const names = data.rows.map((row) => row.strat);
+    const picks = await Promise.all(
+      names.map(async (name) => {
+        try {
+          const response = await fetch("/api/options/structure?symbol=" + encodeURIComponent(data.sym) + "&structure=" + encodeURIComponent(name));
+          return await response.json();
+        } catch (error) {
+          return { ok: false, structure: name };
+        }
+      })
+    );
+    const ranked = picks
+      .filter((pick) => pick && pick.ok)
+      .sort((a, b) => (Number(b.score) || -1) - (Number(a.score) || -1))
+      .slice(0, 3);
+    if (!ranked.length) {
+      const bullish = !!(data.map && data.map.agree === "bull") || !!(data.conf && data.conf.score >= 2 && !(data.map && data.map.agree === "bear"));
+      const bearish = !!(data.map && data.map.agree === "bear") || !!(data.conf && data.conf.score <= -2);
+      const order = bullish
+        ? ["LONG_CALL", "PUT_CREDIT_SPREAD", "CALL_BUTTERFLY", "CALL_CREDIT_SPREAD", "LONG_PUT"]
+        : bearish
+          ? ["LONG_PUT", "CALL_CREDIT_SPREAD", "CALL_BUTTERFLY", "PUT_CREDIT_SPREAD", "LONG_CALL"]
+          : ["CALL_BUTTERFLY", "PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD", "LONG_CALL", "LONG_PUT"];
+      order.forEach((name) => {
+        const row = data.rows.find((item) => item.strat === name && item.label === "GREEN");
+        if (row && ranked.length < 3) ranked.push({ structure: name, desk: true });
+      });
+    }
+    data.rows.forEach((row) => {
+      row.rank = 0;
+      const hit = ranked.findIndex((pick) => pick.structure === row.strat);
+      if (hit >= 0) row.rank = hit + 1;
+      const pick = picks.find((item) => item && item.structure === row.strat && item.ok);
+      if (pick && pick.expiration) {
+        row.strikes =
+          (row.strikes || "") +
+          " · best expiry " +
+          pick.expiration +
+          (pick.dte != null ? " · " + pick.dte + " DTE" : "") +
+          (pick.strike != null ? " · strike " + pick.strike : "");
+      }
+    });
+    return data;
   }
 
   function paintNote(note, data) {
     if (!note) return;
     note.textContent =
       data && data.ready
-        ? "Paper options desk · closed-bar MAP + Fisher SOAP research · strategies are GREEN/RED labels only · never places orders."
+        ? "Circle 1 is the best trade. Circle 2 and 3 are next. A Schwab score replaces the desk rank when the chain is readable. Butterflies are buy only."
         : "Live locked · paper research only · load daily bars via fetchFrameBars.";
   }
 
@@ -417,7 +488,7 @@
     const sym = readSymbol();
     deskState.symbol = sym;
     try {
-      const data = await analyzeSymbol(sym);
+      const data = await rankDeskRows(await analyzeSymbol(sym));
       deskState.last = data;
       paintBoard($("opt-desk-board"), data);
       paintRows($("opt-desk-rows"), data);
@@ -435,6 +506,20 @@
     if (symEl && !symEl.value) symEl.value = deskState.symbol;
     const runBtn = $("opt-desk-run");
     if (runBtn) runBtn.addEventListener("click", () => runOptionsDesk());
+    const rows = $("opt-desk-rows");
+    if (rows && !rows._tradeBound) {
+      rows._tradeBound = true;
+      rows.addEventListener("click", (event) => {
+        const button = event.target && event.target.closest ? event.target.closest("[data-opt-structure]") : null;
+        if (!button) return;
+        const structure = button.getAttribute("data-opt-structure");
+        const side = button.getAttribute("data-opt-side") || "buy";
+        if (structure === "CALL_BUTTERFLY" && side !== "buy") return;
+        if (typeof root.PaperOptionStructure === "function") {
+          root.PaperOptionStructure({ symbol: readSymbol(), structure: structure, side: side });
+        }
+      });
+    }
     if (symEl) {
       symEl.addEventListener("change", () => runOptionsDesk());
       symEl.addEventListener("keydown", (ev) => {

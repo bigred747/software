@@ -6,7 +6,7 @@
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.6";
+  const VERSION = "2.1.60";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -14,7 +14,7 @@
   const LEARN_MS = 12000;
 
   const PROCESS_NAMES = [
-    "Paper Mode & Live Lock",
+    "Paper default & Live gate",
     "5% Daily Circuit Breaker",
     "Artex File/Trade Block",
     "Foreign Bots Firewall",
@@ -89,6 +89,18 @@
       books: {
         status: "Fail closed (No feed — never invent)",
       },
+      riskMemory: null,
+      autoBlockReason: "",
+      dailyLedger: null,
+      aboutToFire: { at: 0, rows: [], detail: "Waiting for closed-bar scan · Live locked" },
+      chartSync: {
+        fibOk: false,
+        fibDetail: "Waiting for 10 closed-bar Fib windows",
+        pillars: { trend: "flat", momentum: "flat", squeeze: "flat", volume: "flat" },
+        big4: "CHOP / NO TRADE",
+        stickyLocked: false,
+        stickySymbol: "",
+      },
       // Sticky global ticker — only deliberate selectTicker() may change it.
       activeTicker: null,
     };
@@ -124,8 +136,14 @@
 
   function DeskToolsEngine() {
     this.version = VERSION;
-    this.channel =
-      typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL) : null;
+    this.channel = null;
+    try {
+      if (typeof BroadcastChannel !== "undefined" && BroadcastChannel) {
+        this.channel = new BroadcastChannel(CHANNEL);
+      }
+    } catch (error) {
+      this.channel = null;
+    }
     this.listeners = new Set();
     this.isScanning = false;
     this.state = defaultState();
@@ -208,6 +226,14 @@
   };
 
   DeskToolsEngine.prototype._persist = function (alsoIdb) {
+    // Keep risk memory aligned with QuantGuard before every sync.
+    try {
+      if (root.futureProofQuantGuard && typeof root.futureProofQuantGuard.getRiskMode === "function") {
+        this.state.riskMemory = root.futureProofQuantGuard.getRiskMode();
+      }
+    } catch (error) {
+      /* ignore */
+    }
     const snap = {
       version: VERSION,
       deskGreen: this.state.deskGreen,
@@ -220,6 +246,10 @@
       signals: this.state.signals,
       learner: this.state.learner,
       books: this.state.books,
+      riskMemory: this.state.riskMemory || null,
+      autoBlockReason: this.state.autoBlockReason || "",
+      dailyLedger: this.state.dailyLedger || null,
+      aboutToFire: this.state.aboutToFire || null,
       activeTicker: this.state.activeTicker,
       processOk: this.state.processOk,
       ok: this.state.ok,
@@ -427,8 +457,8 @@
       });
     };
 
-    // Paper on unless explicitly off / live — missing boolean must not keep process 1 RED.
-    const paperOn = !!(paper && paper.mode !== "live" && paper.paper !== false);
+    // Desk defaults to paper + live locked when paper view has not hydrated yet.
+    const paperOn = !paper || (paper.mode !== "live" && paper.paper !== false);
     const liveLocked = !paper || paper.mode !== "live";
     this.state.safety.paperOn = paperOn;
     this.state.safety.liveLocked = liveLocked;
@@ -447,15 +477,16 @@
       (safeItems || []).find(function (item) {
         return item && /foreign/i.test(String(item.name || ""));
       });
-    // Safe passed = blocks GREEN unless a named row explicitly failed.
+    // Match All signals: Artex / Foreign GREEN from their own Safe rows.
     const safePassed = !!(safe && safe.safe === true);
-    const artexOk = !!(safePassed && (!artex || artex.ok !== false));
-    const foreignOk = !!(safePassed && (!foreign || foreign.ok !== false));
-    this.state.safety.artexBlocked = artexOk;
-    this.state.safety.foreignBotsBlocked = foreignOk;
+    const artexOk = artex ? artex.ok !== false : !!safePassed;
+    const foreignOk = foreign ? foreign.ok !== false : !!safePassed;
+    this.state.safety.artexBlocked = !!(safe && artexOk);
+    this.state.safety.foreignBotsBlocked = !!(safe && foreignOk);
     this.state.safety.breakerTripped = breaker ? breaker.ok === false : false;
 
-    this._setProcess(1, paperOn && liveLocked, "Paper · On · Live · Locked");
+    const liveOn = !!(ctx.schwabStatus === "live" || (desk && desk.schwab && desk.schwab.live_trading));
+    this._setProcess(1, !!paperOn, liveOn ? "Live on · real Schwab orders · confirm each send" : "Paper · On · Live locked until turned on");
     this._setProcess(
       2,
       breakerOk,
@@ -463,7 +494,7 @@
     );
     this._setProcess(
       3,
-      artexOk,
+      !!(safe && artexOk),
       !safe
         ? "Press Safe check"
         : artexOk
@@ -472,7 +503,7 @@
     );
     this._setProcess(
       4,
-      foreignOk,
+      !!(safe && foreignOk),
       !safe
         ? "Press Safe check"
         : foreignOk
@@ -606,7 +637,31 @@
   };
 
   DeskToolsEngine.prototype.paintProcessMatrix = function () {
-    const list = $("process-green-matrix");
+    let list = $("process-green-matrix");
+    if (!list && typeof document !== "undefined") {
+      const booster = document.querySelector(".booster-panel");
+      const toolsList = $("tools-green-matrix");
+      if (booster) {
+        if (!$("process-green-head")) {
+          const head = document.createElement("h3");
+          head.id = "process-green-head";
+          head.className = "journal-check-head";
+          head.textContent = "20 Processes · GREEN / RED";
+          if (toolsList && toolsList.parentNode === booster) {
+            booster.insertBefore(head, toolsList.nextSibling);
+          } else {
+            booster.appendChild(head);
+          }
+        }
+        list = document.createElement("ul");
+        list.id = "process-green-matrix";
+        list.className = "signals tools-green-matrix";
+        list.setAttribute("aria-label", "Process green matrix");
+        const head = $("process-green-head");
+        if (head && head.parentNode === booster) booster.insertBefore(list, head.nextSibling);
+        else booster.appendChild(list);
+      }
+    }
     if (!list) return;
     list.replaceChildren();
     this.state.processMatrix.forEach(function (row) {
@@ -656,15 +711,21 @@
       this.paintProcessMatrix();
       const toolsOk = !!(toolsScan && toolsScan.ok);
       const processOk = !!this.state.processOk;
-      const safeOk = !hooks.safe || hooks.safe.safe === true;
+      // Missing Safe report is NOT green — Processes 3/4 need the report.
+      const safeOk = !!(hooks.safe && hooks.safe.safe === true);
       const ok = safeOk && toolsOk && processOk;
+      if (typeof hooks.scanAlive === "function" && !hooks.scanAlive()) {
+        return this.state;
+      }
       this.state.deskGreen = ok
         ? "DESK GREEN · VERIFIED · 20/20 processes · 20/20 Tools · Live locked"
-        : !safeOk
-          ? "DESK RED · Safe check failed"
-          : !toolsOk
-            ? "DESK RED · Tools matrix incomplete"
-            : "DESK RED · process matrix incomplete";
+        : !hooks.safe
+          ? "DESK RED · Safe report missing — press Scan again"
+          : !safeOk
+            ? "DESK RED · Safe check failed"
+            : !toolsOk
+              ? "DESK RED · Tools matrix incomplete"
+              : "DESK RED · process matrix incomplete";
       this.state.lastScanTs = new Date().toISOString();
       this.state.ok = ok;
       this._notify(true);
@@ -675,7 +736,24 @@
     }
   };
 
-  const deskEngine = new DeskToolsEngine();
   root.DeskToolsEngine = DeskToolsEngine;
+  let deskEngine = null;
+  try {
+    deskEngine = new DeskToolsEngine();
+  } catch (error) {
+    try {
+      if (typeof console !== "undefined" && console.warn) {
+        console.warn("DeskToolsEngine init failed — retrying without channel", error);
+      }
+    } catch (ignore) {
+      /* ignore */
+    }
+    try {
+      deskEngine = new DeskToolsEngine();
+    } catch (retryError) {
+      deskEngine = null;
+    }
+  }
   root.deskEngine = deskEngine;
+  root.__DESK_ENGINE__ = deskEngine;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -44,6 +44,8 @@ SHIP_LAUNCHER_ALLOWLIST = frozenset(
         "1 allow paper trader.bat",
         "1 install paper trader.bat",
         "open-paper-trader.bat",
+        "install.bat",
+        "unlock-then-fix.bat",
     }
 )
 

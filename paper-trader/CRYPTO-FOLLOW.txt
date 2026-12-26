@@ -1,0 +1,20 @@
+Crypto Market Cap Follow — CoinGecko (like CoinMarketCap)
+
+Website to follow:  https://www.coingecko.com/
+API used by desk:   https://api.coingecko.com/api/v3
+Desk endpoint:      GET /api/tools/crypto-follow
+Where it shows:     Tools → Product Scan → “Crypto Market Cap Follow · CoinGecko”
+
+Install (computer)
+1. Run INSTALL.bat from Paper-Trader zip (puts files in Documents\Paper Trader)
+2. Open Documents\Paper Trader\.env
+3. Keep or add:
+     COINGECKO_FOLLOW=1
+     COINGECKO_API_KEY=          (optional free demo key from https://www.coingecko.com/en/api)
+4. Start Paper Trader → Product Scan → Refresh CoinGecko board
+5. Click a coin pin to open that ticker on the paper chart (BTC-USD, ETH-USD, …)
+
+Notes
+- Chart OHLC still uses Yahoo Finance. CoinGecko is the rankings / market-cap follow board.
+- Never invents ranks. If CoinGecko is down, the board stays fail-closed.
+- Attribution: Crypto rankings from CoinGecko · https://www.coingecko.com/

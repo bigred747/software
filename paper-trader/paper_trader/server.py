@@ -28,6 +28,10 @@ def json_safe(value):
     return value
 
 from paper_trader import __version__
+from paper_trader import terminal_feed
+from paper_trader import alert_dispatcher
+from paper_trader import order_lifecycle
+from paper_trader import risk_manager
 from paper_trader.breadth import snapshot as breadth_snapshot
 from paper_trader.backtest import present, run_backtest
 from paper_trader.guard import (
@@ -92,6 +96,9 @@ register_desk_page("deskpool", "Desk Pool · Big Prints · Form Prints · Civic 
 from paper_trader.model import params_from_dict
 from paper_trader.indicators import squeeze, squeeze_alert
 from paper_trader import quotes
+from paper_trader import brackets
+from paper_trader import session_guard
+from paper_trader import shadow_exec
 from paper_trader.desk_pool import civic_trades, desk_pool_open, form_prints, pool_gates, seat_flow_scan
 from paper_trader.samples import catalog_size, search_symbols, warm
 from paper_trader.schwab_auth import (
@@ -126,10 +133,25 @@ STATIC = {
     "/study.js": "study.js",
     "/frames.js": "frames.js",
     "/fibs.js": "fibs.js",
+    "/volume_spike_engine.js": "volume_spike_engine.js",
+    "/volume_spike_ui.js": "volume_spike_ui.js",
+    "/alerts_ui.js": "alerts_ui.js",
+    "/options_tools.js": "options_tools.js",
+    "/range_print_engine.js": "range_print_engine.js",
+    "/range_print_ui.js": "range_print_ui.js",
     "/f401k.js": "f401k.js",
     "/options_desk.js": "options_desk.js",
     "/master_finance_ui.js": "master_finance_ui.js",
     "/booster.js": "booster.js",
+    "/desk_tools_engine.js": "desk_tools_engine.js",
+    "/first_principles_engine.js": "first_principles_engine.js",
+    "/future_proof_quant_guard.js": "future_proof_quant_guard.js",
+    "/master_elite_engine.js": "master_elite_engine.js",
+    "/aegis9_green_signals.js": "aegis9_green_signals.js",
+    "/quant_bridge.js": "quant_bridge.js",
+    "/daily_trade_ledger.js": "daily_trade_ledger.js",
+    "/about_to_fire_radar.js": "about_to_fire_radar.js",
+    "/desk_tools_panel.js": "desk_tools_panel.js",
     "/frame.js": "frame.js",
     "/frame.html": "frame.html",
     "/schwab-wait.html": "schwab-wait.html",
@@ -145,10 +167,25 @@ TYPES = {
     "study.js": "text/javascript; charset=utf-8",
     "frames.js": "text/javascript; charset=utf-8",
     "fibs.js": "text/javascript; charset=utf-8",
+    "volume_spike_engine.js": "text/javascript; charset=utf-8",
+    "volume_spike_ui.js": "text/javascript; charset=utf-8",
+    "alerts_ui.js": "text/javascript; charset=utf-8",
+    "options_tools.js": "text/javascript; charset=utf-8",
+    "range_print_engine.js": "text/javascript; charset=utf-8",
+    "range_print_ui.js": "text/javascript; charset=utf-8",
     "f401k.js": "text/javascript; charset=utf-8",
     "options_desk.js": "text/javascript; charset=utf-8",
     "master_finance_ui.js": "text/javascript; charset=utf-8",
     "booster.js": "text/javascript; charset=utf-8",
+    "desk_tools_engine.js": "text/javascript; charset=utf-8",
+    "first_principles_engine.js": "text/javascript; charset=utf-8",
+    "future_proof_quant_guard.js": "text/javascript; charset=utf-8",
+    "master_elite_engine.js": "text/javascript; charset=utf-8",
+    "aegis9_green_signals.js": "text/javascript; charset=utf-8",
+    "quant_bridge.js": "text/javascript; charset=utf-8",
+    "daily_trade_ledger.js": "text/javascript; charset=utf-8",
+    "about_to_fire_radar.js": "text/javascript; charset=utf-8",
+    "desk_tools_panel.js": "text/javascript; charset=utf-8",
     "frame.js": "text/javascript; charset=utf-8",
     "frame.html": "text/html; charset=utf-8",
     "schwab-wait.html": "text/html; charset=utf-8",
@@ -172,10 +209,14 @@ PAPER_SLIP_BPS = 5.0
 SHELF_LIMIT = 60
 
 
-def fill_price(last: float, side: str) -> float:
-    """The latest trade moved against the order by the paper slippage, as a market order fills."""
-    slip = PAPER_SLIP_BPS / 10_000.0
-    return last * (1 + slip) if side == "buy" else last * (1 - slip)
+def fill_price(last: float, side: str, bid: float | None = None, ask: float | None = None) -> float:
+    """Shadow fill. Uses bid and ask when both are real. Otherwise the last trade plus slip."""
+    filled = shadow_exec.shadow_fill(side, last, bid, ask, PAPER_SLIP_BPS)
+    price = filled.get("price")
+    if price is None:
+        slip = PAPER_SLIP_BPS / 10_000.0
+        return last * (1 + slip) if side == "buy" else last * (1 - slip)
+    return float(price)
 
 
 def fill_note(side: str, last: float, price: float, fee_bps: float) -> dict:
@@ -193,7 +234,7 @@ LAUNCHER_BLOCKED = (
     "powershell", "cscript", "wscript", "zone.identifier", "unblock-file", ".vbs",
     "add-mpexclusion", "set-mppreference", "exclusionpath", "reg add", "netsh", "pip",
 )
-LIVE_NOTE = "Live is locked. This desk has no broker or bank link, so every order stays paper."
+LIVE_NOTE = "Live is off. Turn Live Trading on after Schwab Connect to send a real order. Paper stays the default."
 BREAKER_NOTE = "The circuit breaker is on. Buys stop until tomorrow. Sells still work."
 
 
@@ -227,7 +268,11 @@ def breaker_view(data: dict, day: str) -> dict:
 
 def mode_guard(mode: str) -> None:
     if mode == "live":
-        raise ValueError(LIVE_NOTE)
+        from paper_trader.schwab_auth import live_armed
+
+        if not live_armed():
+            raise ValueError(LIVE_NOTE)
+        return
     if mode != "paper":
         raise ValueError("This desk only runs in paper mode")
 
@@ -236,7 +281,7 @@ def _url_host(url: str) -> str:
     return urlparse(url.replace("{symbol}", "X")).hostname or ""
 
 
-CONFIRM_PATHS = frozenset({"/api/paper/trade", "/api/paper/ticket", "/api/paper/halt"})
+CONFIRM_PATHS = frozenset({"/api/paper/trade", "/api/paper/ticket", "/api/paper/halt", "/api/options/order", "/api/options/auto", "/api/options/cancel"})
 CONFIRM_NOTE = "Confirm first. Every paper buy and sell needs the second warning, even from Auto."
 
 LOUD_CALLS = ("task" + "kill", "os." + "kill(", "winreg", "schtasks", "rmtree(", "Terminate" + "Process")
@@ -329,23 +374,207 @@ class Desk:
         self.learn_path = state_path.with_name("learn_state.json")
         self.watch_path = state_path.with_name("learn_watch.json")
         self.breaker_path = state_path.with_name("breaker.json")
+        self.kill_path = state_path.with_name("risk_kill.json")
+        self.week_path = state_path.with_name("risk_week.json")
+        self.loss_path = state_path.with_name("quants_loss.json")
+        self.order_path = state_path.with_name("order_ids.json")
+        self.bracket_path = state_path.with_name("brackets.json")
+        self.reconcile_path = state_path.with_name("schwab_reconcile.json")
         self.shelf_path = state_path.with_name("paper_book.json")
+        self.options_path = state_path.with_name("options_book.json")
         self.fingerprint = program_fingerprint()
         self.expect_learner = False
         self.ticket_fills: list[dict] = []
+        self.after_hours = False
 
     def snapshot(self) -> dict:
         with self.lock:
             if self.journal.working:
+                report = order_lifecycle.reconcile(self.journal.working, self.order_path)
+                if report["duplicates_removed"]:
+                    self.journal.working = report["working"]
+                    save_journal(self.state_path, self.journal)
                 self._work_locked(quotes.load_bars(self.journal.symbol))
-            return self._guard(view_journal(self.journal))
+            try:
+                self._enforce_bracket(quotes.load_bars(self.journal.symbol))
+            except Exception:
+                pass
+            payload = self._guard(view_journal(self.journal))
+            payload["risk"] = self.risk_snapshot(payload)
+            payload["reconcile"] = order_lifecycle.reconcile(self.journal.working, self.order_path)
+            payload["session"] = session_guard.session_state()
+            payload["bracket"] = brackets.load(self.bracket_path).get(str(self.journal.symbol).upper())
+            return payload
+
+    def _schwab_book(self) -> dict | None:
+        """Real Schwab bid and ask when connected. Missing fields stay unread."""
+        if session_guard.sample_clock_skipped():
+            return None
+        try:
+            from paper_trader.schwab_auth import connection_status
+            from paper_trader.schwab_client import quote
+
+            if not connection_status().get("connected"):
+                return None
+            row = quote(self.journal.symbol)
+        except Exception:
+            return None
+        if not row.get("ok"):
+            return None
+        return row
+
+    def _fill_for(self, side: str, last: float) -> float:
+        book = self._schwab_book()
+        if not book:
+            return fill_price(last, side)
+        return fill_price(last, side, book.get("bid"), book.get("ask"))
+
+    def _session_block(self, kind: str, *, live: bool = False) -> None:
+        if live:
+            reason = session_guard.order_block(self.journal.symbol, kind)
+        else:
+            reason = session_guard.paper_order_block(self.journal.symbol, kind, after_hours=self.after_hours)
+        if reason:
+            raise ValueError(reason)
+
+    def after_hours_state(self) -> dict:
+        window = session_guard.after_hours_window()
+        futures_open = session_guard.futures_night_open()
+        if self.after_hours and futures_open:
+            detail = "After hours is on. Paper futures can trade while the night session is open, and only a GREEN closed-bar read can buy."
+        elif self.after_hours and window:
+            detail = "After hours is on. Paper stock and ETF orders use the real after-hours print. A missing print stays unread."
+        elif self.after_hours:
+            detail = "After hours is on. The stock after-hours window and the futures night session are both closed."
+        else:
+            detail = "After hours is off. Press AFTER HOURS for stock after-hours trades and GREEN futures night trades."
+        return {
+            "enabled": bool(self.after_hours),
+            "window_open": window,
+            "futures_open": futures_open,
+            "detail": detail,
+        }
+
+    def set_after_hours(self, enabled: bool) -> dict:
+        self.after_hours = bool(enabled)
+        return self.after_hours_state()
+
+    def _after_hours_active(self) -> bool:
+        if session_guard.future_symbol(self.journal.symbol):
+            return False
+        return bool(self.after_hours) and session_guard.after_hours_window() and not quotes.crypto_symbol(self.journal.symbol)
+
+    def _night_futures_active(self) -> bool:
+        return bool(self.after_hours) and session_guard.future_symbol(self.journal.symbol) and session_guard.futures_night_open()
+
+    def session_price(self, symbol: str) -> dict:
+        """Best real price for the session box. Schwab bid and ask win when they are published."""
+        text = str(symbol or self.journal.symbol or "").upper()
+        row = quotes.session_price_box(text)
+        bid = None
+        ask = None
+        if not session_guard.sample_clock_skipped():
+            try:
+                from paper_trader.schwab_auth import connection_status
+                from paper_trader.schwab_client import quote
+
+                if connection_status().get("connected"):
+                    book = quote(text)
+                    if book.get("ok"):
+                        bid = book.get("bid")
+                        ask = book.get("ask")
+                        schwab_last = book.get("last")
+                        if row.get("ok") and schwab_last and float(schwab_last) > 0 and row.get("live"):
+                            row["price"] = float(schwab_last)
+                            row["source"] = "schwab"
+            except Exception:
+                bid = None
+                ask = None
+        try:
+            bid_n = float(bid) if bid is not None else None
+        except (TypeError, ValueError):
+            bid_n = None
+        try:
+            ask_n = float(ask) if ask is not None else None
+        except (TypeError, ValueError):
+            ask_n = None
+        if bid_n is not None and bid_n <= 0:
+            bid_n = None
+        if ask_n is not None and ask_n <= 0:
+            ask_n = None
+        row["bid"] = bid_n
+        row["ask"] = ask_n
+        last = row.get("price") if row.get("ok") else None
+        row["best_buy"] = ask_n if ask_n else last
+        row["best_sell"] = bid_n if bid_n else last
+        if row.get("ok") and bid_n and ask_n:
+            row["detail"] = str(row.get("detail") or "") + " Best buy is the ask. Best sell is the bid."
+        elif row.get("ok"):
+            row["detail"] = str(row.get("detail") or "") + " Bid and ask are unread. Best price is the last real print."
+        return row
+
+    def night_futures_view(self) -> dict:
+        from paper_trader import night_futures
+
+        if not self.after_hours:
+            return {"ok": True, "enabled": False, "rows": [], "detail": "AFTER HOURS is off. Night futures stay closed."}
+        if not session_guard.futures_night_open():
+            return {"ok": True, "enabled": True, "rows": [], "detail": "Futures night session is closed. Nothing was ranked."}
+        rows = []
+        for symbol in night_futures.catalog_futures():
+            try:
+                bars = quotes.load_bars(symbol, refresh=False)
+                price = float(bars[-1].close) if bars else None
+                rows.append(night_futures.night_read(symbol, bars, price))
+            except Exception:
+                rows.append({"symbol": symbol, "green": False, "score": None, "price": None, "detail": "Quote unread. No price was invented."})
+        ranked = night_futures.rank_night(rows)
+        detail = "Best GREEN futures of the night." if ranked else "No futures are GREEN on the closed-bar night read."
+        return {"ok": True, "enabled": True, "rows": ranked, "detail": detail}
+
+    def _paper_last(self, bars: list) -> float:
+        if self._after_hours_active():
+            row = quotes.after_hours_quote(self.journal.symbol, refresh=True)
+            if not row.get("ok"):
+                raise ValueError(str(row.get("detail") or "After-hours quote is unread. No price was invented."))
+            return float(row["price"])
+        if not bars:
+            raise ValueError("The quote feed did not answer. Paper trade waits for a fresh quote.")
+        return float(bars[-1].close)
+
+    def _remember_bracket(self, entry: float, bars: list) -> None:
+        atr = risk_manager.atr14(bars)
+        brackets.save(self.journal.symbol, brackets.plan(entry, atr), self.bracket_path)
+
+    def _enforce_bracket(self, bars: list) -> None:
+        if session_guard.sample_clock_skipped() or not bars:
+            return
+        if view_journal(self.journal)["shares"] <= 0:
+            return
+        try:
+            mark_price = self._paper_last(bars)
+        except ValueError:
+            return
+        marked = brackets.mark(self.journal.symbol, mark_price, self.bracket_path)
+        if not marked or marked.get("hit") not in {"stop", "tp2"}:
+            return
+        last = mark_price
+        before = float(view_journal(self.journal)["shares"])
+        price = self._fill_for("sell", last)
+        self.journal.close_orders.append((bars[-1].date, "sell", price))
+        self._log_fill("sell", last, price, before, "bracket " + str(marked.get("hit")))
+        brackets.clear(self.journal.symbol, self.bracket_path)
+        save_journal(self.state_path, self.journal)
 
     def _work_locked(self, bars: list) -> bool:
         """Check working orders against the latest real trade. Paper fills only."""
         if not self.journal.working or not bars:
             return False
         day = desk_day()
-        last = bars[-1].close
+        try:
+            last = self._paper_last(bars)
+        except ValueError:
+            return False
         held = view_journal(self.journal)["shares"] > 0
         tripped = self.breaker()["tripped"]
         keep: list[dict] = []
@@ -358,10 +587,19 @@ class Desk:
             if side == "buy" and tripped:
                 changed = True
                 continue
+            if side == "buy" and risk_manager.kill_state(self.kill_path, desk_day()).get("armed"):
+                changed = True
+                continue
             if (side == "buy" and held) or (side == "sell" and not held):
                 keep.append(ticket)
                 continue
-            fills, price, triggered = ticket_decision(ticket, last, fill_price(last, side))
+            if side == "buy":
+                try:
+                    self._refuse_buy(bars)
+                except ValueError:
+                    keep.append(ticket)
+                    continue
+            fills, price, triggered = ticket_decision(ticket, last, self._fill_for(side, last))
             if triggered and not ticket.get("triggered"):
                 ticket["triggered"] = True
                 changed = True
@@ -386,8 +624,13 @@ class Desk:
         ticket = make_ticket(raw)
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
-            last = bars[-1].close
             side = ticket["side"]
+            from paper_trader.schwab_auth import live_armed
+
+            if live_armed() and str(raw.get("source") or "") != "strategy":
+                return self._live_ticket(ticket, bars, raw)
+            self._session_block(str(ticket.get("kind") or "market"))
+            last = self._paper_last(bars)
             view_before = float(view_journal(self.journal)["shares"])
             held = view_before > 0
             if side == "buy" and held:
@@ -396,6 +639,23 @@ class Desk:
                 raise ValueError("Nothing to sell. The paper account is flat.")
             if side == "buy" and self.breaker()["tripped"]:
                 raise ValueError(BREAKER_NOTE)
+            client_id = str(raw.get("client_order_id") or "").strip()
+            if client_id:
+                known = order_lifecycle.lookup(client_id, self.order_path)
+                if known:
+                    payload = self._guard(view_journal(self.journal))
+                    payload["duplicate"] = True
+                    payload["client_order_id"] = client_id
+                    payload["order_state"] = known.get("state")
+                    return payload
+            if side == "buy":
+                self._refuse_buy(bars)
+                if self._night_futures_active():
+                    from paper_trader import night_futures
+
+                    blocked = night_futures.buy_block(self.journal.symbol, bars, last)
+                    if blocked:
+                        raise ValueError(blocked)
             if ticket["kind"] in {"stop", "stop_limit"}:
                 if side == "buy" and ticket["stop"] <= last:
                     raise ValueError("A buy stop must sit above the last price.")
@@ -403,19 +663,46 @@ class Desk:
                     raise ValueError("A sell stop must sit below the last price.")
             ticket["id"] = str(self.journal.next_order_id)
             ticket["day"] = desk_day()
-            fills, price, triggered = ticket_decision(ticket, last, fill_price(last, side))
+            if client_id:
+                ticket["client_order_id"] = client_id
+            fills, price, triggered = ticket_decision(ticket, last, self._fill_for(side, last))
             ticket["triggered"] = triggered
             self.journal.next_order_id += 1
             if fills:
                 self.journal.close_orders.append((bars[-1].date, side, price))
                 self._log_fill(side, last, price, 0.0 if side == "buy" else view_before, "strategy" if raw.get("source") == "strategy" else "ticket")
+                if side == "buy":
+                    self._remember_bracket(price, bars)
+                else:
+                    brackets.clear(self.journal.symbol, self.bracket_path)
             else:
                 self.journal.working.append(ticket)
             save_journal(self.state_path, self.journal)
+            if client_id:
+                order_lifecycle.remember(
+                    client_id,
+                    {
+                        "order_id": ticket["id"],
+                        "symbol": self.journal.symbol,
+                        "side": side,
+                        "state": "FILLED" if fills else "SUBMITTED",
+                    },
+                    self.order_path,
+                )
             payload = self._guard(view_journal(self.journal))
             if fills:
                 payload["last_action"] = side
                 payload["fill"] = fill_note(side, last, price, self.journal.params.fee_bps)
+                alert_dispatcher.enqueue(
+                    "fill",
+                    {
+                        "title": "Paper fill",
+                        "text": f"{side} {self.journal.symbol} at {price:.4f}. Paper only.",
+                        "tone": "buy" if side == "buy" else "sell",
+                        "symbol": self.journal.symbol,
+                        "price": price,
+                    },
+                )
             else:
                 payload["last_action"] = "working"
             return payload
@@ -478,6 +765,7 @@ class Desk:
         self.journal.fills.append(fill)
         self.journal.fills = self.journal.fills[-500:]
         try:
+            remember_focus(self.watch_path, self.journal.symbol)
             taught = record_fill_lesson(
                 self.learn_path,
                 self.journal.symbol,
@@ -812,9 +1100,1040 @@ class Desk:
                         "source": self._position_source(shelf_journal.get("fills", [])),
                     }
                 )
+        option_rows = self._option_journal_rows()
+        positions.extend(option_rows["positions"])
+        working.extend(option_rows["working"])
+        fills.extend(option_rows["fills"])
+        option_closed = option_rows.get("closed") or []
+        if option_rows["positions"] or option_rows["working"] or option_rows["fills"] or option_closed:
+            markets += 1
+            for row in option_closed:
+                try:
+                    total += float(row.get("pnl") or 0)
+                except (TypeError, ValueError):
+                    pass
         fills.sort(key=lambda item: -int(item.get("at") or 0))
         working.sort(key=lambda item: (str(item.get("symbol") or ""), str(item.get("id") or "")))
-        return {"positions": positions, "working": working, "fills": fills[:300], "markets": markets, "total_pnl": total}
+        return {
+            "positions": positions,
+            "working": working,
+            "fills": fills[:300],
+            "option_closed": option_closed,
+            "markets": markets,
+            "total_pnl": total,
+        }
+
+    def _option_start_cash(self) -> float:
+        view = view_journal(self.journal)
+        try:
+            equity = float(view.get("equity") or 0)
+        except (TypeError, ValueError):
+            equity = 0.0
+        return equity if equity > 0 else float(self.journal.params.cash or 0)
+
+    def _load_options(self) -> dict:
+        from paper_trader import options_book
+
+        book = options_book.load_book(self.options_path, self._option_start_cash())
+        try:
+            raw = json.loads(self.options_path.read_text(encoding="utf-8")) if self.options_path.is_file() else {}
+        except (OSError, json.JSONDecodeError):
+            raw = {}
+        raw_working = raw.get("working") if isinstance(raw, dict) else None
+        if isinstance(raw_working, list) and len(raw_working) != len(book.get("working") or []):
+            options_book.save_book(self.options_path, book)
+        return book
+
+    def _save_options(self, book: dict) -> None:
+        from paper_trader import options_book
+
+        options_book.save_book(self.options_path, book)
+
+    def _option_journal_rows(self) -> dict:
+        from paper_trader import options_book
+
+        return options_book.journal_rows(self._load_options())
+
+    def _option_spot(self, ticker: str) -> float | None:
+        try:
+            market = self.market(str(ticker or "").upper(), {})
+            price = float((market or {}).get("price") or 0)
+        except Exception:
+            return None
+        return price if price > 0 else None
+
+    def _live_option_chain(self, ticker: str) -> dict:
+        from paper_trader.schwab_client import option_chain
+
+        try:
+            return option_chain(str(ticker or "").upper())
+        except ValueError as exc:
+            return {"ok": False, "contracts": [], "spot": None, "detail": str(exc)}
+
+    def _chain_for_finder(self, contracts: list, right: str, want_dte: int) -> list[dict]:
+        want = str(right or "CALL").upper()
+        rows = [row for row in contracts if isinstance(row, dict) and str(row.get("right") or "").upper() == want]
+        expiries: dict[str, int | None] = {}
+        for row in rows:
+            expiration = str(row.get("expiration") or "")
+            if not expiration:
+                continue
+            try:
+                dte = int(row.get("dte")) if row.get("dte") is not None else None
+            except (TypeError, ValueError):
+                dte = None
+            expiries.setdefault(expiration, dte)
+        if not expiries:
+            return []
+        chosen = min(
+            expiries.items(),
+            key=lambda item: abs((item[1] if item[1] is not None else 999) - int(want_dte or 35)),
+        )[0]
+        mapped: list[dict] = []
+        for row in rows:
+            if str(row.get("expiration") or "") != chosen:
+                continue
+            mapped.append(
+                {
+                    "strike": row.get("strike"),
+                    "type": row.get("right"),
+                    "bid": row.get("bid") or 0,
+                    "ask": row.get("ask") or 0,
+                    "oi": int(row.get("open_interest") or 0),
+                    "volume": int(row.get("volume") or 0),
+                    "delta": row.get("delta"),
+                    "theta": row.get("theta"),
+                    "iv": row.get("iv"),
+                    "expiration": row.get("expiration"),
+                    "dte": row.get("dte"),
+                }
+            )
+        return mapped
+
+    def _record_option_fire(
+        self,
+        *,
+        source: str,
+        symbol: str,
+        expiration: str = "",
+        strike: float = 0,
+        right: str = "",
+        status: str,
+        detail: str,
+        price: float | None = None,
+        side: str = "buy",
+    ) -> None:
+        from paper_trader import options_book
+
+        book = self._load_options()
+        options_book.record_fire(
+            book,
+            source=source,
+            symbol=symbol,
+            expiration=expiration,
+            strike=strike,
+            right=right,
+            status=status,
+            detail=detail,
+            price=price,
+            side=side,
+        )
+        self._save_options(book)
+
+    def _option_contract(self, symbol: str, expiration: str, strike: float, right: str) -> dict | None:
+        from paper_trader.options_book import find_contract
+        from paper_trader.schwab_auth import connection_status
+        from paper_trader.schwab_client import option_chain
+
+        if not connection_status().get("connected"):
+            return None
+        try:
+            chain = option_chain(symbol)
+        except ValueError:
+            return None
+        if not chain.get("ok"):
+            return None
+        return find_contract(list(chain.get("contracts") or []), expiration, strike, right)
+
+    def _flatten_options(self, reason: str) -> None:
+        """Close paper option positions on kill when the Schwab bid is real. Never invent an exit."""
+        from paper_trader import options_book
+
+        book = self._load_options()
+        book["working"] = []
+        for pos in list(book.get("positions") or []):
+            contract = self._option_contract(
+                str(pos.get("symbol") or ""),
+                str(pos.get("expiration") or ""),
+                float(pos.get("strike") or 0),
+                str(pos.get("right") or ""),
+            )
+            result = options_book.place_order(
+                book,
+                symbol=str(pos.get("symbol") or ""),
+                expiration=str(pos.get("expiration") or ""),
+                strike=float(pos.get("strike") or 0),
+                right=str(pos.get("right") or ""),
+                side="sell",
+                contracts=int(pos.get("contracts") or 0),
+                kind="market",
+                limit=None,
+                source="kill · " + reason,
+                contract=contract,
+                session_open=True,
+            )
+            if result.get("ok"):
+                book = result["book"]
+                if result.get("filled") and isinstance(result.get("fill"), dict):
+                    self._learn_option_fill(result["fill"])
+        self._save_options(book)
+
+    def options_book_view(self) -> dict:
+        from paper_trader import options_book
+        from paper_trader.session_guard import options_window_open
+
+        book = self._load_options()
+        quotes = {}
+        quote_rows = list(book.get("positions") or []) + list(book.get("working") or [])
+        for row in list(book.get("structures") or []):
+            for leg in row.get("legs") or []:
+                quote_rows.append(
+                    {
+                        "symbol": row.get("symbol"),
+                        "expiration": row.get("expiration"),
+                        "strike": leg.get("strike"),
+                        "right": leg.get("right"),
+                    }
+                )
+        for row in list(book.get("working") or []):
+            for leg in row.get("legs") or []:
+                quote_rows.append(
+                    {
+                        "symbol": row.get("symbol"),
+                        "expiration": row.get("expiration") or leg.get("expiration"),
+                        "strike": leg.get("strike"),
+                        "right": leg.get("right"),
+                    }
+                )
+        for row in quote_rows:
+            symbol = str(row.get("symbol") or "")
+            expiration = str(row.get("expiration") or "")
+            right = str(row.get("right") or "")
+            try:
+                strike = float(row.get("strike") or 0)
+            except (TypeError, ValueError):
+                continue
+            if not symbol or not expiration or strike <= 0 or right not in {"CALL", "PUT"}:
+                continue
+            key = options_book.contract_key(symbol, expiration, strike, right)
+            if key in quotes:
+                continue
+            contract = self._option_contract(symbol, expiration, strike, right)
+            if contract:
+                quotes[key] = contract
+        if quotes:
+            options_book.mark_positions(book, quotes)
+            options_book.mark_structures(book, quotes)
+            opened = any(options_window_open(str(row.get("symbol") or "")) for row in (book.get("working") or []))
+            if book.get("working") and opened:
+                worked = options_book.work_orders(book, quotes, session_open=True)
+                book = worked["book"]
+                options_book.mark_positions(book, quotes)
+                options_book.mark_structures(book, quotes)
+                for fill in worked.get("fills_new") or []:
+                    self._learn_option_fill(fill)
+            self._save_options(book)
+        return {
+            "ok": True,
+            "paper_only": True,
+            "live_locked": True,
+            "cash": book.get("cash"),
+            "start_cash": book.get("start_cash"),
+            "equity": options_book.book_equity(book),
+            "positions": list(book.get("positions") or []) + list(book.get("structures") or []),
+            "working": book.get("working") or [],
+            "fills": list(reversed(book.get("fills") or [])),
+            "products": list(options_book.OPTION_PRODUCTS),
+        }
+
+    def options_order(self, raw: dict) -> dict:
+        from paper_trader import options_book
+        from paper_trader.session_guard import options_window_open
+
+        side = str(raw.get("side") or "").lower()
+        source = str(raw.get("source") or "manual")
+        symbol = str(raw.get("symbol") or "").upper().strip()
+        structure = str(raw.get("structure") or "").upper().strip()
+        if structure in {"PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD", "CALL_BUTTERFLY", "LONG_CALL", "LONG_PUT"}:
+            return self._options_structure_order(raw, structure, side, source, symbol)
+        expiration = str(raw.get("expiration") or "")
+        right = str(raw.get("right") or "CALL").upper()
+        try:
+            strike = float(raw.get("strike") or 0)
+            contracts = int(raw.get("contracts") or 1)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Strike or contracts are unread.") from exc
+        if side == "sell":
+            held = False
+            book_now = self._load_options()
+            key = ""
+            try:
+                from paper_trader.options_book import contract_key
+
+                key = contract_key(symbol, expiration, strike, right)
+            except (TypeError, ValueError):
+                key = ""
+            for pos in book_now.get("positions") or []:
+                if pos.get("key") == key and int(pos.get("contracts") or 0) >= contracts:
+                    held = True
+            if not held:
+                self._record_option_fire(
+                    source=source,
+                    symbol=symbol,
+                    expiration=expiration,
+                    strike=strike,
+                    right=right,
+                    status="refused",
+                    detail="Sell closes a long call or put you already hold. A naked short is off.",
+                    side="sell",
+                )
+                raise ValueError("Sell closes a long call or put you already hold. A naked short is off.")
+        elif side != "buy":
+            raise ValueError("Side must be buy or sell.")
+        if side == "buy" and risk_manager.kill_state(self.kill_path, desk_day()).get("armed"):
+            self._record_option_fire(
+                source=source,
+                symbol=symbol,
+                expiration=expiration,
+                strike=strike,
+                right=right,
+                status="refused",
+                detail="Kill switch is on. New paper option buys stay stopped for this Denver day.",
+            )
+            raise ValueError("Kill switch is on. New paper option buys stay stopped for this Denver day.")
+        if side == "buy" and self.breaker().get("tripped"):
+            self._record_option_fire(
+                source=source,
+                symbol=symbol,
+                expiration=expiration,
+                strike=strike,
+                right=right,
+                status="refused",
+                detail="Breaker is tripped. New paper option buys stay stopped.",
+            )
+            raise ValueError("Breaker is tripped. New paper option buys stay stopped.")
+        kind = str(raw.get("kind") or "market").lower()
+        limit = raw.get("limit")
+        contract = self._option_contract(symbol, expiration, strike, right)
+        book = self._load_options()
+        result = options_book.place_order(
+            book,
+            symbol=symbol,
+            expiration=expiration,
+            strike=strike,
+            right=right,
+            side=side,
+            contracts=contracts,
+            kind=kind,
+            limit=float(limit) if limit not in (None, "") else None,
+            source=source,
+            contract=contract,
+            session_open=options_window_open(symbol),
+            stop=raw.get("stop"),
+            tp1=raw.get("tp1"),
+        )
+        ask = None
+        if isinstance(contract, dict):
+            try:
+                ask = float(contract.get("ask"))
+            except (TypeError, ValueError):
+                ask = None
+        if not result.get("ok"):
+            detail = str(result.get("detail") or "Option order refused.")
+            self._record_option_fire(
+                source=source,
+                symbol=symbol,
+                expiration=expiration,
+                strike=strike,
+                right=right,
+                status="refused",
+                detail=detail,
+                price=ask if ask and ask > 0 else None,
+            )
+            raise ValueError(detail)
+        saved = result["book"]
+        self._save_options(saved)
+        self._record_option_fire(
+            source=source,
+            symbol=symbol,
+            expiration=expiration,
+            strike=strike,
+            right=right,
+            status="filled" if result.get("filled") else "working",
+            detail=str(result.get("detail") or ""),
+            price=float(result["fill"]["price"]) if result.get("filled") and result.get("fill") else (ask if ask and ask > 0 else None),
+        )
+        if result.get("filled") and isinstance(result.get("fill"), dict):
+            self._learn_option_fill(result["fill"])
+        view = self.options_book_view()
+        view["detail"] = result.get("detail")
+        view["filled"] = bool(result.get("filled"))
+        return view
+
+    def options_structure(self, symbol: str, structure: str) -> dict:
+        from paper_trader.options_engine import pick_structure
+        from paper_trader.schwab_auth import connection_status
+        from paper_trader.schwab_client import option_chain
+
+        symbol = str(symbol or "").upper().strip()
+        if not connection_status().get("connected"):
+            return {"ok": False, "symbol": symbol, "structure": structure, "reason": "Schwab option chain is unread. Connect Schwab first."}
+        try:
+            chain = option_chain(symbol)
+        except ValueError as exc:
+            return {"ok": False, "symbol": symbol, "structure": structure, "reason": str(exc)}
+        if not chain.get("ok") or not chain.get("spot"):
+            return {"ok": False, "symbol": symbol, "structure": structure, "reason": chain.get("detail") or "Schwab option chain is unread."}
+        from paper_trader.options_engine import rank_structures
+
+        contracts = list(chain.get("contracts") or [])
+        picked = pick_structure(contracts, structure=structure, spot=float(chain["spot"]))
+        picked["symbol"] = symbol
+        picked["spot"] = chain.get("spot")
+        for row in rank_structures(contracts, spot=float(chain["spot"])):
+            if row.get("structure") == picked.get("structure"):
+                picked["rank"] = row.get("rank")
+        return picked
+
+    def _options_structure_order(self, raw: dict, structure: str, side: str, source: str, symbol: str) -> dict:
+        from paper_trader import options_book
+        from paper_trader.session_guard import options_window_open
+
+        if structure == "CALL_BUTTERFLY" and side != "buy":
+            self._record_option_fire(
+                source=source,
+                symbol=symbol,
+                status="refused",
+                detail="Butterflies are buy only. Selling a butterfly is off.",
+                side="sell",
+            )
+            raise ValueError("Butterflies are buy only. Selling a butterfly is off.")
+        if structure in {"LONG_CALL", "LONG_PUT"}:
+            picked = self.options_structure(symbol, structure)
+            if not picked.get("ok"):
+                detail = str(picked.get("reason") or "Schwab option chain is unread.")
+                self._record_option_fire(source=source, symbol=symbol, status="refused", detail=detail, side=side)
+                raise ValueError(detail)
+            leg = (picked.get("legs") or [{}])[0]
+            raw = dict(raw)
+            raw["expiration"] = picked.get("expiration")
+            raw["strike"] = leg.get("strike") or picked.get("strike")
+            raw["right"] = "PUT" if structure == "LONG_PUT" else "CALL"
+            raw["structure"] = ""
+            return self.options_order(raw)
+        picked = self.options_structure(symbol, structure)
+        if not picked.get("ok"):
+            detail = str(picked.get("reason") or "Schwab option chain is unread.")
+            self._record_option_fire(source=source, symbol=symbol, status="refused", detail=detail, side=side or "buy")
+            raise ValueError(detail)
+        if side == "buy" and structure.endswith("CREDIT_SPREAD"):
+            book = self._load_options()
+            held = next((row for row in book.get("structures") or [] if row.get("symbol") == symbol and row.get("structure") == structure), None)
+            if held is None:
+                detail = "Buy closes a credit spread you already hold. Open a credit spread with Sell."
+                self._record_option_fire(source=source, symbol=symbol, status="refused", detail=detail, side="buy")
+                raise ValueError(detail)
+            picked = {
+                "expiration": held.get("expiration"),
+                "legs": held.get("legs") or [],
+                "strike": held.get("strike"),
+            }
+        if risk_manager.kill_state(self.kill_path, desk_day()).get("armed") and not (
+            side == "buy" and structure.endswith("CREDIT_SPREAD")
+        ):
+            raise ValueError("Kill switch is on. New paper option buys stay stopped for this Denver day.")
+        quotes = {}
+        expiration = str(picked.get("expiration") or "")
+        for leg in picked.get("legs") or []:
+            right = str(leg.get("right") or "")
+            strike = float(leg.get("strike") or 0)
+            key = options_book.contract_key(symbol, expiration, strike, right)
+            contract = self._option_contract(symbol, expiration, strike, right)
+            if contract:
+                quotes[key] = contract
+        book = self._load_options()
+        result = options_book.place_structure(
+            book,
+            structure=structure,
+            symbol=symbol,
+            expiration=expiration,
+            legs=list(picked.get("legs") or []),
+            side=side,
+            contracts=int(raw.get("contracts") or 1),
+            source=source,
+            quotes=quotes,
+            session_open=options_window_open(symbol),
+        )
+        if not result.get("ok"):
+            detail = str(result.get("detail") or "Option order refused.")
+            self._record_option_fire(
+                source=source,
+                symbol=symbol,
+                expiration=expiration,
+                strike=float(picked.get("strike") or 0),
+                right=structure,
+                status="refused",
+                detail=detail,
+                side=side,
+            )
+            raise ValueError(detail)
+        self._save_options(result["book"])
+        self._record_option_fire(
+            source=source,
+            symbol=symbol,
+            expiration=expiration,
+            strike=float(picked.get("strike") or 0),
+            right=structure,
+            status="filled" if result.get("filled") else "working",
+            detail=str(result.get("detail") or ""),
+            price=float(result["fill"]["price"]) if result.get("filled") and result.get("fill") else None,
+            side=side,
+        )
+        if result.get("filled") and isinstance(result.get("fill"), dict):
+            self._learn_option_fill(result["fill"])
+        view = self.options_book_view()
+        view["detail"] = result.get("detail")
+        view["filled"] = bool(result.get("filled"))
+        view["pick"] = picked
+        return view
+
+    def _learn_option_fill(self, fill: dict) -> None:
+        """Teach the learn book from one real paper option fill. A refused fire is not a trade."""
+        symbol = str(fill.get("symbol") or "").upper()
+        side = str(fill.get("side") or "").lower()
+        try:
+            price = float(fill.get("price") or 0)
+        except (TypeError, ValueError):
+            return
+        if not symbol or side not in {"buy", "sell"} or price <= 0:
+            return
+        try:
+            pnl = float(fill.get("pnl") or 0)
+        except (TypeError, ValueError):
+            pnl = 0.0
+        try:
+            remember_focus(self.watch_path, symbol)
+            record_fill_lesson(
+                self.learn_path,
+                symbol,
+                side,
+                price,
+                reason=str(fill.get("reason") or "option fill"),
+                pnl=pnl,
+            )
+        except (OSError, ValueError):
+            return
+
+    def fill_learn_hold(self, symbol: str) -> str:
+        """After closed paper losses, Auto waits for a closed-bar buy setup. Manual buys stay open."""
+        from paper_trader.learn import book_view
+
+        timing = book_view(self.learn_path, expect=False).get("timing") or {}
+        if not timing.get("hold_auto"):
+            return ""
+        text = str(symbol or "").upper().strip()
+        try:
+            bars = quotes.load_bars(text, refresh=False)
+        except ValueError:
+            return "Fill learn waits for a closed-bar buy setup. Bars are unread."
+        if str(score_row(bars, text).get("setup") or "") == "buy":
+            return ""
+        return "Fill learn: closed paper trades lost more than they won. Auto buy waits for a closed-bar buy setup."
+
+    def options_cancel(self, raw: dict) -> dict:
+        from paper_trader import options_book
+
+        try:
+            order_id = int(raw.get("id") or 0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Option order id is unread.") from exc
+        book = self._load_options()
+        result = options_book.cancel_working(book, order_id)
+        if not result.get("ok"):
+            raise ValueError(str(result.get("detail") or "Cancel refused."))
+        self._save_options(result["book"])
+        view = self.options_book_view()
+        view["detail"] = result.get("detail")
+        return view
+
+    def options_auto(self, raw: dict) -> dict:
+        """One Auto pass: close paper options at a real stop or target, then open the best ranked structure."""
+        from paper_trader.options_engine import choose_style, rank_structures, select_best
+        from paper_trader.schwab_auth import connection_status
+        from paper_trader.schwab_client import option_chain
+
+        if not raw.get("buy") and not raw.get("sell"):
+            view = self.options_book_view()
+            view["detail"] = "Options Auto buy and Options Auto sell are off."
+            return view
+        symbols = [str(item).upper().strip() for item in (raw.get("symbols") or []) if str(item).strip()]
+        if not symbols:
+            from paper_trader.options_book import OPTION_PRODUCTS
+
+            symbols = list(OPTION_PRODUCTS)
+        right = str(raw.get("right") or "CALL").upper()
+        style = choose_style(str(raw.get("style") or "AUTO"))
+        notes: list[str] = []
+        if raw.get("sell"):
+            self.options_book_view()
+            book = self._load_options()
+            for pos in list(book.get("positions") or []):
+                contract = self._option_contract(
+                    str(pos.get("symbol") or ""),
+                    str(pos.get("expiration") or ""),
+                    float(pos.get("strike") or 0),
+                    str(pos.get("right") or ""),
+                )
+                bid = None
+                try:
+                    bid = float(contract.get("bid")) if isinstance(contract, dict) and contract.get("bid") is not None else None
+                except (TypeError, ValueError):
+                    bid = None
+                stop = pos.get("stop")
+                tp1 = pos.get("tp1")
+                hit = ""
+                if bid is not None and bid > 0 and stop is not None and bid <= float(stop):
+                    hit = "stop"
+                elif bid is not None and bid > 0 and tp1 is not None and bid >= float(tp1):
+                    hit = "tp1"
+                if not hit:
+                    if bid is None or bid <= 0:
+                        notes.append(str(pos.get("symbol") or "") + ": Schwab bid unread. Auto sell stayed off that contract.")
+                    continue
+                try:
+                    sold = self.options_order(
+                        {
+                            "symbol": pos.get("symbol"),
+                            "expiration": pos.get("expiration"),
+                            "strike": pos.get("strike"),
+                            "right": pos.get("right"),
+                            "side": "sell",
+                            "contracts": pos.get("contracts") or 1,
+                            "kind": "market",
+                            "source": "auto sell · " + hit,
+                            "confirmed": True,
+                        }
+                    )
+                    notes.append(str(sold.get("detail") or "auto sell"))
+                except ValueError as exc:
+                    notes.append(str(exc))
+            book = self._load_options()
+            for held_spread in list(book.get("structures") or []):
+                name = str(held_spread.get("structure") or "")
+                if name == "CALL_BUTTERFLY":
+                    notes.append(str(held_spread.get("symbol") or "") + ": butterfly stays buy only. Auto sell skipped it.")
+                    continue
+                if not name.endswith("CREDIT_SPREAD"):
+                    continue
+                credit = abs(float(held_spread.get("entry_cash") or 0))
+                pnl = held_spread.get("pnl")
+                if pnl is None or credit <= 0:
+                    notes.append(str(held_spread.get("symbol") or "") + ": spread mark unread. Auto close stayed off.")
+                    continue
+                if float(pnl) < 0.5 * credit:
+                    continue
+                try:
+                    closed = self.options_order(
+                        {
+                            "symbol": held_spread.get("symbol"),
+                            "structure": name,
+                            "side": "buy",
+                            "contracts": held_spread.get("contracts") or 1,
+                            "kind": "market",
+                            "source": "auto sell · half credit",
+                            "confirmed": True,
+                        }
+                    )
+                    notes.append(str(closed.get("detail") or "auto close"))
+                except ValueError as exc:
+                    notes.append(str(exc))
+        if raw.get("buy"):
+            view_now = self.options_book_view()
+            held = {str(row.get("symbol") or "") for row in (view_now.get("positions") or [])}
+            for row in view_now.get("working") or []:
+                held.add(str(row.get("underlying") or ""))
+                held.add(str(row.get("symbol") or ""))
+            if not connection_status().get("connected"):
+                notes.append("Schwab option chain is unread. Connect Schwab first.")
+                self._record_option_fire(
+                    source="auto buy",
+                    symbol="OPTIONS",
+                    status="refused",
+                    detail="Schwab option chain is unread. Connect Schwab first.",
+                )
+            else:
+                equity = float(self.options_book_view().get("equity") or 0)
+                for symbol in symbols[:32]:
+                    if symbol in held:
+                        continue
+                    held_back = self.fill_learn_hold(symbol)
+                    if held_back:
+                        notes.append(f"{symbol}: {held_back}")
+                        self._record_option_fire(
+                            source="auto buy",
+                            symbol=symbol,
+                            status="refused",
+                            detail=held_back,
+                        )
+                        continue
+                    try:
+                        chain = option_chain(symbol)
+                    except ValueError as exc:
+                        notes.append(f"{symbol}: {exc}")
+                        self._record_option_fire(
+                            source="auto buy",
+                            symbol=symbol,
+                            status="refused",
+                            detail=str(exc),
+                        )
+                        continue
+                    if not chain.get("ok") or not chain.get("spot"):
+                        notes.append(f"{symbol}: Schwab option chain is unread.")
+                        self._record_option_fire(
+                            source="auto buy",
+                            symbol=symbol,
+                            status="refused",
+                            detail="Schwab option chain is unread.",
+                        )
+                        continue
+                    ranked = rank_structures(list(chain.get("contracts") or []), spot=float(chain["spot"]))
+                    pick = ranked[0] if ranked else None
+                    if not pick:
+                        pick = select_best(
+                            list(chain.get("contracts") or []),
+                            style=style if style != "SPREADS" else "SWING",
+                            spot=float(chain["spot"]),
+                            right=right,
+                            equity=equity,
+                        )
+                    structure = str((pick or {}).get("structure") or "")
+                    if not pick or not pick.get("ok") or structure not in {
+                        "CALL",
+                        "PUT",
+                        "LONG_CALL",
+                        "LONG_PUT",
+                        "PUT_CREDIT_SPREAD",
+                        "CALL_CREDIT_SPREAD",
+                        "CALL_BUTTERFLY",
+                    }:
+                        reason = str((pick or {}).get("reason") or "no ranked structure")
+                        notes.append(f"{symbol}: {reason}")
+                        self._record_option_fire(
+                            source="auto buy",
+                            symbol=symbol,
+                            status="refused",
+                            detail=reason,
+                        )
+                        continue
+                    open_side = "sell" if structure.endswith("CREDIT_SPREAD") else "buy"
+                    try:
+                        order = {
+                            "symbol": symbol,
+                            "side": open_side,
+                            "contracts": 1,
+                            "kind": "market",
+                            "source": "auto buy · rank " + str(pick.get("rank") or 1),
+                            "confirmed": True,
+                        }
+                        if structure in {"PUT_CREDIT_SPREAD", "CALL_CREDIT_SPREAD", "CALL_BUTTERFLY", "LONG_CALL", "LONG_PUT"}:
+                            order["structure"] = structure
+                        else:
+                            order["expiration"] = pick.get("expiration")
+                            order["strike"] = pick.get("strike")
+                            order["right"] = structure
+                            order["stop"] = pick.get("stop")
+                            order["tp1"] = pick.get("tp1")
+                        bought = self.options_order(order)
+                        # Store stop and TP1 from the same scan on the new position.
+                        book = self._load_options()
+                        for pos in book.get("positions") or []:
+                            if pos.get("symbol") == symbol and pos.get("stop") is None:
+                                pos["stop"] = pick.get("stop")
+                                pos["tp1"] = pick.get("tp1")
+                        self._save_options(book)
+                        notes.append(str(bought.get("detail") or "auto buy"))
+                        held.add(symbol)
+                    except ValueError as exc:
+                        notes.append(f"{symbol}: {exc}")
+        view = self.options_book_view()
+        view["detail"] = " · ".join(notes) if notes else "Options Auto found no paper fill this pass."
+        view["notes"] = notes
+        return view
+
+    def command_snapshot(self) -> dict:
+        from paper_trader.schwab_auth import connection_status, live_armed
+        from paper_trader.schwab_client import maybe_token_alert, token_countdown
+
+        session = session_guard.session_state()
+        countdown = token_countdown()
+        maybe_token_alert(countdown)
+        view = view_journal(self.journal)
+        equity = float(view.get("equity") or 0)
+        start = float(self.breaker().get("start_equity") or 0) or equity
+        daily = ((start - equity) / start) if start > 0 and equity < start else 0.0
+        status = connection_status()
+        latency = None
+        try:
+            from paper_trader.schwab_client import quote
+
+            if status.get("connected"):
+                latency = quote("SPY").get("latency_ms")
+        except Exception:
+            latency = None
+        return {
+            "session": session,
+            "token": countdown,
+            "latency_ms": latency,
+            "equity": equity,
+            "daily_pnl": equity - start if start else 0.0,
+            "drawdown_pct": daily,
+            "live": bool(live_armed()),
+            "paper_default": not bool(live_armed()),
+            "connected": bool(status.get("connected")),
+            "mode": "LIVE SCHWAB" if live_armed() else "SHADOW PAPER",
+            "after_hours": self.after_hours_state(),
+        }
+
+    def options_scan(self, symbols: list[str], style: str, right: str = "CALL") -> dict:
+        from paper_trader.options_engine import choose_style, select_best
+        from paper_trader.schwab_auth import connection_status
+        from paper_trader.schwab_client import option_chain
+
+        connected = bool(connection_status().get("connected"))
+        rows = []
+        for symbol in symbols:
+            text = str(symbol or "").upper().strip()
+            if not text:
+                continue
+            if not connected:
+                rows.append({"symbol": text, "ok": False, "reason": "Schwab option chain is unread. Connect Schwab first."})
+                continue
+            try:
+                chain = option_chain(text)
+            except ValueError as exc:
+                rows.append({"symbol": text, "ok": False, "reason": str(exc)})
+                continue
+            if not chain.get("ok") or not chain.get("spot"):
+                rows.append({"symbol": text, "ok": False, "reason": chain.get("detail") or "Schwab option chain is unread."})
+                continue
+            picked_style = choose_style(style)
+            pick = select_best(
+                list(chain.get("contracts") or []),
+                style=picked_style,
+                spot=float(chain["spot"]),
+                right=right,
+                equity=float(view_journal(self.journal).get("equity") or 0),
+            )
+            pick["symbol"] = text
+            pick["spot"] = chain.get("spot")
+            pick["latency_ms"] = chain.get("latency_ms")
+            rows.append(pick)
+        return {"rows": rows, "style": style, "paper_default": True, "connected": connected}
+
+    def risk_snapshot(self, view: dict | None = None) -> dict:
+        payload = view or view_journal(self.journal)
+        equity = float(payload.get("equity") or 0)
+        breaker = self.breaker()
+        day_start = float(breaker.get("start_equity") or 0) or equity
+        week_start = risk_manager.week_start_equity(self.week_path, equity, desk_day())
+        bars = quotes.load_bars(self.journal.symbol)
+        price = float(bars[-1].close) if bars else 0.0
+        after_row = None
+        if self._after_hours_active():
+            after_row = quotes.after_hours_quote(self.journal.symbol, refresh=False)
+            if after_row.get("ok"):
+                price = float(after_row["price"])
+        shares = float(payload.get("shares") or 0)
+        exposure = (shares * price / equity) if equity > 0 and shares > 0 and price > 0 else 0.0
+        check = risk_manager.check_entry(
+            {
+                "equity": equity,
+                "day_start_equity": day_start,
+                "week_start_equity": week_start,
+                "price": price,
+                "bars": bars,
+                "trades": list(payload.get("trades") or []),
+                "open_positions": 1 if shares > 0 else 0,
+                "portfolio_exposure_pct": exposure,
+                "symbol_allocation_pct": exposure,
+                "live": False,
+                "day": desk_day(),
+                "kill_path": self.kill_path,
+            }
+        )
+        stale = quotes.buy_quote_block(self.journal.symbol, refresh=False)
+        if after_row is not None:
+            stale = "" if after_row.get("ok") else str(after_row.get("detail") or "After-hours quote is unread. No price was invented.")
+        if stale:
+            check["ok"] = False
+            check["reasons"] = [stale] + list(check.get("reasons") or [])
+        session_reason = session_guard.paper_order_block(self.journal.symbol, "market", after_hours=self.after_hours)
+        if session_reason:
+            check["ok"] = False
+            check["reasons"] = [session_reason] + list(check.get("reasons") or [])
+        check["session"] = session_guard.session_state()
+        check["week_start_equity"] = week_start
+        check["day_start_equity"] = day_start
+        check["quants_loss_pct"] = risk_manager.load_loss_pct(self.loss_path)
+        check["quote_block"] = stale
+        return check
+
+    def _refuse_buy(self, bars: list) -> None:
+        view = view_journal(self.journal)
+        check = self.risk_snapshot(view)
+        if bars:
+            equity = float(view.get("equity") or 0)
+            day_start = float(self.breaker().get("start_equity") or 0) or equity
+            check = risk_manager.check_entry(
+                {
+                    "equity": equity,
+                    "day_start_equity": day_start,
+                    "week_start_equity": risk_manager.week_start_equity(self.week_path, equity, desk_day()),
+                    "price": self._paper_last(bars) if self._after_hours_active() else float(bars[-1].close),
+                    "bars": bars,
+                    "trades": list(view.get("trades") or []),
+                    "open_positions": 1 if float(view.get("shares") or 0) > 0 else 0,
+                    "live": False,
+                    "day": desk_day(),
+                    "kill_path": self.kill_path,
+                }
+            )
+            stale = quotes.buy_quote_block(self.journal.symbol, refresh=True)
+            if self._after_hours_active():
+                row = quotes.after_hours_quote(self.journal.symbol, refresh=True)
+                stale = "" if row.get("ok") else str(row.get("detail") or "After-hours quote is unread. No price was invented.")
+                if row.get("ok"):
+                    check["price"] = float(row["price"])
+            if stale:
+                check["ok"] = False
+                check["reasons"] = [stale] + list(check.get("reasons") or [])
+        loss_pct = risk_manager.load_loss_pct(self.loss_path)
+        start = float(self.breaker().get("start_equity") or 0)
+        equity_now = float(view.get("equity") or 0)
+        if start > 0 and equity_now <= start * (1.0 - loss_pct / 100.0):
+            check["ok"] = False
+            check["reasons"] = [
+                f"Quants daily loss stop is {loss_pct:.1f}%. New buys stay stopped."
+            ] + list(check.get("reasons") or [])
+        session_reason = session_guard.paper_order_block(self.journal.symbol, "market", after_hours=self.after_hours)
+        if session_reason:
+            check["ok"] = False
+            check["reasons"] = [session_reason] + list(check.get("reasons") or [])
+        if not check["ok"]:
+            alert_dispatcher.enqueue(
+                "risk",
+                {"title": "Paper buy refused", "text": check["reasons"][0], "tone": "risk"},
+            )
+            raise ValueError(check["reasons"][0])
+
+    def _live_quantity(self, side: str, bars: list, price: float) -> int:
+        from paper_trader.schwab_orders import position_quantity
+        from paper_trader.sizing import size_buy
+
+        symbol = self.journal.symbol
+        if side == "sell":
+            held = position_quantity(symbol)
+            qty = int(held)
+            if qty < 1:
+                raise ValueError("Schwab shows no whole shares to sell. Live sell was not sent.")
+            return qty
+        view = view_journal(self.journal)
+        equity = float(view.get("equity") or view.get("cash") or 0)
+        sized = size_buy(equity, price, atr=risk_manager.atr14(bars), symbol=symbol)
+        qty = int(float(sized.get("shares") or 0))
+        if qty < 1:
+            raise ValueError("Live size is under 1 share after the risk cap. Nothing was sent.")
+        return qty
+
+    def _live_ticket(self, ticket: dict, bars: list, raw: dict) -> dict:
+        from paper_trader.schwab_orders import place_equity_order
+
+        side = str(ticket["side"])
+        kind = str(ticket.get("kind") or "market")
+        self._session_block(kind, live=True)
+        if side == "buy":
+            self._refuse_buy(bars)
+        price = float(bars[-1].close)
+        qty = self._live_quantity(side, bars, price)
+        limit = float(ticket.get("limit") or 0)
+        book = self._schwab_book()
+        if kind == "market":
+            peg = None
+            if book:
+                peg = shadow_exec.adaptive_limit(book.get("bid"), book.get("ask"), side)
+            if peg is None:
+                raise ValueError("Bid and ask are unread. The live order was not sent as a market order.")
+            kind = "limit"
+            limit = peg
+        if side == "buy":
+            self._live_buying_power(qty, limit or price)
+        client_id = str(raw.get("client_order_id") or "").strip()
+        if client_id:
+            known = order_lifecycle.lookup(client_id, self.order_path)
+            if known:
+                payload = self._guard(view_journal(self.journal))
+                payload["duplicate"] = True
+                payload["client_order_id"] = client_id
+                payload["order_state"] = known.get("state")
+                return payload
+        order = place_equity_order(
+            self.journal.symbol,
+            side,
+            qty,
+            kind=kind,
+            limit=limit,
+            stop=float(ticket.get("stop") or 0),
+            confirmed=raw.get("confirmed") is True,
+        )
+        if client_id:
+            order_lifecycle.remember(
+                client_id,
+                {
+                    "order_id": order.get("order_id") or "",
+                    "symbol": self.journal.symbol,
+                    "side": side,
+                    "state": "SUBMITTED",
+                },
+                self.order_path,
+            )
+        payload = self._guard(view_journal(self.journal))
+        payload["live_order"] = order
+        payload["last_action"] = side
+        payload["note"] = order["note"]
+        return payload
+
+    def _live_buying_power(self, quantity: int, price: float) -> None:
+        from paper_trader.schwab_client import account_snapshot
+
+        snap = account_snapshot()
+        power = snap.get("buying_power")
+        cash = snap.get("cash")
+        need = float(quantity) * float(price)
+        if power is None and cash is None:
+            raise ValueError("Schwab buying power is unread. The live buy was not sent.")
+        available = power if power is not None else cash
+        if str(snap.get("account_type") or "").upper() == "CASH" and cash is not None:
+            available = cash if available is None else min(float(available), float(cash))
+        if available is None or float(available) < need:
+            raise ValueError("Schwab buying power is below this order. The live buy was not sent.")
+
+    def _live_trade(self, bars: list) -> dict:
+        from paper_trader.schwab_orders import place_equity_order, position_quantity
+
+        held = position_quantity(self.journal.symbol) >= 1
+        side = "sell" if held else "buy"
+        ticket = {"side": side, "kind": "market", "limit": 0, "stop": 0}
+        return self._live_ticket(ticket, bars, {"confirmed": True})
 
     def breaker(self) -> dict:
         return breaker_view(load_breaker(self.breaker_path), desk_day())
@@ -826,7 +2145,7 @@ class Desk:
     def _halt_locked(self, reason: str) -> dict:
         bars = quotes.load_bars(self.journal.symbol, refresh=True)
         held = view_journal(self.journal)["shares"] > 0
-        last = bars[-1].close
+        last = self._paper_last(bars)
         if held:
             before = float(view_journal(self.journal)["shares"])
             self.journal.close_orders.append((bars[-1].date, "sell", fill_price(last, "sell")))
@@ -834,8 +2153,17 @@ class Desk:
         if bars[-1].date not in self.journal.halt_days:
             self.journal.halt_days.append(bars[-1].date)
         self.journal.working = []
+        brackets.clear(self.journal.symbol, self.bracket_path)
         save_journal(self.state_path, self.journal)
         day = desk_day()
+        try:
+            from paper_trader.schwab_auth import connection_status
+            from paper_trader.schwab_client import cancel_working_orders
+
+            if connection_status().get("connected"):
+                cancel_working_orders()
+        except Exception:
+            pass
         data = load_breaker(self.breaker_path)
         data.update({"day": day, "reason": reason, "at": int(time.time())})
         save_breaker(self.breaker_path, data)
@@ -844,7 +2172,16 @@ class Desk:
         if held:
             payload["fill"] = fill_note("sell", last, fill_price(last, "sell"), self.journal.params.fee_bps)
         payload["breaker"] = breaker_view(data, day)
+        self._flatten_options(reason)
         payload["book"] = self.account_book(payload)
+        risk_manager.set_kill(True, reason, path=self.kill_path, day=desk_day())
+        try:
+            from paper_trader.schwab_auth import set_live_trading
+
+            set_live_trading(False, confirmed=True)
+        except Exception:
+            pass
+        alert_dispatcher.enqueue("risk", {"title": "Kill switch", "text": reason, "tone": "risk"})
         return payload
 
     def _guard(self, payload: dict, fresh_start: bool = False) -> dict:
@@ -864,7 +2201,9 @@ class Desk:
             if equity > 0:
                 data.update({"start_day": day, "start_equity": equity})
                 save_breaker(self.breaker_path, data)
-        elif not state["tripped"] and equity <= start * (1 - BREAKER_DROP):
+        loss_pct = risk_manager.load_loss_pct(self.loss_path)
+        trip = min(BREAKER_DROP, loss_pct / 100.0)
+        if not fresh_start and start > 0 and not state["tripped"] and equity <= start * (1 - trip):
             fell = (1 - equity / start) * 100
             return self._halt_locked(f"Paper equity fell {fell:.1f}% today")
         payload["breaker"] = breaker_view(data, day)
@@ -958,7 +2297,7 @@ class Desk:
         add(
             "Live locked",
             locked and live_pref_off,
-            "No broker or bank link. Every order is paper. Schwab Live Trading cannot arm. Foreign bots cannot unlock Live",
+            "Live locked until you turn Live Trading on. Paper stays the default. A restart clears Live. Foreign bots cannot unlock Live",
         )
         paper_ok = locked and live_pref_off
         try:
@@ -976,7 +2315,7 @@ class Desk:
         add(
             "Paper only",
             paper_ok,
-            "No live orders. Folded zip extracts and foreign bots cannot place trades"
+            "Paper is the default. Live orders wait until Live Trading is turned on"
             if paper_ok
             else "Paper mode check failed — reopen the desk",
         )
@@ -1164,11 +2503,27 @@ class Desk:
     def trade(self, source: str = "") -> dict:
         with self.lock:
             bars = quotes.load_bars(self.journal.symbol, refresh=True)
+            from paper_trader.schwab_auth import live_armed
+
+            if live_armed() and source != "auto":
+                return self._live_trade(bars)
             held = view_journal(self.journal)["shares"] > 0
             side = "sell" if held else "buy"
+            self._session_block("market")
             if side == "buy" and self.breaker()["tripped"]:
                 raise ValueError(BREAKER_NOTE)
             if side == "buy":
+                self._refuse_buy(bars)
+                if self._night_futures_active():
+                    from paper_trader import night_futures
+
+                    blocked = night_futures.buy_block(self.journal.symbol, bars, self._paper_last(bars))
+                    if blocked:
+                        raise ValueError(blocked)
+                if source == "auto":
+                    held_back = self.fill_learn_hold(self.journal.symbol)
+                    if held_back:
+                        raise ValueError(held_back)
                 day = bars[-1].date
                 scan = scan_report(self._scan_path())
                 walking = int(scan.get("total") or 0) > 0 and not bool(scan.get("done"))
@@ -1182,11 +2537,16 @@ class Desk:
                 if reason:
                     raise ValueError(reason)
                 remember_day_buy(self._day_path(), self.journal.symbol, day)
-            last = bars[-1].close
-            price = fill_price(last, side)
+            last = self._paper_last(bars)
+            self._session_block("market")
+            price = self._fill_for(side, last)
             before = float(view_journal(self.journal)["shares"])
             self.journal.close_orders.append((bars[-1].date, side, price))
             self._log_fill(side, last, price, before, "auto" if source == "auto" else "trade")
+            if side == "buy":
+                self._remember_bracket(price, bars)
+            else:
+                brackets.clear(self.journal.symbol, self.bracket_path)
             save_journal(self.state_path, self.journal)
             payload = self._guard(view_journal(self.journal))
             payload["last_action"] = side
@@ -1652,6 +3012,47 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "GET" and path in STATIC:
             self._static(STATIC[path])
             return
+        if method == "GET" and (path == "/terminal" or path.startswith("/terminal/")):
+            self._terminal_file(path)
+            return
+        if method == "GET" and path == "/api/chart":
+            try:
+                self._json(terminal_feed.load_chart(query.get("symbol") or "SPY", query.get("frame") or "30m"))
+            except Exception as exc:
+                self._json({"ok": False, "detail": str(exc) or "Chart unread"}, 502)
+            return
+        if method == "GET" and path == "/api/options":
+            try:
+                self._json(terminal_feed.load_chain(query.get("symbol") or "SPY"))
+            except Exception as exc:
+                self._json({
+                    "ok": False,
+                    "symbol": str(query.get("symbol") or "SPY").upper(),
+                    "spot": None,
+                    "source": "unread",
+                    "contracts": [],
+                    "detail": str(exc) or "Option chain unread",
+                })
+            return
+        if method == "GET" and path == "/api/broker":
+            try:
+                self._json(terminal_feed.read_broker(query.get("provider") or "paper"))
+            except Exception as exc:
+                self._json({
+                    "provider": query.get("provider") or "paper",
+                    "connected": False,
+                    "equity": None,
+                    "buyingPower": None,
+                    "cash": None,
+                    "daytradeCount": None,
+                    "optionsLevel": None,
+                    "error": str(exc) or "Broker balance unread",
+                    "liveLocked": True,
+                })
+            return
+        if path == "/api/live-order":
+            self._json({"ok": False, "liveLocked": True, "detail": "Live stays locked. Orders stay on the paper sandbox."}, 423)
+            return
         if method == "GET" and path == "/api/health":
             self._json({"ok": True, "bind": "127.0.0.1", "loopback": True, "version": __version__})
             return
@@ -1868,6 +3269,8 @@ class DeskHandler(BaseHTTPRequestHandler):
                 "options-scanner",
                 "k401-scanner",
                 "desk-scan",
+                "crypto-follow",
+                "aegis9",
             }:
                 root = Path(__file__).resolve().parents[1]
                 if str(root) not in sys.path:
@@ -1877,6 +3280,53 @@ class DeskHandler(BaseHTTPRequestHandler):
                 status = tool_status(slug)
                 self._json(status)
                 return
+            if slug == "crypto-follow":
+                from paper_trader.crypto_follow import fetch_markets
+
+                try:
+                    limit = int(query.get("limit") or 25)
+                except (TypeError, ValueError):
+                    limit = 25
+                root = Path(__file__).resolve().parents[1]
+                self._json(
+                    fetch_markets(
+                        limit=limit,
+                        folder=root,
+                        refresh=str(query.get("refresh") or "") in {"1", "true", "yes"},
+                    )
+                )
+                return
+            if slug == "aegis9":
+                from paper_trader.aegis9 import evaluate_aegis9, evaluate_strategist
+
+                root = Path(__file__).resolve().parents[1]
+                # Status probe — empty ctx stays fail-closed / Live locked.
+                self._json(
+                    evaluate_aegis9(
+                        {
+                            "folder": root,
+                            "paper_on": True,
+                            "live_locked": True,
+                            "kill_switch": False,
+                        }
+                    )
+                )
+                return
+        if method == "POST" and path == "/api/tools/aegis9":
+            from paper_trader.aegis9 import evaluate_aegis9, evaluate_strategist
+
+            root = Path(__file__).resolve().parents[1]
+            payload = body if isinstance(body, dict) else {}
+            payload = dict(payload)
+            payload.setdefault("folder", root)
+            payload["live_locked"] = True  # never honor a client unlock
+            payload["paper_on"] = payload.get("paper_on", True) is not False
+            mode = str(payload.pop("mode", "monitor") or "monitor").lower()
+            if mode in {"strategist", "decide", "decision"}:
+                self._json(evaluate_strategist(payload))
+            else:
+                self._json(evaluate_aegis9(payload))
+            return
         if method == "POST" and path == "/api/tools/master-401k":
             root = Path(__file__).resolve().parents[1]
             if str(root) not in sys.path:
@@ -1924,35 +3374,61 @@ class DeskHandler(BaseHTTPRequestHandler):
 
             payload = body if isinstance(body, dict) else {}
             ticker = str(payload.get("ticker") or payload.get("symbol") or "SPY").upper()
-            price = payload.get("underlying_price") or payload.get("price")
-            # Live/fallback market hook: pull last from desk market when price omitted
-            if price is None:
+            right = str(payload.get("right") or "CALL").upper()
+            if right not in {"CALL", "PUT"}:
+                right = "CALL"
+            dte = int(payload.get("dte") or 35)
+            price = self.desk._option_spot(ticker)
+            chain = self.desk._live_option_chain(ticker)
+            if (price is None or price <= 0) and chain.get("spot"):
                 try:
-                    mkt = self.desk.market(ticker, False)
-                    price = float((mkt or {}).get("price") or (mkt or {}).get("last") or 0) or None
-                except Exception:
+                    price = float(chain.get("spot") or 0) or None
+                except (TypeError, ValueError):
                     price = None
-            if price is None or float(price) <= 0:
-                price = 450.0
-            self._json(
-                find_optimal_option_strike(
-                    ticker=ticker,
-                    underlying_price=float(price),
-                    iv=float(payload.get("iv") or 0.18),
-                    iv_rank=float(payload.get("iv_rank") or payload.get("ivRank") or 0.45),
-                    dte=int(payload.get("dte") or 35),
-                    account_value=float(payload.get("account_value") or payload.get("accountValue") or 250000),
-                    max_risk_pct=float(payload.get("max_risk_pct") or payload.get("maxRiskPct") or 0.02),
-                    strategy_mode=str(payload.get("strategy_mode") or payload.get("mode") or "Cash-Secured Put"),
-                    earnings_days=int(payload.get("earnings_days") or payload.get("earningsDays") or 60),
-                    ex_div_days=int(payload.get("ex_div_days") or payload.get("exDivDays") or 90),
-                    dividend_amount=float(payload.get("dividend_amount") or payload.get("dividendAmount") or 0.0),
-                    atr=payload.get("atr"),
-                    skew_25d=float(payload.get("skew_25d") or payload.get("skew25d") or 0.05),
-                    strike_increment=float(payload.get("strike_increment") or payload.get("strikeIncrement") or 5),
-                    chain=payload.get("chain"),
+            mapped = self.desk._chain_for_finder(list(chain.get("contracts") or []), right, dte) if chain.get("ok") else []
+            if price is None or float(price) <= 0 or not mapped:
+                self._json(
+                    {
+                        "ok": False,
+                        "ticker": ticker,
+                        "chain_source": "unread",
+                        "ladder": [],
+                        "green_signals_count": 0,
+                        "recommendation": {},
+                        "expiration": "",
+                        "dte": None,
+                        "inputs": {"underlying_price": float(price) if price and float(price) > 0 else None, "dte": dte},
+                        "detail": (
+                            "Underlying price is unread. No strike was invented."
+                            if price is None or float(price) <= 0
+                            else "Schwab option chain is unread. No strike was invented."
+                        ),
+                        "paper_only": True,
+                        "live_locked": True,
+                    }
                 )
+                return
+            result = find_optimal_option_strike(
+                ticker=ticker,
+                underlying_price=float(price),
+                iv=float(payload.get("iv") or 0.18),
+                iv_rank=float(payload.get("iv_rank") or payload.get("ivRank") or 0.45),
+                dte=dte,
+                account_value=float(payload.get("account_value") or payload.get("accountValue") or 250000),
+                max_risk_pct=float(payload.get("max_risk_pct") or payload.get("maxRiskPct") or 0.02),
+                strategy_mode="Long Call / Put",
+                earnings_days=int(payload.get("earnings_days") or payload.get("earningsDays") or 60),
+                ex_div_days=int(payload.get("ex_div_days") or payload.get("exDivDays") or 90),
+                dividend_amount=float(payload.get("dividend_amount") or payload.get("dividendAmount") or 0.0),
+                atr=payload.get("atr"),
+                skew_25d=float(payload.get("skew_25d") or payload.get("skew25d") or 0.05),
+                strike_increment=float(payload.get("strike_increment") or payload.get("strikeIncrement") or 5),
+                chain=mapped,
+                right=right,
             )
+            result["ok"] = bool(mapped)
+            result["detail"] = "" if mapped else "Schwab option chain is unread. No strike was invented."
+            self._json(result)
             return
         if method == "POST" and path == "/api/tools/options-scanner":
             root = Path(__file__).resolve().parents[1]
@@ -1964,35 +3440,44 @@ class DeskHandler(BaseHTTPRequestHandler):
             wl = payload.get("watchlist") or payload.get("tickers") or []
             if isinstance(wl, str):
                 wl = [x.strip() for x in wl.split(",") if x.strip()]
-            prices = payload.get("prices") if isinstance(payload.get("prices"), dict) else None
-            # Fill missing prices from desk market when available
-            if wl:
-                prices = dict(prices or {})
-                for sym in wl:
-                    key = str(sym).upper()
-                    if key in prices and float(prices.get(key) or 0) > 0:
-                        continue
+            right = str(payload.get("right") or "CALL").upper()
+            if right not in {"CALL", "PUT"}:
+                right = "CALL"
+            dte = int(payload.get("dte") or 35)
+            symbols = [str(sym).upper().strip() for sym in (wl or []) if str(sym).strip()]
+            if not symbols:
+                symbols = ["SPY", "QQQ", "IWM", "NVDA", "AAPL", "TSLA", "TQQQ", "GLD"]
+            prices: dict[str, float] = {}
+            chains: dict[str, list] = {}
+            for key in symbols[:16]:
+                price = self.desk._option_spot(key)
+                chain = self.desk._live_option_chain(key)
+                if (price is None or price <= 0) and chain.get("spot"):
                     try:
-                        mkt = self.desk.market(key, False)
-                        px = float((mkt or {}).get("price") or (mkt or {}).get("last") or 0)
-                        if px > 0:
-                            prices[key] = px
-                    except Exception:
-                        pass
+                        price = float(chain.get("spot") or 0) or None
+                    except (TypeError, ValueError):
+                        price = None
+                if price and price > 0:
+                    prices[key] = float(price)
+                if chain.get("ok"):
+                    chains[key] = self.desk._chain_for_finder(list(chain.get("contracts") or []), right, dte)
             self._json(
                 scan_options(
-                    watchlist=list(wl) if wl else None,
+                    watchlist=symbols[:16],
                     prices=prices,
                     iv_map=payload.get("iv_map") if isinstance(payload.get("iv_map"), dict) else None,
                     iv_rank=float(payload.get("iv_rank") or payload.get("ivRank") or 0.45),
-                    dte=int(payload.get("dte") or 35),
+                    dte=dte,
                     account_value=float(payload.get("account_value") or payload.get("accountValue") or 250000),
                     max_risk_pct=float(payload.get("max_risk_pct") or payload.get("maxRiskPct") or 0.02),
-                    strategy_mode=str(payload.get("strategy_mode") or payload.get("mode") or "Cash-Secured Put"),
+                    strategy_mode="Long Call / Put",
                     earnings_days=int(payload.get("earnings_days") or payload.get("earningsDays") or 60),
                     ex_div_days=int(payload.get("ex_div_days") or payload.get("exDivDays") or 90),
                     green_only=bool(payload.get("green_only") or payload.get("greenOnly") or False),
                     top_n=int(payload.get("top_n") or payload.get("topN") or 40),
+                    chains=chains,
+                    live_only=True,
+                    right=right,
                 )
             )
             return
@@ -2084,8 +3569,129 @@ class DeskHandler(BaseHTTPRequestHandler):
             schwab_set_live_trading(bool(body.get("enabled")), confirmed=body.get("confirmed") is True)
             self._json(schwab_connection_status())
             return
+        if method == "GET" and path == "/api/session":
+            self._json(session_guard.session_state())
+            return
+        if method == "GET" and path == "/api/after-hours":
+            self._json(self.desk.after_hours_state())
+            return
+        if method == "GET" and path == "/api/night-futures":
+            self._json(self.desk.night_futures_view())
+            return
+        if method == "GET" and path == "/api/session-price":
+            symbol = query.get("symbol") or self.desk.journal.symbol
+            self._json(self.desk.session_price(str(symbol)))
+            return
+        if method == "POST" and path == "/api/after-hours":
+            payload = body if isinstance(body, dict) else {}
+            self._json(self.desk.set_after_hours(payload.get("enabled") is True))
+            return
+        if method == "GET" and path == "/api/desk/command":
+            self._json(self.desk.command_snapshot())
+            return
+        if method == "GET" and path == "/api/options/structure":
+            self._json(self.desk.options_structure(str(query.get("symbol") or "SPY"), str(query.get("structure") or "LONG_CALL")))
+            return
+        if method == "GET" and path == "/api/options/scan":
+            symbols = [part.strip() for part in str(query.get("symbols") or "SPY").split(",") if part.strip()]
+            self._json(self.desk.options_scan(symbols[:32], str(query.get("style") or "AUTO"), str(query.get("right") or "CALL")))
+            return
+        if method == "GET" and path == "/api/options/book":
+            self._json(self.desk.options_book_view())
+            return
+        if method == "GET" and path == "/api/broker/balance":
+            from paper_trader.broker_balance import broker_balance
+
+            paper = view_journal(self.desk.journal)
+            self._json(
+                broker_balance(
+                    str(query.get("provider") or "PAPER"),
+                    paper={"equity": paper.get("equity"), "cash": paper.get("cash"), "start": paper.get("start_cash")},
+                )
+            )
+            return
+        if method == "GET" and path == "/api/options/chain":
+            symbol = str(query.get("symbol") or "SPY").upper()
+            try:
+                from paper_trader.options_engine import choose_style, rank_contracts, style_window
+                from paper_trader.schwab_client import option_chain
+
+                chain = option_chain(symbol)
+                requested = str(query.get("style") or "AUTO").strip().upper()
+                style = choose_style(requested)
+                ranked = rank_contracts(list(chain.get("contracts") or []), style=style)
+                if requested not in {"", "AUTO", "AUTO_SELECT"}:
+                    dte_lo, dte_hi, _delta_lo, _delta_hi = style_window(style)
+                    ranked = [
+                        row
+                        for row in ranked
+                        if row.get("dte") is None or (dte_lo <= float(row.get("dte")) <= dte_hi)
+                    ]
+                chain["contracts"] = ranked
+                scored = [row for row in chain["contracts"] if row.get("score") is not None]
+                chain["best_score"] = scored[0].get("score") if scored else None
+                chain["style"] = style
+                chain["iv_rank"] = None
+                self._json(chain)
+            except ValueError as exc:
+                self._json({"ok": False, "symbol": symbol, "contracts": [], "detail": str(exc)})
+            return
+        if method == "GET" and path == "/api/schwab/reconcile":
+            from paper_trader.schwab_client import reconcile_snapshot
+
+            self._json(reconcile_snapshot())
+            return
+        if method == "GET" and path == "/api/risk":
+            self._json(self.desk.risk_snapshot())
+            return
+        if method == "POST" and path == "/api/risk/loss":
+            pct = risk_manager.save_loss_pct(self.desk.loss_path, body.get("loss_pct"))
+            self._json({"ok": True, "loss_pct": pct, "paper_default": True})
+            return
+        if method == "GET" and path == "/api/alerts":
+            self._json({"alerts": alert_dispatcher.recent(), "channels": alert_dispatcher.channel_status(), "paper_only": True})
+            return
+        if method == "POST" and path == "/api/alerts/test":
+            self._json(alert_dispatcher.send_test())
+            return
+        if method == "POST" and path == "/api/alerts/options":
+            text = (
+                f"{body.get('symbol') or ''} {body.get('structure') or ''} "
+                f"score {body.get('score')} strike {body.get('strike')} "
+                f"exp {body.get('expiration')} limit {body.get('limit')} "
+                f"vol {body.get('volume')} OI {body.get('open_interest')} "
+                f"delta {body.get('delta')} gamma {body.get('gamma')} "
+                f"theta {body.get('theta')} vega {body.get('vega')}. "
+                "Shadow paper. No order was sent."
+            )
+            self._json(alert_dispatcher.enqueue("options", {"title": "Options strike", "text": text, "tone": "prespike", "symbol": body.get("symbol")}))
+            return
+        if method == "GET" and path == "/api/ebook.md":
+            self._file_download(Path(__file__).resolve().parents[1] / "docs" / "OPERATOR_EBOOK.md", "text/markdown; charset=utf-8")
+            return
+        if method == "GET" and path == "/api/ebook.pdf":
+            self._file_download(
+                Path(__file__).resolve().parents[1] / "docs" / "Institutional_Trading_Bot_Manual.pdf",
+                "application/pdf",
+            )
+            return
+        if method == "GET" and path == "/api/ebook-schwab.pdf":
+            self._file_download(
+                Path(__file__).resolve().parents[1] / "docs" / "Schwab_Institutional_Bot_Manual.pdf",
+                "application/pdf",
+            )
+            return
         if method == "POST" and path == "/api/paper/halt":
             self._json(self.desk.halt())
+            return
+        if method == "POST" and path == "/api/options/order":
+            self._json(self.desk.options_order(body))
+            return
+        if method == "POST" and path == "/api/options/cancel":
+            self._json(self.desk.options_cancel(body))
+            return
+        if method == "POST" and path == "/api/options/auto":
+            self._json(self.desk.options_auto(body))
             return
         if method == "POST" and path == "/api/paper/reset":
             self._json(self.desk.reset(body))
@@ -2122,12 +3728,12 @@ class DeskHandler(BaseHTTPRequestHandler):
             raise ValueError("Request must be a JSON object")
         return data
 
-    def _send_bytes(self, body: bytes, content_type: str, status: int = 200) -> None:
+    def _send_bytes(self, body: bytes, content_type: str, status: int = 200, frame: str = "DENY") -> None:
         try:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self._security_headers()
+            self._security_headers(frame)
             self.end_headers()
             self.wfile.write(body)
         except Exception as exc:
@@ -2146,9 +3752,33 @@ class DeskHandler(BaseHTTPRequestHandler):
             if _is_client_gone(exc):
                 return
 
-    def _security_headers(self) -> None:
+    def _security_headers(self, frame: str = "DENY") -> None:
         for name, value in _SECURITY_HEADERS:
-            self.send_header(name, value)
+            self.send_header(name, frame if name == "X-Frame-Options" else value)
+
+    def _terminal_file(self, path: str) -> None:
+        root = Path(__file__).resolve().parents[1] / "web" / "terminal"
+        relative = "index.html" if path in {"/terminal", "/terminal/"} else path[len("/terminal/") :]
+        target = (root / relative).resolve()
+        if root.resolve() not in target.parents and target != root.resolve():
+            self._json({"error": "Not found"}, 404)
+            return
+        if not target.is_file():
+            self._json({"error": "Not found"}, 404)
+            return
+        types = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "text/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".svg": "image/svg+xml",
+        }
+        self._send_bytes(target.read_bytes(), types.get(target.suffix, "application/octet-stream"), frame="SAMEORIGIN")
+
+    def _file_download(self, path: Path, content_type: str) -> None:
+        if not path.is_file():
+            self._json({"error": "Ebook file is not on this desk yet."}, 404)
+            return
+        self._send_bytes(path.read_bytes(), content_type)
 
     def _static(self, name: str) -> None:
         body = _STATIC_BYTES.get(name)
@@ -2348,7 +3978,20 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
     if server is None:
         raise RuntimeError(f"Could not bind Paper Trader on port {port}")
     ensure_learner(root, learn_path)
+    alert_dispatcher.start()
     server.desk.expect_learner = True
+
+    def _reconcile_later() -> None:
+        try:
+            from paper_trader.schwab_auth import connection_status
+            from paper_trader.schwab_client import reconcile_snapshot
+
+            if connection_status().get("connected"):
+                reconcile_snapshot()
+        except Exception:
+            pass
+
+    threading.Thread(target=_reconcile_later, name="schwab-reconcile", daemon=True).start()
     try:
         extra = other_copies(Path.home(), root)
     except OSError:

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.6">
+  <meta name="paper-build" content="2.1.60">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,10 +16,10 @@
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="stylesheet" href="app.css">
 </head>
-<body data-tab="chart">
+<body data-tab="home">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.6</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.60</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -60,10 +60,51 @@
       <span id="quote-asof" class="muted">Market quote</span>
       <span id="quote-mood" class="mood">—</span>
     </div>
+    <section id="session-price-box" class="session-price-box" aria-live="polite" aria-label="Session price">
+      <strong id="session-price-mode">AFTER HOURS</strong>
+      <span id="session-price-best">Best price —</span>
+      <span id="session-price-book" class="muted">Bid — · Ask —</span>
+      <span id="session-price-note" class="muted">Reading the session price…</span>
+    </section>
     <p id="lede" class="lede">Loading the paper desk…</p>
     <p id="open-help" class="open-help">On iPhone, open the Paper Trader web address in Safari. Tap Share, then Add to Home Screen so the desk opens like an app and you stay signed in. A github.com link to this file shows the code and does not run the app. If you saved PaperTrader.html, open the Files app, tap Share, then Edge.</p>
     <p id="edge-note" class="edge-note" hidden>Open this file in Microsoft Edge on any phone or tablet. On iPhone or iPad, use the Files app, tap Share, then Edge. On Android, use Files or Downloads, tap Open with, then Edge. This page cannot switch to Edge by itself.</p>
   </header>
+
+  <nav class="desk-nav" aria-label="Desk pages">
+    <button type="button" data-desk-page="home" class="on">Home</button>
+    <button type="button" data-desk-page="chart">Chart</button>
+    <button type="button" data-desk-page="markets">Markets</button>
+    <button type="button" data-desk-page="trade">Trade</button>
+    <button type="button" data-desk-page="study">Tools</button>
+    <button type="button" class="nav-kill" id="nav-kill">Kill switch</button>
+  </nav>
+
+  <section class="desk-command" aria-label="Paper command bar">
+    <span class="scorecard-bias" id="cmd-mode">SHADOW PAPER · Auto-trade stays off until you turn it on</span>
+    <span id="cmd-session" class="cmd-pill">SESSION</span>
+    <button id="cmd-after-hours" type="button" class="quiet" aria-pressed="false" title="Turns orange when on. Stock after hours and GREEN futures night trades. A missing print stays unread.">AFTER HOURS</button>
+    <span id="cmd-token" class="cmd-pill">TOKEN</span>
+    <span id="cmd-latency" class="cmd-pill">— ms</span>
+    <span id="cmd-equity" class="cmd-pill">Equity —</span>
+    <span id="cmd-pnl" class="cmd-pill">Day —</span>
+    <span id="cmd-dd" class="cmd-pill">DD —</span>
+    <button id="cmd-live" type="button" class="quiet">SHADOW PAPER</button>
+    <a id="ebook-pdf" class="top-tools-btn" href="/api/ebook.pdf">Download Operator Ebook</a>
+    <button id="desk-kill" type="button" class="halt">KILL SWITCH</button>
+  </section>
+  <section id="night-futures" class="night-futures" hidden aria-label="Best GREEN futures of the night">
+    <p id="night-futures-note" class="muted">Night futures stay closed until AFTER HOURS is on.</p>
+    <div id="night-futures-rows" class="night-futures-rows"></div>
+  </section>
+  <div id="live-modal" class="live-modal" hidden>
+    <div class="live-modal-card" role="dialog" aria-labelledby="live-modal-title">
+      <h2 id="live-modal-title">Switch to LIVE SCHWAB</h2>
+      <p id="live-modal-copy">Paper stays the default. The next step asks you to confirm real Schwab orders.</p>
+      <button id="live-modal-next" type="button">Continue</button>
+      <button id="live-modal-cancel" type="button" class="quiet">Stay on shadow paper</button>
+    </div>
+  </div>
 
   <section class="desk-rail" aria-label="Connect and outlook">
     <div id="schwab-top" class="schwab-top" aria-label="Schwab connection">
@@ -101,6 +142,39 @@
   </section>
 
   <div class="workspace">
+    <section id="view-home" class="panel home-page" aria-label="Home">
+      <div class="home-head">
+        <p class="home-kicker">Desk</p>
+        <h2>Home</h2>
+        <p>Quote, session price, and account controls stay on this page. Open Chart for the graphs.</p>
+      </div>
+      <div class="home-pages" aria-label="Pages">
+        <button type="button" data-home-go="chart">
+          <strong>Chart</strong>
+          <span>Price, TMO, Squeeze, CCI, and Volume Wave</span>
+        </button>
+        <button type="button" data-home-go="markets">
+          <strong>Markets</strong>
+          <span>Scan, pins, and the best products</span>
+        </button>
+        <button type="button" data-home-go="trade">
+          <strong>Trade</strong>
+          <span>Edge, ticket, and paper confirm</span>
+        </button>
+        <button type="button" data-home-go="study">
+          <strong>Tools</strong>
+          <span>Scanner, Fibs, Options, and the desk pages</span>
+        </button>
+        <button type="button" data-home-go="optionsdesk">
+          <strong>Options</strong>
+          <span>Calls, credit spreads, and butterflies</span>
+        </button>
+        <button type="button" data-home-go="f401k">
+          <strong>Master 401k</strong>
+          <span>Balance, draw, and the fund scan</span>
+        </button>
+      </div>
+    </section>
     <section id="view-markets" class="panel watch" aria-label="Markets">
       <h2>Markets</h2>
       <div id="pins" class="pins" aria-label="Pinned markets"></div>
@@ -118,6 +192,7 @@
           <h3>Daily scan</h3>
           <button id="scan-toggle" type="button" aria-pressed="true">Scanner on</button>
         </div>
+        <p class="muted tiny">Circle 1 is the best product on this list. Circle 2 and circle 3 are next.</p>
         <p id="scan-note" class="muted"></p>
         <div id="scan" class="pins" aria-label="Daily scan"></div>
         <p id="today-note" class="muted"></p>
@@ -190,6 +265,21 @@
         <span id="position-chip" class="position-chip" hidden></span>
         <p id="legend" class="legend"></p>
       </div>
+      <p id="chart-session-line" class="chart-session-line">Session price unread</p>
+      <div class="chart-controls" id="chart-controls">
+        <p class="chart-tools-label">John Carter timeframes</p>
+        <div id="carter-frame-bar" class="frame-bar carter-frame-bar" aria-label="John Carter timeframes"></div>
+        <p class="chart-tools-label">Original timeframes</p>
+        <div id="frame-bar" class="frame-bar" aria-label="Original timeframes"></div>
+        <div class="zoom-bar" aria-label="Chart zoom">
+          <button id="zoom-in" type="button">Zoom in</button>
+          <button id="zoom-out" type="button">Zoom out</button>
+          <span id="zoom-label" class="muted">180 bars</span>
+          <button id="layers-toggle" type="button" class="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
+        </div>
+        <div id="layers" class="layers" role="group" aria-label="Chart layers" hidden></div>
+        <div id="chart-flags" class="chart-flags" aria-label="Chart status"></div>
+      </div>
       <p id="desk-status" class="desk-status" role="status"></p>
       <p id="chart-read" class="chart-read">Click a ticker or a candle.</p>
       <button id="signal-sum" type="button" class="signal-sum">Checking the desk…</button>
@@ -203,7 +293,7 @@
           <div class="desk-clear-chip breadth"><span class="k">VOLD</span><span class="v">No feed</span></div>
           <div class="desk-clear-chip breadth"><span class="k">VIX</span><span class="v">No feed</span></div>
         </div>
-        <p class="chart-tools-label desk-clear-label">Desk boxes</p>
+        <p class="chart-tools-label desk-clear-label" id="desk-clear-label">Desk boxes</p>
         <div id="desk-clear" class="desk-clear" aria-label="Desk clear read">
           <div class="desk-clear-chip vwap"><span class="k">VWAP D</span><span class="v">—</span></div>
           <div class="desk-clear-chip vwap"><span class="k">VWAP W</span><span class="v">—</span></div>
@@ -215,16 +305,6 @@
           <div class="desk-clear-chip seat"><span class="k">Range Seat</span><span class="v">—</span></div>
           <div class="desk-clear-chip stage"><span class="k">Cycle</span><span class="v">—</span></div>
         </div>
-        <p class="chart-tools-label">Timeframes</p>
-        <div id="frame-bar" class="frame-bar" aria-label="Timeframes"></div>
-        <div class="zoom-bar" aria-label="Chart zoom">
-          <button id="zoom-in" type="button">Zoom in</button>
-          <button id="zoom-out" type="button">Zoom out</button>
-          <span id="zoom-label" class="muted">180 bars</span>
-          <button id="layers-toggle" type="button" class="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
-        </div>
-        <div id="layers" class="layers" role="group" aria-label="Chart layers" hidden></div>
-        <div id="chart-flags" class="chart-flags" aria-label="Chart status"></div>
       </div>
       <div class="chart-below" aria-label="Tools pages">
         <p class="chart-tools-label">Next pages</p>
@@ -239,6 +319,8 @@
           <button type="button" data-open-dock="scout">Scout Sheet</button>
           <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
+          <button type="button" data-open-dock="quants">Quants & Volume Spikes</button>
+          <button type="button" data-open-dock="rangeprint">Range Print</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
           <button type="button" data-open-dock="squeeze">Squeeze scan</button>
@@ -250,6 +332,7 @@
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
           <button type="button" data-open-dock="study">Study</button>
+          <button type="button" data-open-dock="alerts">Notifications &amp; Alerts</button>
         </div>
       </div>
       <div class="study-toolbar" role="toolbar" aria-label="Study panes">
@@ -395,7 +478,7 @@
           <label id="stop-field">Stop price <input id="stop-price" type="number" min="0" step="any" inputmode="decimal"></label>
           <label id="limit-field">Limit price <input id="limit-price" type="number" min="0" step="any" inputmode="decimal"></label>
         </div>
-        <p id="ticket-note" class="muted tiny">A buy uses all paper cash. A sell closes the whole paper position. Fills use the latest real trade, the 5 bps slippage, and the fee. Nothing goes to a broker.</p>
+        <p id="ticket-note" class="muted tiny">Buys use ATR / ≤1% risk with an ≤18% notional cap — cash all-in is banned. A sell closes the whole paper position. Fills use the latest real trade, the 5 bps slippage, and the fee. Nothing goes to a broker.</p>
         <p id="ticket-preview" class="ticket-preview muted tiny">Pick a side and order type. The preview shows size and cost before you send.</p>
         <label class="confirm"><input id="confirm" type="checkbox"> Confirm and Send</label>
         <button id="send" type="button" class="send">Send paper order</button>
@@ -434,13 +517,12 @@
             <p class="breaker-note"><strong>Paper sizing</strong> · Phase C · Live locked</p>
             <label>Mode
               <select id="sizing-mode">
-                <option value="cash">Cash all-in (default)</option>
-                <option value="risk_1pct">1% equity risk</option>
-                <option value="risk_2pct">2% equity risk</option>
-                <option value="atr_vol">ATR volatility (1% vs ATR stop)</option>
+                <option value="atr_vol" selected>ATR×1.5 · ≤1% risk · ≤18% notional · default</option>
+                <option value="risk_1pct">1% equity risk vs ATR stop</option>
+                <option value="risk_2pct" disabled>2% (capped to 1% max · cash all-in banned)</option>
               </select>
             </label>
-            <p id="sizing-note" class="breaker-note">Cash all-in keeps the classic paper fill. Risk modes size from equity vs stop — never a broker order.</p>
+            <p id="sizing-note" class="breaker-note">ATR / ≤1% risk · ≤18% notional · cash all-in banned. Protective ATR stop + TP attach on every paper buy. Never a broker order.</p>
           </div>
           <div class="precision-panel" id="precision-panel" aria-label="Precision gate">
             <p class="breaker-note"><strong>Precision gate</strong> · Phase D · Auto-paper needs 95–100</p>
@@ -498,6 +580,8 @@
         <button type="button" class="dock-tab" data-dock="scout">Scout Sheet</button>
         <button type="button" class="dock-tab" data-dock="fibs">Fibs</button>
         <button type="button" class="dock-tab" data-dock="cycle">Cycle Desk</button>
+        <button type="button" class="dock-tab" data-dock="quants">Quants & Volume Spikes</button>
+        <button type="button" class="dock-tab" data-dock="rangeprint">Range Print</button>
         <button type="button" class="dock-tab" data-dock="forecast">Forecaster</button>
         <button type="button" class="dock-tab" data-dock="internals">Internals</button>
         <button type="button" class="dock-tab" data-dock="frames">Timeframes</button>
@@ -508,6 +592,7 @@
         <button type="button" class="dock-tab" data-dock="journal">Journal</button>
         <button type="button" class="dock-tab" data-dock="backtest">Backtest</button>
         <button type="button" class="dock-tab" data-dock="signals">Signals and Booster</button>
+        <button type="button" class="dock-tab" data-dock="alerts">Notifications &amp; Alerts</button>
       </div>
 
       <div class="dock-page on" data-dock-page="home">
@@ -515,7 +600,17 @@
           <button type="button" class="dock-back quiet">Back to desk</button>
           <h2>Tools</h2>
         </div>
-        <p class="muted">Open a page full-screen. Use Back on that page to return here, then Markets · Chart · Trade · Tools below (or Back to desk).</p>
+        <p class="muted tools-phone-lead">Open a page full-screen. Use Back on that page to return here, then Markets · Chart · Trade · Tools below (or Back to desk).</p>
+        <p id="tools-ticker-lead" class="muted">Seven Tools boxes follow the ticker you click. GREEN is a closed-bar bullish read on that ticker. RED is wait, mixed, bearish, or unread. Paper only. Live locked.</p>
+        <div id="tools-ticker-boxes" class="desk-clear tools-ticker-boxes" aria-label="Seven Tools boxes for the clicked ticker">
+          <button type="button" class="desk-clear-chip" data-tool-box="lean" data-open-dock="leanbook"><span class="k">Lean Book</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="latch" data-open-dock="latchdesk"><span class="k">Latch Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="cycle" data-open-dock="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="forecast" data-open-dock="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="fibs" data-open-dock="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="big4" data-open-dock="readings"><span class="k">big4indicator</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="frames" data-open-dock="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></button>
+        </div>
         <div id="tools-index" class="study-pages tools-index" aria-label="Tools index">
           <button type="button" data-open-dock="f401k">Master 401k</button>
           <button type="button" data-open-dock="optionsdesk">Options</button>
@@ -526,6 +621,8 @@
           <button type="button" data-open-dock="scout">Scout Sheet</button>
           <button type="button" data-open-dock="fibs">Fibs</button>
           <button type="button" data-open-dock="cycle">Cycle Desk</button>
+          <button type="button" data-open-dock="quants">Quants & Volume Spikes</button>
+          <button type="button" data-open-dock="rangeprint">Range Print</button>
           <button type="button" data-open-dock="forecast">Forecaster</button>
           <button type="button" data-open-dock="frames">Timeframes</button>
           <button type="button" data-open-dock="squeeze">Squeeze scan</button>
@@ -537,6 +634,7 @@
           <button type="button" data-open-dock="signals">Signals and Booster</button>
           <button type="button" data-open-dock="backtest">Backtest</button>
           <button type="button" data-open-dock="study">Study</button>
+          <button type="button" data-open-dock="alerts">Notifications &amp; Alerts</button>
         </div>
         <nav class="home-tabbar" aria-label="Markets Chart Trade Tools">
           <button type="button" data-home-tab="markets">Markets</button>
@@ -724,7 +822,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button id="sq-scan" type="button">Scan now</button>
           <button id="sq-stop" type="button" class="quiet">Stop</button>
         </div>
-        <p id="sq-note" class="muted">Press Scan now. Names show up as each market comes back. Large lists take longer. Nothing is guessed.</p>
+        <p id="sq-note" class="muted">Press Scan now. Names show up as each market comes back. Large lists take longer. Nothing is guessed. Circle 1 is the best product on this list. Circle 2 and circle 3 are next.</p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -747,7 +845,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button id="sc-run" type="button">Run scorecard</button>
           <button id="sc-stop" type="button" class="quiet">Stop</button>
         </div>
-        <p id="sc-note" class="muted">Press Run scorecard. Reads real daily bars for indexes, sectors, and the starter squeeze list.</p>
+        <p id="sc-note" class="muted">Press Run scorecard. Reads real daily bars for indexes, sectors, and the starter squeeze list. Circle 1 is the best product on each list. Circle 2 and circle 3 are next.</p>
         <div id="sc-day" class="scorecard-day" aria-live="polite">
           <p id="sc-day-bias" class="scorecard-bias">Day bias · waiting</p>
           <p id="sc-day-why" class="muted"></p>
@@ -1218,6 +1316,8 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Options</h2>
         </div>
+        <p class="muted">Options terminal. Paper sandbox. Live locked. Charts and chains use listed market quotes.</p>
+        <iframe id="options-terminal-frame" class="options-terminal-frame" title="Options terminal" src="/terminal/"></iframe>
         <p class="muted">MAP + SOAP Options desk · product-class strike scanner · GREEN/RED signals. DRY_RUN · Live locked · no Excel.</p>
 
         <div class="strat-orb-inputs">
@@ -1230,7 +1330,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div id="opt-desk-board" class="readings" aria-label="Options process greens"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Strategy</th><th>Signal</th><th>Strikes</th><th>Why</th></tr></thead>
+            <thead><tr><th>Strategy</th><th>Signal</th><th>Buy</th><th>Sell</th><th>Strikes</th><th>Why</th></tr></thead>
             <tbody id="opt-desk-rows"></tbody>
           </table>
         </div>
@@ -1246,11 +1346,13 @@ AddOrder(Sell, sellFire);</textarea>
           <label>Max risk %<input id="optf_risk" type="number" value="2"></label>
           <label>Strategy
             <select id="optf_mode">
-              <option>Cash-Secured Put</option>
-              <option>Covered Call</option>
-              <option>Bull Call Spread</option>
-              <option>Bear Put Spread</option>
               <option>Long Call / Put</option>
+            </select>
+          </label>
+          <label>Right
+            <select id="optf_right">
+              <option>CALL</option>
+              <option>PUT</option>
             </select>
           </label>
           <label>Earnings days<input id="optf_earnings" type="number" value="60"></label>
@@ -1266,17 +1368,110 @@ AddOrder(Sell, sellFire);</textarea>
         <div id="optf-hero" aria-label="Optimal strike hero"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Strike</th><th>Type</th><th>Mny</th><th>Mid</th><th>Spread</th><th>OI</th><th>Δ</th><th>Ann ROC</th><th>Signal</th><th>Reason</th></tr></thead>
+            <thead><tr><th>Buy</th><th>Sell</th><th>Strike</th><th>Expiry</th><th>DTE</th><th>Type</th><th>Bid</th><th>Ask</th><th>Mny</th><th>OI</th><th>Δ</th><th>Signal</th><th>Reason</th></tr></thead>
             <tbody id="optf-ladder-body"></tbody>
           </table>
         </div>
         <div id="opt-scan-board" class="f401k-board" aria-label="Options scanner results"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Ticker</th><th>Class</th><th>Strike</th><th>Mode</th><th>POP</th><th>Ann ROC</th><th>Liq</th><th>Signal</th><th>Why</th></tr></thead>
+            <thead><tr><th>Buy</th><th>Sell</th><th>Ticker</th><th>Strike</th><th>Expiry</th><th>DTE</th><th>Ask</th><th>Mode</th><th>Signal</th><th>Why</th></tr></thead>
             <tbody id="opt-scan-body"></tbody>
           </table>
         </div>
+
+        <h3 class="journal-check-head">Best contract per product</h3>
+        <p class="muted">Schwab chain only. A missing chain, bid, or ask stays unread. Buy and Sell trade calls, put credit spreads, and call credit spreads. A butterfly is buy only. Each structure uses the best expiration and strike on the real chain. Live stays locked.</p>
+        <p id="opt-products-note" class="muted">Option products on this desk: SPY, QQQ, IWM, DIA, NVDA, AAPL, TSLA, AMZN, MSFT, META, AMD, GOOGL, TQQQ, GLD, and the sector ETFs. A product with no Schwab chain stays unread.</p>
+        <div class="opt-signal-row" aria-label="Options trade signals">
+          <span id="opt-sig-auto-buy" class="opt-signal off">AUTO BUY OFF</span>
+          <span id="opt-sig-manual" class="opt-signal off">MANUAL WAIT</span>
+        </div>
+        <div class="strat-orb-inputs">
+          <label class="confirm"><input id="opt-confirm" type="checkbox"> Confirm paper option buy or sell</label>
+          <button id="opt-auto-buy" class="opt-auto" type="button" aria-pressed="false">Options Auto buy</button>
+          <button id="opt-auto-sell" class="opt-auto" type="button" aria-pressed="false">Options Auto sell</button>
+          <button id="opt-auto-pass" class="opt-buy" type="button">Run Options Auto once</button>
+        </div>
+        <p class="muted">Manual: check Confirm, then press Buy or Sell on the row. A call or put Buy opens it. Sell closes a long you hold. Sell opens a credit spread. Buy closes that spread. A butterfly is Buy only. Auto: turn on Options Auto buy to open the circle 1 trade, and Options Auto sell to close a call or put at its stop or first target, or a credit spread after half the credit. Confirm is still required. Circle 1 is the best trade on that list. Circle 2 and circle 3 are next. A missing chain stays unread, and those rows get no circle.</p>
+        <p id="opt-trade-note" class="muted">Confirm, then Buy or Sell. Circle 1 beside the button is the best trade. A butterfly has Buy only. No contract is invented.</p>
+        <div class="strat-orb-inputs">
+          <label>Broker balance
+            <select id="broker-provider">
+              <option>PAPER</option>
+              <option>SCHWAB</option>
+              <option>ALPACA</option>
+              <option>TRADIER</option>
+              <option>IBKR</option>
+              <option>COINBASE</option>
+            </select>
+          </label>
+          <button id="broker-balance-run" type="button">Read balance</button>
+        </div>
+        <p id="broker-balance-note" class="muted">Paper balance is this desk's real paper equity. A missing broker key stays unread. Nothing is invented.</p>
+        <div class="strat-orb-inputs">
+          <label>Style
+            <select id="opt-style">
+              <option value="AUTO">AUTO</option>
+              <option value="SCALP">INTRADAY SCALP</option>
+              <option value="SWING">MULTI-DAY SWING</option>
+              <option value="SPREADS">SPREADS</option>
+            </select>
+          </label>
+          <label>Right
+            <select id="opt-right">
+              <option>CALL</option>
+              <option>PUT</option>
+            </select>
+          </label>
+          <label>Watchlist<input id="opt-best-list" value="SPY,QQQ,IWM,DIA,NVDA,AAPL,TSLA,AMZN,MSFT,META,AMD,GOOGL,TQQQ,GLD,SMH,VGT,ARKW,SPMO,COPX,ARKQ,MGK,CIBR,UGA,AIRR,GRID" style="min-width:220px"></label>
+          <button id="opt-best-run" type="button">Scan best contracts</button>
+        </div>
+        <p id="opt-best-note" class="muted">Press Scan best contracts. Confirm, then Buy. Nothing is sent until you confirm.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ticker</th><th>Signal</th><th>Trade</th><th>Score</th><th>Pick</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Limit</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>Move</th><th>Max</th><th>Stop</th><th>TP1</th><th>TP2</th></tr></thead>
+            <tbody id="opt-best-body"></tbody>
+          </table>
+        </div>
+        <h3 class="journal-check-head">Schwab option chain</h3>
+        <div class="strat-orb-inputs">
+          <label>Symbol<input id="opt-chain-symbol" maxlength="16" value="SPY"></label>
+          <button id="opt-chain-run" type="button">Load chain</button>
+        </div>
+        <p id="opt-chain-note" class="muted">Chain unread until Schwab answers.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Buy</th><th>Sell</th><th>Score</th><th>Right</th><th>Expiry</th><th>DTE</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Vol</th><th>OI</th><th>Δ</th><th>Γ</th><th>Θ</th><th>Vega</th><th>IV</th></tr></thead>
+            <tbody id="opt-chain-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="journal-check-head">Options Tools</h3>
+        <p class="muted">These tools use the numbers you enter. They do not invent a Schwab greek.</p>
+        <div class="strat-orb-inputs">
+          <label>Spot<input id="tool-spot" type="number" step="0.01" value="100"></label>
+          <label>Strike<input id="tool-strike" type="number" step="0.01" value="100"></label>
+          <label>Premium<input id="tool-premium" type="number" step="0.01" value="2"></label>
+          <label>Wing<input id="tool-wing" type="number" step="0.01" value="105"></label>
+          <label>DTE<input id="tool-dte" type="number" value="21"></label>
+          <label>IV %<input id="tool-iv" type="number" value="20"></label>
+          <label>Move %<input id="tool-move" type="range" min="-20" max="20" value="0"><input id="tool-move-num" type="number" value="0"></label>
+          <label>Days forward<input id="tool-days" type="range" min="0" max="45" value="0"><input id="tool-days-num" type="number" value="0"></label>
+          <label>IV shift %<input id="tool-ivshift" type="range" min="-20" max="20" value="0"><input id="tool-ivshift-num" type="number" value="0"></label>
+          <label>Δ<input id="tool-delta" type="number" step="0.01" value="0.55"></label>
+          <label>Γ<input id="tool-gamma" type="number" step="0.001" value="0.04"></label>
+          <label>Θ<input id="tool-theta" type="number" step="0.01" value="-0.05"></label>
+          <label>Vega<input id="tool-vega" type="number" step="0.01" value="0.12"></label>
+          <label>Equity<input id="tool-equity" type="number" value="10000"></label>
+          <label>Stop loss<input id="tool-stop" type="number" step="0.01" value="0.50"></label>
+          <button id="tool-run" type="button">Run options tools</button>
+        </div>
+        <p id="tool-note" class="muted">Payoff, greeks shift, contract size, and expected-move cones.</p>
+        <canvas id="tool-payoff" width="640" height="220" aria-label="Payoff curve"></canvas>
+        <p id="tool-greeks" class="muted"></p>
+        <p id="tool-size" class="muted"></p>
+        <p id="tool-move-note" class="muted"></p>
       </div>
 
       <div class="dock-page" data-dock-page="journal">
@@ -1284,7 +1479,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Back</button>
           <h2>Today's check</h2>
         </div>
-        <p id="journal-check-note" class="muted">Open Journal each day. Buy names come from Fire 5 / today's best (held back while Tide Alert is on). Fire pins carry Gate Print + Fire Precision. Lane Align and Range Seat tag each name for desk review. Strat Health (Strategies) holds Auto buys when a strategy is Incubating or Soft. Sell names are open paper longs with an Edge exit. Go Long 5 on Markets is review-only pressure under Tide (not Fire 5) — this desk does not short. Tap a product to review the chart. Auto still asks Yes before any paper fill. Paper only. Not a forecast.</p>
+        <p id="journal-check-note" class="muted">Journal lists stock fills and paper option buys. Why says option manual or option auto buy, including a working or refused fire. Open Journal each day. Buy names come from Fire 5 / today's best (held back while Tide Alert is on). Fire pins carry Gate Print + Fire Precision. Lane Align and Range Seat tag each name for desk review. Strat Health (Strategies) holds Auto buys when a strategy is Incubating or Soft. Sell names are open paper longs with an Edge exit. Go Long 5 on Markets is review-only pressure under Tide (not Fire 5) — this desk does not short. Tap a product to review the chart. Auto still asks Yes before any paper fill. Paper only. Not a forecast.</p>
         <h3 class="journal-check-head">Week Board</h3>
         <p id="week-board-note" class="muted">This Denver week’s Fire names plus Lane Align · Range Seat · Tide. Review only — not a second Fire 5 list. Paper only. Not a forecast.</p>
         <div id="week-board" class="pins" aria-label="Week Board"></div>
@@ -1300,6 +1495,7 @@ AddOrder(Sell, sellFire);</textarea>
           </div>
           <p id="auto-desk-note-journal" class="muted tiny"></p>
         </section>
+        <p class="muted tiny">Circle 1 is the best buy or sell signal on that list. Circle 2 and circle 3 are next. Tap a pin to review the chart. Auto still asks Yes.</p>
         <div id="journal-buys" class="pins" aria-label="Today buy signals"></div>
         <h3 class="journal-check-head">Sell signals</h3>
         <div id="journal-sells" class="pins" aria-label="Today sell signals"></div>
@@ -1325,7 +1521,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Market</th><th>Shares</th><th>Entry</th><th>Last</th><th>Open P/L</th><th>Opened by</th><th></th></tr>
+              <tr><th>Market</th><th>Shares / contracts</th><th>Entry</th><th>Last</th><th>Open P/L</th><th>Opened by</th><th></th></tr>
             </thead>
             <tbody id="positions-body"></tbody>
           </table>
@@ -1345,7 +1541,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares</th><th>Price</th><th>Why</th><th>Result</th><th></th></tr>
+              <tr><th>Time (Denver)</th><th>Market</th><th>Side</th><th>Shares / contracts</th><th>Price</th><th>Why</th><th>Result</th><th></th></tr>
             </thead>
             <tbody id="fills-body"></tbody>
           </table>
@@ -1382,7 +1578,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button type="button" class="dock-back quiet">Home</button>
           <h2>Fibs Lab</h2>
         </div>
-        <p class="muted">Own Tools page (not on the main Chart). Thinkorswim retracements + extensions. Auto pivot Fibs on every timeframe (1m · 5m · 15m · 30m · 1h · 4h · 1D · 1W · 1M · 1Q). Manual lets you click two candles. ★ marks confluence near the last close. Hooks into Signals · Booster · open market. This Fibs Lab desk stays separate from your working bot.</p>
+        <p class="muted">Own Tools page (not on the main Chart). Thinkorswim retracements + extensions. Auto pivot Fibs on every timeframe (1m · 5m · 15m · 30m · 1h · 4h · 1D · 1W · 1M · 1Q). Candles use the Big 4 colors: green bull, gray mixed, red bear. Zoom in and Zoom out change how many closed bars the Fib graph shows. Manual lets you click two candles. ★ marks confluence near the last close. Hooks into Signals · Booster · open market. This Fibs Lab desk stays separate from your working bot.</p>
         <div class="strat-orb-inputs">
           <label for="fibs-symbol">Market</label>
           <input id="fibs-symbol" maxlength="16" value="AMD" autocomplete="off">
@@ -1422,6 +1618,11 @@ AddOrder(Sell, sellFire);</textarea>
         <p id="fibs-note" class="muted">Press Draw Fibs — Auto scans every timeframe and the best precise entry signals BUY or SELL. Changing a timeframe reloads that window's Fib prices immediately.</p>
         <p id="fibs-forecast" class="fibs-forecast wait" data-call="WAIT" aria-live="polite">Change timeframe to refresh Fib prices for this market.</p>
         <p id="fibs-banner" class="fibs-banner" aria-live="polite">Waiting for AMD…</p>
+        <div class="zoom-bar" aria-label="Fib chart zoom">
+          <button id="fibs-zoom-in" type="button">Zoom in</button>
+          <button id="fibs-zoom-out" type="button">Zoom out</button>
+          <span id="fibs-zoom-label" class="muted">120 bars</span>
+        </div>
         <div class="fibs-chart-box"><canvas id="fibs-chart" width="800" height="400" aria-label="Fibonacci chart"></canvas></div>
         <section class="scorecard-panel" aria-label="Best Fib entry by timeframe">
           <h3>Best entry by timeframe</h3>
@@ -1533,6 +1734,91 @@ AddOrder(Sell, sellFire);</textarea>
         </section>
       </div>
 
+      <div class="dock-page" data-dock-page="quants">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Quants & Volume Spikes</h2>
+        </div>
+        <p class="muted">Closed-bar relative volume, volume z-score, squeeze, VWAP, and CVD. OHLCV bars use the candle delta fallback. No L2 book is invented. Confirmed arrows lock on the close. A forming bar can pulse and does not lock. Paper only. Live locked. Not a forecast.</p>
+        <div class="qvs-kpis" aria-label="Quant readings">
+          <div><span class="k">Market</span><strong id="qvs-symbol">—</strong></div>
+          <div><span class="k">Regime</span><strong id="qvs-regime">Waiting</strong></div>
+          <div><span class="k">RVOL</span><strong id="qvs-rvol">—</strong></div>
+          <div><span class="k">Volume z</span><strong id="qvs-z">—</strong></div>
+          <div><span class="k">Liquidity</span><strong id="qvs-liq">No L2 feed · spread unread</strong></div>
+        </div>
+        <p id="qvs-live-alert" class="muted">No forming alert · confirmed arrows lock on the close</p>
+        <div class="qvs-safety" aria-label="Execution safety">
+          <button id="qvs-paper" type="button" aria-pressed="true">Paper Mode</button>
+          <button id="qvs-live" type="button" disabled>Live locked</button>
+          <label class="qvs-auto"><input id="qvs-auto" type="checkbox"> Paper auto-trade</label>
+          <label>Max position size <input id="qvs-max" type="number" min="1" step="1" value="1000" inputmode="decimal"></label>
+          <label>Daily loss circuit breaker % <input id="qvs-loss" type="number" min="0.5" max="20" step="0.5" value="5" inputmode="decimal"></label>
+        </div>
+        <p id="qvs-mode" class="scorecard-bias">Paper Mode · Live locked · Auto-trade OFF</p>
+        <div class="strat-orb-inputs">
+          <button id="qvs-load" type="button">Load open market</button>
+          <button id="qvs-scan" type="button">Scan watched markets</button>
+          <button id="qvs-replay" type="button">Run Backtest Replay</button>
+        </div>
+        <p id="qvs-note" class="muted">Open this tab to read the active ticker. Missing quotes stay blank.</p>
+        <div class="zoom-bar" aria-label="Quants chart zoom">
+          <button id="qvs-zoom-in" type="button">Zoom in</button>
+          <button id="qvs-zoom-out" type="button">Zoom out</button>
+          <span id="qvs-zoom-label" class="muted">80 bars</span>
+        </div>
+        <div class="qvs-chart-box"><canvas id="qvs-chart" width="920" height="460" aria-label="Volume spike chart"></canvas></div>
+        <p class="muted">Green ▲ BUY and red ▼ SELL lock on closed bars. Blue bands are the squeeze bands. Gold line is VWAP. Gold dashes are the locked closed-bar range. A diamond marks a closed bar that finished outside that range. A forming bar can sit outside and does not move the range. Lower pane is volume colored by z-score, with the CVD line.</p>
+        <h3 class="journal-check-head">Pre-spike scanner</h3>
+        <p id="qvs-scan-note" class="muted">Watched markets, sorted by pre-spike readiness. Click a row to load that ticker. Circle 1 is the best product on this list. Circle 2 and circle 3 are next.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Market</th><th>Score</th><th>Regime</th><th>RVOL</th><th>Z</th></tr></thead>
+            <tbody id="qvs-scan-body"></tbody>
+          </table>
+        </div>
+        <h3 class="journal-check-head">Signal audit</h3>
+        <p id="qvs-replay-note" class="muted">Confirmed signals on the loaded chart. Run Backtest Replay for paper fills, slippage, and simulated PnL.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time</th><th>Ticker</th><th>Side</th><th>RVOL</th><th>Z</th><th>Entry</th><th>Slip</th><th>Paper PnL</th></tr></thead>
+            <tbody id="qvs-audit-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="dock-page" data-dock-page="rangeprint">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Range Print</h2>
+        </div>
+        <p class="muted">This desk's own range read. It measures how far the ticker has actually been moving on closed bars, then checks the latest closed move against that range. The range is not a direction and not a forecast. A forming bar can be noted and does not lock. If no implied volatility is supplied, the implied row stays unread. Paper only. Live locked.</p>
+        <div class="qvs-kpis" aria-label="Range Print readings">
+          <div><span class="k">Market</span><strong id="rp-symbol">—</strong></div>
+          <div><span class="k">State</span><strong id="rp-state">Waiting</strong></div>
+          <div><span class="k">Regime</span><strong id="rp-regime">Waiting</strong></div>
+          <div><span class="k">Range</span><strong id="rp-range">—</strong></div>
+          <div><span class="k">Used</span><strong id="rp-used">—</strong></div>
+          <div><span class="k">Score</span><strong id="rp-score">—</strong></div>
+        </div>
+        <p id="rp-implied" class="muted">No implied feed</p>
+        <div class="strat-orb-inputs">
+          <button id="rp-load" type="button">Load open market</button>
+          <button id="rp-scan" type="button">Scan watched markets</button>
+        </div>
+        <p id="rp-note" class="muted">Open this tab to read the active ticker. Missing quotes stay blank.</p>
+        <div class="qvs-chart-box"><canvas id="rp-chart" width="920" height="360" aria-label="Range Print chart"></canvas></div>
+        <p class="muted">The band is the locked closed-bar range. Dots mark closed bars that finished outside that range. Green is above the band. Red is below it.</p>
+        <h3 class="journal-check-head">Range scan</h3>
+        <p id="rp-scan-note" class="muted">Watched markets, sorted by Range Print score. Circle 1 is the best product on this list. Circle 2 and circle 3 are next.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Market</th><th>Score</th><th>State</th><th>Regime</th><th>Used</th></tr></thead>
+            <tbody id="rp-scan-body"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="dock-page" data-dock-page="forecast">
         <div class="dock-page-head">
           <button type="button" class="dock-back quiet">Back</button>
@@ -1624,7 +1910,7 @@ AddOrder(Sell, sellFire);</textarea>
           <button id="ps-apply" type="button" class="fire-auto-btn" aria-pressed="false">Use winners</button>
           <button id="ps-pick" type="button" class="quiet">Pick winner for this market</button>
         </div>
-        <p id="ps-note" class="muted">Press Scan top 20. Learning also refreshes winners on the hourly pass.</p>
+        <p id="ps-note" class="muted">Press Scan top 20. Learning also refreshes winners on the hourly pass. Circle 1 is the best product on each list. Circle 2 and circle 3 are next.</p>
         <p id="ps-winners" class="muted"></p>
         <div class="scorecard-grid">
           <section class="scorecard-panel" aria-label="Stocks top 20">
@@ -1650,6 +1936,21 @@ AddOrder(Sell, sellFire);</textarea>
             <div id="ps-crypto-pins" class="pins" aria-label="Crypto top 20"></div>
           </section>
         </div>
+        <section class="scorecard-panel" aria-label="CoinGecko crypto market-cap follow">
+          <h3>Crypto Market Cap Follow · CoinGecko</h3>
+          <p class="muted">
+            CoinMarketCap-style rankings from
+            <a href="https://www.coingecko.com/" target="_blank" rel="noopener noreferrer">coingecko.com</a>
+            · API <code>/api/tools/crypto-follow</code> · install in
+            <code>Documents\Paper Trader\.env</code> (<code>COINGECKO_FOLLOW=1</code>).
+            Chart candles stay on Yahoo. Paper only · Live locked · never invents ranks.
+          </p>
+          <div class="strat-orb-inputs">
+            <button id="cg-follow-refresh" type="button" class="quiet">Refresh CoinGecko board</button>
+          </div>
+          <p id="cg-follow-note" class="muted">Press Refresh to load top market-cap crypto from CoinGecko.</p>
+          <div id="cg-follow-pins" class="pins" aria-label="CoinGecko market-cap follow"></div>
+        </section>
         <section class="scorecard-panel" aria-label="Best strategy per type">
           <h3>Best strategy per type</h3>
           <div class="table-wrap">
@@ -1668,6 +1969,16 @@ AddOrder(Sell, sellFire);</textarea>
           <span id="active-ticker-pill-dock" class="active-ticker-pill" hidden aria-live="polite"></span>
         </div>
         <p class="muted">All desk signals in one place, plus Booster pace control. Safe · Balanced · Boost · Max, or Auto (slows when Auto is on / soft / busy; speeds when the desk is calm). Never unlocks Live. Never invents quotes. Paper only.</p>
+        <p id="signals-ticker-lead" class="muted">Seven Tools boxes follow the ticker you click. GREEN is a closed-bar bullish read on that ticker. RED is wait, mixed, bearish, or unread.</p>
+        <div id="signals-ticker-boxes" class="desk-clear tools-ticker-boxes" aria-label="Seven Tools boxes for the clicked ticker">
+          <button type="button" class="desk-clear-chip" data-tool-box="lean" data-open-dock="leanbook"><span class="k">Lean Book</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="latch" data-open-dock="latchdesk"><span class="k">Latch Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="cycle" data-open-dock="cycle"><span class="k">Cycle Desk</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="forecast" data-open-dock="forecast"><span class="k">Forecaster</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="fibs" data-open-dock="fibs"><span class="k">Fibs</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="big4" data-open-dock="readings"><span class="k">big4indicator</span><span class="v">Waiting</span></button>
+          <button type="button" class="desk-clear-chip" data-tool-box="frames" data-open-dock="frames"><span class="k">Timeframes</span><span class="v">Waiting</span></button>
+        </div>
         <section class="booster-panel" aria-label="Desk booster">
           <h3>Booster</h3>
           <p id="booster-note" class="muted">Balanced · default desk pace.</p>
@@ -1685,21 +1996,141 @@ AddOrder(Sell, sellFire);</textarea>
           </div>
           <p id="desk-green-note" class="muted">Press Scan · test entire desk for Safe check + Signals refresh + all 20 Tools GREEN/RED + one last Desk green.</p>
           <p id="desk-green-final" class="scorecard-bias" aria-live="polite">Desk green · waiting</p>
-          <h3 class="journal-check-head">20 Tools · GREEN / RED</h3>
-          <ul id="tools-green-matrix" class="signals tools-green-matrix" aria-label="Tools green matrix"></ul>
-          <h3 class="journal-check-head">20 Processes · GREEN / RED</h3>
-          <ul id="process-green-matrix" class="signals tools-green-matrix" aria-label="Process green matrix"></ul>
-          <div id="desk-tools-panel" class="desk-tools-panel" aria-label="Desk tools telemetry"></div>
+          <h3 id="tools-green-head" class="journal-check-head">20 Tools · GREEN / RED</h3>
+          <ul id="tools-green-matrix" class="signals tools-green-matrix" aria-label="Tools green matrix">
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Master 401k · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Options · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Study · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Strategies · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Product Scan · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Squeeze scan · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Rank Board · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Scout Sheet · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Fibs · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Cycle Desk · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Forecaster · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Internals · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Timeframes · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>big4indicator · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Desk Pool · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Lean Book · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Latch Desk · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Journal · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Backtest · WAITING · press Scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>Signals and Booster · WAITING · press Scan</span></li>
+          </ul>
+          <h3 id="process-green-head" class="journal-check-head">20 Processes · GREEN / RED</h3>
+          <ul id="process-green-matrix" class="signals tools-green-matrix" aria-label="Process green matrix">
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>1. Paper default &amp; Live gate · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>2. 5% Daily Circuit Breaker · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>3. Artex File/Trade Block · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>4. Foreign Bots Firewall · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>5. Auto Quote Refresh · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>6. Index Tape (YM/RUT/NQ/ES) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>7. Fear &amp; Greed Feed · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>8. 10-Window Timeframe Sync · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>9. Volume Wave (Hull ATR 6 · 0.7) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>10. TMO Pane (14/5/3) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>11. CCI Pane (50/14/5) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>12. Squeeze Engine · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>13. Non-Repainting Closed-Bar Arrows · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>14. Edge 7/7 Stack &amp; Best Setup · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>15. Fire / Squeeze / Tide Scanners · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>16. Native Master 401k (/api/tools/master-401k) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>17. Native Options Finder (/api/tools/option-finder) · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>18. Forecaster Price Call · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>19. Fail-Closed Pool/Iceberg/Blotter · WAITING · Pending scan</span></li>
+            <li class="tool-red"><span class="dot off" aria-hidden="true"></span><span>20. 21-Strategy Learner &amp; Booster (420ms/12s) · WAITING · Pending scan</span></li>
+          </ul>
+          <h3 id="desk-tools-panel-head" class="journal-check-head">Desk tools telemetry · Entropy · Walk-Forward · Paper sizer</h3>
+          <div id="desk-tools-panel" class="desk-tools-panel" aria-label="Desk tools telemetry">
+            <div class="dtp-shell">
+              <div class="dtp-header">
+                <div class="dtp-title-group">
+                  <span class="dtp-badge dtp-amber">Desk green · waiting</span>
+                  <span class="dtp-meta">v2.1.8 · Page 1/25 · Live locked · Paper only</span>
+                  <span class="dtp-pill dtp-green" id="dtp-active-static">ACTIVE: —</span>
+                </div>
+                <button type="button" id="dtp-press-scan-btn" class="dtp-scan-btn">Press Scan · Safe + Signals + 20 Tools</button>
+              </div>
+              <div class="dtp-strip">
+                <span class="dtp-pill dtp-green">Paper · On</span>
+                <span class="dtp-pill dtp-green">Live · Locked</span>
+                <span class="dtp-pill dtp-green">Breaker · Armed at 5%/day</span>
+                <span class="dtp-pill dtp-green">Artex blocked · GREEN</span>
+                <span class="dtp-pill dtp-green">Foreign bots · GREEN</span>
+                <span class="dtp-pill dtp-muted">Broker · waiting</span>
+                <span class="dtp-pill dtp-muted">Schwab · not connected</span>
+              </div>
+              <div class="dtp-grid">
+                <div class="dtp-card">
+                  <div class="dtp-card-title">Walk-Forward Champion (Closed Bars Only)</div>
+                  <div class="dtp-stat-main">Waiting <span class="dtp-tag">fail closed</span></div>
+                  <div class="dtp-sub">No walk-forward feed — fail closed · never invent OOS stats</div>
+                  <div class="dtp-sub">Process: 21 strategies · 420ms gap · 12s learn · Closed bars only</div>
+                </div>
+                <div class="dtp-card">
+                  <div class="dtp-card-title">First-Principles Noise &amp; Velocity Gate</div>
+                  <div class="dtp-stat-main">Entropy: unread <span class="dtp-pill dtp-amber">NO FEED</span></div>
+                  <div class="dtp-bar-bg"><div class="dtp-bar-fill" style="width:0%"></div></div>
+                  <div class="dtp-sub">Kalman Velocity: FLAT (0.0000) · Fear unread</div>
+                </div>
+                <div class="dtp-card">
+                  <div class="dtp-card-title">Volatility &amp; Fear Paper Sizer</div>
+                  <div class="dtp-stat-main">Risk: 0% <span class="dtp-tag">Units: 0</span></div>
+                  <div class="dtp-sub">No feed — never invent · need equity + price</div>
+                  <div class="dtp-sub">Setup: Armed · Fire / Squeeze / Tide</div>
+                </div>
+                <div class="dtp-card">
+                  <div class="dtp-card-title">Fail-Closed Books &amp; Native Endpoints</div>
+                  <div class="dtp-sub">Desk Pool / Iceberg / Blotter: <strong>Fail closed (No feed — never invent) · Live locked</strong></div>
+                  <div class="dtp-sub">Options: <code>/api/tools/option-finder</code> (Live locked)</div>
+                  <div class="dtp-sub">401k: <code>/api/tools/master-401k</code> · Forecaster: Wired</div>
+                </div>
+              </div>
+              <div class="dtp-matrix-header">
+                <strong>20 TOOLS / PROCESSES · GREEN / RED</strong>
+                <span>Booster: Auto → Safe · gap 420ms · learn 12s</span>
+              </div>
+              <div class="dtp-matrix" id="dtp-matrix-rows">
+                <div class="dtp-sub">Press Scan · Safe + Signals + 20 Tools fills this matrix GREEN/RED.</div>
+              </div>
+            </div>
+          </div>
         </section>
         <h3 class="journal-check-head">All signals</h3>
         <ul id="signals" class="signals"></ul>
+      </div>
+
+      <div class="dock-page" data-dock-page="alerts">
+        <div class="dock-page-head">
+          <button type="button" class="dock-back quiet">Back</button>
+          <h2>Notifications &amp; Alerts</h2>
+        </div>
+        <p class="muted">Shadow paper is the default. A queued alert never places an order. Discord, Telegram, and the webhook send only when those keys are set in Documents/Paper Trader/.env. Live orders need Connect, Live on, and Confirm.</p>
+        <p id="alert-channels" class="scorecard-bias">Channels unread · Shadow paper default</p>
+        <div class="strat-orb-inputs">
+          <button id="alert-test" type="button">Send Test Alert</button>
+          <button id="alert-refresh" type="button" class="quiet">Refresh alerts</button>
+          <a class="quiet" href="/api/ebook.md">Download Operator Ebook (MD)</a>
+          <a class="quiet" href="/api/ebook.pdf">Download Operator Ebook (PDF)</a>
+          <a class="quiet" href="/api/ebook-schwab.pdf">Download Schwab manual (PDF)</a>
+        </div>
+        <p id="alert-note" class="muted">Send Test Alert to confirm the local queue. Missing channel keys stay off.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Event</th><th>Title</th><th>Text</th></tr></thead>
+            <tbody id="alert-log"></tbody>
+          </table>
+        </div>
       </div>
     </section>
   </div>
 
   <nav class="tabbar" aria-label="Sections">
+    <button type="button" data-tab="home" class="on">Home</button>
     <button type="button" data-tab="markets">Markets</button>
-    <button type="button" data-tab="chart" class="on">Chart</button>
+    <button type="button" data-tab="chart">Chart</button>
     <button type="button" data-tab="trade">Trade</button>
     <button type="button" data-tab="study">Tools</button>
   </nav>
@@ -1746,20 +2177,30 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=216"></script>
-  <script src="engine.js?v=216"></script>
-  <script src="study.js?v=216"></script>
-  <script src="frames.js?v=216"></script>
-  <script src="fibs.js?v=216"></script>
-  <script src="f401k.js?v=216"></script>
-  <script src="options_desk.js?v=216"></script>
-  <script src="master_finance_ui.js?v=216"></script>
-  <script src="booster.js?v=216"></script>
-  <script src="desk_tools_engine.js?v=216"></script>
-  <script src="first_principles_engine.js?v=216"></script>
-  <script src="future_proof_quant_guard.js?v=216"></script>
-  <script src="quant_bridge.js?v=216"></script>
-  <script src="desk_tools_panel.js?v=216"></script>
-  <script src="app.js?v=216"></script>
+  <script src="live.js?v=2160"></script>
+  <script src="engine.js?v=2160"></script>
+  <script src="study.js?v=2160"></script>
+  <script src="frames.js?v=2160"></script>
+  <script src="fibs.js?v=2160"></script>
+  <script src="volume_spike_engine.js?v=2160"></script>
+  <script src="volume_spike_ui.js?v=2160"></script>
+  <script src="range_print_engine.js?v=2160"></script>
+  <script src="range_print_ui.js?v=2160"></script>
+  <script src="f401k.js?v=2160"></script>
+  <script src="options_desk.js?v=2160"></script>
+  <script src="master_finance_ui.js?v=2160"></script>
+  <script src="booster.js?v=2160"></script>
+  <script src="desk_tools_engine.js?v=2160"></script>
+  <script src="first_principles_engine.js?v=2160"></script>
+  <script src="future_proof_quant_guard.js?v=2160"></script>
+  <script src="master_elite_engine.js?v=2160"></script>
+  <script src="aegis9_green_signals.js?v=2160"></script>
+  <script src="quant_bridge.js?v=2160"></script>
+  <script src="daily_trade_ledger.js?v=2160"></script>
+  <script src="about_to_fire_radar.js?v=2160"></script>
+  <script src="desk_tools_panel.js?v=2160"></script>
+  <script src="options_tools.js?v=2160"></script>
+  <script src="alerts_ui.js?v=2160"></script>
+  <script src="app.js?v=2160"></script>
 </body>
 </html>

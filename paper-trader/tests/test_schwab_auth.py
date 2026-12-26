@@ -28,6 +28,7 @@ class SchwabAuthTests(unittest.TestCase):
         self._env_patch.start()
 
     def tearDown(self) -> None:
+        schwab_auth.set_live_trading(False, confirmed=True)
         self._env_patch.stop()
         self.folder.cleanup()
 
@@ -117,13 +118,14 @@ class SchwabAuthTests(unittest.TestCase):
             self.token_path,
         )
         with self.assertRaises(ValueError):
-            schwab_auth.set_live_trading(True, confirmed=True, path=self.token_path)
-        schwab_auth.set_market_data(True, path=self.token_path)
-        with self.assertRaises(ValueError) as blocked:
-            schwab_auth.set_live_trading(True, confirmed=True, path=self.token_path)
-        self.assertIn("locked", str(blocked.exception).lower())
+            schwab_auth.set_live_trading(True, confirmed=False, path=self.token_path)
+        armed = schwab_auth.set_live_trading(True, confirmed=True, path=self.token_path)
+        self.assertTrue(armed["live_trading"])
+        self.assertTrue(armed["live_orders"])
+        self.assertFalse(schwab_auth.load_store(self.token_path)["live_trading"])
         cleared = schwab_auth.set_live_trading(False, confirmed=True, path=self.token_path)
         self.assertFalse(cleared["live_trading"])
+        self.assertTrue(cleared["live_locked"])
         # Stale armed preference is cleared on status read (Max Safe).
         schwab_auth.save_store(
             {
@@ -201,6 +203,7 @@ class SchwabApiRouteTests(unittest.TestCase):
     def tearDown(self) -> None:
         from paper_trader import quotes
 
+        schwab_auth.set_live_trading(False, confirmed=True)
         self._env_patch.stop()
         self._token_patch.stop()
         quotes.load_bars = self._quotes
@@ -254,8 +257,9 @@ class SchwabApiRouteTests(unittest.TestCase):
         status, raw = self.open("/api/schwab/live-trading", "POST", {"enabled": True})
         self.assertEqual(status, 400)
         status, raw = self.open("/api/schwab/live-trading", "POST", {"enabled": True, "confirmed": True})
-        self.assertEqual(status, 400)
-        self.assertIn(b"locked", raw.lower())
+        self.assertEqual(status, 200)
+        armed = json.loads(raw)
+        self.assertTrue(armed["live_trading"])
         status, raw = self.open("/api/schwab/live-trading", "POST", {"enabled": False, "confirmed": True})
         self.assertEqual(status, 200)
         cleared = json.loads(raw)

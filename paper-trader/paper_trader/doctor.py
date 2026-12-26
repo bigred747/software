@@ -205,7 +205,7 @@ def run_doctor(*, migrate_vault: bool = False) -> dict[str, Any]:
     # Live lock — always must be green/red structural
     live_locked = True
     try:
-        set_live_trading(True, confirmed=True)
+        set_live_trading(True, confirmed=False)
         live_locked = False
     except ValueError:
         live_locked = True
@@ -213,9 +213,9 @@ def run_doctor(*, migrate_vault: bool = False) -> dict[str, Any]:
         _ok(
             "Live-Lock Safety Guardrails",
             live_locked,
-            "Live Trading refused — paper only · no broker orders · Phase F gated"
+            "Live stays off until Confirm. Paper is the default. A restart clears Live."
             if live_locked
-            else "FAIL — Live unlock path responded; do not use this build",
+            else "FAIL — Live armed without confirm; do not use this build",
         )
     )
 
