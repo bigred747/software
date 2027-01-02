@@ -1,5 +1,4 @@
 """Tests for the AI engine, telemetry, backtester and desk service (stdlib data only)."""
-"""Tests for the AI engine, telemetry, backtester and desk service (stdlib data only)."""
 
 import json
 import math
