@@ -185,8 +185,12 @@ def analyze(bars, dividends, schwab: dict | None = None, today: date | None = No
         freq = infer_frequency([d for d, _a in past])
         row["frequency"] = freq
         window = [a for d, a in past if d > today - timedelta(days=365)]
-        if freq and len(window) > PERIODS[freq]:
-            window = window[-PERIODS[freq]:]  # calendar drift can put 13 monthly payouts in 365 days
+        if freq:
+            # Count the last N payouts so calendar drift or a late feed entry
+            # does not add or drop one. Older payouts age out after a grace period.
+            count = PERIODS[freq]
+            grace = max(10, 365 // count // 2)
+            window = [a for d, a in past[-count:] if d > today - timedelta(days=365 + grace)]
         if window and price:
             row["ttm_div"] = round(sum(window), 4)
             row["ttm_yield"] = round(sum(window) / price * 100, 2)

@@ -40,3 +40,12 @@
   .k401w-table td, .k401w-table td:nth-child(2) { display: grid; grid-template-columns: 96px 1fr; gap: 8px; min-width: 0; max-width: none; padding: 5px 0; border: 0; }
   .k401w-table td::before { content: attr(data-label); color: var(--muted); font-size: 12px; }
 }
+.k401w-table, .k401w h3 { scroll-margin-top: 60px; }
+@container (max-width: 860px) {
+  .k401w-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; padding: 10px; }
+  .k401w-table td, .k401w-table td:nth-child(2) { display: block; padding: 0; }
+  .k401w-table td::before { display: block; font-size: 11px; margin-bottom: 2px; }
+  .k401w-table td:nth-child(1), .k401w-table td:nth-child(2), .k401w-table td:nth-child(3) { grid-column: 1 / -1; }
+  .k401w-table td:nth-child(2) { order: -1; }
+  .k401w-table td:nth-child(1)::before, .k401w-table td:nth-child(2)::before, .k401w-table td:nth-child(3)::before { display: none; }
+}

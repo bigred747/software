@@ -104,7 +104,7 @@ def test_state_and_bot_merge(desk, tmp_path, monkeypatch):
 
     monkeypatch.setattr(learn.quotes, "load_bars", fake)
     w = learn.Watcher(tmp_path / "learn_state.json")
-    w._saved["cursor"] = len(learn.WATCH) + 2
+    w._saved["cursor"] = len(learn.WATCH) + 1
     w._once()
     assert seen == ["VTI"]
     saved = k.load(desk)

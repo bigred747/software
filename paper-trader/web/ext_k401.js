@@ -104,6 +104,7 @@
   let timer = 0;
   let chain = Promise.resolve();
   let pending = 0;
+  let painted = "";
 
   function el(tag, cls, text, attrs) {
     const node = doc.createElement(tag);
@@ -256,7 +257,7 @@
 
   const pills = el("div", "k401w-pills", null, { role: "group", "aria-label": "Filter by category" });
   const pillBtns = CATS.map((c) => {
-    const b = btn(c[1], "k401w-pill", () => change({ filter: c[0] }), { "data-cat": c[0] });
+    const b = btn(c[1], "k401w-pill", () => change({ filter: c[0] }), { "data-k401w-cat": c[0] });
     pills.appendChild(b);
     return b;
   });
@@ -272,7 +273,7 @@
   const inputs = {};
   const form = el("div", "strat-orb-inputs k401w-form");
   FIELDS.forEach((f) => {
-    const input = el("input", null, null, { type: "number", min: f[3], max: f[4], step: f[5], "data-proj": f[0] });
+    const input = el("input", null, null, { type: "number", min: f[3], max: f[4], step: f[5], "data-k401w-proj": f[0] });
     input.addEventListener("change", () => {
       const v = Number(input.value);
       if (input.value === "" || !Number.isFinite(v) || v < f[3] || v > f[4]) {
@@ -326,12 +327,12 @@
     const m = st.market[e.ticker] || {};
     const on = st.paused.indexOf(e.ticker) < 0;
     const drip = st.drip_off.indexOf(e.ticker) < 0;
-    const tr = el("tr", on ? "" : "k401w-paused", null, { "data-ticker": e.ticker });
+    const tr = el("tr", on ? "" : "k401w-paused", null, { "data-k401w-etf": e.ticker });
     const hasTtm = m.ttm_yield != null;
     const rule = st.bot && st.bot.scored ? st.bot.scored[e.ticker] : null;
     return add(tr,
       cell(0, btn(on ? "Watching" : "Paused", "k401w-tog" + (on ? " on" : ""), () => change({ ticker: e.ticker, watch: !on }),
-        { "aria-pressed": String(on), "aria-label": (on ? "Pause " : "Watch ") + e.ticker, "data-k": "w" + e.ticker, title: on ? "Click to pause" : "Click to watch" })),
+        { "aria-pressed": String(on), "aria-label": (on ? "Pause " : "Watch ") + e.ticker, "data-k401w-key": "w" + e.ticker, title: on ? "Click to pause" : "Click to watch" })),
       cell(1, el("strong", null, e.ticker), line(e.name), line(e.note, "k401w-note")),
       cell(2, el("span", "k401w-badge c-" + e.category, catName(e.category)),
         e.sheltered ? el("span", "k401w-badge shield", "401k Tax-Sheltered Ideal") : null),
@@ -347,7 +348,7 @@
         m.sma200 != null ? line("200 SMA " + usd(m.sma200, 2) + " (" + signed(m.vs_sma_pct) + ")") : line("200 SMA unread"),
         rule ? line("Bot: " + rule) : null),
       cell(8, btn(drip ? "On" : "Off", "k401w-tog" + (drip ? " on" : ""), () => change({ ticker: e.ticker, drip: !drip }),
-        { "aria-pressed": String(drip), "aria-label": "DRIP for " + e.ticker, "data-k": "d" + e.ticker })));
+        { "aria-pressed": String(drip), "aria-label": "DRIP for " + e.ticker, "data-k401w-key": "d" + e.ticker })));
   }
 
   function metric(name, value) {
@@ -355,8 +356,11 @@
   }
 
   function paint() {
+    const sig = JSON.stringify([st, online, message]);
+    if (sig === painted) return;
+    painted = sig;
     box.hidden = false;
-    const focused = doc.activeElement && doc.activeElement.getAttribute && doc.activeElement.getAttribute("data-k");
+    const focused = doc.activeElement && doc.activeElement.getAttribute && doc.activeElement.getAttribute("data-k401w-key");
     banner.hidden = st.banner_dismissed;
     showBanner.hidden = !st.banner_dismissed;
     syncBtn.disabled = !online;
@@ -379,7 +383,7 @@
     status.textContent = message ? message + " · " + text : text;
 
     pillBtns.forEach((b) => {
-      const sel = b.getAttribute("data-cat") === st.filter;
+      const sel = b.getAttribute("data-k401w-cat") === st.filter;
       b.classList.toggle("on", sel);
       b.setAttribute("aria-pressed", String(sel));
     });
@@ -394,7 +398,7 @@
     tbody.textContent = "";
     st.etfs.filter((e) => st.filter === "all" || e.category === st.filter).forEach((e) => tbody.appendChild(row(e)));
     if (focused) {
-      const again = tbody.querySelector('[data-k="' + focused + '"]');
+      const again = tbody.querySelector('[data-k401w-key="' + focused + '"]');
       if (again) again.focus({ preventScroll: true });
     }
 
@@ -423,6 +427,7 @@
 
   function maybeOpen() {
     if (page.classList.contains("on")) load();
+    else clearTimeout(timer);
   }
   new MutationObserver(maybeOpen).observe(page, { attributes: true, attributeFilter: ["class"] });
   maybeOpen();
