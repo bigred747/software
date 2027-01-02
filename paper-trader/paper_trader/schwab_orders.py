@@ -149,6 +149,10 @@ def place_equity_order(
     text = str(symbol or "").upper()
     if text.endswith("-USD") or text.endswith("-USDT") or text.endswith("-USDC"):
         raise ValueError("Live Schwab orders are for stocks and ETFs. Crypto stays paper.")
+    from paper_trader.session_guard import future_symbol
+
+    if future_symbol(text) or text.startswith("/") or text.endswith("=F"):
+        raise ValueError("Futures stay paper. A live order for this root could buy an unrelated stock.")
     if int(quantity) < 1:
         raise ValueError("Live order quantity is under 1 share. Nothing was sent.")
     if side not in {"buy", "sell"}:

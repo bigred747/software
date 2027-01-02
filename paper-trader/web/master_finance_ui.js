@@ -71,6 +71,8 @@
     2026: { None: 72000, "50+": 80000, "60-63": 83250 },
     2027: { None: 75000, "50+": 83500, "60-63": 86750 },
   };
+  const ROTH_FICA = { 2026: 150000, 2027: 155000 };
+  const LIMIT_SOURCE = { 2026: "IRS Notice 2025-67", 2027: "IRS Notice 2026-66" };
   const INDEX = { SPY: 1, QQQ: 1, IWM: 1, DIA: 1 };
   const MEGA = { NVDA: 1, TSLA: 1, AAPL: 1, MSFT: 1, META: 1, AMZN: 1 };
   const LEV = { TQQQ: 1, SOXL: 1, GLD: 1, SLV: 1, XLE: 1 };
@@ -133,13 +135,20 @@
       const c = age + y < retire ? annual : 0;
       age90 = (age90 + c) * (1 + ret);
     }
-    const needsRoth = age >= 50 && fica > 150000;
+    const ficaCap = ROTH_FICA[year];
+    const needsRoth = age >= 50 && fica > ficaCap;
+    const base = DEFERRAL[year].None;
+    const usd = (n) => "$" + n.toLocaleString("en-US");
+    const limitLabel =
+      year + " IRS 401(k) limit " + usd(base) +
+      (deferral > base ? " + " + usd(deferral - base) + " catch-up = " + usd(deferral) : "") +
+      " · source: " + LIMIT_SOURCE[year];
     const signals = [
       {
         id: 1,
         name: "IRS Elective Deferral Limit",
         status: projected <= deferral + 1e-6 ? "GREEN" : "RED",
-        detail: "Projected $" + Math.round(projected).toLocaleString() + " vs limit $" + deferral.toLocaleString(),
+        detail: "Projected $" + Math.round(projected).toLocaleString() + " vs limit $" + deferral.toLocaleString() + " (" + year + ", " + LIMIT_SOURCE[year] + ")",
       },
       {
         id: 2,
@@ -163,7 +172,7 @@
         id: 5,
         name: "SECURE 2.0 Roth Catch-Up",
         status: !needsRoth || catchRoth >= 1 - 1e-9 ? "GREEN" : "RED",
-        detail: needsRoth ? "FICA over $150,000 → catch-up must be 100% Roth" : "Standard catch-up rules",
+        detail: needsRoth ? "FICA over " + usd(ficaCap) + " → catch-up must be 100% Roth" : "Standard catch-up rules",
       },
       {
         id: 6,
@@ -176,7 +185,7 @@
       tool: "master_401k",
       tax_year: year,
       catchup_tier: tier,
-      limits: { elective_deferral: deferral, section_415c: cap415, secure_roth_fica_threshold: 150000 },
+      limits: { elective_deferral: deferral, section_415c: cap415, secure_roth_fica_threshold: ficaCap, year: year, source: LIMIT_SOURCE[year], label: limitLabel },
       paycheck: { headroom: headroom, pretax: gross * pretax, roth: gross * roth },
       balances: { total: bal, retire_balance: retireBal, age_90_balance: age90 },
       signals: signals,
@@ -329,7 +338,7 @@
       const bal = result.balances || {};
       const pay = result.paycheck || {};
       metrics.innerHTML =
-        "<div><span>Deferral limit</span><strong>" +
+        "<div><span>" + esc(lim.year || result.tax_year || "") + " deferral limit</span><strong>" +
         money(lim.elective_deferral) +
         "</strong></div>" +
         "<div><span>415(c) cap</span><strong>" +
@@ -353,6 +362,7 @@
         ? "ALL GREEN · IRS / match / pacing / Roth catch-up / weights clear" +
           (result.source === "offline" ? " · offline" : "")
         : "Attention needed · review RED/AMBER signals · Live locked";
+      if (result.limits && result.limits.label) note.textContent += " · " + result.limits.label;
     }
   }
 

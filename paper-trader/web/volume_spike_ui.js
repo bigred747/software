@@ -565,6 +565,13 @@
       }, { passive: false });
     }
     if (auto) auto.addEventListener("change", onAutoChange);
+    const paper = $("qvs-paper");
+    if (paper) {
+      paper.addEventListener("click", () => {
+        paper.setAttribute("aria-pressed", "true");
+        setText("qvs-mode", "Paper Mode is already on · Live locked · Auto-trade " + (ui.autoTrade ? "armed" : "OFF"));
+      });
+    }
     if (live) {
       live.addEventListener("click", () => {
         setText("qvs-mode", "Live locked until you turn Live Trading on. Orders stay paper.");

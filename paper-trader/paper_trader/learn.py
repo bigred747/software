@@ -776,6 +776,22 @@ def read_watch(path: Path) -> tuple[str, tuple[str, ...] | None]:
     return focus, tuple(cleaned)
 
 
+ADDON_WATCH_LIMIT = 16
+
+
+def read_addon_watch(path: Path) -> tuple[str, ...]:
+    """Extra symbols registered by desk add-ons, kept apart from the user's pins."""
+    try:
+        raw = json.loads((path.parent / "desk_state" / "k401_watch.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    symbols = raw.get("symbols") if isinstance(raw, dict) else None
+    if not isinstance(symbols, list):
+        return ()
+    cleaned = [s for s in symbols if isinstance(s, str) and _SYMBOL.fullmatch(s)]
+    return tuple(dict.fromkeys(cleaned))[:ADDON_WATCH_LIMIT]
+
+
 def write_watch(path: Path, focus: str, symbols: tuple[str, ...] | None) -> None:
     current_focus, current_symbols = read_watch(path)
     payload = {
@@ -1552,7 +1568,7 @@ class Watcher:
     def _once(self) -> None:
         focus, extra, cursor = self._targets()
         queue = list(WATCH)
-        for symbol in (focus,) + extra:
+        for symbol in (focus,) + extra + read_addon_watch(self.watch_path):
             if symbol and symbol not in queue:
                 queue.append(symbol)
         # Keep learning top Daily scan names even when those desk pages are closed.

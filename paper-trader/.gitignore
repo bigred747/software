@@ -26,3 +26,11 @@ brackets.json
 schwab_reconcile.json
 secrets/
 schwab_token.json
+
+desk_state/
+ai_models/
+logs/
+backups/
+.pytest_cache/
+.venv/
+venv/

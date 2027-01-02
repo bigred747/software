@@ -83,8 +83,18 @@
     return bars.slice(-limit);
   }
 
+  const weekMemo = new Map();
   function weekKey(date) {
     const text = String(date || "");
+    let key = weekMemo.get(text);
+    if (key === undefined) {
+      if (weekMemo.size > 20000) weekMemo.clear();
+      weekMemo.set(text, (key = weekKeyOf(text)));
+    }
+    return key;
+  }
+
+  function weekKeyOf(text) {
     if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
     const day = new Date(text.slice(0, 10) + "T00:00:00Z");
     if (Number.isNaN(day.getTime())) return text.slice(0, 10);
@@ -1563,10 +1573,18 @@
     };
   }
 
+  const dayMemo = new Map();
   function dayIn(zone, now) {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now || new Date());
+    let memo = dayMemo.get(zone);
+    if (!memo) dayMemo.set(zone, (memo = { fmt: new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }), at: -1, day: "" }));
+    const stamp = now ? new Date(now).getTime() : Date.now();
+    const second = Math.floor(stamp / 1000);
+    if (memo.at === second) return memo.day;
+    const parts = memo.fmt.formatToParts(new Date(stamp));
     const pick = (type) => (parts.find((part) => part.type === type) || {}).value || "";
-    return pick("year") + "-" + pick("month") + "-" + pick("day");
+    memo.at = second;
+    memo.day = pick("year") + "-" + pick("month") + "-" + pick("day");
+    return memo.day;
   }
 
   function barFinite(bar) {
@@ -1641,14 +1659,15 @@
     return entropy / Math.log2(bins);
   }
 
+  const kalmanMemo = new WeakMap();
   function kalmanAt(closes, end) {
     if (end < 3) return { velocity: 0, direction: "FLAT" };
-    let x = closes[0];
-    let velocity = 0;
-    let p = 1;
+    let run = kalmanMemo.get(closes);
+    if (!run || run.end > end) run = { end: 0, x: closes[0], velocity: 0, p: 1 };
+    let { x, velocity, p } = run;
     const q = 1e-5;
     const r = 1e-3;
-    for (let index = 1; index <= end; index += 1) {
+    for (let index = run.end + 1; index <= end; index += 1) {
       const predicted = x + velocity;
       p = p + q;
       const gain = p / (p + r);
@@ -1657,6 +1676,7 @@
       velocity = velocity + gain * innov * 0.35;
       p = (1 - gain) * p;
     }
+    kalmanMemo.set(closes, { end, x, velocity, p });
     const direction = velocity > 1e-6 ? "UP" : velocity < -1e-6 ? "DOWN" : "FLAT";
     return { velocity, direction };
   }
@@ -2923,6 +2943,11 @@
       idea: "Own confirmation stack: counts four closed-bar gates — Pulse Band bull, Range Flip bull, close above 50-bar VWAP, RSI(14) rising from under 45. BUY when gates cross from under 2 to 2+; SELL when gates fall back under 2. Bar-close locked. Own desk math — not a premium multi-algo product.",
     },
     weeklow: { name: "7-day low pullback", who: "Weekly pullback", idea: "Above the 200-bar average, buy a close that is the lowest of the last 7 bars. Exit on a close that is the highest of the last 7 bars." },
+    rungdesk: {
+      name: "Rung Desk",
+      who: "Multi-timeframe ATR zones",
+      idea: "Live call votes across ten real timeframes (1m to 1Q), at least 6 ready: BUY when 60% trail long and the daily trail is long in ZONE 1 or 2; SELL when the daily trail flips short or reaches ZONE 3 or 4, or fewer than 40% trail long. Intraday history is too short to backtest, so past results use ATR trailing zones (28-bar modified ATR × 5) on five rungs built from the same closed bars: 1, 2, 3, 4, and 5 bars per rung bar. A rung votes only after its bar completes. BUY when at least 3 rungs are ready, at least 60% of them trail long, and the base rung is long in ZONE 1 or 2. Exit when the base rung flips short or closes in ZONE 3 or 4, or when fewer than 40% of rungs trail long. Fills at the next open. Long only. Not a forecast.",
+    },
   };
   const STRATEGY_IDS = Object.keys(STRATEGY_INFO);
 
@@ -2982,7 +3007,7 @@
         why,
       });
 
-    const known = edge(list, { live });
+    const known = edge(list, { live, vixBars: (options && options.vixBars) || [] });
     if (known && known.ready) {
       rows.push({
         id: "edge",
@@ -3444,6 +3469,19 @@
       });
       finish("weeklow", run);
     } else notReady("weeklow", "Needs at least 220 bars.");
+
+    const flow = root.PaperFlow;
+    const rung = flow && flow.rungPlan ? flow.rungPlan(live ? list.slice(0, end) : list) : null;
+    if (rung && rung.ready) {
+      const run = runRule(list, end, rung.warm, {
+        enter: (index) => (rung.enter[index] ? { stop: 0 } : null),
+        exit: (index) => rung.exit[index],
+      });
+      // runRule stops one bar early; read the newest closed bar so BUY and SELL can show.
+      if (run.open && rung.exit[end - 1]) run.pending = { type: "sell" };
+      else if (!run.open && rung.enter[end - 1]) run.pending = { type: "buy", stop: 0 };
+      finish("rungdesk", run, { agree: rung.last.longs, rungs: rung.last.ready });
+    } else notReady("rungdesk", rung ? rung.why : "Rung Desk engine is not loaded.");
 
     const ranked = rows
       .filter((row) => row.ready && row.trades >= 5)

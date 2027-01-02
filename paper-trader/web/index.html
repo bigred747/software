@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.61">
+  <meta name="paper-build" content="2.1.62">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,11 +15,12 @@
   <link rel="icon" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="ext_bundle.css">
 </head>
 <body data-tab="home">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.61</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.62</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -483,6 +484,7 @@
         <p id="ticket-preview" class="ticket-preview muted tiny">Pick a side and order type. The preview shows size and cost before you send.</p>
         <label class="confirm"><input id="confirm" type="checkbox"> Confirm and Send</label>
         <button id="send" type="button" class="send">Send paper order</button>
+        <p id="ticket-result" class="ticket-result" role="status" aria-live="polite"></p>
         <h3>Working orders</h3>
         <div class="table-wrap">
           <table class="working">
@@ -731,7 +733,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="strat-auto">
           <label for="strat-pick">Auto follows</label>
           <select id="strat-pick">
-            <option value="edge">Edge · six checks</option>
+            <option value="edge">Edge · seven checks</option>
             <option value="squeeze">Squeeze release</option>
             <option value="quad">Squeeze · TMO · big4indicator · stack · MTF</option>
             <option value="ccizoom">CCI zoom zone</option>
@@ -755,7 +757,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="best-setup-box">
           <button id="best-setup" type="button" class="best-setup-btn" aria-pressed="false">Best setup Auto</button>
           <ul id="best-setup-gates" class="best-setup-gates" aria-label="Best setup gates"></ul>
-          <p id="best-setup-note" class="muted">Off. Turns on only the strictest paper buys: Edge all six green (incl. VIX falling), most timeframes lined up, market internals supportive, desk Squeeze · TMO · big4indicator · stack · MTF, today’s green scan list, and at most three new buys a Denver day. Still asks Yes. Not a forecast.</p>
+          <p id="best-setup-note" class="muted">Off. Turns on only the strictest paper buys: Edge all seven green (incl. VIX falling), most timeframes lined up, market internals supportive, desk Squeeze · TMO · big4indicator · stack · MTF, today’s green scan list, and at most two new buys a Denver day. Still asks Yes. Not a forecast.</p>
         </div>
         <p id="strat-auto-note" class="muted">Off. Auto only refreshes the quote until you turn this on. Every trade is paper, follows the scanner rules, and stops at the circuit breaker.</p>
         <h3>Desk triggers</h3>
@@ -1359,7 +1361,7 @@ AddOrder(Sell, sellFire);</textarea>
           <label>Earnings days<input id="optf_earnings" type="number" value="60"></label>
           <label>Ex-div days<input id="optf_exdiv" type="number" value="90"></label>
           <label>Strike step $<input id="optf_inc" type="number" value="5"></label>
-          <label>Watchlist<input id="opt_scan_list" value="SPY,QQQ,IWM,NVDA,AAPL,TSLA,TQQQ,GLD" style="min-width:220px"></label>
+          <label>Watchlist<input id="opt_scan_list" value="SPY,QQQ,IWM,NVDA,AAPL,TSLA,TQQQ,GLD"></label>
         </div>
         <div class="study-actions">
           <button id="optf_run" type="button">Run Strike Engine</button>
@@ -1425,7 +1427,7 @@ AddOrder(Sell, sellFire);</textarea>
               <option>PUT</option>
             </select>
           </label>
-          <label>Watchlist<input id="opt-best-list" value="SPY,QQQ,IWM,DIA,NVDA,AAPL,TSLA,AMZN,MSFT,META,AMD,GOOGL,TQQQ,GLD,SMH,VGT,ARKW,SPMO,COPX,ARKQ,MGK,CIBR,UGA,AIRR,GRID" style="min-width:220px"></label>
+          <label>Watchlist<input id="opt-best-list" value="SPY,QQQ,IWM,DIA,NVDA,AAPL,TSLA,AMZN,MSFT,META,AMD,GOOGL,TQQQ,GLD,SMH,VGT,ARKW,SPMO,COPX,ARKQ,MGK,CIBR,UGA,AIRR,GRID"></label>
           <button id="opt-best-run" type="button">Scan best contracts</button>
         </div>
         <p id="opt-best-note" class="muted">Press Scan best contracts. Confirm, then Buy. Nothing is sent until you confirm.</p>
@@ -1533,7 +1535,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Market</th><th>Id</th><th>Side</th><th>Type</th><th>Stop</th><th>Limit</th><th>TIF</th><th></th><th></th></tr>
+              <tr><th>Market</th><th>Id</th><th>Side</th><th>Type</th><th>Stop</th><th>Limit</th><th>TIF</th><th>Status</th><th></th></tr>
             </thead>
             <tbody id="journal-working-body"></tbody>
           </table>
@@ -2073,7 +2075,7 @@ AddOrder(Sell, sellFire);</textarea>
                 <div class="dtp-card">
                   <div class="dtp-card-title">First-Principles Noise &amp; Velocity Gate</div>
                   <div class="dtp-stat-main">Entropy: unread <span class="dtp-pill dtp-amber">NO FEED</span></div>
-                  <div class="dtp-bar-bg"><div class="dtp-bar-fill" style="width:0%"></div></div>
+                  <div class="dtp-bar-bg"><div class="dtp-bar-fill"></div></div>
                   <div class="dtp-sub">Kalman Velocity: FLAT (0.0000) · Fear unread</div>
                 </div>
                 <div class="dtp-card">
@@ -2178,30 +2180,31 @@ AddOrder(Sell, sellFire);</textarea>
       </div>
     </div>
   </div>
-  <script src="live.js?v=2161"></script>
-  <script src="engine.js?v=2161"></script>
-  <script src="study.js?v=2161"></script>
-  <script src="frames.js?v=2161"></script>
-  <script src="fibs.js?v=2161"></script>
-  <script src="volume_spike_engine.js?v=2161"></script>
-  <script src="volume_spike_ui.js?v=2161"></script>
-  <script src="range_print_engine.js?v=2161"></script>
-  <script src="range_print_ui.js?v=2161"></script>
-  <script src="f401k.js?v=2161"></script>
-  <script src="options_desk.js?v=2161"></script>
-  <script src="master_finance_ui.js?v=2161"></script>
-  <script src="booster.js?v=2161"></script>
-  <script src="desk_tools_engine.js?v=2161"></script>
-  <script src="first_principles_engine.js?v=2161"></script>
-  <script src="future_proof_quant_guard.js?v=2161"></script>
-  <script src="master_elite_engine.js?v=2161"></script>
-  <script src="aegis9_green_signals.js?v=2161"></script>
-  <script src="quant_bridge.js?v=2161"></script>
-  <script src="daily_trade_ledger.js?v=2161"></script>
-  <script src="about_to_fire_radar.js?v=2161"></script>
-  <script src="desk_tools_panel.js?v=2161"></script>
-  <script src="options_tools.js?v=2161"></script>
-  <script src="alerts_ui.js?v=2161"></script>
-  <script src="app.js?v=2161"></script>
+  <script src="live.js?v=2162"></script>
+  <script src="engine.js?v=2162"></script>
+  <script src="study.js?v=2162"></script>
+  <script src="frames.js?v=2162"></script>
+  <script src="fibs.js?v=2162"></script>
+  <script src="volume_spike_engine.js?v=2162"></script>
+  <script src="volume_spike_ui.js?v=2162"></script>
+  <script src="range_print_engine.js?v=2162"></script>
+  <script src="range_print_ui.js?v=2162"></script>
+  <script src="f401k.js?v=2162"></script>
+  <script src="options_desk.js?v=2162"></script>
+  <script src="master_finance_ui.js?v=2162"></script>
+  <script src="booster.js?v=2162"></script>
+  <script src="desk_tools_engine.js?v=2162"></script>
+  <script src="first_principles_engine.js?v=2162"></script>
+  <script src="future_proof_quant_guard.js?v=2162"></script>
+  <script src="master_elite_engine.js?v=2162"></script>
+  <script src="aegis9_green_signals.js?v=2162"></script>
+  <script src="quant_bridge.js?v=2162"></script>
+  <script src="daily_trade_ledger.js?v=2162"></script>
+  <script src="about_to_fire_radar.js?v=2162"></script>
+  <script src="desk_tools_panel.js?v=2162"></script>
+  <script src="options_tools.js?v=2162"></script>
+  <script src="alerts_ui.js?v=2162"></script>
+  <script src="app.js?v=2162"></script>
+  <script src="ext_bundle.js"></script>
 </body>
 </html>

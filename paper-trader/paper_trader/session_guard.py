@@ -8,14 +8,15 @@ and IWM may trade until 4:15 p.m. Eastern. Nothing here places an order.
 
 from __future__ import annotations
 
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
+from paper_trader import market_calendar
 from paper_trader.samples import market_row
 from paper_trader.zones import zone
 
 NEW_YORK = zone("America/New_York")
-INDEX_ETF_OPTIONS = frozenset({"SPY", "QQQ", "IWM"})
+INDEX_ETF_OPTIONS = market_calendar.ETF_OPTION_UNDERLYINGS
 CORE_OPEN = time(9, 30)
 CORE_CLOSE = time(16, 0)
 INDEX_OPTION_CLOSE = time(16, 15)
@@ -44,7 +45,15 @@ def session_state(now: datetime | None = None) -> dict[str, Any]:
     phase = "closed"
     label = "MARKET CLOSED"
     pill = "MARKET CLOSED"
-    if weekday == 5 or (weekday == 4 and clock >= AFTER_HOURS_CLOSE) or (weekday == 6 and clock < OVERNIGHT_OPEN):
+    today = local.date()
+    holiday = market_calendar.us_holiday(today)
+    core_close = market_calendar.us_close(today)
+    next_holiday = clock >= OVERNIGHT_OPEN and market_calendar.us_holiday(today + timedelta(days=1))
+    if (holiday and weekday <= 4 and (clock < OVERNIGHT_OPEN or next_holiday)) or next_holiday:
+        phase = "closed"
+        label = "MARKET CLOSED / HOLIDAY"
+        pill = "MARKET HOLIDAY"
+    elif weekday == 5 or (weekday == 4 and clock >= AFTER_HOURS_CLOSE) or (weekday == 6 and clock < OVERNIGHT_OPEN):
         phase = "closed"
         label = "MARKET CLOSED / MAINTENANCE"
         pill = "MARKET CLOSED"
@@ -52,7 +61,7 @@ def session_state(now: datetime | None = None) -> dict[str, Any]:
         phase = "maintenance"
         label = "MARKET CLOSED / MAINTENANCE"
         pill = "MAINTENANCE PAUSE"
-    elif CORE_OPEN <= clock < CORE_CLOSE and weekday <= 4:
+    elif CORE_OPEN <= clock < core_close and weekday <= 4:
         phase = "core"
         label = "CORE OPEN"
         pill = "CORE OPEN"
@@ -60,7 +69,7 @@ def session_state(now: datetime | None = None) -> dict[str, Any]:
         phase = "extended"
         label = "23/5 EXTENDED LIMIT-ONLY"
         pill = "23/5 OVERNIGHT LIMIT-ONLY"
-    elif weekday <= 4 and CORE_CLOSE <= clock < AFTER_HOURS_CLOSE:
+    elif weekday <= 4 and core_close <= clock < AFTER_HOURS_CLOSE:
         phase = "extended"
         label = "23/5 EXTENDED LIMIT-ONLY"
         pill = "23/5 OVERNIGHT LIMIT-ONLY"
@@ -89,10 +98,10 @@ def session_state(now: datetime | None = None) -> dict[str, Any]:
 def after_hours_window(now: datetime | None = None) -> bool:
     """Weekday after-hours, 4:00 p.m. to 8:00 p.m. Eastern. The weekend stays closed."""
     local = _moment(now)
-    if local.weekday() > 4:
+    if not market_calendar.us_trading_day(local.date()):
         return False
     clock = local.time()
-    return CORE_CLOSE <= clock < AFTER_HOURS_CLOSE
+    return market_calendar.us_close(local.date()) <= clock < AFTER_HOURS_CLOSE
 
 
 def future_symbol(symbol: str) -> bool:
@@ -120,12 +129,7 @@ def futures_night_open(now: datetime | None = None) -> bool:
 
 
 def options_window_open(symbol: str, now: datetime | None = None) -> bool:
-    local = _moment(now)
-    if local.weekday() > 4:
-        return False
-    clock = local.time()
-    close = INDEX_OPTION_CLOSE if str(symbol or "").upper() in INDEX_ETF_OPTIONS else CORE_CLOSE
-    return CORE_OPEN <= clock < close
+    return bool(market_calendar.check_session(market_calendar.option_market(symbol), now)["open"])
 
 
 def order_block(
@@ -145,6 +149,14 @@ def order_block(
         if not options_window_open(symbol, now):
             return "Options stay closed outside regular options hours. Nothing was sent."
         return ""
+    market = market_calendar.market_for(symbol)
+    if market not in {"US_EQUITY", "US_FUTURE"}:
+        foreign = market_calendar.check_session(market, now)
+        return "" if foreign["open"] else foreign["detail"] + ". Nothing was sent."
+    if market == "US_FUTURE":
+        globex = market_calendar.check_session(market, now)
+        if not globex["open"]:
+            return globex["detail"] + ". New futures orders stay blocked. Nothing was sent."
     if after_hours and future_symbol(symbol) and futures_night_open(now):
         return ""
     if after_hours and after_hours_window(now) and not future_symbol(symbol):

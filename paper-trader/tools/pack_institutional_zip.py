@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PAPER = ROOT / "paper-trader"
 OUT = ROOT / "schwab-institutional-trading-bot.zip"
-SKIP_DIRS = {"node_modules", ".venv", "__pycache__", ".git", "logs", "secrets", ".pytest_cache", "runtime"}
+SKIP_DIRS = {"node_modules", ".venv", "venv", "backups", "desk_state", "__pycache__", ".git", "logs", "secrets", ".pytest_cache", "runtime"}
 SKIP_NAMES = {".env", "schwab_tokens.json", "schwab_token.json"}
 
 

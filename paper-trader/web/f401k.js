@@ -112,9 +112,11 @@
     },
   };
 
-  const DEFERRAL_LIMIT = { 2026: 24500, 2027: 25000 };
-  const CATCH_UP_50 = { 2026: 7500, 2027: 7500 };
-  const CATCH_UP_60_63 = { 2026: 11250, 2027: 11500 };
+  // Keep in step with tools/master_401k_planner.py and master_finance_ui.js.
+  const DEFERRAL_LIMIT = { 2026: 24500, 2027: 25500 };
+  const CATCH_UP_50 = { 2026: 8000, 2027: 8500 };
+  const CATCH_UP_60_63 = { 2026: 11250, 2027: 11750 };
+  const LIMIT_SOURCE = { 2026: "IRS Notice 2025-67", 2027: "IRS Notice 2026-66" };
 
   const engineState = { profile: null, last: null, bound: false };
 
@@ -277,11 +279,26 @@
   }
 
   function deferralCeiling(profile) {
-    const year = profile.tax_year;
-    let limit = DEFERRAL_LIMIT[year] || DEFERRAL_LIMIT[2027];
+    const year = DEFERRAL_LIMIT[profile.tax_year] ? profile.tax_year : 2027;
+    let limit = DEFERRAL_LIMIT[year];
     if (profile.age >= 60 && profile.age <= 63) limit += CATCH_UP_60_63[year] || 0;
     else if (profile.age >= 50) limit += CATCH_UP_50[year] || 0;
     return limit;
+  }
+
+  function deferralLimitLabel(profile) {
+    const year = DEFERRAL_LIMIT[profile.tax_year] ? profile.tax_year : 2027;
+    const extra = deferralCeiling(profile) - DEFERRAL_LIMIT[year];
+    return (
+      year + " IRS 401(k) limit " + money(DEFERRAL_LIMIT[year]) +
+      (extra ? " + " + money(extra) + " catch-up = " + money(DEFERRAL_LIMIT[year] + extra) : "") +
+      " · source: " + LIMIT_SOURCE[year]
+    );
+  }
+
+  function paintLimitLabel() {
+    const el = $("f401k-limit-label");
+    if (el) el.textContent = deferralLimitLabel(profileFromDom());
   }
 
   function salaryProjection(profile, years) {
@@ -759,7 +776,9 @@
         money(tax.deferral) +
         " / " +
         money(tax.deferralMax) +
-        "</li>" +
+        " (" +
+        deferralLimitLabel(profile) +
+        ")</li>" +
         "<li>Raise path (" +
         profile.raise_pct +
         "%): per-pay headroom " +
@@ -847,6 +866,8 @@
         " · Live locked · not a forecast · " +
         new Date().toISOString(),
     };
+    // The computer desk blocks outside requests from the page, so its server relays the test.
+    if (typeof root.PaperDeskWebhookRelay === "function") return root.PaperDeskWebhookRelay(url, body.content);
     try {
       const res = await fetch(url, {
         method: "POST",
@@ -863,6 +884,11 @@
     if (engineState.bound) return;
     engineState.bound = true;
     pushProfileToDom(readProfile());
+    paintLimitLabel();
+    ["f401k_tax_year", "f401k_age"].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("change", paintLimitLabel);
+    });
 
     const saveBtn = $("f401k_save") || $("f401k-save");
     if (saveBtn) {
@@ -917,6 +943,8 @@
     coloradoTax,
     standardDeduction,
     deferralCeiling,
+    deferralLimitLabel,
+    paintLimitLabel,
     withholdingPlan,
     raiseDeferralMath,
     signalForSymbol,

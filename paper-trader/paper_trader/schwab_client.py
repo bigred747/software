@@ -142,6 +142,11 @@ def maybe_token_alert(countdown: dict[str, Any] | None = None) -> str:
     return level
 
 
+def _quote_seconds(row: dict) -> float | None:
+    stamps = [v / 1000.0 for v in (_num(row.get("quoteTime")), _num(row.get("tradeTime"))) if v and v > 0]
+    return max(stamps) if stamps else None
+
+
 def quote(symbol: str, token: str | None = None, transport: Transport | None = None) -> dict[str, Any]:
     text = str(symbol or "").upper()
     url = QUOTES_URL + "?" + urllib.parse.urlencode({"symbols": text, "fields": "quote"})
@@ -167,6 +172,7 @@ def quote(symbol: str, token: str | None = None, transport: Transport | None = N
         "bid": bid,
         "ask": ask,
         "volume": volume,
+        "quote_time": _quote_seconds(quote_row),
         "spread_status": "measured" if bid and ask and ask >= bid else "unread",
     }
 
@@ -245,7 +251,11 @@ def account_snapshot(token: str | None = None, transport: Transport | None = Non
 def list_working_orders(token: str | None = None, transport: Transport | None = None) -> dict[str, Any]:
     access = token or ("test-token" if transport is not None else _token())
     hashed = account_hash(access, transport)
-    url = ORDERS_URL.format(hash=hashed) + "?" + urllib.parse.urlencode({"status": "WORKING"})
+    url = ORDERS_URL.format(hash=hashed) + "?" + urllib.parse.urlencode({
+        "status": "WORKING",
+        "fromEnteredTime": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 59 * 86400)),
+        "toEnteredTime": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 60)),
+    })
     code, body, latency = _get(url, access, transport)
     payload = _json_body(body)
     rows = payload if isinstance(payload, list) else []

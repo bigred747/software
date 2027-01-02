@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
 OUT = REPO / "institutional-trading-bot.zip"
-SKIP_DIRS = {"node_modules", ".venv", "__pycache__", ".git", ".pytest_cache", "runtime", "artifacts"}
+SKIP_DIRS = {"node_modules", ".venv", "venv", "backups", "desk_state", "logs", "__pycache__", ".git", ".pytest_cache", "runtime", "artifacts"}
 SKIP_NAMES = {".env", "schwab_tokens.json", "paper_state.json", "alerts_log.jsonl", "order_ids.json", "risk_kill.json"}
 
 

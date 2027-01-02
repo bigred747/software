@@ -139,6 +139,10 @@ VXUS	Vanguard Total International Stock ETF	etf
 QQQM	Invesco NASDAQ 100 ETF	etf
 SCHD	Schwab U.S. Dividend Equity ETF	etf
 SCHG	Schwab U.S. Large-Cap Growth ETF	etf
+SCHA	Schwab U.S. Small-Cap ETF	etf
+VIG	Vanguard Dividend Appreciation ETF	etf
+VYM	Vanguard High Dividend Yield ETF	etf
+VYMI	Vanguard International High Dividend Yield ETF	etf
 VUG	Vanguard Growth ETF	etf
 QUAL	iShares MSCI USA Quality Factor ETF	etf
 VEA	Vanguard FTSE Developed Markets ETF	etf
@@ -7508,3 +7512,4 @@ KNOV	Innovator U.S. Small Cap Power Buffer ETF - November	etf
 KNOW	Fundamentals First ETF	etf
 KNRG	Simplify Kayne Anderson Energy and Infrastructure Credit ETF	etf
 KOCT	Innovator U.S. Small Cap Power Buffer ETF - October	etf
+SGOV	iShares 0-3 Month Treasury Bond ETF	etf

@@ -97,7 +97,8 @@ def tone_for(key: str, value, change) -> str | None:
 
 def _vix_payload(refresh: bool = False) -> dict | None:
     try:
-        return quotes.fetch_frame("^VIX", "1D", refresh=refresh)
+        payload = quotes.fetch_frame("^VIX", "1D", refresh=refresh)
+        return None if isinstance(payload, dict) and payload.get("stale") else payload
     except ValueError:
         return None
 

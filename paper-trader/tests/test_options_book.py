@@ -181,7 +181,7 @@ class OptionsBookTests(unittest.TestCase):
         self.assertEqual(book["positions"][0]["stop"], 1.4)
         self.assertEqual(book["positions"][0]["tp1"], 3.0)
 
-    def test_fire_lands_in_journal_even_when_refused(self) -> None:
+    def test_refused_fire_stays_out_of_fills(self) -> None:
         book = empty_book(10000)
         record_fire(
             book,
@@ -204,9 +204,10 @@ class OptionsBookTests(unittest.TestCase):
             now=11,
         )
         rows = journal_rows(book)
-        reasons = [row["reason"] for row in rows["fills"]]
-        self.assertTrue(any(reason.startswith("option manual fired · working") for reason in reasons))
-        self.assertTrue(any(reason.startswith("option auto buy fired · refused") for reason in reasons))
+        self.assertEqual(rows["fills"], [])
+        reasons = [row["reason"] for row in rows["rejections"]]
+        self.assertEqual(len(reasons), 1)
+        self.assertTrue(reasons[0].startswith("option auto buy fired · refused"))
         self.assertEqual(book["fills"], [])
 
     def test_find_contract_requires_the_same_strike(self) -> None:

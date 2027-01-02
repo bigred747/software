@@ -1,0 +1,10 @@
+.exec-hidden { display: none !important; }
+.exec-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.exec-tabs button[aria-selected="true"] { border-color: #3fb950; color: #3fb950; font-weight: 600; }
+.exec-panel { margin: 18px 0; }
+.exec-panel .table-wrap { margin-bottom: 8px; }
+.exec-badge.exec-open { color: #3fb950; border-color: #3fb950; }
+.exec-sessions summary { cursor: pointer; margin: 8px 0; }
+.ticket-result { margin: 8px 0; font-weight: 600; }
+.ticket-result:empty { display: none; }
+#build-tag::after { content: "-AI"; }

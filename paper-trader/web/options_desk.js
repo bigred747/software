@@ -150,9 +150,10 @@
     let fish = 0;
     let prev = 0;
     raw.forEach((v) => {
-      const val = 0.33 * 2 * ((v - 0.5) / 0.5) + 0.67 * prev;
+      // v already spans -1..1; keep val inside that range so the log stays finite.
+      const val = Math.max(-0.999, Math.min(0.999, 0.33 * v + 0.67 * prev));
       prev = val;
-      fish = 0.5 * Math.log((1 + val) / (1 - val + 1e-9)) + 0.5 * fish;
+      fish = 0.5 * Math.log((1 + val) / (1 - val)) + 0.5 * fish;
     });
     const soap = rsi(slice, len) || 50;
     return { fisher: fish, soap };
@@ -363,7 +364,7 @@
       " · MAP " +
       escapeHtml((data.map && data.map.agree) || "—") +
       " · Fisher " +
-      (data.fish ? data.fish.fisher.toFixed(2) : "—") +
+      (data.fish && Number.isFinite(data.fish.fisher) ? data.fish.fisher.toFixed(2) : "—") +
       " · SOAP RSI " +
       (data.fish ? data.fish.soap.toFixed(1) : "—") +
       "</p>" +
@@ -440,6 +441,7 @@
         }
       })
     );
+    data.chainOk = picks.some((pick) => pick && pick.ok);
     const ranked = picks
       .filter((pick) => pick && pick.ok)
       .sort((a, b) => (Number(b.score) || -1) - (Number(a.score) || -1))

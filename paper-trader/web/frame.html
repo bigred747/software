@@ -13,11 +13,13 @@
       <button id="frame-back" type="button" class="quiet">Back</button>
       <h1 id="frame-title">Timeframe</h1>
     </div>
-    <p id="frame-note" class="muted"></p>
+    <p id="frame-note" class="muted" role="status">Loading the market quote…</p>
+    <div id="frame-switch" class="frame-bar" aria-label="Timeframes"></div>
     <div class="zoom-bar" aria-label="Chart zoom">
       <button id="zoom-in" type="button">Zoom in</button>
       <button id="zoom-out" type="button">Zoom out</button>
       <span id="zoom-label" class="muted"></span>
+      <button id="frame-reload" type="button" class="quiet">Reload</button>
     </div>
     <canvas id="frame-chart" width="800" height="420"></canvas>
   </main>

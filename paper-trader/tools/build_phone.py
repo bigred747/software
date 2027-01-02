@@ -149,6 +149,13 @@ def build() -> Path:
     alerts_ui = (web / "alerts_ui.js").read_text(encoding="utf-8")
     html = inline(html, "alerts_ui.js", alerts_ui)
     html = inline(html, "app.js", app)
+    ext_js = "\n".join(
+        "try {\n" + item.read_text(encoding="utf-8") + "\n} catch (error) { console.error(error); }"
+        for item in sorted(web.glob("ext_*.js"))
+    )
+    ext_css = "\n".join(item.read_text(encoding="utf-8") for item in sorted(web.glob("ext_*.css")))
+    html = inline(html, "ext_bundle.js", ext_js)
+    html = html.replace('<link rel="stylesheet" href="ext_bundle.css">', "<style>\n" + ext_css + "\n</style>")
     html = phone_schwab_off(html)
     for name in (
         "live.js",

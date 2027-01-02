@@ -74,6 +74,9 @@ def run_backtest(
     orders = manual or {}
     fills = close_orders or []
     halts = halt_days or set()
+    by_day: dict[str, list] = {}
+    for item in fills:
+        by_day.setdefault(item[0], []).append(item)
 
     for index, bar in enumerate(view):
         halted = bar.date in halts
@@ -159,13 +162,21 @@ def run_backtest(
         elif index in squeeze_sells and shares > 0:
             pending = "sell"
             pending_reason = "squeeze"
-        for item in [item for item in fills if item[0] == bar.date]:
+        for item in by_day.get(bar.date, ()):
             side = item[1]
             price = float(item[2]) if len(item) > 2 and item[2] else bar.close
-            if side == "buy" and shares == 0 and cash > 0 and not halted:
-                shares, cash, cost, entry_price = _open_long(
-                    cash, price, fee_rate, atr=_atr14(view, index)
-                )
+            fixed = float(item[3]) if len(item) > 3 and item[3] else 0.0
+            # A sized fill was checked when it happened, so a later halt on the same bar keeps it.
+            if side == "buy" and shares == 0 and cash > 0 and (fixed > 0 or not halted):
+                if fixed > 0:
+                    shares = min(fixed, cash / (price * (1.0 + fee_rate)))
+                    cost = shares * price * (1.0 + fee_rate)
+                    cash -= cost
+                    entry_price = price
+                else:
+                    shares, cash, cost, entry_price = _open_long(
+                        cash, price, fee_rate, atr=_atr14(view, index)
+                    )
                 entry_date = bar.date
                 pending = None
             elif side == "sell" and shares > 0 and entry_price is not None:

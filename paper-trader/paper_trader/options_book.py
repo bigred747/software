@@ -216,6 +216,14 @@ def record_fire(
         "right": right,
     }
     fires = list(book.get("fires") or [])
+    if status == "refused":
+        for old in reversed(fires[-200:]):
+            if (old.get("label"), old.get("side"), old.get("reason")) == (label, row["side"], why) \
+                    and _denver(old.get("at"))[:10] == _denver(stamp)[:10]:
+                old["count"] = int(old.get("count") or 1) + 1
+                old["at"] = stamp
+                book["fires"] = fires
+                return old
     fires.append(row)
     book["fires"] = fires[-500:]
     return row
@@ -615,18 +623,21 @@ def journal_rows(book: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
                 "asset": "option",
             }
         )
+    fills = [row for row in fills if (_num(row.get("price")) or 0) > 0]
+    rejections = []
     for row in reversed(list(book.get("fires") or [])):
-        fills.append(
+        if row.get("status") != "refused":
+            continue
+        rejections.append(
             {
                 "at": row.get("at"),
-                "symbol": row.get("symbol"),
-                "label": row.get("label") or row.get("symbol"),
+                "symbol": row.get("label") or row.get("symbol"),
                 "side": row.get("side") or "buy",
-                "qty": row.get("qty") or 1,
-                "price": row.get("price"),
-                "pnl": 0.0,
                 "reason": row.get("reason"),
-                "asset": "option",
+                "source": "options",
+                "mode": "PAPER",
+                "status": "REFUSED",
+                "count": int(row.get("count") or 1),
             }
         )
     closed = []
@@ -642,7 +653,7 @@ def journal_rows(book: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
                 "asset": "option",
             }
         )
-    return {"positions": positions, "working": working, "fills": fills, "closed": closed}
+    return {"positions": positions, "working": working, "fills": fills, "closed": closed, "rejections": rejections}
 
 
 def _denver(stamp: Any) -> str:
@@ -653,13 +664,9 @@ def _denver(stamp: Any) -> str:
     if value <= 0:
         return ""
     from datetime import datetime
-    from zoneinfo import ZoneInfo
+    from paper_trader.zones import zone
 
-    try:
-        zone = ZoneInfo("America/Denver")
-    except Exception:
-        zone = None
-    when = datetime.fromtimestamp(value, zone) if zone else datetime.fromtimestamp(value)
+    when = datetime.fromtimestamp(value, zone("America/Denver"))
     return when.strftime("%Y-%m-%d %H:%M")
 
 

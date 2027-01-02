@@ -1,0 +1,10 @@
+.jr-tools { margin: 8px 0; }
+.jr-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.jr-stats:empty { display: none; }
+.jr-stat { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 6px; }
+.jr-bar, .jr-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jr-bar input { flex: 1 1 200px; min-width: 0; }
+.jr-pager { margin: 8px 0 14px; }
+.jr-pager[hidden], .jr-bar [hidden] { display: none; }
+.table-wrap:has(#journal-working-body) th:first-child { min-width: 72px; padding-left: 8px; white-space: nowrap; }
+.jr-bar select { flex: 0 1 200px; width: auto; }

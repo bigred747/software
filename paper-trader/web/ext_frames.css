@@ -1,0 +1,4 @@
+.frame-bar button.loading, .frame-list button.loading { opacity: 0.6; cursor: progress; }
+#frame-feed-note { margin: 4px 0; font-size: 12px; color: var(--muted, #93a0ad); }
+#frame-feed-note.stale { color: #ffb347; font-weight: 700; }
+#frame-feed-note[hidden] { display: none; }
