@@ -53,6 +53,9 @@ def handle(desk, method, path, query, body):
         book = desk._load_options()
         book["fires"] = [r for r in book.get("fires") or [] if r.get("status") != "refused"]
         desk._save_options(book)
+        from paper_trader import bot_guards
+
+        bot_guards.clear_refusals(desk.guard_dir)
         return {"ok": True}
     if method == "POST" and path == "/api/exec/live-option":
         return desk.live_option(body)

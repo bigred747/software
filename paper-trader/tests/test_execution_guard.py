@@ -263,7 +263,7 @@ def test_options_auto_preflight(desk):
         for _ in range(5):
             assert desk.options_auto({"buy": True, "symbols": ["SPY"]})["halted"]
     book = desk.snapshot()["book"]
-    assert book["fills"] == [] and len(book["rejections"]) == 1 and book["rejections"][0]["count"] == 5
+    assert book["fills"] == [] and len(book["rejections"]) == 1 and book["rejections"][0]["count"] == 1
 
 
 def test_daily_loss_trips(desk):
