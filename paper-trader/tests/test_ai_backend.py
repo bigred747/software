@@ -1,10 +1,12 @@
 """Tests for the AI engine, telemetry, backtester and desk service (stdlib data only)."""
+"""Tests for the AI engine, telemetry, backtester and desk service (stdlib data only)."""
 
 import json
 import math
 import random
 import time
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -395,3 +397,45 @@ def test_frames_and_backtest_job(desk, monkeypatch):
             break
         time.sleep(0.02)
     assert res["report"]["symbol"] == "XRP-USD"
+
+
+def test_http_halt_blocks_ai(tmp_path, monkeypatch, trained):
+
+    import threading
+    from urllib.request import Request, urlopen
+    from paper_trader import quotes, server
+    from paper_trader.journal import Journal
+    from paper_trader.model import Params as P
+
+    bars = make_bars(260)
+    monkeypatch.setattr(quotes, "load_bars", lambda s, refresh=False: bars)
+    monkeypatch.setattr(ext_ai, "now_utc", lambda: CLOSED)
+    monkeypatch.setattr(ext_ai, "load_daily", lambda s, refresh=False: (make_vix(bars) if s == "^VIX" else bars, int(CLOSED.timestamp())))
+    monkeypatch.setattr(ext_ai.alert_dispatcher, "enqueue", lambda e, p: {})
+    monkeypatch.setattr(F, "tide_read", lambda board: {"ready": True, "on": False, "why": "off"})
+    srv = server.create_server(tmp_path / "paper_state.json", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    d = srv.desk
+    d.journal = Journal("SPY", P(), 260)
+    d.svc = ext_ai.service(d)
+    d.svc.engine("SPY").model = trained[0].model
+    force(monkeypatch, d)
+
+    def post(path, **body):
+        req = Request(f"http://127.0.0.1:{srv.server_address[1]}{path}", json.dumps(body).encode(),
+                      {"Content-Type": "application/json"})
+        return json.load(urlopen(req, timeout=30))
+
+    try:
+        out = post("/api/ai/order", symbol="SPY", confirmed=True)
+        assert out["ok"], out
+        assert out["result"]["ai_fill"]["hmm_regime"] == E.BULL
+        assert post("/api/ai/auto", enabled=True, confirmed=True)["ai_auto"]
+        post("/api/paper/halt", confirmed=True)
+        assert not d.svc.auto
+        saved = json.loads(Path(d.breaker_path).read_text())
+        assert saved["hmm_regime"] == E.BULL and d.breaker()["tripped"]
+        assert not post("/api/ai/order", symbol="SPY", confirmed=True)["ok"]
+    finally:
+        srv.shutdown()
+        srv.server_close()

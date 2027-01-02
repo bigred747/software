@@ -103,6 +103,17 @@ def account(desk):
     return view_journal(desk.journal)
 
 
+def _quote_age(symbol, as_of, now):
+    """Quote age for the 120-second check. Free futures quotes run about 10 minutes late,
+    so they get the same 15-minute allowance the desk uses for paper buys."""
+    if not as_of:
+        return None
+    age = now.timestamp() - as_of
+    if session_guard.future_symbol(symbol):
+        age = max(0.0, age - (15 * 60 - quotes.QUOTE_STALE_SEC))
+    return age
+
+
 def now_utc():
     return datetime.now(timezone.utc)
 
@@ -237,7 +248,7 @@ class Service:
             week_start = float(week.get("start_equity") or 0) if week.get("week") == risk_manager.desk_week(day) else equity
             check = risk_manager.check_entry({
                 "equity": equity, "day_start_equity": start, "week_start_equity": week_start,
-                "price": float(bars[-1].close), "bars": bars, "trades": list(view.get("trades") or []),
+                "price": float(bars[-1].close), "bars": bars, "trades": self.desk._risk_trades(view) if hasattr(self.desk, "_risk_trades") else list(view.get("trades") or []),
                 "open_positions": 1 if float(view.get("shares") or 0) > 0 else 0,
                 "live": False, "day": day, "kill_path": self.desk.kill_path})
             reasons = list(check.get("reasons") or [])
@@ -264,7 +275,7 @@ class Service:
         tide = self.tide()
         ok, why, equity = self.risk(symbol, bars)
         ctx = dict(breaker_tripped=self.halted(), vix_bars=self.vix(), require_vix=True,
-                   in_cash_hours=quotes.cash_session_open(now), quote_age_s=(now.timestamp() - as_of) if as_of else None,
+                   in_cash_hours=quotes.cash_session_open(now), quote_age_s=_quote_age(symbol, as_of, now),
                    tide_ok=bool(tide["ready"] and not tide["on"]), risk_ok=ok, equity=equity, **extra)
         return ctx, tide, why
 
@@ -380,7 +391,7 @@ class Service:
         if sig["status"] != "LOCKED":
             return sig
         now = now_utc()
-        if quotes.cash_session_open(now) and now.timestamp() - entry["as_of"] > quotes.QUOTE_STALE_SEC:
+        if quotes.cash_session_open(now) and (_quote_age(sig["symbol"], entry["as_of"], now) or 0) > quotes.QUOTE_STALE_SEC:
             return _unread(sig["symbol"], "Quote is older than 120 seconds during cash hours")
         if self.halted():
             sig.update(gates={**sig["gates"], "breaker": False}, consensus=False, ppo_size_multiplier=0.0,
@@ -403,7 +414,7 @@ class Service:
                 return _unread(symbol, "AI queue is full; try again shortly")
             busy = True
         if entry is not None and busy and is_open and entry["signal"]["status"] == "LOCKED" \
-                and now_utc().timestamp() - entry["as_of"] > quotes.QUOTE_STALE_SEC:
+                and (_quote_age(symbol, entry["as_of"], now_utc()) or 0) > quotes.QUOTE_STALE_SEC:
             return _unread(symbol, "Refreshing the quote", "TRAINING")
         if entry is None or (training and entry["signal"]["status"] != "LOCKED"):
             return _unread(symbol, "AI read is being prepared", "TRAINING" if busy else "UNREAD")
@@ -566,7 +577,9 @@ class Service:
         if body.get("confirmed") is not True:
             raise ValueError("Confirm first. Every paper buy needs the second warning.")
 
-        def refuse(why, sig=None):
+        def refuse(why, sig=None, logged=False):
+            if not logged and hasattr(self.desk, "_refuse"):
+                self.desk._refuse("buy", why, "ai", symbol=symbol)
             if sig is not None:
                 self.audit.append({**sig, "reason": why}, event="order_refused")
             return {"ok": False, "error": why, "detail": why, "signal": sig, "paper_only": True}
@@ -603,7 +616,7 @@ class Service:
             try:
                 result = buy(symbol, sig["ppo_size_multiplier"], sig["ppo_stop_atr_mult"], sig["ppo_target_atr_mult"], reason)
             except ValueError as exc:
-                return refuse(str(exc), sig)
+                return refuse(str(exc), sig, logged=hasattr(self.desk, "_refuse"))
             self._shared.pop("account", None)
             ok = not (isinstance(result, dict) and (result.get("ok") is False or result.get("error")))
             return {"ok": ok, "detail": reason if ok else str(result.get("error") or result.get("detail") or "Refused"),

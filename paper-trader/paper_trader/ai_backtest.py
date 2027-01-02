@@ -31,6 +31,7 @@ SAVED_REPORT = Path(__file__).resolve().parents[1] / "docs" / "ai_audit_xrp_usd.
 MODES = (
     ("baseline", "Baseline (desk rules)", {}),
     ("ai", "AI filter + PPO exits", {"ai": True, "timeout": True}),
+    ("ai_relaxed", "AI without the 58% GBM gate (study only)", {"ai": True, "timeout": True, "no_gbm": True}),
     ("trend", "Trend filter (above 50 & 200 MA)", {"trend": True}),
     ("atr_stop", "ATR stop (2x)", {"atr_stop": True}),
     ("trailing", "Trailing stop after +5%", {"trail": True}),
@@ -148,7 +149,8 @@ def simulate(t, first, rules, buy, sell, reads, p: Params, slip=SLIP, fee=FEE):
             fill = o * (1 + slip)
             atr = t.atr[sig]
             if rd:
-                qty = E.shares_for(cash, fill * (1 + fee), atr, rd["stop"], rd["size"])
+                size = rd["size"] if not rules.get("no_gbm") or rd["size"] > 0 else (0.75 if rd["regime"] == E.BULL else 0.35)
+                qty = E.shares_for(cash, fill * (1 + fee), atr, rd["stop"], size)
                 stop, target = fill - rd["stop"] * atr, fill + rd["target"] * atr
             else:
                 qty = E.shares_for(cash, fill, atr, 1.5, 1.0)
@@ -195,7 +197,7 @@ def simulate(t, first, rules, buy, sell, reads, p: Params, slip=SLIP, fee=FEE):
                     why = "other"
                 elif rd["regime"] == E.BEAR:
                     why = "hmm"
-                elif rd["gbm"] < E.GATE:
+                elif rd["gbm"] < E.GATE and not rules.get("no_gbm"):
                     why = "gbm"
                 elif not rd["meta_pass"]:
                     why = "meta"
@@ -272,6 +274,7 @@ def run_walkforward(bars, symbol="XRP-USD", start=None, end=None, vix_bars=None,
         "Baseline uses the rules in paper_trader/backtest.py: SMA 10/30 cross (RSI below 70) or squeeze release to enter; 8% stop, cross down, RSI 75, or squeeze exit. That code has no 15-bar squeeze timeout.",
         "'original' is the untouched run_backtest on the window alone: no slippage, no pre-window warmup, and it checks the entry bar's own range for sizing.",
         "AI mode filters the same entries by HMM not bear, GBM >= 58, meta PASS and PSI <= 0.25, then uses PPO size, stop and target plus the baseline exits. Each block is counted once, at the first failing gate.",
+        "The study-only AI row drops the 58% GBM gate and keeps the HMM, meta and drift gates. The live desk keeps the 58% gate.",
         "Stagnant timeout: after 5 bars, exit at the next open if the gain is under 0.5 ATR. In AI mode it applies to squeeze entries only.",
         "Variants: trend needs close above SMA 50 and 200; ATR stop is 2x ATR; trailing stop follows 2x ATR below the highest close once up 5%. Thresholds were fixed in advance.",
         "If a stop and target fall in the same bar, the stop is assumed first. Open positions at the end are marked to market in net_pnl.",
