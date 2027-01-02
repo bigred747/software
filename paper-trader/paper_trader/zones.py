@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 _ZONE_ROOT = Path(__file__).resolve().parent / "zoneinfo"
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=64)
 def zone(key: str) -> ZoneInfo:
     """America/Denver · America/New_York, even on embeddable Windows Python."""
     try:

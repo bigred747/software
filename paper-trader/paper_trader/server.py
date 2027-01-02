@@ -149,6 +149,7 @@ STATIC = {
     "/master_elite_engine.js": "master_elite_engine.js",
     "/aegis9_green_signals.js": "aegis9_green_signals.js",
     "/quant_bridge.js": "quant_bridge.js",
+    "/quant.worker.js": "quant.worker.js",
     "/daily_trade_ledger.js": "daily_trade_ledger.js",
     "/about_to_fire_radar.js": "about_to_fire_radar.js",
     "/desk_tools_panel.js": "desk_tools_panel.js",
@@ -183,6 +184,7 @@ TYPES = {
     "master_elite_engine.js": "text/javascript; charset=utf-8",
     "aegis9_green_signals.js": "text/javascript; charset=utf-8",
     "quant_bridge.js": "text/javascript; charset=utf-8",
+    "quant.worker.js": "text/javascript; charset=utf-8",
     "daily_trade_ledger.js": "text/javascript; charset=utf-8",
     "about_to_fire_radar.js": "text/javascript; charset=utf-8",
     "desk_tools_panel.js": "text/javascript; charset=utf-8",
@@ -3111,6 +3113,12 @@ class DeskHandler(BaseHTTPRequestHandler):
 
             self._json(sync_status(Path(self.desk.state_path).resolve().parent))
             return
+        if method == "POST" and path in {"/api/paper/sync/push", "/api/paper/sync/pull", "/api/schwab/shadow"}:
+            # These routes ignore their body. Drain it so the next keep-alive request stays intact.
+            try:
+                self._body()
+            except ValueError:
+                self.close_connection = True
         if method == "POST" and path == "/api/paper/sync/push":
             from paper_trader.sync import push_book
 

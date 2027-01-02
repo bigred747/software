@@ -83,8 +83,18 @@
     return bars.slice(-limit);
   }
 
+  const weekMemo = new Map();
   function weekKey(date) {
     const text = String(date || "");
+    let key = weekMemo.get(text);
+    if (key === undefined) {
+      if (weekMemo.size > 20000) weekMemo.clear();
+      weekMemo.set(text, (key = weekKeyOf(text)));
+    }
+    return key;
+  }
+
+  function weekKeyOf(text) {
     if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return text || "period";
     const day = new Date(text.slice(0, 10) + "T00:00:00Z");
     if (Number.isNaN(day.getTime())) return text.slice(0, 10);
@@ -1563,10 +1573,18 @@
     };
   }
 
+  const dayMemo = new Map();
   function dayIn(zone, now) {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now || new Date());
+    let memo = dayMemo.get(zone);
+    if (!memo) dayMemo.set(zone, (memo = { fmt: new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }), at: -1, day: "" }));
+    const stamp = now ? new Date(now).getTime() : Date.now();
+    const second = Math.floor(stamp / 1000);
+    if (memo.at === second) return memo.day;
+    const parts = memo.fmt.formatToParts(new Date(stamp));
     const pick = (type) => (parts.find((part) => part.type === type) || {}).value || "";
-    return pick("year") + "-" + pick("month") + "-" + pick("day");
+    memo.at = second;
+    memo.day = pick("year") + "-" + pick("month") + "-" + pick("day");
+    return memo.day;
   }
 
   function barFinite(bar) {
@@ -1641,14 +1659,15 @@
     return entropy / Math.log2(bins);
   }
 
+  const kalmanMemo = new WeakMap();
   function kalmanAt(closes, end) {
     if (end < 3) return { velocity: 0, direction: "FLAT" };
-    let x = closes[0];
-    let velocity = 0;
-    let p = 1;
+    let run = kalmanMemo.get(closes);
+    if (!run || run.end > end) run = { end: 0, x: closes[0], velocity: 0, p: 1 };
+    let { x, velocity, p } = run;
     const q = 1e-5;
     const r = 1e-3;
-    for (let index = 1; index <= end; index += 1) {
+    for (let index = run.end + 1; index <= end; index += 1) {
       const predicted = x + velocity;
       p = p + q;
       const gain = p / (p + r);
@@ -1657,6 +1676,7 @@
       velocity = velocity + gain * innov * 0.35;
       p = (1 - gain) * p;
     }
+    kalmanMemo.set(closes, { end, x, velocity, p });
     const direction = velocity > 1e-6 ? "UP" : velocity < -1e-6 ? "DOWN" : "FLAT";
     return { velocity, direction };
   }

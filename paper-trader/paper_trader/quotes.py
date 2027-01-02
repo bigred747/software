@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import math
 import threading
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+from paper_trader import quote_frames
 from paper_trader.model import Bar, validate_bars
 from paper_trader.samples import market_row
 from paper_trader.zones import zone
@@ -21,6 +24,15 @@ QUOTE_CLOSE_MAX_SEC = 5 * 24 * 3600
 _NEW_YORK = zone("America/New_York")
 # Short TTL keeps the open chart fresh in RTH without hammering the feed on every click.
 _TTL = 6.0
+_GOOD: dict[tuple[str, str], tuple[float, dict]] = {}
+_FAILED: dict[tuple[str, str], tuple[float, str]] = {}
+_ROUTES: dict[tuple[str, str], tuple[float, tuple[str, str]]] = {}
+_FLIGHTS: dict[tuple[str, str], threading.Lock] = {}
+_GOOD_LIMIT = 400
+_CACHE_LIMIT = 120
+_FAIL_TTL = 10.0
+_ROUTE_TTL = 1800.0
+_RETRY_WAIT = 0.4
 _URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval={interval}&range={span}&includePrePost=false"
 
 _FRAMES = {
@@ -34,13 +46,18 @@ _FRAMES = {
     "195m": ("5m", "60d"),
     "4h": ("60m", "6mo"),
     "1D": ("1d", "2y"),
-    "1W": ("1wk", "5y"),
-    "1M": ("1mo", "max"),
-    "1Q": ("1mo", "max"),
+    "1W": ("1wk", "5y-cal"),
+    "1M": ("1mo", "all"),
+    "1Q": ("1mo", "all"),
 }
 
 
 def frame_ids() -> tuple[str, ...]:
+    """The ten standard windows. Carter windows are listed by all_frame_ids."""
+    return tuple(frame for frame in _FRAMES if frame not in {"39m", "78m", "195m"})
+
+
+def all_frame_ids() -> tuple[str, ...]:
     return tuple(_FRAMES)
 
 
@@ -53,7 +70,7 @@ def yahoo_symbol(symbol: str) -> str:
     row = market_row(symbol)
     if str(row["category"]) == "future":
         return symbol + "=F"
-    return symbol
+    return symbol.replace(".", "-")  # Yahoo writes share classes as BRK-B.
 
 
 def cash_session_open(now: datetime | None = None) -> bool:
@@ -75,7 +92,7 @@ def crypto_symbol(symbol: str) -> bool:
 
 def quote_as_of(symbol: str, refresh: bool = False) -> int:
     """Unix time of the newest published price. Never invents a time."""
-    payload = fetch_frame(symbol, "1D", refresh=refresh)
+    payload = _fresh_frame(symbol, "1D", refresh=refresh)
     try:
         return int(payload.get("as_of") or 0)
     except (TypeError, ValueError):
@@ -160,26 +177,28 @@ def _chart_bars(symbol: str, include_prepost: bool) -> dict:
         if cached and now - cached[0] < _SESSION_TTL:
             return cached[1]
     flag = "true" if include_prepost else "false"
-    url = (
-        "https://query1.finance.yahoo.com/v8/finance/chart/"
-        + urllib.request.quote(yahoo)
-        + "?interval=1m&range=5d&includePrePost="
-        + flag
-    )
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=12) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-        result = ((payload.get("chart") or {}).get("result") or [None])[0] or {}
-        quote = ((result.get("indicators") or {}).get("quote") or [{}])[0]
-        row = {
-            "ok": True,
-            "stamps": result.get("timestamp") or [],
-            "closes": quote.get("close") or [],
-            "meta": result.get("meta") or {},
-        }
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError, AttributeError, IndexError, TypeError):
-        row = {"ok": False, "stamps": [], "closes": [], "meta": {}}
+    row = {"ok": False, "stamps": [], "closes": [], "meta": {}}
+    for span in (("7d", "8d") if yahoo.endswith("=F") else ("5d", "7d")):
+        url = (
+            "https://query1.finance.yahoo.com/v8/finance/chart/"
+            + urllib.request.quote(yahoo)
+            + "?interval=1m&range=" + span + "&includePrePost="
+            + flag
+        )
+        try:
+            payload = _get_json(url)
+            result = ((payload.get("chart") or {}).get("result") or [None])[0] or {}
+            quote = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+            row = {
+                "ok": True,
+                "stamps": result.get("timestamp") or [],
+                "closes": quote.get("close") or [],
+                "meta": result.get("meta") or {},
+            }
+        except (OSError, http.client.HTTPException, ValueError, AttributeError, IndexError, TypeError):
+            break
+        if any(close is not None for close in row["closes"]):
+            break
     with _LOCK:
         _SESSION_CHART[key] = (now, row)
     return row
@@ -220,7 +239,6 @@ def session_price_from_chart(
         CORE_CLOSE,
         CORE_OPEN,
         future_symbol,
-        futures_night_open,
         session_state,
     )
 
@@ -253,10 +271,9 @@ def session_price_from_chart(
         "detail": "Session price is unread. No price was invented.",
     }
     if crypto_symbol(text):
-        base["mode"] = "regular"
-        base["label"] = "REGULAR HOURS"
-        base["detail"] = "Crypto has no stock after-hours box."
-        return base
+        return _futures_session_price(base, stamps, closes, meta, moment, crypto=True)
+    if future_symbol(text):
+        return _futures_session_price(base, stamps, closes, meta, moment)
     phase = str(session_state(moment).get("phase") or "")
     local_now = moment.astimezone(_NEW_YORK)
     if phase == "core":
@@ -298,29 +315,6 @@ def session_price_from_chart(
         )
         return base
 
-    if future_symbol(text) and futures_night_open(moment):
-        stamp, price = _latest_matching(stamps, closes, lambda local: True)
-        base["label"] = "AFTER HOURS"
-        if stamp <= 0 or price <= 0:
-            base["detail"] = "Futures night price is unread. No price was invented."
-            return base
-        age = moment.timestamp() - float(stamp)
-        live = 0 <= age <= QUOTE_STALE_SEC
-        base.update(
-            {
-                "ok": True,
-                "price": price,
-                "as_of": stamp,
-                "live": live,
-                "best_buy": price,
-                "best_sell": price,
-                "detail": "Futures night price, live."
-                if live
-                else "Latest real futures night print. The box switches to regular hours at the stock open.",
-            }
-        )
-        return base
-
     stamp, price = _latest_matching(
         stamps,
         closes,
@@ -358,6 +352,38 @@ def session_price_from_chart(
     return base
 
 
+def _futures_session_price(base: dict, stamps: list, closes: list, meta: dict, moment: datetime, crypto: bool = False) -> dict:
+    """Futures and crypto trade around the clock, so the box follows their own clock."""
+    from paper_trader.session_guard import futures_night_open
+
+    is_open = crypto or futures_night_open(moment)
+    base["mode"] = "regular" if is_open else "after_hours"
+    base["label"] = "24H MARKET" if crypto else "FUTURES SESSION" if is_open else "FUTURES CLOSED"
+    stamp, price = _latest_matching(stamps, closes, lambda local: True)
+    try:
+        meta_price = float(meta.get("regularMarketPrice") or 0)
+        meta_time = int(meta.get("regularMarketTime") or 0)
+    except (TypeError, ValueError):
+        meta_price, meta_time = 0.0, 0
+    if meta_price > 0 and meta_time > stamp:
+        stamp, price = meta_time, meta_price
+    if stamp <= 0 or price <= 0:
+        base["detail"] = ("Crypto" if crypto else "Futures") + " price is unread. No price was invented."
+        return base
+    age = moment.timestamp() - float(stamp)
+    live = is_open and 0 <= age <= QUOTE_STALE_SEC
+    if crypto:
+        detail = "Crypto trades around the clock." + ("" if live else " A newer print has not arrived.")
+    elif live:
+        detail = "Futures session price, live."
+    elif is_open:
+        detail = "Latest real futures print. A newer print has not arrived."
+    else:
+        detail = "Last real futures print. The futures session is closed."
+    base.update(ok=True, price=price, as_of=stamp, live=live, best_buy=price, best_sell=price, detail=detail)
+    return base
+
+
 def session_price_box(symbol: str, now: datetime | None = None) -> dict:
     """Best real session price for the desk box. Missing prints stay unread."""
     text = str(symbol or "").upper()
@@ -373,7 +399,7 @@ def session_price_box(symbol: str, now: datetime | None = None) -> dict:
     from paper_trader.session_guard import session_state
 
     phase = str(session_state(now).get("phase") or "")
-    chart = _chart_bars(text, include_prepost=phase != "core")
+    chart = _chart_bars(text, include_prepost=phase != "core" and not crypto_symbol(text))
     if not chart.get("ok"):
         return session_price_from_chart(text, [], [], {}, now=now)
     return session_price_from_chart(text, chart.get("stamps") or [], chart.get("closes") or [], chart.get("meta") or {}, now=now)
@@ -389,13 +415,13 @@ def after_hours_quote(symbol: str, refresh: bool = True, now: datetime | None = 
     url = (
         "https://query1.finance.yahoo.com/v8/finance/chart/"
         + urllib.request.quote(yahoo)
-        + "?interval=1m&range=1d&includePrePost=true"
+        + "?interval=1m&range=" + ("7d" if yahoo.endswith("=F") else "1d") + "&includePrePost=true"
     )
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=12) as response:
             payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError):
+    except (OSError, http.client.HTTPException, ValueError):
         return {"ok": False, "detail": "After-hours quote is unread. No price was invented."}
     try:
         result = ((payload.get("chart") or {}).get("result") or [None])[0] or {}
@@ -407,19 +433,33 @@ def after_hours_quote(symbol: str, refresh: bool = True, now: datetime | None = 
     return after_hours_print(stamps, closes, now=now)
 
 
+def _fresh_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
+    """Bars for orders and signals. Cached bars from a failed read are refused."""
+    payload = fetch_frame(symbol, frame, refresh=refresh)
+    if payload.get("stale"):
+        raise ValueError(str(payload.get("stale_reason") or "The quote feed did not answer."))
+    return payload
+
+
 def buy_quote_block(symbol: str, refresh: bool = True) -> str:
     """Live quote gate for a paper buy. Sample-bar tests replace load_bars and skip this clock."""
     if _REAL_LOAD_BARS is not None and load_bars is not _REAL_LOAD_BARS:
         return ""
     try:
-        as_of = quote_as_of(symbol, refresh=refresh)
+        payload = fetch_frame(symbol, "1D", refresh=refresh)
     except ValueError as exc:
         return str(exc) or "The quote feed did not answer. Paper buy waits for a fresh quote."
+    if payload.get("stale"):
+        return "The quote feed did not answer and only stale cached bars are left. Paper buy waits for a fresh quote."
+    try:
+        as_of = int(payload.get("as_of") or 0)
+    except (TypeError, ValueError):
+        as_of = 0
     return stale_buy_reason(symbol, as_of)
 
 
 def load_bars(symbol: str, refresh: bool = False) -> list[Bar]:
-    payload = fetch_frame(symbol, "1D", refresh=refresh)
+    payload = _fresh_frame(symbol, "1D", refresh=refresh)
     bars = [
         Bar(str(bar["date"]), float(bar["open"]), float(bar["high"]), float(bar["low"]), float(bar["close"]), float(bar["volume"]))
         for bar in payload["bars"]
@@ -440,21 +480,111 @@ def ping() -> str:
     return bars[-1].date
 
 
-def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
-    if frame not in _FRAMES:
-        raise ValueError("Unknown timeframe")
-    interval, span = _FRAMES[frame]
-    yahoo = yahoo_symbol(symbol)
-    raw = _request(yahoo, interval, span, refresh=refresh)
-    bars, meta = parse_chart(raw, intraday=interval not in {"1d", "1wk", "1mo"})
+def _market_kind(symbol: str) -> str:
+    if crypto_symbol(symbol):
+        return "crypto"
+    if symbol in INTERNAL_SYMBOLS:
+        return "cash" if symbol == "RSP" else "index"
+    category = str(market_row(symbol).get("category") or "")
+    if category in {"stock", "etf"}:
+        return "cash"
+    return category
+
+
+def _shape(bars: list[Bar], frame: str, symbol: str, kind: str) -> list[Bar]:
     if frame == "4h":
-        bars = aggregate_hours(bars, 4)
-    elif frame in {"39m", "78m", "195m"}:
-        bars = aggregate_session(bars, int(frame[:-1]), symbol)
-    elif frame == "1Q":
-        bars = aggregate_quarters(bars)
+        return quote_frames.session_buckets(bars, 240, symbol, kind)
+    if frame in {"39m", "78m", "195m"}:
+        return aggregate_session(bars, int(frame[:-1]), symbol)
+    if frame == "1Q":
+        return aggregate_quarters(bars)
+    return bars
+
+
+def _read(yahoo: str, interval: str, span: str, refresh: bool) -> tuple[list[Bar], dict]:
+    raw = _request(yahoo, interval, span, refresh=refresh)
+    return parse_chart(raw, intraday=interval not in {"1d", "1wk", "1mo"}, interval=interval)
+
+
+def _rebuilt(yahoo: str, interval: str, kind: str, refresh: bool) -> tuple[list[Bar], dict]:
+    """Daily, weekly, or monthly bars from real hourly bars when the feed has none."""
+    hourly, meta = _read(yahoo, "60m", "730d", refresh)
+    daily = quote_frames.daily_from_intraday(hourly, kind)
+    if len(daily) > 1 and kind == "future":
+        daily = daily[1:]  # The window usually opens mid-session.
+    if daily and meta.get("live", 0) > 0:
+        daily[-1] = _with_price(daily[-1], meta["live"])
+    return (daily if interval == "1d" else quote_frames.regroup(daily, interval)), meta
+
+
+def _load_frame(symbol: str, frame: str, refresh: bool) -> dict:
+    yahoo = yahoo_symbol(symbol)
+    kind = _market_kind(symbol)
+    interval, span = quote_frames.primary(frame, _FRAMES[frame], kind, symbol)
+    daily_kind = interval in {"1d", "1wk", "1mo"}
+    floor = quote_frames.THIN_FUTURES.get(interval, 1) if kind == "future" else 1
+    tries = [(interval, span)] + [item for item in quote_frames.FALLBACKS[frame] if item != (interval, span)]
+    route = (yahoo, frame)
+    with _LOCK:
+        known = _ROUTES.get(route)
+    if known and time.monotonic() - known[0] < _ROUTE_TTL:
+        tries = [known[1]] + [item for item in tries if item != known[1] and item != (interval, span)]
+    bars: list[Bar] = []
+    meta: dict = {}
+    source = "feed"
+    error: ValueError | None = None
+    for attempt in tries:
+        try:
+            if attempt[0] == "rebuilt":
+                raw_bars, found = _rebuilt(yahoo, interval, kind, refresh)
+            else:
+                raw_bars, found = _read(yahoo, attempt[0], attempt[1], refresh)
+        except FeedDown:
+            raise
+        except ValueError as exc:
+            error = error or exc
+            if attempt == tries[0] and str(getattr(exc, "code", "")) == "404":
+                raise
+            continue
+        if len(raw_bars) > len(bars) or (raw_bars and len(raw_bars) >= floor):
+            bars, meta = raw_bars, found
+            source = "hourly" if attempt[0] == "rebuilt" else "feed"
+        if len(bars) >= floor:
+            if attempt != (interval, span) and attempt != tries[0]:
+                with _LOCK:
+                    _ROUTES[route] = (time.monotonic(), attempt)
+            break
+        if kind == "future" and daily_kind and attempt[0] != "rebuilt":
+            break  # Another range of the same missing history will not help.
+    if daily_kind and len(bars) < floor and source == "feed":
+        try:
+            rebuilt, found = _rebuilt(yahoo, interval, kind, refresh)
+        except FeedDown:
+            raise
+        except ValueError:
+            rebuilt, found = [], {}
+        if len(rebuilt) > len(bars):
+            bars, meta, source = rebuilt, found, "hourly"
+            with _LOCK:
+                _ROUTES[route] = (time.monotonic(), ("rebuilt", "730d"))
+    if interval == "1mo" and source == "feed" and kind == "future" and bars:
+        since = (datetime.now(timezone.utc) - timedelta(days=700)).date().isoformat()
+        if quote_frames.has_month_gap(bars, since):
+            try:
+                daily, _ = _read(yahoo, "1d", "2y", False)
+                bars = quote_frames.fill_months(bars, daily)
+            except ValueError:
+                pass
+    bars = _shape(bars, frame, symbol, kind)
     if not bars:
+        if error is not None and not meta:
+            raise error
         raise ValueError(f"No market quote for {symbol}")
+    if not daily_kind and len(bars) > quote_frames.MAX_INTRADAY_BARS:
+        bars = bars[-quote_frames.MAX_INTRADAY_BARS:]
+    note = "Market quote. Paper orders stay on this device."
+    if source == "hourly":
+        note = "Built from real hourly bars because the feed has no daily history. Paper orders stay on this device."
     return {
         "symbol": symbol,
         "frame": frame,
@@ -462,11 +592,65 @@ def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
         "as_of": meta["as_of"],
         "price": meta["price"],
         "exchange": meta["exchange"],
-        "note": "Market quote. Paper orders stay on this device.",
+        "note": note,
+        "source": source,
+        "stale": False,
     }
 
 
-def parse_chart(payload: dict, intraday: bool) -> tuple[list[Bar], dict]:
+def _stale_copy(payload: dict, saved: float, reason: str) -> dict:
+    out = dict(payload)
+    out.update(
+        stale=True,
+        cached_at=int(saved),
+        stale_reason=reason,
+        note="STALE: the quote feed did not answer. These are the last real bars received. Buys wait for a fresh quote.",
+    )
+    return out
+
+
+def fetch_frame(symbol: str, frame: str, refresh: bool = False) -> dict:
+    """Bars for one timeframe. A failed read serves the last good bars marked stale."""
+    if frame not in _FRAMES:
+        raise ValueError("Unknown timeframe")
+    yahoo_symbol(symbol)
+    key = (symbol, frame)
+    with _LOCK:
+        lock = _FLIGHTS.setdefault(key, threading.Lock())
+        before = _GOOD.get(key)
+    with lock:
+        with _LOCK:
+            good = _GOOD.get(key)
+            failed = _FAILED.get(key)
+        if good and good is not before:
+            return good[1]  # Another caller just fetched the same bars.
+        if good and failed and not refresh and time.monotonic() - failed[0] < _FAIL_TTL:
+            return _stale_copy(good[1], good[0], failed[1])
+        try:
+            payload = _load_frame(symbol, frame, refresh)
+        except ValueError as exc:
+            if not good:
+                raise
+            with _LOCK:
+                _FAILED[key] = (time.monotonic(), str(exc))
+            return _stale_copy(good[1], good[0], str(exc))
+        with _LOCK:
+            _FAILED.pop(key, None)
+            _GOOD.pop(key, None)
+            _GOOD[key] = (time.time(), payload)
+            while len(_GOOD) > _GOOD_LIMIT:
+                old = next(iter(_GOOD))
+                _GOOD.pop(old, None)
+                _FAILED.pop(old, None)
+                _FLIGHTS.pop(old, None)
+        return payload
+
+
+def _with_price(bar: Bar, live: float) -> Bar:
+    return Bar(bar.date, bar.open, max(bar.high, live, bar.open), min(bar.low, live, bar.open), live, bar.volume)
+
+
+def parse_chart(payload: dict, intraday: bool, interval: str = "") -> tuple[list[Bar], dict]:
     chart = payload.get("chart") or {}
     rows = chart.get("result") or []
     if not rows:
@@ -482,49 +666,84 @@ def parse_chart(payload: dict, intraday: bool) -> tuple[list[Bar], dict]:
     lows = quote.get("low") or []
     closes = quote.get("close") or []
     volumes = quote.get("volume") or []
-    offset = int(meta.get("gmtoffset") or 0)
-    zone = timezone(timedelta(seconds=offset))
-    bars: list[Bar] = []
-    previous = ""
-    for index, stamp in enumerate(stamps):
-        if index >= len(opens) or index >= len(highs) or index >= len(lows) or index >= len(closes):
-            continue
-        if None in (opens[index], highs[index], lows[index], closes[index]):
-            continue
-        moment = datetime.fromtimestamp(int(stamp), zone)
-        label = moment.strftime("%Y-%m-%d %H:%M") if intraday else moment.strftime("%Y-%m-%d")
-        if label <= previous:
+    tz = quote_frames.chart_zone(meta)
+    grain = str(meta.get("dataGranularity") or "")
+    kind = str(meta.get("instrumentType") or "").upper()
+    future = kind == "FUTURE" or str(meta.get("symbol") or "").endswith("=F")
+    cash = kind in {"EQUITY", "ETF", "MUTUALFUND"}
+    step = quote_frames.STEP_MINUTES.get(interval or grain, 0) * 60
+    period = interval or grain
+    if period == "1mo" and grain in {"1d", "5d", "1wk"}:
+        period = grain
+    elif period == "1mo" and grain == "3mo":
+        period = "3mo"
+    rows_out: list[tuple[int, datetime, Bar]] = []
+    limit = min(len(stamps), len(opens), len(highs), len(lows), len(closes))
+    for index in range(limit):
+        if stamps[index] is None or None in (opens[index], highs[index], lows[index], closes[index]):
             continue
         open_ = float(opens[index])
         high = float(highs[index])
         low = float(lows[index])
         close = float(closes[index])
-        if min(open_, high, low, close) <= 0:
+        if not all(math.isfinite(v) and v > 0 for v in (open_, high, low, close)):
             continue
         high = max(high, open_, close)
         low = min(low, open_, close)
         volume = float(volumes[index] or 0) if index < len(volumes) else 0.0
-        if volume < 0:
+        if not math.isfinite(volume) or volume < 0:
             volume = 0.0
-        bars.append(Bar(label, open_, high, low, close, volume))
-        previous = label
-    as_of, live = _latest_price(meta, stamps)
+        stamp = int(stamps[index])
+        moment = quote_frames.local_time(stamp, tz)
+        if intraday:
+            label = moment.strftime("%Y-%m-%d %H:%M")
+        else:
+            label = _day_label(moment, period, future, grain)
+        bar = Bar(label, open_, high, low, close, volume)
+        if rows_out:
+            prev_stamp, prev_moment, prev = rows_out[-1]
+            same = label <= prev.date
+            if intraday and step and not same and stamp - prev_stamp <= step:
+                gap = stamp - prev_stamp
+                closing = cash and volume == 0 and gap == step and index == len(stamps) - 1 and open_ == close
+                same = gap < step or closing
+            if same:
+                if intraday and not step:
+                    continue
+                if not intraday and label < prev.date:
+                    continue
+                rows_out[-1] = (prev_stamp, prev_moment, quote_frames.fold(prev, bar, overlap=not intraday))
+                continue
+        rows_out.append((stamp, moment, bar))
+    bars = [row[2] for row in rows_out]
+    as_of, live = _latest_price(meta, [s for s in stamps if s is not None])
     if bars and live > 0 and not intraday:
-        last = bars[-1]
-        bars[-1] = Bar(
-            last.date,
-            last.open,
-            max(last.high, live, last.open),
-            min(last.low, live, last.open),
-            live,
-            last.volume,
-        )
+        apply = True
+        if grain and as_of > 0 and period in {"1d", "1wk", "1mo"}:
+            apply = _day_label(quote_frames.local_time(as_of, tz), period, future, grain) <= bars[-1].date
+        if apply:
+            bars[-1] = _with_price(bars[-1], live)
+    if period in {"1d", "5d", "1wk"} and interval == "1mo":
+        bars = quote_frames.regroup(bars, "1mo")
     shown = live if live > 0 else (bars[-1].close if bars else 0.0)
     return bars, {
         "as_of": as_of,
         "price": shown,
         "exchange": str(meta.get("exchangeName") or ""),
+        "live": live,
     }
+
+
+def _day_label(moment: datetime, period: str, future: bool, grain: str) -> str:
+    day = moment.date()
+    minute = moment.hour * 60 + moment.minute
+    if grain and period in {"1wk", "1mo", "3mo"} and minute >= 22 * 60 and not future:
+        day += timedelta(days=1)  # A fixed-offset midnight that slipped back an hour.
+    elif future and grain and minute >= 18 * 60:
+        day = quote_frames.futures_day(day, minute)
+    elif future and grain and period == "1d" and day.weekday() >= 5:
+        day = quote_frames.futures_day(day, minute)
+    return quote_frames.period_key(day, period).isoformat()
 
 
 def _latest_price(meta: dict, stamps: list) -> tuple[int, float]:
@@ -554,29 +773,8 @@ def _latest_price(meta: dict, stamps: list) -> tuple[int, float]:
 
 def aggregate_session(bars: list[Bar], bucket: int, symbol: str) -> list[Bar]:
     """John Carter session bars. Cash stocks and ETFs use 9:30 New York buckets."""
-    row = market_row(symbol)
-    cash = str(row.get("category") or "") in {"stock", "etf"}
-    groups: dict[str, list[Bar]] = {}
-    order: list[str] = []
-    for bar in bars:
-        if " " not in bar.date:
-            continue
-        day, clock = bar.date.split(" ", 1)
-        hour_text, minute_text = clock.split(":")[:2]
-        minute = int(hour_text) * 60 + int(minute_text)
-        weekday = datetime.strptime(day, "%Y-%m-%d").weekday()
-        if cash:
-            if weekday >= 5 or minute < 9 * 60 + 30 or minute >= 16 * 60:
-                continue
-            slot = (minute - (9 * 60 + 30)) // bucket
-        else:
-            slot = minute // bucket
-        key = f"{day}:{slot}"
-        if key not in groups:
-            groups[key] = []
-            order.append(key)
-        groups[key].append(bar)
-    return [_merge(groups[key]) for key in order]
+    kind = _market_kind(symbol)
+    return quote_frames.session_buckets(bars, bucket, symbol, kind)
 
 
 def aggregate_hours(bars: list[Bar], size: int) -> list[Bar]:
@@ -627,24 +825,54 @@ def _bar_dict(bar: Bar) -> dict[str, float | str]:
     }
 
 
+class FeedDown(ValueError):
+    """The feed itself is unreachable or throttling, so other ranges will not help."""
+
+
+def _get_json(url: str):
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=12) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _ttl(interval: str, span: str) -> float:
+    if span == "730d":
+        return 30.0
+    return 30.0 if interval in {"1wk", "1mo"} else _TTL
+
+
 def _request(yahoo: str, interval: str, span: str, refresh: bool) -> dict:
     key = (yahoo, interval, span)
     now = time.monotonic()
     with _LOCK:
         cached = _CACHE.get(key)
-        if cached and not refresh and now - cached[0] < _TTL:
+        if cached and not refresh and now - cached[0] < _ttl(interval, span):
             return cached[1]
     url = _URL.format(symbol=urllib.request.quote(yahoo), interval=interval, span=span)
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=12) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise ValueError(f"No market quote for {yahoo}") from exc
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise ValueError("The quote feed did not answer. Check this computer's connection.") from exc
+    url = url.replace("range=" + span, quote_frames.span_query(span, time.time()))
+    for attempt in range(2):
+        try:
+            payload = _get_json(url)
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 or exc.code >= 500:
+                if attempt == 0:
+                    time.sleep(_RETRY_WAIT)
+                    continue
+                raise FeedDown(f"The quote feed is busy (HTTP {exc.code}). Try again shortly.") from exc
+            error = ValueError(f"No market quote for {yahoo}")
+            error.code = exc.code
+            raise error from exc
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            if attempt == 0:
+                time.sleep(_RETRY_WAIT)
+                continue
+            raise FeedDown("The quote feed did not answer. Check this computer's connection.") from exc
     if not isinstance(payload, dict):
         raise ValueError("The quote feed returned an unexpected response")
     with _LOCK:
-        _CACHE[key] = (now, payload)
+        _CACHE.pop(key, None)
+        _CACHE[key] = (time.monotonic(), payload)
+        while len(_CACHE) > _CACHE_LIMIT:
+            _CACHE.pop(next(iter(_CACHE)))
     return payload

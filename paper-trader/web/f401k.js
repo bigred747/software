@@ -847,6 +847,8 @@
         " · Live locked · not a forecast · " +
         new Date().toISOString(),
     };
+    // The computer desk blocks outside requests from the page, so its server relays the test.
+    if (typeof root.PaperDeskWebhookRelay === "function") return root.PaperDeskWebhookRelay(url, body.content);
     try {
       const res = await fetch(url, {
         method: "POST",
