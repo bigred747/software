@@ -855,7 +855,7 @@ function publishWalkForwardChampionFromBars(bars) {
   }
   let board = null;
   try {
-    board = PaperFrames.strategies(holdout, { live: false });
+    board = PaperFrames.strategies(holdout, { live: false, vixBars: state.vixBars || [] });
   } catch (error) {
     return {
       strategyName: "Waiting",
@@ -5342,7 +5342,7 @@ async function refreshJournalSells(book) {
         }
       }
       if (PaperFrames.strategies) {
-        const board = PaperFrames.strategies(bars, { live });
+        const board = PaperFrames.strategies(bars, { live, vixBars: state.vixBars || [] });
         const trail = board && board.rows ? board.rows.find((entry) => entry.id === "seatrail") : null;
         if (trail && trail.ready && trail.call === "SELL") {
           return {
@@ -5461,7 +5461,7 @@ function paintChartRead(paper) {
     ? formatPrice(state.market.price)
     : "";
   const result = price ? currentEdge(seenBars()) : null;
-  const call = result && result.ready ? " · Edge " + result.call + " " + result.score + "/" + (result.checks || 4) : "";
+  const call = result && result.ready ? " · Edge " + result.call + " " + result.score + "/" + (result.checks || 7) : "";
   node.textContent = price ? paper.symbol + " · " + price + call + " · scrub or tap a candle" : "Click a ticker or a candle.";
 }
 
@@ -6762,7 +6762,7 @@ function renderReadings() {
     ["Fear and greed", moodText(bars)],
     ["Edge", (() => {
       const result = bars.length ? currentEdge(bars) : null;
-      return result && result.ready ? result.call + " · " + result.score + " of " + (result.checks || 5) : "—";
+      return result && result.ready ? result.call + " · " + result.score + " of " + (result.checks || 7) : "—";
     })()],
   ];
   const desk = bars.length ? currentPro(bars) : null;
@@ -7624,9 +7624,9 @@ function orderPlan(side, symbol, source, extra) {
     rows.push(["Order", side.toUpperCase() + " · " + String(kind.kind).replace("_", " ") + price + (kind.tif ? " · " + kind.tif : "")]);
     if (kind.kind !== "market") rows.push(["Then", "It waits and fills by itself when the real quote reaches it. This OK covers that fill."]);
   } else if (side === "buy") {
-    rows.push(["Action", "BUY: puts all paper cash into one position"]);
+    rows.push(["Action", "BUY: sizes one paper position by ATR risk (at most 1% of equity at risk, at most 18% of equity in this name)"]);
   } else {
-    rows.push(["Action", extra && extra.all ? "SELL ALL: closes the whole paper position now. Buys stop until tomorrow" : "SELL: closes the whole paper position (" + Number(paper.shares || 0) + " shares)"]);
+    rows.push(["Action", extra && extra.all ? "SELL ALL: closes the whole paper position now. Buys stop until tomorrow and AI Auto turns off" : "SELL: closes the whole paper position (" + Number(paper.shares || 0) + " shares)"]);
   }
   rows.push(["Last quote", quoteLine(symbol)]);
   rows.push(["Paper account", "Cash " + (paper.cash != null ? formatPrice(paper.cash) : "—") + " · " + Number(paper.shares || 0) + " shares"]);
@@ -8013,7 +8013,7 @@ function renderBestSetup() {
         ". Auto buy toggles also live under Auto on the front page and Journal. Edge SELL can still exit a long. Still asks Yes. Max " +
         BEST_MAX_BUYS +
         " new paper buys a Denver day. Not a forecast."
-      : "Off. Strictest paper buys only: Edge all seven (TMO · Squeeze · CCI · Desk Waves green/up · VIX falling), Confirm Lock from Desk Cards, multi-TF majority, supportive market internals, desk Squeeze · TMO · big4indicator · stack · weekly/monthly MTF, green scan list, fresh quote, not extreme greed, Tide clear, Lane Align open, max three buys a Denver day. Seat Trail shows agree/wait on the checklist and runs as its own Strategies Auto process — not a second Fire 5. Toggle also lives under Auto. Still asks Yes. Not a forecast.";
+      : "Off. Strictest paper buys only: Edge all seven (TMO · Squeeze · CCI · Desk Waves green/up · VIX falling), Confirm Lock from Desk Cards, multi-TF majority, supportive market internals, desk Squeeze · TMO · big4indicator · stack · weekly/monthly MTF, green scan list, fresh quote, not extreme greed, Tide clear, Lane Align open, max two new buys a Denver day. Seat Trail shows agree/wait on the checklist and runs as its own Strategies Auto process — not a second Fire 5. Toggle also lives under Auto. Still asks Yes. Not a forecast.";
   }
   if (list) {
     list.replaceChildren();
@@ -8089,9 +8089,11 @@ state.triggers = loadTriggers();
 function currentBoard(bars) {
   const last = bars.length ? bars[bars.length - 1] : null;
   const live = PaperFrames.liveBar(bars, chartCrypto());
-  const key = bars.length + ":" + live + ":" + (last ? last.date + ":" + last.close : "");
+  const vixBars = state.vixBars || [];
+  const vixLast = vixBars[vixBars.length - 1];
+  const key = bars.length + ":" + live + ":" + (last ? last.date + ":" + last.close : "") + ":" + (vixLast ? vixBars.length + ":" + vixLast.date + ":" + vixLast.close : "novix");
   if (state.boardKey === key && state.board) return state.board;
-  state.board = PaperFrames.strategies(bars, { live });
+  state.board = PaperFrames.strategies(bars, { live, vixBars });
   state.boardKey = key;
   return state.board;
 }
@@ -8692,7 +8694,7 @@ async function cycleStrategyLearn(mode) {
     const row = state.catalog.find((item) => item.symbol === symbol);
     const settled = PaperFrames.closedBars(bars, phoneCrypto(symbol, row));
     if (settled.length < 2) continue;
-    const board = PaperFrames.strategies(settled, { live: false });
+    const board = PaperFrames.strategies(settled, { live: false, vixBars: state.vixBars || [] });
     const snapshot = {
       at: now,
       best: board.best || "",
@@ -9335,7 +9337,7 @@ async function sweepStrategy() {
       try {
         if (known && !known.has(symbol)) throw new Error("not listed");
         const bars = await sqDaily(symbol);
-        const board = PaperFrames.strategies(bars, { live: PaperFrames.liveBar(bars, phoneCrypto(symbol, state.catalog.find((item) => item.symbol === symbol))) });
+        const board = PaperFrames.strategies(bars, { live: PaperFrames.liveBar(bars, phoneCrypto(symbol, state.catalog.find((item) => item.symbol === symbol))), vixBars: state.vixBars || [] });
         const row = board.rows.find((item) => item.id === id);
         if (row && row.ready) fresh.rows.push({ symbol, row });
         else fresh.skipped += 1;
@@ -10572,7 +10574,7 @@ function psScoreSymbol(symbol, bars, category) {
   const seen = Number(lesson && lesson.seen) || 0;
   const matched = Number(lesson && lesson.matched) || 0;
   const rate = seen ? Math.round((matched / seen) * 100) : 0;
-  const board = PaperFrames.strategies(settled, { live: false });
+  const board = PaperFrames.strategies(settled, { live: false, vixBars: state.vixBars || [] });
   const timing = PaperFrames.edge
     ? PaperFrames.edge(bars, { live: PaperFrames.liveBar(bars, crypto), vixBars: state.vixBars || [] })
     : null;
@@ -14339,6 +14341,7 @@ function drawCandles(retry) {
     ctx.stroke();
     ctx.fillText(formatPrice(price), 4, line - 2);
   }
+  if (window.PaperAI && PaperAI.paintChart) PaperAI.paintChart("under", { ctx, history, bars, dropped, y, pad, slot, plotRight, priceBottom });
   const cryptoChart = phoneCrypto(state.paper && state.paper.symbol, state.catalog && state.catalog.find((row) => row.symbol === (state.paper && state.paper.symbol)));
   const wavePrefs = readVolumeWavePrefs();
   const waves = PaperFrames.volumeWave ? PaperFrames.volumeWave(history, wavePrefs) : null;
@@ -14404,6 +14407,7 @@ function drawCandles(retry) {
     if (staged && staged.ready) paintReadyAimStages(ctx, staged.stages, dropped, bars, y, pad, slot, priceBottom);
   }
   drawStudy(ctx, bars, y, pad, slot);
+  if (window.PaperAI && PaperAI.paintChart) PaperAI.paintChart("over", { ctx, history, bars, dropped, y, pad, slot, plotRight, priceBottom });
   const last = bars.length - 1;
   const lastBar = bars[last];
   const lastMomentum = momentum[last];
@@ -14916,6 +14920,7 @@ function applyBreadthPayload(payload) {
     .filter((bar) => bar.date && bar.close > 0);
   state.edgeKey = "";
   state.edge = null;
+  if (state.paper && state.market && state.board) renderStrategies();
 }
 
 function paintChartBoxes() {
@@ -15135,7 +15140,7 @@ function paintChartFlags(history, bars, squeezeLevel, momentum, priorMomentum) {
   }
   if (edge && edge.ready) {
     chips.push({
-      text: "Edge " + edge.call + " " + edge.score + "/5",
+      text: "Edge " + edge.call + " " + edge.score + "/" + (edge.checks || 7),
       kind: edge.call === "BUY" || edge.call === "HOLD" ? "score" : edge.call === "SELL" ? "break" : "",
     });
   }
@@ -15675,7 +15680,7 @@ async function warnDesk() {
           speakEdgeVoice(symbol, name, timing, closed);
         }
         if (triggers.strategy && PaperFrames.strategies) {
-          const board = PaperFrames.strategies(bars, { live: false });
+          const board = PaperFrames.strategies(bars, { live: false, vixBars: state.vixBars || [] });
           const pick = board.rows.find((item) => item.id === state.strat.pick);
           if (pick && pick.ready && (pick.call === "BUY" || pick.call === "SELL")) {
             speakWarning({

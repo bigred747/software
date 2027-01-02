@@ -38,6 +38,13 @@
     throw error;
   }
 
+  // Read-only closed-bar AI series. The desk supplies values; a study can only read them.
+  const AI_SERIES = ["ai_prob", "ai_regime", "ai_meta"];
+  let aiProvider = null;
+  function setAiSeries(provider) {
+    aiProvider = typeof provider === "function" ? provider : null;
+  }
+
   function runStudy(source, bars) {
     const text = String(source || "").replace(/\r\n/g, "\n");
     if (!text.trim()) fail("Write a study before installing it");
@@ -348,10 +355,21 @@
       hlc3: bars.map((bar) => (bar.high + bar.low + bar.close) / 3),
       ohlc4: bars.map((bar) => (bar.open + bar.high + bar.low + bar.close) / 4),
     };
+    let ai = null;
+    try {
+      ai = aiProvider ? aiProvider(bars) : null;
+    } catch (error) {
+      ai = null;
+    }
+    AI_SERIES.forEach((key) => {
+      const values = ai && Array.isArray(ai[key]) ? ai[key] : [];
+      series[key] = bars.map((bar, index) => (typeof values[index] === "number" && Number.isFinite(values[index]) ? values[index] : null));
+    });
     const steps = { n: 0 };
     const reserved = new Set(["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"]);
     statements.forEach((statement) => {
       const key = statement.name.toLowerCase();
+      if (AI_SERIES.includes(key)) fail(statement.name + " is a read-only AI series. Choose another name.");
       if (reserved.has(key)) fail(statement.name + " is a price. Choose another name.");
       series[key] = new Array(count).fill(null);
     });
@@ -560,5 +578,5 @@
     }
   }
 
-  root.PaperStudy = { runStudy };
+  root.PaperStudy = { runStudy, setAiSeries };
 })(typeof globalThis !== "undefined" ? globalThis : this);
