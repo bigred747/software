@@ -830,7 +830,7 @@ def _replace_install(source: Path, dest: Path) -> None:
             if path.is_file():
                 saved[name] = path.read_bytes()
         for child in list(dest.iterdir()):
-            if child.name in SKIP_FILES or child.name in {"desk_state", "ai_models", "logs", "backups"}:
+            if child.name in SKIP_FILES or child.name in {"desk_state", "ai_models", "logs", "backups", ".venv", "venv"}:
                 continue
             if child.is_dir():
                 shutil.rmtree(child)
