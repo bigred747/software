@@ -123,7 +123,8 @@ const row = (list, live) => ctx.PaperFrames.strategies(list, { live }).rows.find
 const full = row(bars, false);
 assert.equal(full.name, "Rung Desk");
 assert.ok(full.ready && full.trades > 0);
-const first = plan.enter.findIndex((v, i) => v && i >= 130 && plan.exit[i - 1]);
+const flatAt = plan.exit.findIndex((v, i) => v && i >= 130);
+const first = plan.enter.findIndex((v, i) => v && i > flatAt);
 assert.equal(row(bars.slice(0, first + 1), false).call, "BUY");
 const out = plan.exit.findIndex((v, i) => v && i > first);
 assert.equal(row(bars.slice(0, out + 1), false).call, "SELL");
