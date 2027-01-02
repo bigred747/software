@@ -19,7 +19,7 @@
   const LATENCY_MAX = 50;
   const TTL = 120000;
   const TRAIN_TTL = 15000;
-  const MAX_TRAIN_POLLS = 12;
+  const MAX_TRAIN_POLLS = 24;
   const BATCH = 20;
   const LIST_CAP = 20;
 
@@ -92,7 +92,7 @@
   }
   function latchOk(s) {
     return isRead(s) && s.edge_fire === true && regimeOf(s.hmm_regime) === BULL && num(s.gbm_win_prob) >= GBM_STRONG &&
-      metaPass(s) && s.model_state !== "SHADOW_ADVISORY_ONLY";
+      metaPass(s) && s.consensus !== false && s.model_state !== "SHADOW_ADVISORY_ONLY";
   }
   function precisionBonus(s) { return metaPass(s) && num(s.gbm_win_prob) >= GBM_STRONG ? PRECISION_BONUS : 0; }
   function boostPrecision(base, s) {
@@ -377,6 +377,7 @@
     const key = sym(symbol);
     const prev = cache.get(key);
     const next = signal && typeof signal === "object" ? Object.assign({ symbol: key }, signal) : unreadSignal(key, "No AI read returned.");
+    if (!isRead(next) && /queue is full/i.test(next.reason || "")) next.model_state = "TRAINING";
     const training = next.model_state === "TRAINING";
     cache.set(key, { signal: next, at: Date.now(), tries: training ? ((prev && prev.tries) || 0) + 1 : 0 });
   }
@@ -432,12 +433,14 @@
     const key = sym(symbol);
     if (!key || !available()) return Promise.resolve([]);
     const hit = store_.get(key);
-    if (hit && (hit.busy || Date.now() - hit.at < (hit.rows.length ? TTL * 2 : TTL / 2))) return hit.p;
+    const pending = hit && hit.rows.some((r) => r && r.status === "TRAINING");
+    if (hit && (hit.busy || Date.now() - hit.at < (pending ? TRAIN_TTL : hit.rows.length ? TTL * 2 : TTL / 2))) return hit.p;
     const entry = { rows: hit ? hit.rows : [], at: 0, busy: true, p: null, error: "" };
     entry.p = api(path + q(key)).then((d) => { entry.rows = clean(d.rows); }).catch((e) => { entry.error = e.message; entry.rows = []; })
       .then(() => {
         entry.busy = false; entry.at = Date.now();
         const changed = !hit || JSON.stringify(hit.rows) !== JSON.stringify(entry.rows) || hit.error !== entry.error;
+        if (entry.rows.some((r) => r && r.status === "TRAINING")) setTimeout(schedule, TRAIN_TTL + 200);
         if (changed) { if (path === "history") onHistory(key); emit([key]); }
         return entry.rows;
       });
@@ -958,7 +961,7 @@
     return tide || "";
   }
   function noteOrder(text) {
-    orderNote = text;
+    orderNote = text && !/[.!?…]$/.test(text) ? text + "." : text;
     const st = $id("status");
     if (st) st.textContent = text;
     paintAll();
@@ -975,7 +978,7 @@
       const name = mode === "latch" ? "AI Meta Latch" : "AI Triple-Consensus";
       const plan = orderPlan("buy", key, source === "auto" ? "auto" : "you", { row: { name, ready: true, call: "BUY" }, closed: day(s.bar_date) });
       plan.title = (source === "auto" ? "Auto signal: " : "Confirm: ") + name + " BUY " + key;
-      plan.rows = plan.rows.map((r) => (r[0] === "Action" ? ["Action", "BUY: " + (num(s.recommended_shares) === null ? "" : "about " + s.recommended_shares + " shares, ") + "PPO size " + mult(s.ppo_size_multiplier) + " of the ATR risk size. The desk re-checks every gate."] : r[0] === "Started by" && source !== "auto" ? ["Started by", name + " · you pressed it"] : r));
+      plan.rows = plan.rows.map((r) => (r[0] === "Action" ? ["Action", "BUY: " + (num(s.recommended_shares) === null ? "" : "about " + Math.round(num(s.recommended_shares) * 10000) / 10000 + " shares, ") + "PPO size " + mult(s.ppo_size_multiplier) + " of the ATR risk size. The desk re-checks every gate."] : r[0] === "Started by" && source !== "auto" ? ["Started by", name + " · you pressed it"] : r));
       if (!(await confirmOrder(plan))) return noteOrder("Canceled at the second warning. Nothing was traded.");
       await whenIdle();
       const again = orderBlock(key, mode);
@@ -1040,6 +1043,7 @@
     const b = (payload && payload.breaker) || {};
     haltRegime = b.hmm_regime || (payload && payload.hmm_regime) || haltRegime;
     if (available()) setAuto(false).catch(() => {});
+    safe(paintTrade)();
     paintAll();
   }
   if (killBtn) killBtn.addEventListener("click", () => {
@@ -1494,7 +1498,7 @@
     latchBuy.hidden = !latchOn || mode === "manual";
     latchBuy.disabled = !!block;
     latchBuy.title = block;
-    setText(latchHelp, [latchNote, latchOn ? orderNote : "", "Needs Edge Fire + BULL_TREND + GBM ≥ 65 + meta PASS. Semi: press buy, then Yes. Full: Latch Arm + Auto opens the Yes sheet. While this mode is checked, automatic latch buys go only through the AI order path."].filter(Boolean).join(" "));
+    setText(latchHelp, [latchNote, latchOn ? orderNote : "", "Needs Edge Fire + BULL_TREND + GBM ≥ 65 + meta PASS, with the other AI gates clear. Semi: press buy, then Yes. Full: Latch Arm + Auto opens the Yes sheet. While this mode is checked, automatic latch buys go only through the AI order path."].filter(Boolean).join(" "));
     const body = $id("latch-mode-body");
     if (body) {
       let tr = body.querySelector("tr[data-ai-row]");
@@ -1603,7 +1607,7 @@
   async function runBacktest(body) {
     if (btBusy) return;
     if (!body.symbol) { setText(btNote, "Open a market first."); return; }
-    if (body.start && body.end && body.start > body.end) { setText(btNote, "Start must be before End."); return; }
+    if (body.start && body.end && body.start >= body.end) { setText(btNote, "Start must be before End."); return; }
     btLock(true);
     btProg.value = 0;
     setText(btNote, "Starting walk-forward for " + body.symbol + "…");
@@ -1660,15 +1664,14 @@
   function showReport(r) {
     btReport = r;
     const modes = Array.isArray(r.modes) ? r.modes : [];
-    // The contract leaves units open: treat values as fractions only when every value in that column fits 0..1.
-    const scale = (k) => (modes.every((m) => num(m[k]) === null || Math.abs(m[k]) <= 1) ? 100 : 1);
-    const ws = scale("win_rate"), ds = scale("max_dd");
+    // The walk-forward backtester reports win_rate and max_dd in percent.
+    const ws = 1, ds = 1;
     const pc = (v, k) => (num(v) === null ? "—" : (v * k).toFixed(1) + "%");
     const cnt = (v) => (num(v) === null ? "—" : String(v));
     const pnl = (v) => ({ text: money(v), cls: v > 0 ? "up" : v < 0 ? "down" : "" });
     const out = [el("p", "ai-line", [r.symbol, [r.start, r.end].filter(Boolean).join(" → "), r.generated_at ? "generated " + r.generated_at : ""].filter(Boolean).join(" · "))];
     const cmp = table(["Mode", "Trades", "Win rate", "Net P/L", "Max DD", "Profit factor", "Sharpe", "Latency", "Losses prevented", "Blocked HMM", "Blocked GBM", "Blocked meta"],
-      modes.map((m) => [m.label || m.id, cnt(m.trades), pc(m.win_rate, ws), pnl(m.net_pnl), pc(m.max_dd, ds), fixed(m.profit_factor), fixed(m.sharpe), num(m.latency_ms) === null ? "—" : fixed(m.latency_ms, 1) + " ms", cnt(m.losses_prevented), cnt(m.blocked_hmm), cnt(m.blocked_gbm), cnt(m.blocked_meta)]), "ai-cmp");
+      modes.map((m) => [m.label || m.id, cnt(m.trades), pc(m.win_rate, ws), pnl(m.net_pnl), pc(m.max_dd, ds), fixed(m.profit_factor), fixed(m.sharpe), num(m.latency_ms) === null ? "—" : fixed(m.latency_ms, m.latency_ms < 1 ? 2 : 1) + " ms", cnt(m.losses_prevented), cnt(m.blocked_hmm), cnt(m.blocked_gbm), cnt(m.blocked_meta)]), "ai-cmp");
     out.push(cmp);
     const canvas = el("canvas", "ai-curve");
     canvas.setAttribute("aria-label", "Equity curves");
@@ -1712,7 +1715,8 @@
   function paintHealth() {
     const s = get(openSym());
     const h = health();
-    const ms = num(h.latency_ms) !== null ? num(h.latency_ms) : num(s.latency_ms);
+    const ms0 = num(h.latency_ms) !== null ? num(h.latency_ms) : num(s.latency_ms);
+    const ms = !isRead(s) && !ms0 ? null : ms0;
     const psi = num(h.psi) !== null ? num(h.psi) : num(s.psi);
     const st = modelState();
     const auc = num(h.wf_auc);
@@ -1724,7 +1728,7 @@
       chk("PSI drift", psi === null ? null : psi <= PSI_MAX, (psi === null ? "—" : fixed(psi, 3)) + " · above 0.25 switches to shadow advisory only"),
       chk("Walk-forward AUC", auc === null ? null : auc > 0.5, fixed(auc, 3) + " · accuracy " + ratio(h.wf_accuracy) + " vs base rate " + ratio(h.base_rate)),
       chk("Training data", num(h.samples) === null ? null : num(h.samples) > 0, countOf(h.samples) + " samples · age " + (num(h.age_hours) === null ? "—" : fixed(h.age_hours, 1) + " h") + (h.trained_at ? " · trained " + h.trained_at : "")),
-      chk("Features", h.features_kept == null ? null : Number(countOf(h.features_kept)) > 0, countOf(h.features_kept) + " kept · " + countOf(h.features_pruned) + " pruned"),
+      chk("Features", h.features_kept == null || (num(h.samples) === null && countOf(h.features_kept) === "0") ? null : Number(countOf(h.features_kept)) > 0, countOf(h.features_kept) + " kept · " + countOf(h.features_pruned) + " pruned"),
       chk("Closed-bar read", isRead(s) ? true : null, isRead(s) ? day(s.bar_date) + (s.feature_hash ? " · " + String(s.feature_hash).slice(0, 12) : "") : why(s)),
     ];
     once(hpBody, [openSym(), rows, backends, trainNote], () => [el("p", "muted ai-note", (openSym() || "—") + (backends ? " · " + backends : "") + (trainNote ? " · " + trainNote : "")), table(["Check", "State", "Detail"], rows)]);
