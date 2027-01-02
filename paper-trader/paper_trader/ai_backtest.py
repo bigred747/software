@@ -47,7 +47,14 @@ def fetch_history(symbol: str, start: str, end: str) -> list[Bar]:
     years = (date.today() - date.fromisoformat(start)).days / 365.25 + 4
     span = "5y" if years <= 5 else "10y" if years <= 10 else "max"
     yahoo = symbol if symbol.startswith("^") else quotes.yahoo_symbol(symbol)
-    bars, _ = quotes.parse_chart(quotes._request(yahoo, "1d", span, False), intraday=False)
+    try:
+        bars, _ = quotes.parse_chart(quotes._request(yahoo, "1d", span, False), intraday=False)
+    except ValueError:
+        if symbol.startswith("^"):
+            raise
+        bars = []
+    if not bars and not symbol.startswith("^"):
+        bars = quotes.load_bars(symbol)  # markets such as MCL build daily bars from hourly ones
     return [b for b in bars if b.date <= end]
 
 

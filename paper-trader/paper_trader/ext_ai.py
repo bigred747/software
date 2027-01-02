@@ -83,12 +83,18 @@ def load_daily(symbol, refresh=False):
     """Return (bars, as_of)."""
     if session_guard.sample_clock_skipped():
         return list(quotes.load_bars(symbol)), int(time.time())
-    payload = quotes.fetch_frame(symbol, "1D", refresh=refresh)
+    payload = _fresh(quotes.fetch_frame(symbol, "1D", refresh=refresh))
     return _bars(payload["bars"]), int(payload.get("as_of") or 0)
 
 
+def _fresh(payload):
+    if payload.get("stale"):
+        raise ValueError(payload.get("stale_reason") or "The quote feed is stale")
+    return payload
+
+
 def load_frame(symbol, frame):
-    return _bars(quotes.fetch_frame(symbol, frame)["bars"])
+    return _bars(_fresh(quotes.fetch_frame(symbol, frame))["bars"])
 
 
 def load_chain(desk, symbol):
