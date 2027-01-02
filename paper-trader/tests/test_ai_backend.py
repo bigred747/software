@@ -191,7 +191,7 @@ def test_psi():
 def test_drift_forces_shadow(trained):
     eng, bars = trained
     shadow = E.MultiAssetAIDeskEngine(None)
-    ref = T.psi_reference({n: [1000 + i for i in range(200)] for n in E.PSI_FEATURES})
+    ref = T.psi_reference({n: [1000 + (i * 37) % 200 for i in range(200)] for n in E.PSI_FEATURES})
     shadow.model = dict(eng.model, psi_ref=ref)
     s = shadow.evaluate_symbol("X", "etf", bars)
     assert s.model_state == "SHADOW_ADVISORY_ONLY" and not s.consensus and s.ppo_size_multiplier == 0

@@ -414,7 +414,7 @@ class MultiAssetAIDeskEngine:
             return False
         if not isinstance(model, dict) or model.get("schema") != SCHEMA or model.get("schema_hash") != SCHEMA_HASH:
             return False
-        self.model, self._cache = model, None
+        self.model, self._cache = model, {}
         return True
 
     def save(self):
@@ -437,7 +437,7 @@ class MultiAssetAIDeskEngine:
         except ValueError as exc:
             return {"status": "INSUFFICIENT_DATA", "detail": str(exc)}
         model["frame"] = frame
-        self.model, self._cache = model, None
+        self.model, self._cache = model, {}
         self.save()
         return {"status": "TRAINED", "model_version": model["version"], "purge_gap": PURGE, **model["health"]}
 
