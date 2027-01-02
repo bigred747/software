@@ -256,6 +256,11 @@ _ZIP_SKIP_DIR_NAMES = {
     "runtime",  # copied from previous full zip (Windows python.exe bundle)
     "secrets",
     "logs",
+    "desk_state",
+    "ai_models",
+    "backups",
+    ".venv",
+    "venv",
 }
 
 

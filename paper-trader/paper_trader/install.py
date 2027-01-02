@@ -11,7 +11,7 @@ from paper_trader.guard import assert_safe_install, path_looks_foreign
 
 LAUNCHER = "Start-Paper-Trader.bat"
 PACKAGE = Path("paper_trader") / "__init__.py"
-SKIP_DIRS = {"__pycache__", "tests", ".git"}
+SKIP_DIRS = {"__pycache__", "tests", ".git", "desk_state", "ai_models", "logs", "backups"}
 SKIP_FILES = {
     ".env",
     "schwab_tokens.json",
@@ -830,7 +830,7 @@ def _replace_install(source: Path, dest: Path) -> None:
             if path.is_file():
                 saved[name] = path.read_bytes()
         for child in list(dest.iterdir()):
-            if child.name in SKIP_FILES:
+            if child.name in SKIP_FILES or child.name in {"desk_state", "ai_models", "logs", "backups"}:
                 continue
             if child.is_dir():
                 shutil.rmtree(child)

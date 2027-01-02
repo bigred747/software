@@ -5611,8 +5611,13 @@ function showChart() {
 }
 
 function finishDeskBoot() {
+  const first = deskBooting;
   deskBooting = false;
-  if (!document.body.dataset.tools) showPhoneTab("home");
+  // Boot can finish after the user already opened Chart. Do not yank them back Home.
+  if (!first) return;
+  if (document.body.dataset.tools) return;
+  const tab = document.body.dataset.tab || "home";
+  if (tab === "home") showPhoneTab("home");
 }
 
 function formatIndexPrice(price) {

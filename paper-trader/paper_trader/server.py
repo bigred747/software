@@ -192,6 +192,11 @@ TYPES = {
     "manifest.webmanifest": "application/manifest+json",
     "icon.png": "image/png",
 }
+for _extra in sorted(WEB_ROOT.glob("ext_*")):
+    _kind = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}.get(_extra.suffix)
+    if _kind:
+        STATIC["/" + _extra.name] = _extra.name
+        TYPES[_extra.name] = _kind + "; charset=utf-8"
 _STATIC_BYTES: dict[str, bytes] = {}
 _LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 _LOCAL_CLIENTS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
@@ -2850,6 +2855,18 @@ def _local_origin(value: str) -> bool:
     return False
 
 
+def ext_bundle(suffix: str) -> bytes:
+    """Join every web/ext_* file of one kind, each script isolated so one fault stays local."""
+    parts = []
+    for name in sorted(TYPES):
+        if name.startswith("ext_") and name.endswith(suffix):
+            text = _STATIC_BYTES.get(name, b"").decode("utf-8")
+            if suffix == ".js":
+                text = "try {\n" + text + "\n} catch (error) { console.error(" + json.dumps(name) + ", error); }\n"
+            parts.append(text)
+    return "\n".join(parts).encode("utf-8")
+
+
 def load_static() -> None:
     if _STATIC_BYTES:
         return
@@ -3011,6 +3028,12 @@ class DeskHandler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path in STATIC:
             self._static(STATIC[path])
+            return
+        if method == "GET" and path == "/ext_bundle.js":
+            self._send_bytes(ext_bundle(".js"), "text/javascript; charset=utf-8")
+            return
+        if method == "GET" and path == "/ext_bundle.css":
+            self._send_bytes(ext_bundle(".css"), "text/css; charset=utf-8")
             return
         if method == "GET" and (path == "/terminal" or path.startswith("/terminal/")):
             self._terminal_file(path)
@@ -3715,6 +3738,13 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/backtest":
             self._json(self.desk.backtest(body))
             return
+        if path.startswith("/api/"):
+            from paper_trader import ext
+
+            answer = ext.dispatch(self.desk, method, path, query, body)
+            if answer is not None:
+                self._json(answer)
+                return
         self._json({"error": "Not found"}, 404)
 
     def _body(self) -> dict:
@@ -4005,6 +4035,9 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
             pass
 
     threading.Thread(target=_reconcile_later, name="schwab-reconcile", daemon=True).start()
+    from paper_trader import ext
+
+    ext.start(server.desk)
     try:
         extra = other_copies(Path.home(), root)
     except OSError:
