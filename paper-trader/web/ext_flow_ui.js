@@ -121,7 +121,7 @@
     check(ob, "Bull channel", prefs.ob, "showBullChannel");
     check(ob, "Bear channel", prefs.ob, "showBearChannel");
     check(ob, "Alert on new block", prefs, "alert");
-    if (!state.offline) check(ob, "Also send to Alerts", prefs, "send");
+    if (!state.offline && location.protocol !== "file:") check(ob, "Also send to Alerts", prefs, "send");
     const tr = group("Rung Desk");
     number(tr, "ATR period", prefs.trail, "atrPeriod", 2, 200, 1);
     number(tr, "ATR factor", prefs.trail, "atrFactor", 0.5, 20, 0.1);

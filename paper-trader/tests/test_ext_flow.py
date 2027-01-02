@@ -38,7 +38,8 @@ def test_no_lookahead():
     full, part = ext_flow.rung_plan(bars), ext_flow.rung_plan(bars[:333])
     assert part["enter"] == full["enter"][:333]
     assert part["exit"] == full["exit"][:333]
-    first = next(i for i in range(ext_flow.WARM, 600) if full["enter"][i])
+    flat = next(i for i in range(130, 600) if full["exit"][i])
+    first = next(i for i in range(flat, 600) if full["enter"][i])
     assert row(bars[: first + 1])["call"] == "BUY"
 
 
