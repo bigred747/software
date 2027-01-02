@@ -269,6 +269,8 @@ function buyQuoteBlockReason() {
   if (!(asOf > 0)) return "The quote time is missing. Paper buy waits for a fresh quote.";
   const age = Date.now() / 1000 - asOf;
   if (age <= 120) return "";
+  const riskNow = (state.paper && state.paper.risk) || state.risk;
+  if (riskNow && riskNow.futures && age <= 900) return "";
   const crypto = /-USD$|-USDT$|-USDC$/i.test(symbol);
   if (crypto || deskRthOpen()) return "The quote is stale. Paper buy waits for a fresh quote.";
   if (age > 5 * 24 * 3600) return "The quote is stale. Paper buy waits for a fresh quote.";
@@ -278,6 +280,10 @@ function buyQuoteBlockReason() {
 function buyRefusalReason() {
   if ((state.side || "buy") !== "buy") return "";
   const risk = (state.paper && state.paper.risk) || state.risk;
+  const kind = ($("kind") && $("kind").value) || "market";
+  if (!state.offline && kind !== "market" && risk && Array.isArray(risk.resting_reasons)) {
+    return risk.resting_reasons[0] ? String(risk.resting_reasons[0]) : "";
+  }
   if (risk && risk.ok === false && risk.reasons && risk.reasons[0]) return String(risk.reasons[0]);
   return buyQuoteBlockReason();
 }
@@ -5522,6 +5528,14 @@ function paintTicketPreview() {
     shares = Math.min(shares, cash / pay);
     // Hard notional cap 18% — cash all-in is impossible in the preview.
     if (pay > 0) shares = Math.min(shares, (equity * 0.18) / pay);
+    const ticketRisk = paper.risk || state.risk;
+    if (!state.offline && ticketRisk && ticketRisk.whole_units) {
+      shares = Math.floor(shares);
+      if (shares < 1 && !buyRefusalReason()) {
+        node.textContent = "Buy blocked · one whole unit is above the 1% risk / 18% size cap. Raise paper cash or untick Whole units.";
+        return;
+      }
+    }
     const notional = shares * ref;
     node.textContent =
       "Buy preview · ATR/" +
@@ -5536,6 +5550,7 @@ function paintTicketPreview() {
       stopMult +
       ". Cash all-in banned. Nothing goes to a broker.";
     const refusal = buyRefusalReason();
+    if (!refusal && kind !== "market" && ticketRisk && ticketRisk.resting_note) node.textContent += " " + ticketRisk.resting_note + ". It fills only in session.";
     if (refusal) node.textContent = "Buy blocked · " + refusal;
     else if (state.schwab && state.schwab.live_trading) node.textContent = "Live buy · whole shares · real Schwab order after Confirm. " + node.textContent;
     return;
@@ -7412,7 +7427,7 @@ function renderBook(paper) {
     const tone = item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "";
     addCells(row, [
       (item.label || item.symbol) + (item.current ? "" : " · saved"),
-      item.asset === "option" ? String(item.shares) : Number(item.shares).toFixed(4),
+      item.asset === "option" || Number.isInteger(Number(item.shares)) ? String(item.shares) : Number(item.shares).toFixed(4),
       item.entry != null ? formatPrice(item.entry) : "—",
       item.last != null ? formatPrice(item.last) : "—",
       { text: moneyText(item.pnl), cls: tone },
@@ -7445,7 +7460,7 @@ function renderBook(paper) {
         order.stop > 0 ? formatPrice(order.stop) : "—",
         order.limit > 0 ? formatPrice(order.limit) : "—",
         order.tif || "—",
-        "",
+        order.wait || (order.asset === "option" ? "Waiting" : ""),
         "",
       ]);
       const actions = document.createElement("span");
@@ -7485,7 +7500,7 @@ function renderBook(paper) {
       denverStamp(item.at),
       item.label || item.symbol,
       { text: item.side === "buy" ? "Buy" : "Sell", cls: item.side === "buy" ? "up" : "down" },
-      item.asset === "option" ? String(item.qty) : Number(item.qty).toFixed(4),
+      item.asset === "option" || Number.isInteger(Number(item.qty)) ? String(item.qty) : Number(item.qty).toFixed(4),
       formatPrice(item.price),
       why,
       item.side === "sell" ? { text: moneyText(item.pnl), cls: tone } : "—",
@@ -7630,7 +7645,10 @@ function orderPlan(side, symbol, source, extra) {
   }
   rows.push(["Last quote", quoteLine(symbol)]);
   rows.push(["Paper account", "Cash " + (paper.cash != null ? formatPrice(paper.cash) : "—") + " · " + Number(paper.shares || 0) + " shares"]);
-  rows.push(["Fill", "Latest real trade at the moment you press Yes, moved 5 bps against you, plus the fee"]);
+  rows.push(["Fill", kind && (kind.kind === "limit" || kind.kind === "stop_limit")
+    ? "At your limit price or better, plus the fee"
+    : kind && kind.kind === "stop" ? "Latest real trade when the stop is hit, moved 5 bps against you, plus the fee"
+    : "Latest real trade at the moment you press Yes, moved 5 bps against you, plus the fee"]);
   rows.push(["Started by", source === "auto"
     ? "AUTO SIGNAL · " + (extra.row ? extra.row.name : "strategy") + " on the closed bar " + (extra.closed || "") + ", seen " + new Date().toLocaleTimeString("en-US", { timeZone: "America/Denver", timeZoneName: "short" })
     : source === "strategies"
@@ -15965,7 +15983,7 @@ function renderWorking(paper) {
       kind,
       order.stop > 0 ? formatPrice(order.stop) : "—",
       order.limit > 0 ? formatPrice(order.limit) : "—",
-      order.tif,
+      order.tif + (order.wait ? " · " + order.wait : ""),
     ];
     values.forEach((value, index) => {
       const cell = document.createElement("td");
@@ -16026,21 +16044,42 @@ $("kind").addEventListener("change", syncTicketFields);
 syncTicketFields();
 setSide("buy");
 
-$("send").addEventListener("click", () => withBusy(async () => {
+$("send").addEventListener("click", async () => {
+  const tell = (text, bad) => {
+    $("status").textContent = text;
+    syncDeskStatus();
+    const out = $("ticket-result");
+    if (out) { out.textContent = text; out.className = "ticket-result " + (bad ? "down" : "up"); }
+  };
+  if (state.busy) {
+    tell("Finishing the last desk update…");
+    await whenIdle(8000);
+    if (state.busy) return tell("The desk is still busy. Press Send again in a moment.", true);
+  }
+  return withBusy(async () => {
+  try {
   if (!$("confirm").checked) {
-    $("status").textContent = state.schwab && state.schwab.live_trading
+    tell(state.schwab && state.schwab.live_trading
       ? "Check Confirm and Send, then send the live order."
-      : "Check Confirm and Send, then send the paper order.";
+      : "Check Confirm and Send, then send the paper order.", true);
     return;
   }
+  const kind = $("kind").value;
+  if ((kind === "limit" || kind === "stop_limit") && !(Number($("limit-price").value) > 0)) return tell("Enter a limit price above 0.", true);
+  if ((kind === "stop" || kind === "stop_limit") && !(Number($("stop-price").value) > 0)) return tell("Enter a stop price above 0.", true);
   if ((state.side || "buy") === "buy") {
+    if (!state.offline) {
+      try {
+        state.risk = await getJSON("/api/risk");
+        if (state.paper) state.paper.risk = state.risk;
+      } catch (error) { /* the server checks again on send */ }
+    }
     const refusal = buyRefusalReason();
     if (refusal) {
-      $("status").textContent = refusal;
+      tell(refusal, true);
       return;
     }
   }
-  const kind = $("kind").value;
   const ticket = {
     side: state.side,
     kind,
@@ -16049,18 +16088,26 @@ $("send").addEventListener("click", () => withBusy(async () => {
     stop: kind === "stop" || kind === "stop_limit" ? Number($("stop-price").value) || 0 : 0,
     limit: kind === "limit" || kind === "stop_limit" ? Number($("limit-price").value) || 0 : 0,
   };
-  if (!(await askFirst(ticket.side, (state.paper && state.paper.symbol) || selectedSymbol(), "you", { ticket }))) return;
+  if (!(await askFirst(ticket.side, (state.paper && state.paper.symbol) || selectedSymbol(), "you", { ticket }))) return tell("Canceled. Nothing was sent.", true);
   const paper = await paperCall("/api/paper/ticket", { ...ticket, confirmed: true });
   $("confirm").checked = false;
   render(paper);
-  if (paper.last_action === "working") {
-    $("status").textContent = "Working paper order placed. It fills when the real quote reaches it. Nothing was sent to a broker.";
+  if (paper.live_order) {
+    tell(paper.note || "Live order submitted.");
+  } else if (paper.last_action === "working") {
+    const order = paper.order || {};
+    tell("Working paper order " + (order.id ? order.id + " " : "") + "placed" + (order.wait ? " (" + order.wait + ")" : "") + ". It fills when the real quote reaches it and shows in Journal. Nothing was sent to a broker.");
   } else {
     const verb = paper.last_action === "sell" ? "Sold" : "Bought";
-    $("status").textContent = (fillText(paper) || verb + " on the paper account.") + " Nothing was sent to a broker.";
+    tell((fillText(paper) || verb + " on the paper account.") + " Nothing was sent to a broker.");
+  }
+  } catch (error) {
+    tell(error.message || "The order was not placed.", true);
+    return;
   }
   await loadSignals();
-}));
+  });
+});
 
 $("cancel-all").addEventListener("click", () => withBusy(async () => {
   const paper = await paperCall("/api/paper/cancel", { id: "all" });

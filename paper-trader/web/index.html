@@ -484,6 +484,7 @@
         <p id="ticket-preview" class="ticket-preview muted tiny">Pick a side and order type. The preview shows size and cost before you send.</p>
         <label class="confirm"><input id="confirm" type="checkbox"> Confirm and Send</label>
         <button id="send" type="button" class="send">Send paper order</button>
+        <p id="ticket-result" class="ticket-result" role="status" aria-live="polite"></p>
         <h3>Working orders</h3>
         <div class="table-wrap">
           <table class="working">
@@ -1534,7 +1535,7 @@ AddOrder(Sell, sellFire);</textarea>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Market</th><th>Id</th><th>Side</th><th>Type</th><th>Stop</th><th>Limit</th><th>TIF</th><th></th><th></th></tr>
+              <tr><th>Market</th><th>Id</th><th>Side</th><th>Type</th><th>Stop</th><th>Limit</th><th>TIF</th><th>Status</th><th></th></tr>
             </thead>
             <tbody id="journal-working-body"></tbody>
           </table>

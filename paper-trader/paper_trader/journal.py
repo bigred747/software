@@ -29,6 +29,8 @@ class Journal:
 SIDES = {"buy", "sell"}
 KINDS = {"market", "limit", "stop", "stop_limit"}
 TIFS = {"DAY", "GTC"}
+AI_FIELDS = ("hmm_regime", "gbm_win_prob", "meta_confidence", "ppo_size_mult", "feature_hash")
+TICKET_EXTRA = ("source", "placed_at", "wait", "qty", "key")
 
 
 def make_ticket(raw: dict) -> dict:
@@ -117,6 +119,9 @@ def clean_fill(item: object) -> dict | None:
         process = str(item.get("process") or "").strip()
         if process:
             row["process"] = process[:80]
+        for name in AI_FIELDS:
+            if name in item and isinstance(item[name], (str, int, float, type(None))):
+                row[name] = item[name]
         return row
     except (KeyError, TypeError, ValueError):
         return None
@@ -136,6 +141,8 @@ def journal_from_dict(raw: dict) -> Journal:
             close_orders.append((str(item[0]), str(item[1])))
         elif isinstance(item, list) and len(item) == 3 and item[1] in {"buy", "sell"} and float(item[2]) > 0:
             close_orders.append((str(item[0]), str(item[1]), float(item[2])))
+        elif isinstance(item, list) and len(item) == 4 and item[1] in {"buy", "sell"} and float(item[2]) > 0 and float(item[3]) > 0:
+            close_orders.append((str(item[0]), str(item[1]), float(item[2]), float(item[3])))
     halt_days = [str(day) for day in list(raw.get("halt_days") or []) if isinstance(day, str)]
     working: list[dict] = []
     for item in list(raw.get("working") or []):
@@ -148,6 +155,9 @@ def journal_from_dict(raw: dict) -> Journal:
         ticket["id"] = str(item["id"])
         ticket["day"] = str(item.get("day") or "")
         ticket["triggered"] = bool(item.get("triggered"))
+        for name in TICKET_EXTRA + ("client_order_id",):
+            if item.get(name) not in (None, ""):
+                ticket[name] = item[name]
         working.append(ticket)
     next_order_id = max(int(raw.get("next_order_id") or 1), 1)
     fills = [row for row in (clean_fill(item) for item in list(raw.get("fills") or [])) if row][-500:]
@@ -189,6 +199,19 @@ def save_journal(path: Path, journal: Journal) -> None:
     write_json(path, journal_to_dict(journal))
 
 
+def _stamp_trades(trades: list, fills: list) -> None:
+    """Carry the AI read taken at entry onto the matching closed trade."""
+    stamped = [f for f in fills if f.get("side") == "buy" and "hmm_regime" in f]
+    if not stamped:
+        return
+    for trade in trades:
+        entry = float(trade.get("entry_price") or 0)
+        for fill in reversed(stamped):
+            if abs(float(fill.get("price") or 0) - entry) <= 1e-6 * max(1.0, entry):
+                trade.update({name: fill.get(name) for name in AI_FIELDS})
+                break
+
+
 def view_journal(journal: Journal) -> dict:
     bars = quotes.load_bars(journal.symbol)
     journal.cursor = len(bars)
@@ -202,6 +225,7 @@ def view_journal(journal: Journal) -> dict:
     )
     payload = present(result, journal.symbol, len(bars), journal.params, journal.cursor)
     payload["quote"] = "market"
+    _stamp_trades(payload["trades"], journal.fills)
     payload["working"] = [dict(item) for item in journal.working]
     payload["live"] = False
     settled = closed_bars(bars, journal.symbol)
