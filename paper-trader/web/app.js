@@ -222,7 +222,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") visiblePolls.forEach((tick) => tick());
 });
 
-const VERSION = "2.2.1";
+const VERSION = "2.1.62";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
