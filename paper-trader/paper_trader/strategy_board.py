@@ -293,6 +293,10 @@ def _seed_strategies() -> None:
     register_strategy("dualema", "Dual EMA cross", build_dualema)
     register_strategy("weeklow", "7-day low pullback", build_weeklow)
 
+    from paper_trader import ext_flow
+
+    register_strategy(ext_flow.STRATEGY_ID, ext_flow.STRATEGY_NAME, ext_flow.build)
+
 
 def strategy_snapshot(bars: list[Bar]) -> dict:
     """Score every registered classic strategy on closed bars for one market."""
