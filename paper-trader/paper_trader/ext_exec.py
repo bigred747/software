@@ -15,7 +15,7 @@ def status(desk, symbol: str = "") -> dict:
     symbol = (symbol or desk.journal.symbol).upper()
     data = desk.ledger.load()
     try:
-        rejections = desk.account_book({})["rejections"]
+        rejections = desk.refusal_rows()
     except Exception:
         rejections = list(reversed(data["rejections"]))
     return {
@@ -49,14 +49,11 @@ def handle(desk, method, path, query, body):
         desk.ledger.set_whole_units(body["whole_units"])
         return {"ok": True, "whole_units": body["whole_units"]}
     if method == "POST" and path == "/api/exec/rejections/clear":
-        desk.ledger.clear_rejections()
-        book = desk._load_options()
-        book["fires"] = [r for r in book.get("fires") or [] if r.get("status") != "refused"]
-        desk._save_options(book)
-        from paper_trader import bot_guards
+        from paper_trader import ext_journal
 
-        bot_guards.clear_refusals(desk.guard_dir)
-        return {"ok": True}
+        cleared = desk.clear_refusals()
+        ext_journal.forget(desk)
+        return {"ok": True, "cleared": cleared, "rejections": desk.refusal_rows()}
     if method == "POST" and path == "/api/exec/live-option":
         return desk.live_option(body)
     return None

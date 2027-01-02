@@ -132,8 +132,25 @@ def existing_working(book: dict[str, Any], key: str, side: str, structure: str =
     return None
 
 
+def drop_refusals(book: dict[str, Any], through: int | None = None) -> int:
+    """Remove refused fires, all of them or those at or before `through`."""
+    rows = list(book.get("fires") or [])
+    keep = [r for r in rows if not (r.get("status") == "refused"
+                                    and (through is None or (_num(r.get("at")) or 0) <= through))]
+    book["fires"] = keep
+    return len(rows) - len(keep)
+
+
 def save_book(path: Path, book: dict[str, Any]) -> None:
-    path.write_text(json.dumps(book, indent=2) + "\n", encoding="utf-8")
+    text = json.dumps(book, indent=2) + "\n"
+    for attempt in range(6):
+        try:
+            path.write_text(text, encoding="utf-8")
+            return
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def find_contract(contracts: list[dict[str, Any]], expiration: str, strike: float, right: str) -> dict[str, Any] | None:
