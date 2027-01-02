@@ -29,6 +29,8 @@ LATCH_GATE = 65.0
 REFRESH_OPEN_S = 60
 REFRESH_CLOSED_S = 900
 RETRY_S = 60
+VIEW_TTL_S = 5
+SCAN_TTL_S = 15
 RETRAIN_HOURS = 24 * 7
 MAX_QUEUE = 60
 MAX_BATCH = 50
@@ -154,6 +156,7 @@ class Service:
         self.lock = threading.RLock()
         self.order_lock = threading.Lock()
         self.cache: dict = {}
+        self.views: dict = {}
         self.engines: dict = {}
         self.frames: dict = {}
         self.frame_jobs: dict = {}
@@ -273,6 +276,8 @@ class Service:
     # ------------------------------------------------------------ evaluation
     def _store(self, key, signal, preview=None, as_of=0):
         with self.lock:
+            for old in [k for k in self.views if k[0] == key]:
+                del self.views[old]
             self.cache[key] = {"signal": signal, "preview": preview, "at": time.time(), "as_of": as_of}
         return signal
 
@@ -404,7 +409,31 @@ class Service:
                        recommended_shares=0.0, reason="Blocked: breaker")
         return sig
 
-    def get(self, symbol, options=False):
+    def _halt_mark(self):
+        """Changes whenever a breaker or kill file changes, so a cached view cannot hide a halt."""
+        mark = [self.halt_count, getattr(self.desk, "tripped", None)]
+        for name in ("breaker_path", "kill_path"):
+            path = getattr(self.desk, name, None)
+            try:
+                st = path.stat() if path is not None else None
+            except OSError:
+                st = None
+            mark.append((st.st_mtime_ns, st.st_size) if st else None)
+        return tuple(mark)
+
+    def _view(self, key, entry, ttl, mark):
+        slot = (key, entry["signal"].get("bar_date"))
+        now = time.monotonic()
+        with self.lock:
+            hit = self.views.get(slot)
+        if hit and hit["entry"] is entry and hit["mark"] == mark and now - hit["at"] < ttl:
+            return dict(hit["view"])
+        view = self._live_view(entry)
+        with self.lock:
+            self.views[slot] = {"entry": entry, "mark": mark, "at": now, "view": view}
+        return dict(view)
+
+    def get(self, symbol, options=False, ttl=VIEW_TTL_S, mark=None):
         key = symbol + "|options" if options else symbol
         kind = "options" if options else "signal"
         with self.lock:
@@ -424,7 +453,7 @@ class Service:
             return _unread(symbol, "Refreshing the quote", "TRAINING")
         if entry is None or (training and entry["signal"]["status"] != "LOCKED"):
             return _unread(symbol, "AI read is being prepared", "TRAINING" if busy else "UNREAD")
-        return self._live_view(entry)
+        return self._view(key, entry, ttl, self._halt_mark() if mark is None else mark)
 
     def status(self, symbol):
         self.focus = symbol
@@ -584,10 +613,10 @@ class Service:
             raise ValueError("Confirm first. Every paper buy needs the second warning.")
 
         def refuse(why, sig=None, logged=False):
+            self.audit.refuse({**(sig or {"status": "REFUSED", "ppo_size_multiplier": 0.0}), "symbol": symbol,
+                               "reason": why[:240], "side": "buy", "source": "ai"})
             if not logged and hasattr(self.desk, "_refuse"):
                 self.desk._refuse("buy", why, "ai", symbol=symbol)
-            if sig is not None:
-                self.audit.append({**sig, "reason": why}, event="order_refused")
             return {"ok": False, "error": why, "detail": why, "signal": sig, "paper_only": True}
 
         if not self.order_lock.acquire(blocking=False):
@@ -690,13 +719,13 @@ def handle(desk, method, path, query, body):
         names = body.get("symbols")
         if not isinstance(names, list):
             raise ValueError("symbols must be a list")
-        out = {}
+        out, mark = {}, svc._halt_mark()
         for n in names[:MAX_BATCH]:
             try:
                 s = _symbol(n)
             except ValueError:
                 continue
-            out[s] = svc.get(s, is_opt(body))
+            out[s] = svc.get(s, is_opt(body), SCAN_TTL_S, mark)
         return {"signals": out}
     if route == ("POST", "train"):
         return svc.train(_symbol(body.get("symbol")))

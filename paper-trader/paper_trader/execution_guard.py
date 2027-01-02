@@ -268,26 +268,34 @@ class Ledger:
             self.update(lambda d: d["keys"].__setitem__(key, state))
 
     # refusals
-    def refuse(self, symbol: str, side: str, reason: str, source: str = "", mode: str = "PAPER",
-               once: bool = False) -> None:
+    def refuse(self, symbol: str, side: str, reason: str, source: str = "", mode: str = "PAPER") -> None:
         day = denver_day()
 
         def change(d):
             rows = d["rejections"]
-            for row in reversed(rows[-100:]):
-                if (row.get("day"), row.get("symbol"), row.get("side"), row.get("reason"), row.get("source")) == (
-                        day, symbol, side, reason[:240], source):
-                    if once or time.time() - row.get("at", 0) < 600:
-                        row["count"] = int(row.get("count") or 1) + 1
-                        row["at"] = int(time.time())
-                        return
-                    break
+            for row in reversed(rows):
+                if (row.get("day"), row.get("symbol"), row.get("reason")) == (day, symbol, reason[:240]):
+                    row["count"] = int(row.get("count") or 1) + 1
+                    row["at"] = int(time.time())
+                    return
             rows.append({"at": int(time.time()), "day": day, "symbol": symbol, "side": side,
                          "reason": reason[:240], "source": source, "mode": mode, "status": "REFUSED", "count": 1})
             d["rejections"] = rows[-300:]
         try:
             self.update(change)
         except OSError:
+            pass
+        self.audit_refusal(symbol, side, reason, source)
+
+    def audit_refusal(self, symbol: str, side: str, reason: str, source: str = "", signal: dict | None = None) -> None:
+        """Append one refusal per symbol, Denver day, and reason to the audit log."""
+        from paper_trader.ai_telemetry import AuditLog
+
+        try:
+            AuditLog(self.path.parent / "logs" / "ai_decision_audit.jsonl").refuse(
+                {**(signal or {"status": "REFUSED", "ppo_size_multiplier": 0.0}), "symbol": symbol,
+                 "reason": reason[:240], "side": side, "source": source})
+        except (OSError, ValueError, KeyError):
             pass
 
     def clear_rejections(self) -> None:

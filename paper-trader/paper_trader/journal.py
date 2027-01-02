@@ -119,6 +119,8 @@ def clean_fill(item: object) -> dict | None:
         process = str(item.get("process") or "").strip()
         if process:
             row["process"] = process[:80]
+        if isinstance(item.get("risk"), (int, float)) and item["risk"] > 0:
+            row["risk"] = float(item["risk"])
         for name in AI_FIELDS:
             if name in item and isinstance(item[name], (str, int, float, type(None))):
                 row[name] = item[name]

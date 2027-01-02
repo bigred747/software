@@ -186,6 +186,42 @@ async function getJSON(url, options) {
   return read();
 }
 
+// Reads owned by one Tools page. Leaving that page cancels them.
+let dockReads = null;
+function dockSignal(name) {
+  if (typeof AbortController === "undefined" || document.body.dataset.tools !== name) return undefined;
+  if (!dockReads || dockReads.name !== name) dockReads = { name, control: new AbortController() };
+  return dockReads.control.signal;
+}
+function cancelDockReads(next) {
+  if (dockReads && dockReads.name !== next) {
+    dockReads.control.abort();
+    dockReads = null;
+  }
+}
+function dockReadDropped(error) {
+  return !!error && error.name === "AbortError";
+}
+
+// Display-only polling: runs while the window is visible and, when given, one of the nodes is on screen.
+const visiblePolls = [];
+function pollVisible(fn, ms, ids) {
+  const tick = () => {
+    if (document.visibilityState !== "visible") return;
+    if (ids && !ids.some((id) => { const n = $(id); return n && n.getClientRects().length > 0; })) {
+      tick.missed = true;
+      return;
+    }
+    tick.missed = false;
+    fn();
+  };
+  visiblePolls.push(tick);
+  return setInterval(tick, ms);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") visiblePolls.forEach((tick) => tick());
+});
+
 const VERSION = "2.2.0";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
@@ -5303,6 +5339,15 @@ function renderJournalCheck(paper) {
 
 async function refreshJournalSells(book) {
   const positions = ((book || currentBook(state.paper) || {}).positions || []).slice();
+  // Each check runs the whole strategy board, so share one pass and reuse it for a minute.
+  const key = positions.map((item) => (item && item.symbol) || "").sort().join(",");
+  const last = state.journalSellRun;
+  if (positions.length && last && last.key === key && (last.busy || Date.now() - last.at < 60000)) {
+    if (!last.busy) renderJournalSells();
+    return last.busy || state.journalSells;
+  }
+  const run = { key, at: Date.now(), busy: null };
+  state.journalSellRun = run;
   const gen = (state.journalSellGen || 0) + 1;
   state.journalSellGen = gen;
   if (!positions.length) {
@@ -5333,7 +5378,7 @@ async function refreshJournalSells(book) {
               ? await sqDaily(symbol)
               : (await getJSON("/api/bars?symbol=" + encodeURIComponent(symbol) + "&frame=1D")).bars;
       if (bars && bars.length) rememberDeskBars(symbol, "1D", bars);
-      if (!bars || !bars.length) return null;
+      if (!bars || !bars.length || state.journalSellGen !== gen) return null;
       const crypto = phoneCrypto(symbol, row);
       const live = PaperFrames.liveBar(bars, crypto);
       if (PaperFrames.edge) {
@@ -5364,7 +5409,18 @@ async function refreshJournalSells(book) {
     }
     return null;
   };
-  const settled = await Promise.all(positions.map((item) => readOne(item)));
+  // One market per task keeps the page responsive while the checks run.
+  run.busy = (async () => {
+    const out = [];
+    for (const item of positions) {
+      await new Promise((done) => setTimeout(done, 0));
+      out.push(await readOne(item));
+    }
+    return out;
+  })();
+  const settled = await run.busy;
+  run.busy = null;
+  run.at = Date.now();
   if (state.journalSellGen !== gen) return state.journalSells;
   const sells = settled.filter(Boolean);
   state.journalSellNote = sells.length
@@ -7416,11 +7472,12 @@ function renderBook(paper) {
   if (!positions || !fills) return;
   const book = state.offline ? phoneBook() : (paper && paper.book) || null;
   if (!book) return;
+  // Hidden Journal tables wait; opening Journal draws them.
+  if (document.body.dataset.tools !== "journal" && positions.childElementCount) return;
   const working = book.working || [];
   const stamp = JSON.stringify([book.positions, working, book.fills.length, book.fills[0] || null, book.total_pnl, state.offline]);
   if (sameStamp(positions, stamp)) return;
   positions.replaceChildren();
-  fills.replaceChildren();
   if (workingBody) workingBody.replaceChildren();
   book.positions.forEach((item) => {
     const row = document.createElement("tr");
@@ -7492,28 +7549,8 @@ function renderBook(paper) {
       workingBody.appendChild(row);
     }
   }
-  book.fills.forEach((item) => {
-    const row = document.createElement("tr");
-    const tone = item.side === "sell" ? (item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "") : "";
-    const why = item.process ? (item.reason || "trade") + " · " + item.process : (item.reason || "trade");
-    addCells(row, [
-      denverStamp(item.at),
-      item.label || item.symbol,
-      { text: item.side === "buy" ? "Buy" : "Sell", cls: item.side === "buy" ? "up" : "down" },
-      item.asset === "option" || Number.isInteger(Number(item.qty)) ? String(item.qty) : Number(item.qty).toFixed(4),
-      formatPrice(item.price),
-      why,
-      item.side === "sell" ? { text: moneyText(item.pnl), cls: tone } : "—",
-      "",
-    ]);
-    if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
-    fills.appendChild(row);
-  });
-  if (!book.fills.length) {
-    const row = document.createElement("tr");
-    addCells(row, ["No fills yet. Every buy, sell, ticket fill and Sell all is listed here with its time.", "", "", "", "", "", "", ""]);
-    fills.appendChild(row);
-  }
+  if (window.PaperJournal) window.PaperJournal.sync(book);
+  else paintFillRows(fills, book.fills);
   const total = $("book-total");
   if (total) {
     total.textContent = book.markets
@@ -7529,6 +7566,37 @@ function renderBook(paper) {
   void refreshSyncCode();
   paintDayStrip(book);
   renderJournalCheck(paper);
+}
+
+function paintFillRows(fills, rows, empty) {
+  fills.replaceChildren();
+  rows.forEach((item) => {
+    const row = document.createElement("tr");
+    if (item.kind === "refused") {
+      addCells(row, [denverStamp(item.at), item.symbol || "", String(item.side || "").toUpperCase(), "—", "—", "Refused · " + (item.reason || ""), "—", ""]);
+      fills.appendChild(row);
+      return;
+    }
+    const tone = item.side === "sell" ? (item.pnl > 0 ? "up" : item.pnl < 0 ? "down" : "") : "";
+    const why = item.process ? (item.reason || "trade") + " · " + item.process : (item.reason || "trade");
+    addCells(row, [
+      denverStamp(item.at),
+      item.label || item.symbol,
+      { text: item.side === "buy" ? "Buy" : "Sell", cls: item.side === "buy" ? "up" : "down" },
+      item.asset === "option" || Number.isInteger(Number(item.qty)) ? String(item.qty) : Number(item.qty).toFixed(4),
+      formatPrice(item.price),
+      why,
+      item.side === "sell" ? { text: moneyText(item.pnl), cls: tone } : "—",
+      "",
+    ]);
+    if (item.symbol) row.lastChild.appendChild(openChartButton(item.symbol));
+    fills.appendChild(row);
+  });
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    addCells(row, [empty || "No fills yet. Every buy, sell, ticket fill and Sell all is listed here with its time.", "", "", "", "", "", "", ""]);
+    fills.appendChild(row);
+  }
 }
 
 
@@ -10744,11 +10812,13 @@ async function loadCoinGeckoFollow(refresh) {
   }
   try {
     const q = refresh ? "?limit=25&refresh=1" : "?limit=25";
-    const board = await getJSON("/api/tools/crypto-follow" + q);
+    if (!refresh && state.cryptoFollow && state.cryptoFollow.ok) paintCoinGeckoFollow(state.cryptoFollow);
+    const board = await getJSON("/api/tools/crypto-follow" + q, { signal: dockSignal("productscan") });
     state.cryptoFollow = board || { ok: false, rows: [], detail: "No CoinGecko board" };
     paintCoinGeckoFollow(state.cryptoFollow);
     return state.cryptoFollow;
   } catch (error) {
+    if (dockReadDropped(error)) return state.cryptoFollow;
     state.cryptoFollow = {
       ok: false,
       rows: [],
@@ -11925,12 +11995,13 @@ async function deskPoolCivicOffline(symbol) {
 
 async function refreshDeskPoolFeeds() {
   const symbol = selectedSymbol() || (state.paper && state.paper.symbol) || "";
-  state.dp.gates = dpEmptyGates();
+  if (state.dp.feedFor !== symbol) state.dp.gates = dpEmptyGates();
+  state.dp.feedFor = symbol;
   renderDeskPoolGates();
   renderDeskPoolTape();
   if (!state.offline) {
     try {
-      const payload = await getJSON("/api/desk-pool?symbol=" + encodeURIComponent(symbol || ""));
+      const payload = await getJSON("/api/desk-pool?symbol=" + encodeURIComponent(symbol || ""), { signal: dockSignal("deskpool") });
       state.dp.gates = payload.gates || dpEmptyGates();
       state.dp.forms = payload.forms || { ready: false, rows: [], note: "No feed" };
       state.dp.civic = payload.civic || { ready: false, rows: [], note: "No feed" };
@@ -11943,6 +12014,7 @@ async function refreshDeskPoolFeeds() {
         .filter(Boolean)
         .join(" ");
     } catch (error) {
+      if (dockReadDropped(error)) return;
       state.dp.forms = { ready: false, rows: [], note: "Form Prints No feed · " + error.message };
       state.dp.civic = { ready: false, rows: [], note: "Civic Trades No feed · " + error.message };
       state.dp.fundSeat = { ready: true, rows: fundSeatRows(), note: "Fund Seat offline fallback · desk names only." };
@@ -17296,6 +17368,8 @@ function paintOpenToolsButton() {
 }
 
 function hideTools() {
+  cancelDockReads("");
+  dockJob = null;
   delete document.body.dataset.tools;
   paintOpenToolsButton();
   const back = toolsReturnTab === "study" ? "home" : toolsReturnTab || "home";
@@ -18077,6 +18151,45 @@ function showDock(name, opts) {
   if (!name) name = "home";
   if (!document.querySelector('.dock-tab[data-dock="' + name + '"]')) name = "home";
   const skipRun = !!(opts && opts.skipRun);
+  cancelDockReads(name);
+  if (!document.body.dataset.tools) {
+    const tab = document.body.dataset.tab || "chart";
+    toolsReturnTab = tab === "study" ? "chart" : tab;
+  }
+  document.body.dataset.tools = name;
+  paintOpenToolsButton();
+  document.querySelectorAll(".dock-tab").forEach((button) => {
+    button.classList.toggle("on", button.dataset.dock === name);
+  });
+  document.querySelectorAll(".dock-page").forEach((page) => {
+    page.classList.toggle("on", page.dataset.dockPage === name);
+  });
+  paintMainTabbar("study");
+  try {
+    localStorage.setItem(DOCK_KEY, name);
+  } catch (error) {
+    /* Dock still switches for this page. */
+  }
+  /* Always mark Tools active so Master 401k | Options dock tabs stay painted. */
+  document.body.dataset.tab = "study";
+  document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
+    button.classList.toggle("on", button.dataset.tab === "study");
+  });
+  const workspace = document.querySelector(".workspace");
+  if (workspace) workspace.scrollTop = 0;
+  const page = document.querySelector('.dock-page.on');
+  if (page) page.scrollTop = 0;
+  // Paint the switched page with what it already holds, then refresh it.
+  const job = { name, run: () => { if (dockJob === job) { dockJob = null; fillDock(name, skipRun); } } };
+  dockJob = job;
+  if (typeof requestAnimationFrame === "function" && document.visibilityState === "visible") {
+    requestAnimationFrame(() => setTimeout(job.run, 0));
+    setTimeout(job.run, 120);
+  } else job.run();
+}
+
+let dockJob = null;
+function fillDock(name, skipRun) {
   if (name === "home") {
     try {
       if (window.MasterFinanceUI && typeof MasterFinanceUI.openHome === "function") {
@@ -18265,24 +18378,6 @@ function showDock(name, opts) {
       });
     }
   }
-  if (!document.body.dataset.tools) {
-    const tab = document.body.dataset.tab || "chart";
-    toolsReturnTab = tab === "study" ? "chart" : tab;
-  }
-  document.body.dataset.tools = name;
-  paintOpenToolsButton();
-  document.querySelectorAll(".dock-tab").forEach((button) => {
-    button.classList.toggle("on", button.dataset.dock === name);
-  });
-  document.querySelectorAll(".dock-page").forEach((page) => {
-    page.classList.toggle("on", page.dataset.dockPage === name);
-  });
-  paintMainTabbar("study");
-  try {
-    localStorage.setItem(DOCK_KEY, name);
-  } catch (error) {
-    /* Dock still switches for this page. */
-  }
   if (name === "journal") {
     const box = $("positions-body");
     if (box) delete box.dataset.stamp;
@@ -18294,15 +18389,6 @@ function showDock(name, opts) {
     renderJournalCheck(state.paper);
   }
   nudgeLearn(name === "home" ? "study" : name);
-  /* Always mark Tools active so Master 401k | Options dock tabs stay painted. */
-  document.body.dataset.tab = "study";
-  document.querySelectorAll(".tabbar [data-tab]").forEach((button) => {
-    button.classList.toggle("on", button.dataset.tab === "study");
-  });
-  const workspace = document.querySelector(".workspace");
-  if (workspace) workspace.scrollTop = 0;
-  const page = document.querySelector('.dock-page.on');
-  if (page) page.scrollTop = 0;
 }
 
 function restoreDock() {
@@ -18389,10 +18475,13 @@ function showPhoneTab(name) {
     showDock("home");
     return;
   }
+  cancelDockReads("");
+  dockJob = null;
   delete document.body.dataset.tools;
   paintOpenToolsButton();
   document.body.dataset.tab = name;
   paintMainTabbar(name);
+  visiblePolls.forEach((tick) => { if (tick.missed) setTimeout(tick, 0); });
   if (name === "chart") {
     paintChartToolBoxes(state.market && state.market.history);
     paintChartSessionLine();
@@ -18953,13 +19042,14 @@ boot().then(() => {
   warnDesk();
   setInterval(warnDesk, 20000);
   refreshIndexTape().catch(() => {});
-  setInterval(() => refreshIndexTape().catch(() => {}), 30000);
+  pollVisible(() => refreshIndexTape().catch(() => {}), 30000, ["index-tape"]);
   setInterval(() => {
+    if (document.hidden) return;
     if (state.paper) renderQuote(state.paper);
     syncDeskStatus();
   }, 1000);
   refreshSessionPrice().catch(() => {});
-  setInterval(() => refreshSessionPrice().catch(() => {}), 5000);
+  pollVisible(() => refreshSessionPrice().catch(() => {}), 5000, ["session-price-box", "chart-session-line", "quote-last"]);
   hydrateProductScan();
   hydrateDeskBooster();
   renderProductScan();

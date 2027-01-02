@@ -438,3 +438,20 @@ def test_http_halt_blocks_ai(tmp_path, monkeypatch, trained):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_view_cache_and_refusal_dedupe(desk, monkeypatch):
+    force(monkeypatch, desk)
+    sig = desk.svc.refresh("SPY")
+    call(desk, "GET", "signal", symbol="SPY")
+    assert ("SPY", sig["bar_date"]) in desk.svc.views
+    t0 = time.perf_counter()
+    for _ in range(50):
+        call(desk, "GET", "signal", symbol="SPY")
+    assert (time.perf_counter() - t0) / 50 < 0.005
+    desk.tripped = True
+    assert call(desk, "GET", "signal", symbol="SPY")["ppo_size_multiplier"] == 0
+    for _ in range(3):
+        call(desk, "POST", "order", symbol="SPY", confirmed=True)
+    assert desk.svc.audit.path.read_text().count("order_refused") == 1
+    assert isinstance(E.HAS_LGB, bool)

@@ -94,6 +94,16 @@ class AIDeskSignal:
         return asdict(self)
 
 
+_OPTIONAL = {"HAS_LGB": "lightgbm", "HAS_XGB": "xgboost", "HAS_HMM": "hmmlearn", "HAS_TORCH": "torch"}
+
+
+def __getattr__(name):
+    """HAS_* flags load on first use, so starting the desk never imports torch."""
+    if name in _OPTIONAL:
+        return M.lib(_OPTIONAL[name]) is not None
+    raise AttributeError(name)
+
+
 # ---------------------------------------------------------------- labels & splits
 
 def triple_barrier(t: F.Table, i: int, entry=None, up=3.0, down=1.5, horizon=HORIZON):

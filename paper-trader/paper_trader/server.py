@@ -1026,7 +1026,7 @@ class Desk(desk_exec.ExecMixin):
             payload_view["book_loaded"] = loaded
             return payload_view
 
-    def account_book(self, view: dict) -> dict:
+    def account_book(self, view: dict, full: bool = False) -> dict:
         """Every market's paper account: open positions, working orders, and every fill."""
         positions: list[dict] = []
         working: list[dict] = []
@@ -1102,8 +1102,8 @@ class Desk(desk_exec.ExecMixin):
         return {
             "positions": positions,
             "working": working,
-            "fills": fills[:300],
-            "rejections": rejections[:200],
+            "fills": fills if full else fills[:300],
+            "rejections": rejections if full else rejections[:200],
             "option_closed": option_closed,
             "markets": markets,
             "total_pnl": total,
@@ -1215,7 +1215,7 @@ class Desk(desk_exec.ExecMixin):
         from paper_trader import options_book
 
         book = self._load_options()
-        options_book.record_fire(
+        row = options_book.record_fire(
             book,
             source=source,
             symbol=symbol,
@@ -1228,6 +1228,8 @@ class Desk(desk_exec.ExecMixin):
             side=side,
         )
         self._save_options(book)
+        if status == "refused":
+            self.ledger.audit_refusal(row["label"], row["side"], row["reason"], "options")
 
     def _option_contract(self, symbol: str, expiration: str, strike: float, right: str) -> dict | None:
         from paper_trader.options_book import find_contract
@@ -1678,14 +1680,14 @@ class Desk(desk_exec.ExecMixin):
         symbols = [str(item).upper().strip() for item in (raw.get("symbols") or []) if str(item).strip()]
         blocked = ""
         if raw.get("buy"):
-            blocked = self.kill_reason()
+            blocked = self.kill_reason() if self.is_kill_switch_active() else ""
             if not blocked and self._strict():
                 session = market_calendar.check_session(
                     "US_ETF_OPTION", None, execution_guard.number("OPEN_BUFFER_MIN"), execution_guard.number("CLOSE_BUFFER_MIN"))
                 if not session["open"]:
                     blocked = f"Options Auto buy waits: {session['detail']}."
             if blocked:
-                self._refuse("buy", blocked, "option auto", "OPTIONS", once=True)
+                self._refuse("buy", blocked, "option auto", "OPTIONS")
                 if not raw.get("sell"):
                     view = self.options_book_view()
                     view.update({"detail": blocked, "notes": [blocked], "halted": True})

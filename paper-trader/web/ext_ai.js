@@ -1012,7 +1012,7 @@
   }
   function autoStep() {
     const key = openSym();
-    if (!aiAuto || ordering || confirmWait || desk.switching || orderBlock(key, "consensus")) return;
+    if (!aiAuto || tripped() || ordering || confirmWait || desk.switching || orderBlock(key, "consensus")) return;
     const tag = key + "|auto|" + day(get(key).bar_date);
     if (acted.has(tag)) return;
     acted.add(tag);
@@ -1580,11 +1580,12 @@
   function paintJournal() {
     const p = desk.paper;
     const book = p ? currentBook(p) : null;
-    stampTable("fills-body", (book && book.fills) || []);
+    stampTable("fills-body", root.PaperJournal ? root.PaperJournal.rows() : (book && book.fills) || []);
     if (p && !journalTrades.length) journalTrades = (p.trades || []).concat((p.book && p.book.option_closed) || []);
     stampTable("journal-body", journalTrades);
   }
   after("renderBook", paintJournal);
+  after("paintFillRows", paintJournal);
 
   // ---------- backtest ----------
   const bt = panel("ai-backtest", "AI Walk-Forward Comparison");

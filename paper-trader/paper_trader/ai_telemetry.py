@@ -31,6 +31,8 @@ PSI_BINS = 5
 PSI_WINDOW = 60
 PSI_MIN_REF = 120
 _LOCK = threading.Lock()
+_REFUSE_LOCK = threading.Lock()
+_REFUSED: dict = {}
 GENESIS = "0" * 64
 
 
@@ -88,6 +90,9 @@ class AuditLog:
             "latency_ms": signal.get("latency_ms"),
             "reason": signal.get("reason"),
         }
+        for extra in ("side", "source"):
+            if signal.get(extra):
+                record[extra] = signal[extra]
         with _LOCK:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             record["prev_hash"] = self._last()
@@ -95,6 +100,32 @@ class AuditLog:
             with self.path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(record, sort_keys=True, default=str) + "\n")
         return record
+
+    def refuse(self, signal: dict, now: datetime | None = None) -> bool:
+        """Log a refusal at most once per (symbol, Denver day, reason), across restarts."""
+        now = now or datetime.now(timezone.utc)
+        day = now.astimezone(zone("America/Denver")).date().isoformat()
+        key = (str(signal.get("symbol")), str(signal.get("reason")))
+        with _REFUSE_LOCK:
+            slot = _REFUSED.get(str(self.path))
+            if slot is None or slot[0] != day:
+                seen = set()
+                if self.path.is_file():
+                    with self.path.open(encoding="utf-8", errors="replace") as fh:
+                        for line in fh:
+                            if '"order_refused"' in line and day in line:
+                                try:
+                                    rec = json.loads(line)
+                                except ValueError:
+                                    continue
+                                if rec.get("event") == "order_refused" and rec.get("denver_date") == day:
+                                    seen.add((str(rec.get("symbol")), str(rec.get("reason"))))
+                slot = _REFUSED[str(self.path)] = (day, seen)
+            if key in slot[1]:
+                return False
+            self.append(signal, "order_refused", now)
+            slot[1].add(key)
+            return True
 
     def verify(self) -> bool:
         prev = GENESIS

@@ -89,6 +89,7 @@
   const buttons = {};
   function show(next) {
     tab = next;
+    if (window.PaperJournal) window.PaperJournal.nodes.forEach((n) => { if (!sections.fills.includes(n)) sections.fills.push(n); });
     Object.keys(sections).forEach((k) => sections[k].forEach((n) => n && n.classList.toggle("exec-hidden", next !== "all" && next !== k)));
     Object.keys(buttons).forEach((k) => buttons[k].setAttribute("aria-selected", String(k === next)));
     if (next === "refused") load();
@@ -109,6 +110,18 @@
     buttons.all.setAttribute("aria-selected", "true");
   }
 
+  let dirty = false;
+  let refusedAt = 0;
+  function step(text, by, off) {
+    const b = el("button", "quiet", text);
+    b.type = "button";
+    b.disabled = off;
+    b.addEventListener("click", () => { refusedAt = Math.max(0, refusedAt + by); paint(); });
+    return b;
+  }
+  new MutationObserver(() => { if (dirty && document.body.dataset.tools === "journal") paint(); })
+    .observe(document.body, { attributes: true, attributeFilter: ["data-tools"] });
+
   function paint() {
     if (!data) return;
     const s = data.session;
@@ -120,20 +133,25 @@
       (data.kill ? " · " + data.kill : "") + (data.mode === "LIVE" ? " · LIVE orders armed" : "");
     const rows = data.rejections || [];
     buttons.refused.textContent = names.refused + " (" + rows.length + ")";
+    dirty = document.body.dataset.tools !== "journal";
+    if (dirty) return;
+    if (refusedAt >= rows.length) refusedAt = 0;
     const clear = el("button", "quiet", "Clear log");
     clear.type = "button";
     clear.disabled = !rows.length;
     clear.addEventListener("click", async () => {
       await post("/api/exec/rejections/clear", {});
       load();
+      if (window.PaperJournal) window.PaperJournal.refresh();
     });
     refused.replaceChildren(
       el("h2", "", "Blocked / Refused Log"),
       el("p", "muted", "Orders the desk stopped. None of these filled or changed your account."),
       table(["Time (Denver)", "Market", "Side", "From", "Times", "Why"],
-        rows.slice(0, 100).map((r) => [denverStamp(r.at), r.symbol, String(r.side || "").toUpperCase(),
+        rows.slice(refusedAt, refusedAt + 50).map((r) => [denverStamp(r.at), r.symbol, String(r.side || "").toUpperCase(),
           (r.mode === "LIVE" ? "LIVE " : "") + (r.source || ""), r.count || 1, r.reason]),
         "No blocked orders."),
+      ...(rows.length > 50 ? [step("Prev", -50, refusedAt <= 0), step("Next", 50, refusedAt + 50 >= rows.length)] : []),
       clear
     );
     const parts = [];

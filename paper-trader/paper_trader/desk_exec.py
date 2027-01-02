@@ -50,8 +50,11 @@ class ExecMixin:
             return "Kill switch is on. New paper buys stay stopped."
         return ""
 
-    def _refuse(self, side: str, reason: str, source: str = "ticket", symbol: str = "", once: bool = False) -> None:
-        self.ledger.refuse(symbol or self.journal.symbol, side, str(reason), source or "ticket", once=once)
+    def is_kill_switch_active(self) -> bool:
+        return bool(self.kill_reason())
+
+    def _refuse(self, side: str, reason: str, source: str = "ticket", symbol: str = "") -> None:
+        self.ledger.refuse(symbol or self.journal.symbol, side, str(reason), source or "ticket")
 
     def _quote_block(self, refresh: bool) -> str:
         symbol = self.journal.symbol
@@ -72,9 +75,8 @@ class ExecMixin:
     def _auto_preflight(self, source: str) -> str:
         """Checks for an automated buy before any order is built. Returns the idempotency key."""
         symbol = self.journal.symbol
-        stop = self.kill_reason()
-        if stop:
-            raise ValueError(stop)
+        if self.is_kill_switch_active():
+            raise ValueError(self.kill_reason() or "Kill switch is on.")
         if not session_guard.sample_clock_skipped():
             market = market_calendar.market_for(symbol)
             if not (self._after_hours_active() or self._night_futures_active()):
@@ -133,6 +135,9 @@ class ExecMixin:
             if target_mult and atr > 0:
                 plan["tp2"] = round(price + atr * target_mult, 4)
             brackets.save(self.journal.symbol, plan, self.bracket_path)
+            fill = self.journal.fills[-1] if self.journal.fills else None
+            if atr > 0 and fill and fill.get("side") == "buy":
+                fill["risk"] = round(float(fill["qty"]) * plan["trail"], 4)
         else:
             brackets.clear(self.journal.symbol, self.bracket_path)
             self._drop_protective()
@@ -435,13 +440,13 @@ class ExecMixin:
                 self._save_options(book)
                 done.append(str(pos.get("key")))
             else:
-                self._refuse("sell", f"Expiry close failed: {result.get('detail')}", "expiry", symbol, once=True)
+                self._refuse("sell", f"Expiry close failed: {result.get('detail')}", "expiry", symbol)
         for pos in list(book.get("structures") or []):
             symbol, exp, name = str(pos.get("symbol") or ""), str(pos.get("expiration") or ""), str(pos.get("structure") or "")
             if not guard.expiry_close_due(symbol, exp, now):
                 continue
             if not name.endswith("CREDIT_SPREAD"):
-                self._refuse("sell", f"{name} expires today. Review it before the close.", "expiry", symbol, once=True)
+                self._refuse("sell", f"{name} expires today. Review it before the close.", "expiry", symbol)
                 continue
             legs = {}
             for leg in pos.get("legs") or []:
@@ -469,7 +474,7 @@ class ExecMixin:
                 reconciler.execute_live(self.ledger, broker, order, confirmed=True, strategy="expiry",
                                         on_error=self._live_trip, now=now)
             except Exception as exc:
-                self.ledger.refuse(row["symbol"], "sell", f"Live expiry close failed: {exc}", "expiry", "LIVE", once=True)
+                self.ledger.refuse(row["symbol"], "sell", f"Live expiry close failed: {exc}", "expiry", "LIVE")
 
     def _check_daily_loss(self) -> None:
         """Trip the kill switch when realized paper losses today reach MAX_DAILY_LOSS_USD."""

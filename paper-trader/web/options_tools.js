@@ -579,7 +579,7 @@
       });
     }
     refreshCommand();
-    setInterval(refreshCommand, 15000);
+    setInterval(function () { if (!document.hidden) refreshCommand(); }, 15000);
   }
 
   window.PaperOptionBuy = function (row) {
