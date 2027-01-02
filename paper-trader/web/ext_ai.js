@@ -591,7 +591,7 @@
         setText(cells[k], v.text, "ai-col " + (v.cls || (v.text === UNREAD ? "unread" : "")));
       });
     });
-    if (asks.length && (!o.page || on(o.page))) want(asks);
+    if (asks.length && (!o.page || on(o.page))) (o.want || want)(asks);
   }
   const cRegime = (s) => (isRead(s) ? { text: shortRegime(s.hmm_regime), cls: tone(s.hmm_regime) } : UNREAD);
   const cProb = (s) => (isRead(s) ? pct(s.gbm_win_prob) : UNREAD);
@@ -1094,13 +1094,32 @@
     return d && d.ready ? d : null;
   }
   function bestHasChain(tr) { return !!tr.children[1] && tr.children[1].classList.contains("opt-green"); }
+  // Options reads go through the server's own Schwab chain check.
+  const optCache = new Map();
+  let optBusy = false;
+  function optGet(symbol) { const h = optCache.get(sym(symbol)); return h ? h.signal : unreadSignal(sym(symbol)); }
+  async function optWant(list) {
+    if (!available() || optBusy) return;
+    const due = Array.from(new Set(list.map(sym))).filter((k) => {
+      const h = optCache.get(k);
+      return k && (!h || Date.now() - h.at > (h.signal.model_state === "TRAINING" ? TRAIN_TTL : TTL));
+    }).slice(0, 10);
+    if (!due.length) return;
+    optBusy = true;
+    let signals = {};
+    try { signals = (await api("batch", { symbols: due, asset_class: "options" })).signals || {}; } catch (e) { signals = {}; }
+    due.forEach((k) => optCache.set(k, { signal: signals[k] || unreadSignal(k), at: Date.now() }));
+    optBusy = false;
+    if (due.some((k) => optGet(k).model_state === "TRAINING")) setTimeout(schedule, TRAIN_TTL + 200);
+    schedule();
+  }
   function paintOptions() {
     const d = optDesk();
     const head = "HMM volatility · LSTM expected move (10 bars) · ";
     if (!d || !d.chainOk) setLine(optLine, head + UNREAD + " · needs a Schwab chain", null);
     else {
-      want([d.sym]);
-      const s = get(d.sym);
+      optWant([d.sym]);
+      const s = optGet(d.sym);
       setLine(optLine, head + (isRead(s) ? d.sym + " " + VOL[regimeOf(s.hmm_regime)] + " (" + s.hmm_regime + ") · " + moveText(s) : unreadLine(s)), s);
     }
     const body = $id("opt-best-body");
@@ -1108,13 +1127,13 @@
     if (!live.length) setLine(optBest, "Best Contract AI · " + UNREAD + " · needs a Schwab chain", null);
     else {
       const top = live[0].children[0].textContent.trim();
-      const s = get(top);
+      const s = optGet(top);
       setLine(optBest, "Best Contract AI · " + top + " · " + (isRead(s) ? VOL[regimeOf(s.hmm_regime)] + " · LSTM move " + moveText(s) : unreadLine(s)), s);
     }
     columns("opt-best-body", ["HMM Vol State", "LSTM Exp Move"], 0, (k, tr) => {
-      const s = bestHasChain(tr) ? get(k) : null;
+      const s = bestHasChain(tr) ? optGet(k) : null;
       return isRead(s) ? [{ text: VOL[regimeOf(s.hmm_regime)], cls: tone(s.hmm_regime) }, moveText(s)] : [UNREAD, UNREAD];
-    }, { at: 4, page: "optionsdesk", ask: bestHasChain });
+    }, { at: 4, page: "optionsdesk", ask: bestHasChain, want: optWant, cap: 10 });
   }
 
   // ---------- study ----------
@@ -1585,7 +1604,7 @@
   const btOut = el("div", "ai-bt-out", null, "ai-bt-out");
   bt.body.append(btRow, btProg, btNote, btOut);
   let btBusy = false, btSaved = false, btReport = null;
-  const COLORS = ["#9aa6b2", "#3ddc97", "#5b9dff", "#e2b15a", "#ff6b7a", "#c084fc", "#67e8f9", "#fb923c"];
+  const COLORS = ["#9aa6b2", "#3ddc97", "#5b9dff", "#e2b15a", "#ff6b7a", "#c084fc", "#67e8f9", "#fb923c", "#f472b6"];
 
   function btLock(b) { btBusy = b; btRun.disabled = btXrp.disabled = b || !available(); btProg.hidden = !b; }
   function progressPct(p) {
@@ -1669,9 +1688,9 @@
     const pc = (v, k) => (num(v) === null ? "—" : (v * k).toFixed(1) + "%");
     const cnt = (v) => (num(v) === null ? "—" : String(v));
     const pnl = (v) => ({ text: money(v), cls: v > 0 ? "up" : v < 0 ? "down" : "" });
-    const out = [el("p", "ai-line", [r.symbol, [r.start, r.end].filter(Boolean).join(" → "), r.generated_at ? "generated " + r.generated_at : ""].filter(Boolean).join(" · "))];
+    const out = [el("p", "ai-line", [r.symbol, [r.start, r.end].filter(Boolean).join(" → "), r.generated_at ? "generated " + String(r.generated_at).slice(0, 10) : ""].filter(Boolean).join(" · "))];
     const cmp = table(["Mode", "Trades", "Win rate", "Net P/L", "Max DD", "Profit factor", "Sharpe", "Latency", "Losses prevented", "Blocked HMM", "Blocked GBM", "Blocked meta"],
-      modes.map((m) => [m.label || m.id, cnt(m.trades), pc(m.win_rate, ws), pnl(m.net_pnl), pc(m.max_dd, ds), fixed(m.profit_factor), fixed(m.sharpe), num(m.latency_ms) === null ? "—" : fixed(m.latency_ms, m.latency_ms < 1 ? 2 : 1) + " ms", cnt(m.losses_prevented), cnt(m.blocked_hmm), cnt(m.blocked_gbm), cnt(m.blocked_meta)]), "ai-cmp");
+      modes.map((m) => [m.label || m.id, cnt(m.trades), m.trades ? pc(m.win_rate, ws) : "—", pnl(m.net_pnl), pc(m.max_dd, ds), fixed(m.profit_factor), fixed(m.sharpe), num(m.latency_ms) === null ? "—" : fixed(m.latency_ms, m.latency_ms < 1 ? 2 : 1) + " ms", cnt(m.losses_prevented), cnt(m.blocked_hmm), cnt(m.blocked_gbm), cnt(m.blocked_meta)]), "ai-cmp");
     out.push(cmp);
     const canvas = el("canvas", "ai-curve");
     canvas.setAttribute("aria-label", "Equity curves");
@@ -1691,7 +1710,7 @@
         list.replaceChildren(t.length ? table(["Entered", "Exited", "Entry", "Exit", "P/L", "Why"], t.map((x) => [x.entry_date, x.exit_date, price(x.entry), price(x.exit), pnl(x.pnl), x.reason || ""])) : el("p", "muted", "No trades in this mode."));
       };
       const aiIdx = modes.findIndex((m) => /(^|_)ai/i.test(String(m.id || "")));
-      pick.value = String(aiIdx >= 0 ? aiIdx : 0);
+      pick.value = String(aiIdx >= 0 && (modes[aiIdx].trade_list || []).length ? aiIdx : 0);
       pick.addEventListener("change", show);
       show();
       out.push(el("h4", "", "Trade list"), lab("Mode", pick), list);
