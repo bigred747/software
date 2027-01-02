@@ -12,6 +12,7 @@
     name: "Rung Desk",
     rungs: [1, 2, 3, 4, 5],
     minReady: 3,
+    minFrames: 6,
     enterShare: 0.6,
     exitShare: 0.4,
     minBars: 120,
@@ -261,7 +262,22 @@
     });
     const ready = rows.filter((row) => row.ready).length;
     const longs = rows.filter((row) => row.dir > 0).length;
-    return { rows, ready, longs, shorts: ready - longs };
+    const day = rows.find((row) => row.frame === "1D");
+    let verdict = "UNREAD";
+    if (ready >= RULES.minFrames && day.ready) {
+      const share = longs / ready;
+      if (day.dir < 0 || day.zone >= 3 || share < RULES.exitShare) verdict = "EXIT";
+      else verdict = share >= RULES.enterShare ? "BUY" : "HOLD";
+    }
+    return { rows, ready, longs, shorts: ready - longs, verdict };
+  }
+
+  // The live call on the Strategies board comes from the ten real timeframes.
+  function tenFrameCall(baseCall, verdict) {
+    const holding = baseCall === "HOLD" || baseCall === "SELL";
+    if (verdict === "UNREAD") return baseCall === "BUY" ? "WAIT" : baseCall;
+    if (holding) return verdict === "EXIT" ? "SELL" : "HOLD";
+    return verdict === "BUY" ? "BUY" : "WAIT";
   }
 
   /* ---------- Rung Desk strategy ---------- */
@@ -316,7 +332,7 @@
     return { ready: true, warm: RULES.warm, enter, exit, votes, base: series[0], last: votes[count - 1] };
   }
 
-  const api = { OB_DEFAULTS, TRAIL_DEFAULTS, FRAMES, RULES, obSettings, trailSettings, orderBlocks, newBlocks, trueRanges, atrTrail, zoneOf, isForming, frameLabel, frameBoard, rungSeries, rungPlan };
+  const api = { OB_DEFAULTS, TRAIL_DEFAULTS, FRAMES, RULES, obSettings, trailSettings, orderBlocks, newBlocks, trueRanges, atrTrail, zoneOf, isForming, frameLabel, frameBoard, tenFrameCall, rungSeries, rungPlan };
   root.PaperFlow = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

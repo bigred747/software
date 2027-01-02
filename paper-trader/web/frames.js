@@ -2926,7 +2926,7 @@
     rungdesk: {
       name: "Rung Desk",
       who: "Multi-timeframe ATR zones",
-      idea: "ATR trailing zones (28-bar modified ATR × 5) on five rungs built from the same closed bars: 1, 2, 3, 4, and 5 bars per rung bar. A rung votes only after its bar completes. BUY when at least 3 rungs are ready, at least 60% of them trail long, and the base rung is long in ZONE 1 or 2. Exit when the base rung flips short or closes in ZONE 3 or 4, or when fewer than 40% of rungs trail long. Fills at the next open. Long only. Not a forecast.",
+      idea: "Live call votes across ten real timeframes (1m to 1Q), at least 6 ready: BUY when 60% trail long and the daily trail is long in ZONE 1 or 2; SELL when the daily trail flips short or reaches ZONE 3 or 4, or fewer than 40% trail long. Intraday history is too short to backtest, so past results use ATR trailing zones (28-bar modified ATR × 5) on five rungs built from the same closed bars: 1, 2, 3, 4, and 5 bars per rung bar. A rung votes only after its bar completes. BUY when at least 3 rungs are ready, at least 60% of them trail long, and the base rung is long in ZONE 1 or 2. Exit when the base rung flips short or closes in ZONE 3 or 4, or when fewer than 40% of rungs trail long. Fills at the next open. Long only. Not a forecast.",
     },
   };
   const STRATEGY_IDS = Object.keys(STRATEGY_INFO);

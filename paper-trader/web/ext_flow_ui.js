@@ -223,6 +223,38 @@
   }
 
   let waitedFor = { symbol: "", at: 0 };
+  let ten = { symbol: "", key: "", board: null };
+  function tenFrames() {
+    const symbol = symbolNow();
+    if (!symbol || !state.market || replaying()) return null;
+    const got = frameBars();
+    if (waitedFor.symbol !== symbol) waitedFor = { symbol, at: Date.now() };
+    const missing = F.FRAMES.some((id) => !got.bars[id].length);
+    if (missing && !got.busy && (got.settled || Date.now() - waitedFor.at > 8000)) fillGaps();
+    const key = symbol + "|" + F.FRAMES.map((id) => { const b = got.bars[id]; return b.length + ":" + (b.length ? b[b.length - 1].date : ""); }).join(",") + "|" + Math.floor(Date.now() / 60000);
+    if (ten.key !== key) ten = { symbol, key, board: F.frameBoard(got.bars, { crypto: chartCrypto() }) };
+    return ten.board;
+  }
+  const baseBoard = currentBoard;
+  window.currentBoard = function (bars) {
+    const out = baseBoard.apply(this, arguments);
+    try {
+      const row = out && out.rows && out.rows.find((r) => r.id === F.RULES.id);
+      const all = (state.market && state.market.bars) || [];
+      const last = bars && bars[bars.length - 1];
+      if (row && row.ready && last && all.length && last.date === all[all.length - 1].date && last.close === all[all.length - 1].close) {
+        const live = tenFrames();
+        if (live) {
+          if (!row.baseCall) row.baseCall = row.call;
+          row.call = F.tenFrameCall(row.baseCall, live.verdict);
+          row.agree = live.longs;
+          row.rungs = live.ready;
+        }
+      }
+    } catch (error) { /* keep the base call */ }
+    return out;
+  };
+
   function paintBoard() {
     const on = !!state.layers[RUNG];
     panel.hidden = !on && !state.layers[OB];
@@ -261,7 +293,7 @@
     let text = "";
     try {
       const row = currentBoard(daily).rows.find((r) => r.id === F.RULES.id);
-      if (row) text = row.ready ? "Strategy call (daily, default settings): " + row.call + " · " + row.agree + " of " + row.rungs + " rungs long." : "Strategy call: " + row.why;
+      if (row) text = row.ready ? "Strategy call (default 28 / 5): " + row.call + " · " + row.agree + " of " + row.rungs + " timeframes long" + (row.rungs < F.RULES.minFrames ? " · needs " + F.RULES.minFrames + " ready" : "") + "." : "Strategy call: " + row.why;
     } catch (error) { text = ""; }
     call.textContent = text;
   }
@@ -390,5 +422,16 @@
     try { renderStrategies(); } catch (error) { /* next render */ }
     drawCandles();
   }
-  setInterval(() => { if (!document.hidden) paintBoard(); }, 1500);
+  let shown = "";
+  setInterval(() => {
+    if (document.hidden) return;
+    paintBoard();
+    const live = tenFrames();
+    const mark = live ? ten.symbol + live.verdict : "";
+    if (mark !== shown) {
+      shown = mark;
+      if (boardBody) delete boardBody.dataset.stamp;
+      try { renderStrategies(); } catch (error) { /* next render */ }
+    }
+  }, 1500);
 })();
