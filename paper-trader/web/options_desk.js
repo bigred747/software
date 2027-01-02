@@ -440,6 +440,7 @@
         }
       })
     );
+    data.chainOk = picks.some((pick) => pick && pick.ok);
     const ranked = picks
       .filter((pick) => pick && pick.ok)
       .sort((a, b) => (Number(b.score) || -1) - (Number(a.score) || -1))

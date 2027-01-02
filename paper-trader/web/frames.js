@@ -2987,7 +2987,7 @@
         why,
       });
 
-    const known = edge(list, { live });
+    const known = edge(list, { live, vixBars: (options && options.vixBars) || [] });
     if (known && known.ready) {
       rows.push({
         id: "edge",
