@@ -56,6 +56,18 @@ def render() -> None:
     title = text.splitlines()[0].lstrip("# ").strip()
     body = markdown.markdown(text, extensions=["tables", "fenced_code"])
     html = f"<!doctype html><html><head><meta charset='utf-8'><title>{title}</title><style>{CSS}</style></head><body>{body}</body></html>"
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        sync_playwright = None
+    if sync_playwright:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=_browser())
+            page = browser.new_page()
+            page.set_content(html)
+            page.pdf(path=str(SOURCE_PDF), prefer_css_page_size=True, print_background=True)
+            browser.close()
+        return
     with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "manual.html"
         page.write_text(html, encoding="utf-8")

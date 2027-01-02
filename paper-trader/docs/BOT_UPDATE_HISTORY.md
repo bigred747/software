@@ -183,3 +183,7 @@ Left unchanged on purpose:
 - The computer quote path has no bid or ask. The spread guard rejects a buy only when both bid and ask are present and the spread is wider than the cap. An unread spread is recorded and does not invent a number.
 - The existing desk breaker still sells all and stops buys after a 5% Denver-day drop. The new risk firewall also refuses new paper buys after a 2% daily drawdown. Both stay on.
 - Discord and Telegram send only when the matching `.env` keys are set. A test alert still queues locally when they are blank.
+
+## 2.2.0-AI (2027-01-02)
+
+New features live in `paper_trader/ext_*.py` and `web/ext_*`, loaded by `paper_trader/ext.py`. AI code is `paper_trader/ai_*.py` with re-exports in `backend/`. Execution rules are in `desk_exec.py`, `execution_guard.py`, `market_calendar.py`, `schwab_adapter.py`, and `reconciler.py`. Rebuild the manual with `python tools/build_ebook_pdf.py --render`. The bundled Windows runtime has no numpy, so desk code must stay pure Python.
