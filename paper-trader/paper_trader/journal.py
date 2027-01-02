@@ -248,6 +248,8 @@ def view_journal(journal: Journal) -> dict:
 
 def market_view(symbol: str, params: Params) -> dict:
     quote = quotes.fetch_frame(symbol, "1D")
+    if quote.get("stale"):
+        raise ValueError(str(quote.get("stale_reason") or "The quote feed did not answer."))
     bars = [
         Bar(str(bar["date"]), float(bar["open"]), float(bar["high"]), float(bar["low"]), float(bar["close"]), float(bar["volume"]))
         for bar in quote["bars"]

@@ -366,6 +366,7 @@
       series[key] = bars.map((bar, index) => (typeof values[index] === "number" && Number.isFinite(values[index]) ? values[index] : null));
     });
     const steps = { n: 0 };
+    const emaMemo = new Map();
     const reserved = new Set(["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"]);
     statements.forEach((statement) => {
       const key = statement.name.toLowerCase();
@@ -509,6 +510,7 @@
     function windowFn(fn, args, index) {
       const length = lengthAt(args[1], index);
       if (length == null || index + 1 < length) return null;
+      if (fn === "ema") return emaFn(args, index, length);
       const values = [];
       for (let cursor = index - length + 1; cursor <= index; cursor += 1) {
         const value = evaluate(args[0], cursor);
@@ -525,25 +527,31 @@
         const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
         return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
       }
-      if (fn === "ema") return emaFn(args, index, length);
       return null;
     }
 
     function emaFn(args, index, length) {
       const alpha = 2 / (length + 1);
-      let seed = 0;
-      for (let cursor = 0; cursor < length; cursor += 1) {
+      let byLength = emaMemo.get(args);
+      if (!byLength) emaMemo.set(args, (byLength = new Map()));
+      let run = byLength.get(length);
+      if (!run) {
+        let seed = 0;
+        for (let cursor = 0; cursor < length; cursor += 1) {
+          const value = evaluate(args[0], cursor);
+          if (value == null) return null;
+          seed += value;
+        }
+        run = [seed / length];
+        byLength.set(length, run);
+      }
+      // Extend the running average instead of recomputing it from the first bar.
+      for (let cursor = length - 1 + run.length; cursor <= index; cursor += 1) {
         const value = evaluate(args[0], cursor);
         if (value == null) return null;
-        seed += value;
+        run.push(value * alpha + run[run.length - 1] * (1 - alpha));
       }
-      let ema = seed / length;
-      for (let cursor = length; cursor <= index; cursor += 1) {
-        const value = evaluate(args[0], cursor);
-        if (value == null) return null;
-        ema = value * alpha + ema * (1 - alpha);
-      }
-      return ema;
+      return run[index - length + 1];
     }
 
     function rsiFn(args, index) {

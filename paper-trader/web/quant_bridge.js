@@ -7,11 +7,12 @@
 
   const STORE_KEY = "paper_trader_quant_v216";
   let worker = null;
+  let workerFailed = false;
   let seq = 0;
   const pending = new Map();
 
   function tryStartWorker() {
-    if (worker || typeof Worker === "undefined") return worker;
+    if (worker || workerFailed || typeof Worker === "undefined") return worker;
     try {
       // Prefer same-folder relative URL (computer desk + phone relative paths).
       const url = (function () {
@@ -36,9 +37,16 @@
       };
       worker.onerror = function () {
         // Fall back permanently if worker cannot load (file:// / CSP).
+        workerFailed = true;
+        if (worker && typeof worker.terminate === "function") worker.terminate();
         worker = null;
+        pending.forEach(function (wait) {
+          wait.reject(new Error("quant worker unavailable"));
+        });
+        pending.clear();
       };
     } catch (error) {
+      workerFailed = true;
       worker = null;
     }
     return worker;
@@ -106,6 +114,13 @@
 
   QuantBridge.prototype.sizePaperPosition = function (input) {
     const self = this;
+    // Only the page guard knows the breaker and recovery memory.
+    const guard = root.futureProofQuantGuard;
+    if (guard && typeof guard.sizePaperPosition === "function") {
+      return Promise.resolve().then(function () {
+        return syncSize(input);
+      });
+    }
     return callWorker("sizePaperPosition", { input: input || {} })
       .then(function (result) {
         self.workerReady = true;

@@ -52,9 +52,18 @@
       const payload = await getJson("/api/alerts");
       paintChannels(payload.channels);
       paintAlerts(payload.alerts);
+      return (payload.alerts || []).length;
     } catch (err) {
       note(err.message || "Alerts stay on this computer. The desk did not answer.");
+      return null;
     }
+  }
+
+  async function refreshNow() {
+    note("Refreshing alerts…");
+    const count = await refresh();
+    if (count == null) return;
+    note((count ? count + (count === 1 ? " alert" : " alerts") : "No alerts yet") + " · refreshed " + new Date().toLocaleTimeString());
   }
 
   async function sendTest() {
@@ -85,7 +94,7 @@
     const refreshBtn = $("alert-refresh");
     if (test) test.addEventListener("click", sendTest);
     if (kill) kill.addEventListener("click", killNow);
-    if (refreshBtn) refreshBtn.addEventListener("click", refresh);
+    if (refreshBtn) refreshBtn.addEventListener("click", refreshNow);
     document.querySelectorAll('[data-dock="alerts"], [data-open-dock="alerts"]').forEach(function (node) {
       node.addEventListener("click", function () { refresh(); });
     });

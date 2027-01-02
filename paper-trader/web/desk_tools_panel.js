@@ -580,11 +580,13 @@
         if (typeof root.chooseSymbol === "function") {
           try {
             root.chooseSymbol(sym, { source: "about-to-fire" });
+            return;
           } catch (e) {
             /* chooseSymbol may be local to app closure */
           }
         }
-        const pick = document.querySelector('[data-symbol="' + sym + '"], [data-ticker="' + sym + '"]');
+        // Option Buy/Sell buttons also carry data-symbol, so only use the ticker list.
+        const pick = document.querySelector('#symbol [data-symbol="' + sym + '"]');
         if (pick && typeof pick.click === "function") pick.click();
       };
     });
