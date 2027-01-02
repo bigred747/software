@@ -2923,6 +2923,11 @@
       idea: "Own confirmation stack: counts four closed-bar gates — Pulse Band bull, Range Flip bull, close above 50-bar VWAP, RSI(14) rising from under 45. BUY when gates cross from under 2 to 2+; SELL when gates fall back under 2. Bar-close locked. Own desk math — not a premium multi-algo product.",
     },
     weeklow: { name: "7-day low pullback", who: "Weekly pullback", idea: "Above the 200-bar average, buy a close that is the lowest of the last 7 bars. Exit on a close that is the highest of the last 7 bars." },
+    rungdesk: {
+      name: "Rung Desk",
+      who: "Multi-timeframe ATR zones",
+      idea: "ATR trailing zones (28-bar modified ATR × 5) on five rungs built from the same closed bars: 1, 2, 3, 4, and 5 bars per rung bar. A rung votes only after its bar completes. BUY when at least 3 rungs are ready, at least 60% of them trail long, and the base rung is long in ZONE 1 or 2. Exit when the base rung flips short or closes in ZONE 3 or 4, or when fewer than 40% of rungs trail long. Fills at the next open. Long only. Not a forecast.",
+    },
   };
   const STRATEGY_IDS = Object.keys(STRATEGY_INFO);
 
@@ -3444,6 +3449,19 @@
       });
       finish("weeklow", run);
     } else notReady("weeklow", "Needs at least 220 bars.");
+
+    const flow = root.PaperFlow;
+    const rung = flow && flow.rungPlan ? flow.rungPlan(live ? list.slice(0, end) : list) : null;
+    if (rung && rung.ready) {
+      const run = runRule(list, end, rung.warm, {
+        enter: (index) => (rung.enter[index] ? { stop: 0 } : null),
+        exit: (index) => rung.exit[index],
+      });
+      // runRule stops one bar early; read the newest closed bar so BUY and SELL can show.
+      if (run.open && rung.exit[end - 1]) run.pending = { type: "sell" };
+      else if (!run.open && rung.enter[end - 1]) run.pending = { type: "buy", stop: 0 };
+      finish("rungdesk", run, { agree: rung.last.longs, rungs: rung.last.ready });
+    } else notReady("rungdesk", rung ? rung.why : "Rung Desk engine is not loaded.");
 
     const ranked = rows
       .filter((row) => row.ready && row.trades >= 5)
