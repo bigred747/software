@@ -1,7 +1,7 @@
-# Paper Trader 2.1.62-AI
+# Paper Trader 2.1.63-AI
 # User and Operations Manual
 
-This manual describes the computer desk in Paper Trader 2.1.62-AI. Every rule below was read from the running desk code: the page markup, the chart and tool engines, the quote and breadth feeds, and the paper execution path.
+This manual describes the computer desk in Paper Trader 2.1.63-AI. Every rule below was read from the running desk code: the page markup, the chart and tool engines, the quote and breadth feeds, and the paper execution path.
 
 Paper is the default. A missing quote, chain, or breadth print stays unread. The desk does not invent a price, a dark-pool book, or an implied volatility.
 
@@ -87,7 +87,7 @@ Command-bar Day is equity minus the breaker start equity. Drawdown is (start - e
 
 ## 3. Every Metric, Label & Visual Element
 
-- Seal: Paper 2.1.62-AI.
+- Seal: Paper 2.1.63-AI.
 - Quote: symbol, last, change, as-of, and mood label such as Neutral 62.
 - A quote older than 120 seconds is marked stale.
 - Mood clock needle, 0 to 100.
@@ -1355,7 +1355,7 @@ Every order passes through one set of execution rules. Fills, working orders, an
 | Singapore | Asia/Singapore | 09:00-17:00 |
 | Sydney | Australia/Sydney | 10:00-16:00 |
 
-NYSE holidays and 13:00 early closes (13:15 for ETF options) are computed for every year. Holidays of exchanges outside the US are not listed. Automated and live buys wait 5 minutes after the open and stop 5 minutes before the close.
+NYSE holidays and 13:00 early closes (13:15 for ETF options) are computed for every year. Holidays of exchanges outside the US are not listed. Automated stock buys and live buys wait 5 minutes after the open and stop 5 minutes before the close. Options Auto buy follows the hours in chapter 35.
 
 ## 3. Every Metric, Label & Visual Element
 
@@ -1480,7 +1480,7 @@ Journal draws only while it is open and shows 50 rows at a time. The exit check 
 
 - `GET /api/journal` takes `limit` (default 50, maximum 200), `offset`, `filter` (`all`, `fills`, `refused`), and `q` for search. Reads use a snapshot and never wait for the desk lock.
 - Win rate is winning closed trades divided by all closed trades. Net P&L sums closed results. Profit factor is total gains divided by total losses.
-- Avg R is the mean of result divided by the dollars at risk when the trade opened. Risk is shares times the initial stop distance. It is recorded for buys from 2.1.62 on, so older and option trades are left out.
+- Avg R is the mean of result divided by the dollars at risk when the trade opened. Risk is shares times the initial stop distance. It is recorded for buys from the AI desk build on, so older and option trades are left out.
 - A refusal with the same market, Denver date, and reason is written once to `desk_state/logs/ai_decision_audit.jsonl`. The refused log keeps one row and counts repeats.
 - On the first start, duplicate refusal rows are merged and unfilled refusal rows are removed from fill lists. Each changed file is copied to a `.bak` file first.
 - AI reads are served from memory by market and bar date for 5 seconds, or 15 seconds for scans. A change to `breaker.json` or `risk_kill.json` clears them at once. Orders always use a fresh read.
@@ -1500,6 +1500,36 @@ These figures cover paper fills. Display polling pauses while the window is hidd
 ## 6. How to Use It Most Efficiently
 
 Search a ticker to review one market, then switch the filter to Refused to see why its orders stopped.
+
+# 35. Master Kill Switch and monthly update
+
+## 1. Purpose & Core Logic
+
+The Master Kill Switch halts every new buy until you turn it off. It survives restarts, upgrades, and new Denver days. The daily Kill switch still resets on the next Denver day.
+
+## 2. Exact Math, Formulas & Thresholds
+
+- Options Auto buy reads signals and sends entries only Monday to Friday, 7:30 AM up to 2:00 PM Denver time. US market holidays are closed and early-close days end at 11:00 AM. The check runs again just before each order.
+- An option refusal for a kill switch, the breaker, or closed hours is logged once per ticker per Denver day. The record resets on the next Denver day or when you clear the log.
+- The monthly update can run once every 28 days. It refits each watchlist market's strategy and its average, squeeze, and momentum settings on fresh closed bars, re-ranks the built-in options watchlist by past match rate, and queues up to 6 AI models for retraining.
+- If fewer than half the markets have fresh quotes, the update is not recorded and can be retried.
+- State is saved in `desk_state/bot_state.json`. If that file cannot be read, buys stay halted until you set the switch again.
+
+## 3. Every Metric, Label & Visual Element
+
+The switch reads ON in red or OFF. The panel shows whether Options Auto buy hours are open, the last and next update dates, and a summary of the last update.
+
+## 4. Buttons & Interactive Controls
+
+Master Kill Switch is on Home, in the top bar, and on the Options page. Turning it on takes one press. Turning it off asks for confirmation. Update Once a Month starts the refresh. Inside 28 days it explains when the next run is due and offers Force update now.
+
+## 5. Paper vs Live & Data Dependencies
+
+Turning the switch on cancels waiting buy orders, turns off AI Auto and Live Trading, and keeps open positions. Sells and protective stops still work. A watchlist you typed yourself on the Options page is not reordered.
+
+## 6. How to Use It Most Efficiently
+
+Use the Master Kill Switch before time away from the desk. Run the monthly update after the close, then review which markets changed strategy.
 
 # Additional surfaces
 
@@ -1524,13 +1554,13 @@ The index buttons open every Tools page listed in this manual.
 - The Options page embeds the options terminal at /terminal/.
 - The phone copy uses the same Tools pages, with a bottom bar for Home, Markets, Chart, Trade, and Tools. Phone Form Prints stay No feed. Phone backtest does not show the trade table.
 - Command Center is a separate local app on port 8787. Its kill control is not the desk Kill switch.
-- Download Operator Ebook on Home opens this manual. The PDF seal is 2.2.0-AI.
+- Download Operator Ebook on Home opens this manual. The PDF seal is 2.1.63-AI.
 
 # Master daily workflow
 
 ## Pre-market routine
 
-1. Open Home. Confirm the seal is 2.2.0-AI, the quote is current, and the breaker note says armed.
+1. Open Home. Confirm the seal is 2.1.63-AI, the quote is current, and the breaker note says armed.
 2. Press Connect, then Test, if you need Schwab chains or NYSE breadth.
 3. Open Internals and press Refresh internals. If the label is Defensive, expect new stock buys to wait.
 4. Open Rank Board and Scout Sheet. Read day bias, Tide, and the night rule.

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#07090b">
-  <meta name="paper-build" content="2.1.62">
+  <meta name="paper-build" content="2.1.63">
   <meta name="paper-publish" content="20261123T072000Z">
   <meta name="paper-private-build" content="publish-20261123T213700Z">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3324,6 +3324,22 @@ td.ai-col, th.ai-col { white-space: nowrap; font-variant-numeric: tabular-nums; 
 #frame-feed-note.stale { color: #ffb347; font-weight: 700; }
 #frame-feed-note[hidden] { display: none; }
 
+.guard-hidden, .guard-panel [hidden] { display: none !important; }
+.guard-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin-top: 16px; }
+.guard-card { padding: 14px 16px; border: 1px solid #2c3a4a; border-radius: 8px; background: #161e28; min-width: 0; }
+.guard-card.guard-on { border-color: #ff6b7a; background: #241418; }
+.guard-card h3 { margin: 0 0 10px; font-size: 16px; }
+.guard-card p { margin: 8px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.guard-card p:empty { display: none; }
+.guard-report p { margin-top: 4px; }
+.guard-note { font-weight: 600; }
+.guard-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.guard-opt { margin: 8px 0; }
+button.guard-kill { border: 1px solid #6a3038; background: #241418; color: #f0c2c8; font-weight: 650; }
+button.guard-kill[aria-checked="true"],
+.desk-nav button.guard-kill[aria-checked="true"] { border-color: #ff6b7a; background: #b3263a; color: #fff; }
+.guard-nav #nav-kill { margin-left: 0; }
+
 .heal-standalone { margin: 0; background: #080b0f; color: #eef3f7; font: 14px/1.45 "Segoe UI", "Helvetica Neue", system-ui, sans-serif; color-scheme: dark; }
 .heal-page { max-width: 860px; margin: 0 auto; padding: 20px 14px 40px; }
 .heal-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -3421,7 +3437,7 @@ td.ai-col, th.ai-col { white-space: nowrap; font-variant-numeric: tabular-nums; 
 <body data-tab="home">
   <header class="top">
     <div class="brand">
-      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.62</span></p>
+      <p class="seal">Paper <span id="build-tag" class="build-tag">2.1.63</span></p>
       <div>
         <p class="eyebrow">Local paper desk</p>
         <h1>Paper Trader</h1>
@@ -19470,7 +19486,7 @@ AddOrder(Sell, sellFire);</textarea>
 (function (root) {
   "use strict";
 
-  const VERSION = "2.1.62";
+  const VERSION = "2.1.63";
   const CHANNEL = "desk_tools_sync_v216";
   const STORAGE_KEY = "paper_trader_desk_tools_v216";
   const LEARN_CURSOR_KEY = "paper_trader_learn_cursor_v216";
@@ -23808,7 +23824,14 @@ AddOrder(Sell, sellFire);</textarea>
     return raw.split(",").map(function (part) { return part.trim().toUpperCase(); }).filter(Boolean);
   }
 
+  let autoRunning = false;
   async function runOptionAuto() {
+    if (autoRunning) return;
+    autoRunning = true;
+    try { await runOptionAutoPass(); } finally { autoRunning = false; }
+  }
+
+  async function runOptionAutoPass() {
     const note = $("opt-trade-note");
     const buy = $("opt-auto-buy");
     const sell = $("opt-auto-sell");
@@ -24321,7 +24344,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") visiblePolls.forEach((tick) => tick());
 });
 
-const VERSION = "2.1.62";
+const VERSION = "2.1.63";
 const DOCK_KEY = "paperTraderDock";
 const DESK_CARD_KEY = "paperTraderDeskCard";
 const LEARN_KEY = "paper_trader_learn_v1";
@@ -46792,6 +46815,225 @@ try {
 
   window.PaperFrameFeed = { frames: ALL, get, peek: (s, f) => cache.get(up(s) + "|" + f) || null };
   if (state.market) renderFramesNow();
+})();
+
+} catch (error) { console.error(error); }
+try {
+(function () {
+  "use strict";
+  if (typeof state === "undefined" || typeof getJSON !== "function") return;
+  const byId = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  };
+  const button = (cls, text, onClick) => {
+    const b = el("button", cls, text);
+    b.type = "button";
+    b.addEventListener("click", onClick);
+    return b;
+  };
+
+  let data = null;
+  let busy = false;
+  let timer = 0;
+  let turn = 0;
+  let appliedList = "";
+  const toggles = [];
+  const roots = [];
+
+  function toggle(id) {
+    const b = button("guard-kill", "Master Kill Switch…", flip);
+    b.id = id;
+    b.disabled = true;
+    b.setAttribute("role", "switch");
+    b.setAttribute("aria-checked", "false");
+    b.title = "Stops all new buys until you turn it off. Open positions are kept and sells still work.";
+    toggles.push(b);
+    return b;
+  }
+
+  // Home panel
+  const panel = el("section", "guard-panel");
+  panel.id = "guard-panel";
+  panel.setAttribute("aria-label", "Master Kill Switch and monthly update");
+  const killCard = el("div", "guard-card");
+  const killText = el("p", "muted", "Reading the switch…");
+  const hoursText = el("p", "muted");
+  killCard.append(el("h3", "", "Master Kill Switch"), toggle("guard-kill-home"), killText, hoursText);
+  const monthCard = el("div", "guard-card");
+  const monthBtn = button("", "Update Once a Month", () => monthly(false));
+  monthBtn.id = "guard-monthly";
+  monthBtn.disabled = true;
+  const forceBtn = button("quiet", "Force update now", () => {
+    if (window.confirm("Run the monthly update again before 28 days have passed?")) monthly(true);
+  });
+  forceBtn.id = "guard-force";
+  forceBtn.hidden = true;
+  const monthRow = el("div", "guard-row");
+  monthRow.append(monthBtn, forceBtn);
+  const monthText = el("p", "muted", "");
+  const monthNote = el("p", "guard-note", "");
+  monthNote.setAttribute("role", "status");
+  const report = el("div", "guard-report");
+  monthCard.append(el("h3", "", "Monthly update"), monthRow, monthText, monthNote, report);
+  panel.append(killCard, monthCard);
+  const home = document.querySelector(".home-pages");
+  if (home) { home.insertAdjacentElement("afterend", panel); roots.push(panel); }
+
+  // Nav, visible on every other page
+  const navKill = byId("nav-kill");
+  if (navKill) {
+    const b = toggle("guard-kill-nav");
+    b.classList.add("nav-kill");
+    navKill.insertAdjacentElement("beforebegin", b);
+    navKill.parentElement.classList.add("guard-nav");
+    roots.push(b);
+  }
+
+  // Options page
+  const signals = document.querySelector(".opt-signal-row");
+  const optText = el("span", "muted");
+  if (signals) {
+    const row = el("div", "guard-row guard-opt");
+    row.append(toggle("guard-kill-opt"), optText);
+    signals.insertAdjacentElement("beforebegin", row);
+    roots.push(row);
+  }
+
+  function hours() {
+    return "Options Auto buy hours: Mon–Fri 7:30 AM – 2:00 PM MT · " + (data.options_open ? "open" : "closed") + " now (" + data.denver + ")";
+  }
+
+  function applyList() {
+    const box = byId("opt-best-list");
+    const list = data.monthly_report && data.monthly_report.option_watchlist;
+    if (!box || !list || !list.length) return;
+    const next = list.join(",");
+    // Only reorder the built-in list. A list the user typed stays as typed.
+    if (next !== appliedList && (box.value === box.defaultValue || box.value === appliedList)) {
+      box.value = next;
+      appliedList = next;
+    }
+  }
+
+  function paint() {
+    const on = !!data.master_kill_switch;
+    toggles.forEach((b) => {
+      b.textContent = "Master Kill Switch: " + (on ? "ON" : "OFF");
+      b.setAttribute("aria-checked", String(on));
+      b.disabled = busy;
+    });
+    killCard.classList.toggle("guard-on", on);
+    if (busy !== "kill") {
+      killText.textContent = data.unreadable
+        ? "The saved switch could not be read, so buys are halted. Turn it off to repair it."
+        : on
+          ? "All new buys are halted" + (data.master_kill_since ? " since " + data.master_kill_since.slice(0, 10) : "") + " and stay halted until you turn this off. Sells still work."
+          : "New buys are allowed. Turn this on to halt them until you turn it off. Open positions are kept." +
+            (data.daily_kill_switch_date ? " The daily kill switch is on for today." : "");
+      if (killText.dataset.extra && on) killText.textContent += " " + killText.dataset.extra;
+    }
+    hoursText.textContent = hours();
+    optText.textContent = on ? "New option buys are halted." : hours();
+
+    const m = data.monthly || {};
+    const job = data.job || {};
+    const running = job.status === "running";
+    monthBtn.disabled = running || busy === "month";
+    monthBtn.textContent = running ? "Updating…" : "Update Once a Month";
+    if (running || m.due) forceBtn.hidden = true;
+    monthText.textContent = running
+      ? (job.step || "Starting") + (job.total ? " · " + job.done + " of " + job.total : "")
+      : m.last
+        ? "Last update " + m.last + " · " + (m.due ? "due now" : "next due " + m.next)
+        : "Never run. Refits strategy settings, re-ranks the options watchlist, and retrains AI models.";
+    if (!monthNote.dataset.skip) monthNote.textContent = running ? "" : job.message || "";
+    const r = data.monthly_report;
+    const lines = [];
+    if (r) {
+      lines.push(r.refit + " markets refit · " + r.changed.length + " changed strategy" + (r.failed.length ? " · " + r.failed.length + " unread" : ""));
+      lines.push("Top of options watchlist: " + r.option_watchlist.slice(0, 6).join(", "));
+      if (r.retraining.length) lines.push("AI retraining queued: " + r.retraining.join(", "));
+      r.changed.slice(0, 4).forEach((c) => lines.push(c.symbol + ": " + c.from + " → " + c.to));
+    }
+    report.replaceChildren(...lines.map((t) => el("p", "muted", t)));
+    applyList();
+  }
+
+  function accept(next) {
+    data = next;
+    paint();
+    clearTimeout(timer);
+    timer = setTimeout(load, data.job && data.job.status === "running" ? 1500 : 30000);
+  }
+
+  async function load() {
+    if (state.offline) { roots.forEach((n) => n.classList.add("guard-hidden")); return; }
+    if (busy) return;
+    if (document.hidden && data && !(data.job && data.job.status === "running")) {
+      timer = setTimeout(load, 30000);
+      return;
+    }
+    const mine = turn;
+    try {
+      const next = await getJSON("/api/guards/status");
+      if (!busy && mine === turn) accept(next);
+    } catch (error) {
+      if (mine !== turn) return;
+      if (!data) killText.textContent = "The Master Kill Switch could not be read: " + error.message;
+      clearTimeout(timer);
+      timer = setTimeout(load, 10000);
+    }
+  }
+
+  async function flip() {
+    if (!data || busy) return;
+    const on = !data.master_kill_switch;
+    if (!on && !window.confirm("Turn the Master Kill Switch off and allow new buys again?")) return;
+    busy = "kill";
+    turn++;
+    paint();
+    let next = data;
+    try {
+      next = await post("/api/guards/master-kill", { enabled: on, confirmed: true });
+      killText.dataset.extra = next.canceled ? "Canceled " + next.canceled + " waiting " + (next.canceled === 1 ? "entry." : "entries.") : "";
+    } catch (error) {
+      window.alert("The Master Kill Switch did not change: " + error.message);
+    }
+    busy = false;
+    accept(next);
+    if (window.PaperExec) window.PaperExec.refresh();
+    if (typeof refreshBuyRefusal === "function") refreshBuyRefusal();
+  }
+
+  async function monthly(force) {
+    if (!data || busy) return;
+    busy = "month";
+    turn++;
+    delete monthNote.dataset.skip;
+    monthNote.textContent = "";
+    paint();
+    let next = data;
+    try {
+      next = await post("/api/guards/monthly-update", { force: force });
+      if (next.status === "skipped") {
+        monthNote.dataset.skip = "1";
+        monthNote.textContent = next.message;
+        forceBtn.hidden = false;
+      }
+    } catch (error) {
+      monthNote.dataset.skip = "1";
+      monthNote.textContent = error.message;
+    }
+    busy = false;
+    accept(next);
+  }
+
+  setTimeout(load, 600);
+  window.PaperGuards = { refresh: load };
 })();
 
 } catch (error) { console.error(error); }

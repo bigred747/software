@@ -6,7 +6,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from paper_trader import brackets, market_calendar, quotes, reconciler, risk_manager, session_guard
+from paper_trader import bot_guards, brackets, market_calendar, quotes, reconciler, risk_manager, session_guard
 from paper_trader import execution_guard as guard
 from paper_trader.journal import AI_FIELDS, journal_from_dict, journal_to_dict, save_journal, view_journal
 from paper_trader.learn import desk_day
@@ -43,7 +43,76 @@ class ExecMixin:
         return guard.Ledger(self.state_path.parent)
 
     # ---- guards
+    @property
+    def guard_dir(self):
+        return self.state_path.parent
+
+    def master_kill_on(self) -> bool:
+        return bot_guards.master_kill_on(self.guard_dir)
+
+    def set_master_kill(self, on: bool) -> int:
+        """Halt or resume new buys. Turning it on cancels waiting entries and leaves open positions alone."""
+        from paper_trader import options_book
+
+        bot_guards.set_master_kill(self.guard_dir, on)
+        if not on:
+            return 0
+        ai_hook("on_halt", self)
+        try:
+            from paper_trader.schwab_auth import set_live_trading
+
+            set_live_trading(False, confirmed=True)
+        except Exception:
+            pass
+        canceled = 0
+        with self.lock:
+            keep = [t for t in self.journal.working if t.get("side") != "buy"]
+            canceled += len(self.journal.working) - len(keep)
+            if canceled:
+                self.journal.working = keep
+                save_journal(self.state_path, self.journal)
+            rows = self._read_shelf()
+            shelved = 0
+            for row in rows.values():
+                book = row.get("journal") if isinstance(row, dict) else None
+                if isinstance(book, dict) and book.get("working"):
+                    keep = [t for t in book["working"] if t.get("side") != "buy"]
+                    shelved += len(book["working"]) - len(keep)
+                    book["working"] = keep
+            if shelved:
+                self._write_shelf(rows)
+            canceled += shelved
+        book = self._load_options()
+        waiting = list(book.get("working") or [])
+        keep = [row for row in waiting if not bot_guards.opens_position(row)]
+        if len(keep) != len(waiting):
+            canceled += len(waiting) - len(keep)
+            book["working"] = keep
+            options_book.save_book(self.options_path, book)
+        return canceled
+
+    def option_block(self, source: str = "") -> str:
+        """Why a new option entry must wait, or an empty string."""
+        if self.master_kill_on():
+            return bot_guards.MASTER_NOTE
+        if risk_manager.kill_state(self.kill_path, desk_day()).get("armed"):
+            return bot_guards.DAILY_NOTE
+        if self.breaker().get("tripped"):
+            return bot_guards.BREAKER_NOTE
+        if bot_guards.is_auto_entry(source) and self._strict() and not bot_guards.is_us_options_market_open():
+            return bot_guards.CLOSED_NOTE
+        return ""
+
+    def _gate_option(self, symbol: str, source: str, side: str = "buy", **contract) -> None:
+        reason = self.option_block(source)
+        if reason:
+            self._record_option_fire(source=source, symbol=symbol, status="refused", detail=reason,
+                                     side=side or "buy", **contract)
+            raise ValueError(reason)
+
     def kill_reason(self) -> str:
+        if self.master_kill_on():
+            return bot_guards.MASTER_NOTE
         if self.breaker()["tripped"]:
             return _srv().BREAKER_NOTE
         if risk_manager.kill_state(self.kill_path, desk_day()).get("armed"):
@@ -394,6 +463,8 @@ class ExecMixin:
     def _send_live(self, order: dict, confirmed: bool, strategy: str = "") -> dict:
         from paper_trader.schwab_adapter import SchwabLiveBrokerAdapter
 
+        if order.get("side") == "buy" and self.master_kill_on():
+            raise ValueError(bot_guards.MASTER_NOTE)
         row = reconciler.execute_live(self.ledger, SchwabLiveBrokerAdapter(), order, confirmed=confirmed,
                                       strategy=strategy, on_error=self._live_trip)
         return {"ok": True, "live": True, "paper": False, "symbol": row["symbol"], "side": row["side"],

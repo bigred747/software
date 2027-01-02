@@ -284,6 +284,10 @@ def check_entry(context: dict[str, Any], prefs: dict[str, Any] | None = None) ->
 
     if context.get("live"):
         reasons.append("Live is locked. This desk has no broker link, so every order stays paper.")
+    from paper_trader import bot_guards
+
+    if bot_guards.master_kill_on(Path(context.get("kill_path") or KILL_PATH).parent):
+        reasons.insert(0, bot_guards.MASTER_NOTE)
     if kill_state(context.get("kill_path"), str(context.get("day") or "")).get("armed") or context.get("kill_armed"):
         reasons.append("Kill switch is on. New paper buys stay stopped.")
     if day_start > 0 and equity <= day_start * (1.0 - float(rules["daily_drawdown_pct"])):

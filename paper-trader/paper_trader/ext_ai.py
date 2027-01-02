@@ -20,7 +20,7 @@ from paper_trader import ai_backtest as BT
 from paper_trader import ai_engine as E
 from paper_trader import ai_features as F
 from paper_trader import ai_telemetry as T
-from paper_trader import alert_dispatcher, quotes, risk_manager, session_guard
+from paper_trader import alert_dispatcher, bot_guards, quotes, risk_manager, session_guard
 from paper_trader.learn import closed_bars, desk_day
 from paper_trader.zones import zone
 
@@ -192,6 +192,8 @@ class Service:
                 if kind == "options":
                     self._refresh_options(symbol)
                 else:
+                    with self.lock:
+                        force = force or bool(self.pending.get((kind, symbol)))
                     self.refresh(symbol, retrain=force)
             except Exception as exc:
                 if kind == "signal":
@@ -214,6 +216,8 @@ class Service:
 
     def halted(self) -> bool:
         try:
+            if bot_guards.master_kill_on(self.root.parent):
+                return True
             return bool(self.desk.breaker().get("tripped")) or bool(
                 risk_manager.kill_state(self.desk.kill_path, desk_day()).get("armed"))
         except Exception:
@@ -412,8 +416,8 @@ class Service:
     def _halt_mark(self):
         """Changes whenever a breaker or kill file changes, so a cached view cannot hide a halt."""
         mark = [self.halt_count, getattr(self.desk, "tripped", None)]
-        for name in ("breaker_path", "kill_path"):
-            path = getattr(self.desk, name, None)
+        for path in (getattr(self.desk, "breaker_path", None), getattr(self.desk, "kill_path", None),
+                     self.root / "bot_state.json"):
             try:
                 st = path.stat() if path is not None else None
             except OSError:
@@ -473,6 +477,14 @@ class Service:
                            "backends": h.get("backends", {}), "features_kept": h.get("features_kept", []),
                            "features_pruned": h.get("features_pruned", [])},
                 "preview": entry.get("preview") if sig["status"] == "LOCKED" else None}
+
+    def retrain(self, symbol):
+        """Queue a retrain, upgrading a plain refresh that is still waiting."""
+        with self.lock:
+            if ("signal", symbol) in self.pending:
+                self.pending[("signal", symbol)] = True
+                return True
+            return self._enqueue("signal", symbol, force=True)
 
     def train(self, symbol):
         with self.lock:

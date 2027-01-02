@@ -1212,8 +1212,11 @@ class Desk(desk_exec.ExecMixin):
         price: float | None = None,
         side: str = "buy",
     ) -> None:
-        from paper_trader import options_book
+        from paper_trader import bot_guards, options_book
 
+        code = bot_guards.refusal_code(detail) if status == "refused" else ""
+        if code and not bot_guards.should_log(self.guard_dir, symbol, code):
+            return
         book = self._load_options()
         row = options_book.record_fire(
             book,
@@ -1325,10 +1328,22 @@ class Desk(desk_exec.ExecMixin):
         if quotes:
             options_book.mark_positions(book, quotes)
             options_book.mark_structures(book, quotes)
-            opened = any(options_window_open(str(row.get("symbol") or "")) for row in (book.get("working") or []))
-            if book.get("working") and opened:
+            from paper_trader import bot_guards
+
+            ready, held_back = [], []
+            for row in book.get("working") or []:
+                ok = options_window_open(str(row.get("symbol") or ""))
+                if ok and bot_guards.opens_position(row):
+                    source = str(row.get("source") or "")
+                    # Waiting manual entries keep their old rule; the master switch and auto hours always apply.
+                    if self.master_kill_on() or (bot_guards.is_auto_entry(source) and self.option_block(source)):
+                        ok = False
+                (ready if ok else held_back).append(row)
+            if ready:
+                book["working"] = ready
                 worked = options_book.work_orders(book, quotes, session_open=True)
                 book = worked["book"]
+                book["working"] = list(book.get("working") or []) + held_back
                 options_book.mark_positions(book, quotes)
                 options_book.mark_structures(book, quotes)
                 for fill in worked.get("fills_new") or []:
@@ -1391,28 +1406,9 @@ class Desk(desk_exec.ExecMixin):
                 raise ValueError("Sell closes a long call or put you already hold. A naked short is off.")
         elif side != "buy":
             raise ValueError("Side must be buy or sell.")
-        if side == "buy" and risk_manager.kill_state(self.kill_path, desk_day()).get("armed"):
-            self._record_option_fire(
-                source=source,
-                symbol=symbol,
-                expiration=expiration,
-                strike=strike,
-                right=right,
-                status="refused",
-                detail="Kill switch is on. New paper option buys stay stopped for this Denver day.",
-            )
-            raise ValueError("Kill switch is on. New paper option buys stay stopped for this Denver day.")
-        if side == "buy" and self.breaker().get("tripped"):
-            self._record_option_fire(
-                source=source,
-                symbol=symbol,
-                expiration=expiration,
-                strike=strike,
-                right=right,
-                status="refused",
-                detail="Breaker is tripped. New paper option buys stay stopped.",
-            )
-            raise ValueError("Breaker is tripped. New paper option buys stay stopped.")
+        gate = {"expiration": expiration, "strike": strike, "right": right}
+        if side == "buy":
+            self._gate_option(symbol, source, side, **gate)
         if side == "buy" and self._strict() and expiration and expiration[:10] <= execution_guard.ny_day():
             detail = "0-DTE and expired option entries are blocked."
             self._record_option_fire(source=source, symbol=symbol, expiration=expiration, strike=strike,
@@ -1421,6 +1417,8 @@ class Desk(desk_exec.ExecMixin):
         kind = str(raw.get("kind") or "market").lower()
         limit = raw.get("limit")
         contract = self._option_contract(symbol, expiration, strike, right)
+        if side == "buy":
+            self._gate_option(symbol, source, side, **gate)
         book = self._load_options()
         result = options_book.place_order(
             book,
@@ -1515,10 +1513,8 @@ class Desk(desk_exec.ExecMixin):
             )
             raise ValueError("Butterflies are buy only. Selling a butterfly is off.")
         closing = structure.endswith("CREDIT_SPREAD") and side == "buy"
-        if not closing and self.kill_reason():
-            detail = "Kill switch is on. New paper option buys stay stopped for this Denver day."
-            self._record_option_fire(source=source, symbol=symbol, status="refused", detail=detail, side=side or "buy")
-            raise ValueError(detail)
+        if not closing:
+            self._gate_option(symbol, source, side)
         if structure in {"LONG_CALL", "LONG_PUT"}:
             picked = self.options_structure(symbol, structure)
             if not picked.get("ok"):
@@ -1549,10 +1545,6 @@ class Desk(desk_exec.ExecMixin):
                 "legs": held.get("legs") or [],
                 "strike": held.get("strike"),
             }
-        if risk_manager.kill_state(self.kill_path, desk_day()).get("armed") and not (
-            side == "buy" and structure.endswith("CREDIT_SPREAD")
-        ):
-            raise ValueError("Kill switch is on. New paper option buys stay stopped for this Denver day.")
         quotes = {}
         expiration = str(picked.get("expiration") or "")
         for leg in picked.get("legs") or []:
@@ -1562,6 +1554,8 @@ class Desk(desk_exec.ExecMixin):
             contract = self._option_contract(symbol, expiration, strike, right)
             if contract:
                 quotes[key] = contract
+        if not closing:
+            self._gate_option(symbol, source, side)
         book = self._load_options()
         result = options_book.place_structure(
             book,
@@ -1667,6 +1661,15 @@ class Desk(desk_exec.ExecMixin):
         view["detail"] = result.get("detail")
         return view
 
+    def option_watchlist(self) -> list[str]:
+        """Default option names, strongest first once a monthly update has ranked them."""
+        from paper_trader import bot_guards
+        from paper_trader.options_book import OPTION_PRODUCTS
+
+        report = bot_guards.load_state(self.guard_dir).get("monthly_report") or {}
+        ranked = [s for s in report.get("option_watchlist") or [] if s in OPTION_PRODUCTS]
+        return list(dict.fromkeys(ranked + list(OPTION_PRODUCTS)))
+
     def options_auto(self, raw: dict) -> dict:
         """One Auto pass: close paper options at a real stop or target, then open the best ranked structure."""
         from paper_trader.options_engine import choose_style, rank_structures, select_best
@@ -1679,15 +1682,13 @@ class Desk(desk_exec.ExecMixin):
             return view
         symbols = [str(item).upper().strip() for item in (raw.get("symbols") or []) if str(item).strip()]
         blocked = ""
+        if not symbols:
+            symbols = self.option_watchlist()
         if raw.get("buy"):
-            blocked = self.kill_reason() if self.is_kill_switch_active() else ""
-            if not blocked and self._strict():
-                session = market_calendar.check_session(
-                    "US_ETF_OPTION", None, execution_guard.number("OPEN_BUFFER_MIN"), execution_guard.number("CLOSE_BUFFER_MIN"))
-                if not session["open"]:
-                    blocked = f"Options Auto buy waits: {session['detail']}."
+            blocked = self.option_block("auto buy")
             if blocked:
-                self._refuse("buy", blocked, "option auto", "OPTIONS")
+                for symbol in symbols[:32]:
+                    self._record_option_fire(source="auto buy", symbol=symbol, status="refused", detail=blocked)
                 if not raw.get("sell"):
                     view = self.options_book_view()
                     view.update({"detail": blocked, "notes": [blocked], "halted": True})
@@ -1792,17 +1793,14 @@ class Desk(desk_exec.ExecMixin):
                 for symbol in symbols[:32]:
                     if symbol in held:
                         continue
-                    if self.kill_reason():
-                        notes.append(self.kill_reason())
+                    stopped = self.option_block("auto buy")
+                    if stopped:
+                        self._record_option_fire(source="auto buy", symbol=symbol, status="refused", detail=stopped)
+                        notes.append(stopped)
                         break
                     key = execution_guard.idem_key("PAPER", symbol, "open", "option-auto", desk_day())
                     if self.ledger.seen(key):
                         notes.append(f"{symbol}: Options Auto already opened this name today.")
-                        continue
-                    if self._strict() and not market_calendar.check_session(
-                            market_calendar.option_market(symbol), None,
-                            execution_guard.number("OPEN_BUFFER_MIN"), execution_guard.number("CLOSE_BUFFER_MIN"))["open"]:
-                        notes.append(f"{symbol}: outside the Options Auto window.")
                         continue
                     held_back = self.fill_learn_hold(symbol)
                     if held_back:
@@ -3705,6 +3703,8 @@ class DeskHandler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/api/schwab/live-trading":
             if body.get("enabled"):
                 execution_guard.require_live_mode()
+                if self.desk.master_kill_on():
+                    raise ValueError("The Master Kill Switch is on. Live stays locked.")
                 if self.desk.kill_reason():
                     raise ValueError("The kill switch is on for today. Live stays locked.")
             schwab_set_live_trading(bool(body.get("enabled")), confirmed=body.get("confirmed") is True)

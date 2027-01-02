@@ -453,7 +453,14 @@
     return raw.split(",").map(function (part) { return part.trim().toUpperCase(); }).filter(Boolean);
   }
 
+  let autoRunning = false;
   async function runOptionAuto() {
+    if (autoRunning) return;
+    autoRunning = true;
+    try { await runOptionAutoPass(); } finally { autoRunning = false; }
+  }
+
+  async function runOptionAutoPass() {
     const note = $("opt-trade-note");
     const buy = $("opt-auto-buy");
     const sell = $("opt-auto-sell");
