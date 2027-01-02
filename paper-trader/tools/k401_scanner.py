@@ -19,7 +19,6 @@ try:
         catchup_tier,
         DEFERRAL,
         ADDITIONS_415C,
-        SECURE_ROTH_FICA_THRESHOLD,
     )
 except ImportError:
     from master_401k_planner import (  # type: ignore
@@ -27,7 +26,6 @@ except ImportError:
         catchup_tier,
         DEFERRAL,
         ADDITIONS_415C,
-        SECURE_ROTH_FICA_THRESHOLD,
     )
 
 TOOL_ID = "k401_scanner"
@@ -228,7 +226,10 @@ def scan_k401(
         "limits": {
             "elective_deferral": DEFERRAL[year][tier],
             "section_415c": ADDITIONS_415C[year][tier],
-            "secure_roth_fica_threshold": SECURE_ROTH_FICA_THRESHOLD,
+            "secure_roth_fica_threshold": plan["limits"]["secure_roth_fica_threshold"],
+            "year": year,
+            "source": plan["limits"]["source"],
+            "label": plan["limits"]["label"],
             "er_threshold": er_threshold,
             "drift_threshold": drift_threshold,
         },

@@ -24,6 +24,16 @@ ADDITIONS_415C = {
     2027: {"None": 75_000, "50+": 83_500, "60-63": 86_750},
 }
 SECURE_ROTH_FICA_THRESHOLD = 150_000
+# Prior-year FICA wages above which that tax year's catch-up must be Roth.
+ROTH_FICA_BY_YEAR = {2026: SECURE_ROTH_FICA_THRESHOLD, 2027: 155_000}
+LIMIT_SOURCE = {2026: "IRS Notice 2025-67", 2027: "IRS Notice 2026-66"}
+
+
+def limit_label(year: int, tier: str) -> str:
+    base = DEFERRAL[year]["None"]
+    total = DEFERRAL[year][tier]
+    extra = f" + ${total - base:,} catch-up = ${total:,}" if total > base else ""
+    return f"{year} IRS 401(k) limit ${base:,}{extra} · source: {LIMIT_SOURCE[year]}"
 
 # IRS Uniform Lifetime Table (Pub 590-B) ages 72–120
 ULT: dict[int, float] = {
@@ -109,7 +119,7 @@ def evaluate_master_401k(
     tier = catchup_tier(int(age))
     deferral_limit = DEFERRAL[year][tier]
     cap_415 = ADDITIONS_415C[year][tier]
-    fica_threshold = SECURE_ROTH_FICA_THRESHOLD
+    fica_threshold = ROTH_FICA_BY_YEAR[year]
 
     gross_per_pay = salary / max(1, pay_periods)
     per_pay_pretax = gross_per_pay * pretax_pct
@@ -160,7 +170,7 @@ def evaluate_master_401k(
             1,
             "IRS Elective Deferral Limit",
             "GREEN" if ok1 else "RED",
-            f"Projected ${projected_employee:,.0f} vs limit ${deferral_limit:,.0f} ({year}, tier {tier})",
+            f"Projected ${projected_employee:,.0f} vs limit ${deferral_limit:,.0f} ({year}, tier {tier}, {LIMIT_SOURCE[year]})",
         )
     )
     # 2 415(c)
@@ -227,6 +237,9 @@ def evaluate_master_401k(
             "elective_deferral": deferral_limit,
             "section_415c": cap_415,
             "secure_roth_fica_threshold": fica_threshold,
+            "year": year,
+            "source": LIMIT_SOURCE[year],
+            "label": limit_label(year, tier),
         },
         "paycheck": {
             "gross_per_pay": round(gross_per_pay, 2),
@@ -276,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2))
     else:
         print(f"{TOOL_LABEL} · {result['tax_year']} · tier {result['catchup_tier']}")
+        print(result["limits"]["label"])
         print(f"Deferral limit ${result['limits']['elective_deferral']:,} · 415(c) ${result['limits']['section_415c']:,}")
         for s in result["signals"]:
             print(f"  [{s['status']}] {s['id']}. {s['name']}: {s['detail']}")
