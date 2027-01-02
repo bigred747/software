@@ -4157,7 +4157,7 @@ def serve(state_path: Path, port: int = 8765, open_browser: bool = True) -> None
     host, bound = server.server_address[:2]
     stamp = int(time.time())
     url = f"http://{host}:{bound}/index.html?v={__version__}&t={stamp}"
-    print(f"Paper Trader {__version__} is running at {url}")
+    print(f"Paper Trader {__version__}-AI is running at {url}")
     print("Market quotes. Paper orders only. Leave this window open.")
     print("The score keeps running after this window closes while you are signed in.")
     print("It does not start at sign-in unless you turn that on under Windows extras in the Safe check.")

@@ -46,7 +46,7 @@ $exclude = @(
   "__pycache__", ".git", ".pytest_cache"
 )
 # robocopy: /E recurse, /XO newer only optional — use /MIR carefully? NO — never /MIR (deletes).
-$xd = @("__pycache__", ".git", ".pytest_cache", "tests")
+$xd = @("__pycache__", ".git", ".pytest_cache", "desk_state", "ai_models", "logs", "backups")
 $xf = @(".env", "schwab_tokens.json", "paper_state.json", "learn_state.json", "breaker.json", "command_center_pin.json", "command_center_state.json", "sizing_prefs.json", "precision_log.jsonl")
 $robolog = Join-Path $env:TEMP "paper-trader-robocopy.log"
 $xdArgs = @(); foreach ($d in $xd) { $xdArgs += "/XD"; $xdArgs += $d }

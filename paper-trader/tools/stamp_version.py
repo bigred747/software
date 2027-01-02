@@ -269,6 +269,8 @@ def _zip_skip_path(rel: Path) -> bool:
     parts = rel.parts
     if not parts:
         return True
+    if rel.as_posix() in {"tests/test_desk_invariants.py", "tests/test_smoke.py"}:
+        return False
     if parts[0] in _ZIP_SKIP_DIR_NAMES:
         return True
     if any(part in _ZIP_SKIP_DIR_NAMES for part in parts):
@@ -398,7 +400,7 @@ def verify(version: str) -> None:
             raise RuntimeError("zip missing runtime/python.exe")
         fibs = zin.read("paper-trader/web/fibs.js").decode("utf-8", errors="ignore")
         # Byte-match every live module/page so the zip can never ship a stale patch again.
-        required_dirs = ("paper_trader", "web", "iphone", "tools")
+        required_dirs = ("paper_trader", "backend", "web", "iphone", "tools")
         stale: list[str] = []
         missing: list[str] = []
         for folder in required_dirs:

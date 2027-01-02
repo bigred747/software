@@ -7,3 +7,4 @@
 .exec-sessions summary { cursor: pointer; margin: 8px 0; }
 .ticket-result { margin: 8px 0; font-weight: 600; }
 .ticket-result:empty { display: none; }
+#build-tag::after { content: "-AI"; }

@@ -11,7 +11,7 @@ from paper_trader.guard import assert_safe_install, path_looks_foreign
 
 LAUNCHER = "Start-Paper-Trader.bat"
 PACKAGE = Path("paper_trader") / "__init__.py"
-SKIP_DIRS = {"__pycache__", "tests", ".git", "desk_state", "ai_models", "logs", "backups"}
+SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "venv", ".git", "desk_state", "ai_models", "logs", "backups"}
 SKIP_FILES = {
     ".env",
     "schwab_tokens.json",
