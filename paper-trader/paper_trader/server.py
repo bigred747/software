@@ -3673,6 +3673,7 @@ class DeskHandler(BaseHTTPRequestHandler):
             self._file_download(
                 Path(__file__).resolve().parents[1] / "docs" / "Institutional_Trading_Bot_Manual.pdf",
                 "application/pdf",
+                inline=True,
             )
             return
         if method == "GET" and path == "/api/ebook-schwab.pdf":
@@ -3728,11 +3729,20 @@ class DeskHandler(BaseHTTPRequestHandler):
             raise ValueError("Request must be a JSON object")
         return data
 
-    def _send_bytes(self, body: bytes, content_type: str, status: int = 200, frame: str = "DENY") -> None:
+    def _send_bytes(
+        self,
+        body: bytes,
+        content_type: str,
+        status: int = 200,
+        frame: str = "DENY",
+        disposition: str | None = None,
+    ) -> None:
         try:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
+            if disposition:
+                self.send_header("Content-Disposition", disposition)
             self._security_headers(frame)
             self.end_headers()
             self.wfile.write(body)
@@ -3774,11 +3784,14 @@ class DeskHandler(BaseHTTPRequestHandler):
         }
         self._send_bytes(target.read_bytes(), types.get(target.suffix, "application/octet-stream"), frame="SAMEORIGIN")
 
-    def _file_download(self, path: Path, content_type: str) -> None:
+    def _file_download(self, path: Path, content_type: str, inline: bool = False) -> None:
         if not path.is_file():
             self._json({"error": "Ebook file is not on this desk yet."}, 404)
             return
-        self._send_bytes(path.read_bytes(), content_type)
+        disposition = None
+        if inline:
+            disposition = f'inline; filename="{path.name}"'
+        self._send_bytes(path.read_bytes(), content_type, disposition=disposition)
 
     def _static(self, name: str) -> None:
         body = _STATIC_BYTES.get(name)

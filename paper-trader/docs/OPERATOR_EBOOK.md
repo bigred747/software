@@ -1,139 +1,1172 @@
-# Paper Trader Operator Ebook
+# Paper Trader 2.1.61
+# User and Operations Manual
 
-Seal 2.1.52. Shadow paper is the default. Live Trading sends a real Schwab stock or ETF order only after Schwab Connect, Live on, and the second confirmation. A restart returns to shadow paper. Auto-trade stays off until you turn it on. This manual matches the computer desk in Documents/Paper Trader. It is not a forecast.
+This manual describes the computer desk in Paper Trader 2.1.61. Every rule below was read from the running desk code: the page markup, the chart and tool engines, the quote and breadth feeds, and the paper execution path.
 
-## Chapter 1: System Architecture and Schwab Connection
+Paper is the default. A missing quote, chain, or breadth print stays unread. The desk does not invent a price, a dark-pool book, or an implied volatility.
 
-Paper Trader is a local desk. It listens on `127.0.0.1:8765`.
+This manual is an operations guide for the paper desk. It is not a forecast and not a promise of a result.
 
-Charles Schwab does not give this desk a separate paper account. Paper and shadow fills stay on this computer. Live orders go to the connected Schwab account only after you arm Live.
+## How to read a page
 
-Schwab OAuth uses the keys in `Documents\Paper Trader\.env`:
+Each tab is written in the same six parts:
 
-- `SCHWAB_APP_KEY`
-- `SCHWAB_APP_SECRET`
-- `SCHWAB_CALLBACK_URL` stays `https://127.0.0.1` unless the Schwab app is registered with another callback, such as `https://127.0.0.1:8182`
-- `SCHWAB_TOKEN_PATH` is optional. Leave it blank to keep `schwab_tokens.json`. Set `./secrets/schwab_token.json` only when that is the file you Connect with.
-- `SCHWAB_ACCOUNT_HASH` is optional. Leave it blank to use the first account hash Schwab returns.
+1. Purpose and core logic
+2. Exact math, formulas, and thresholds
+3. Every metric, label, and visual element
+4. Buttons and interactive controls
+5. Paper versus live, and data dependencies
+6. How to use it
 
-The access token lasts about 30 minutes and renews itself. The refresh token lasts about 7 days. The command bar shows the remaining refresh time. At 24 hours and again at 6 hours the desk queues a re-auth alert. Press Connect and sign in again before the refresh token expires.
+Closed bars are the decision bars. A forming bar can move on the screen and does not lock a closed-bar read. On stocks, ETFs, and futures, the last daily bar is forming when its date is today in America/New_York. Crypto uses the UTC day. The paper day used by the circuit breaker is the America/Denver calendar date.
 
-`paper_trader/schwab_client.py` reads quotes, price history, option chains, balances, positions, and working orders. Cancel and replace use the same account. Tokens are never printed.
+## Shared desk rules
 
-A new paper buy still passes `paper_trader/risk_manager.py` before a fill is recorded. The firewall checks the kill switch, 2% daily drawdown, weekly drawdown from the Denver-week start, consecutive losses, open-position cap, single-asset cap, ATR size, and spread only when both bid and ask are present. A missing bid or ask stays unread.
+### Edge, the seven closed-bar checks
 
-Shadow fills use the Schwab bid and ask when Schwab is connected and both prices are real. A buy lifts the ask. A sell hits the bid. Then the paper slip is applied. When bid or ask is missing, the fill stays on the last trade plus 5 basis points. No spread is invented.
+Edge is the desk buy gate used by Trade, Squeeze scan, Fire 5, Rank Board, Scout Sheet, and Best setup. It needs at least 52 closed bars. Checks are scored on closed bars only.
 
-## Chapter 2: 23/5 Session Guard
+1. True momentum main is above -10. True momentum uses length 14, calculation 5, smooth 3. The oversold bound is -10.
+2. True momentum main is above its signal.
+3. Five squeeze dots, or the bar is currently in a squeeze.
+4. Squeeze momentum is above zero.
+5. CCI 50, CCI 14, and CCI 5 are all above +100, and at least one of them crossed into +100 on this closed bar.
+6. Volume Wave direction is up, and the bar has volume. Missing volume fails this check.
+7. VIX is falling: the latest real VIX daily close on or before the bar date is strictly below the prior VIX close. A missing VIX series fails this check.
 
-`paper_trader/session_guard.py` follows the U.S. equity clock in America/New_York.
+Ready is 5 of 7. Aim is 6 of 7. Fire is 7 of 7. A Fire buy in the Edge record fills at the next open. The record exit is the next open when squeeze momentum drops below zero, or when the close breaks a trailing stop 2.5 average true ranges under the best close. The Edge record charges 10 basis points each way.
 
-- Core, 9:30 a.m. to 4:00 p.m. Eastern on a weekday: market and limit orders are allowed.
-- Extended and overnight, inside Sunday 9:00 p.m. through Friday 8:00 p.m.: limit orders only. Market orders are blocked. The spread cap is tightened when a real bid and ask exist.
-- Monday through Thursday, 8:00 p.m. to 9:00 p.m.: maintenance. New equity orders are blocked.
-- Friday 8:00 p.m. through Sunday 9:00 p.m.: market closed. New equity orders are blocked.
-- Equity options trade from 9:30 a.m. to 4:00 p.m. SPY, QQQ, and IWM may trade until 4:15 p.m.
-- Crypto stays outside this equity clock.
+VIX comes from a real ^VIX or .VIX series. TICK, ADD, TRIN, and VOLD are not part of the seven Edge checks.
 
-The command bar pill reads `CORE OPEN`, `23/5 OVERNIGHT LIMIT-ONLY`, `MAINTENANCE PAUSE`, or `MARKET CLOSED`.
+### Paper fill size
 
-## Chapter 3: Quantitative Signals and Pre-Spike Volume Playbook
+A paper buy does not spend all cash. Size uses ATR risk.
 
-Quants and Volume Spikes reads closed bars only.
+- Default mode: ATR times 1.5 stop distance, at most 1 percent of equity at risk, and at most 18 percent of equity in the name.
+- Shares = equity times risk percent, divided by the stop distance, then capped by cash and by the 18 percent notional cap.
+- Risk percent is 1 percent. The 2 percent sizing choice is capped back to 1 percent. Cash all-in is banned.
+- If ATR is missing, the stop distance falls back to 1 percent of price.
+- A computer market fill uses the latest real trade, 5 basis points of slippage, and the fee. The default fee is 5 basis points.
+- When Schwab bid and ask are both real, the shadow fill can use those prices.
+- A protective stop and a take-profit are attached on a paper buy: stop at entry minus 1.5 ATR, take-profit at entry plus 3 ATR.
 
-- Relative volume is current volume divided by the average of the prior 20 bars. The trigger is 2.2.
-- Volume z-score is `(volume - mean) / stdev` over those same prior 20 bars. The trigger is 2.0.
-- A squeeze is on when Bollinger Band width sits in the bottom 25th percentile of the last 50 widths.
-- CVD uses taker buy volume minus sell volume when the bar has both. Otherwise it uses `(close - open) / (high - low) * volume`.
-- The regime label is Low-Vol Squeeze, Trending Bull, Trending Bear, High-Vol Chop, or Illiquid.
-- A forming bar can pulse. It does not lock an arrow.
-- BUY locks on a closed bar when volume hits, CVD slope is positive, close is above VWAP, EMA 9 is above EMA 21, and price breaks the compression. SELL is the mirror.
-- Cooldown is 3 bars unless the z-score is above 3.5.
+The Yes sheet can still say that a buy puts all paper cash into one position. The fill math does not do that. Read the ticket note: buys use ATR risk and the 18 percent cap.
 
-Open Tools, then Quants and Volume Spikes. Press Load open market. Green BUY and red SELL marks lock on the close.
+### Screen text that does not match the code
 
-## Chapter 4: Multi-Style Options and Options Tools
+- Strategies Auto text says Edge has six checks. The code uses seven.
+- The Best setup note first says at most three new buys. The code caps Best setup at 2 new buys a Denver day. Runtime text later rewrites the seven-check wording.
+- On the Strategies board, Edge is scored without the VIX bars. The VIX check stays false there, so that board row cannot reach Fire 7 of 7. Trade, Squeeze scan, Rank Board, and Scout Sheet pass the VIX bars.
+- Master 401k has two deferral ceilings. The F401k board uses 25,000 for 2027 with no catch-up. The IRS scanner uses 25,500 for 2027 with no catch-up.
 
-Open Options. The existing strike scanner stays. Below it, Best contract per product reads a Schwab chain only after Connect. A missing chain, greek, volume, or open interest stays unread. The desk does not invent an IV rank.
+# Shared header and desk chrome
 
-Styles:
+## 1. Purpose & Core Logic
 
-- AUTO selects spreads when IV rank is above 50 or earnings fall inside the window, scalp when relative volume is at least 2.5 and a squeeze breaks, otherwise swing. If those inputs are unread, AUTO uses swing.
-- Intraday scalp uses 1 to 5 DTE and 0.50 to 0.60 delta. Premium stop 25%. Targets 35% and 70%.
-- Multi-day swing uses 14 to 30 DTE and 0.55 to 0.65 delta. Premium stop 35%. Targets 50% and 100%.
-- Spreads use 14 to 45 DTE. Credit spreads target 0.25 to 0.30 short delta when IV rank is above 50. Otherwise the desk looks for a debit spread.
+The header identifies the open market and the desk state. Home shows the quote, the fear and greed clock, the index tape, the session price, Connect, and the command bar. Other main pages keep the quote and the Kill switch in the top nav. This chrome is status and routing. It does not place an order by itself.
 
-A contract is rejected before scoring when open interest is under 250, daily volume is under 50, bid or ask is missing, or the spread is wider than 8% of mid. Open interest of 1,000 or more is preferred in the depth score. The desk also reads volume divided by open interest so fresh activity can raise the score.
+## 2. Exact Math, Formulas & Thresholds
 
-A passing contract with delta, gamma, theta, vega, and mid gets a Strike Quality Score from 0 to 100:
+Fear and greed uses the last 20 bars.
 
-- Volume and open interest depth, 25%. Rewards open interest toward 1,000, daily volume toward 500, a tight spread inside 8%, and volume/open interest toward 0.25.
-- Delta alignment, 25%. Scores how close absolute delta is to the style target: 0.55 for scalp, 0.60 for swing, and 0.275 for a credit-spread short leg.
-- Gamma efficiency, 20%. Uses absolute gamma divided by mid, scaled against the best passing contract in that scan.
-- Theta efficiency, 15%. Penalizes daily theta burn above 20% of mid and rewards a higher absolute delta divided by absolute theta.
-- Vega and IV rank, 15%. When IV rank is unread, this part stays at a neutral 50 and the page says IV rank unread. When IV rank is under 35 and the style is not spreads, higher vega divided by mid scores higher. When IV rank is above 50, or the style is spreads, the spread score rises and a single-leg high-vega contract scores lower.
+- Position = (last close - window low) / (window high - window low).
+- Thrust = clamp(0.5 + change / 0.3, 0, 1), where change is last close / first close in the window - 1.
+- Score = round(100 * (0.65 * position + 0.35 * thrust)).
+- Fear is 35 or lower. Greed is 65 or higher. Otherwise Neutral.
 
-The desk keeps only strikes inside the style delta band, then picks the highest score. The matrix shows score, call or put or spread, expiration, DTE, strike, limit, volume, open interest, delta, gamma, theta, vega, 1-SD expected move, max contracts, stop, TP1, and TP2. Send Alert queues that breakdown. It does not place an order.
+The index tape shows YM, RUT, NQ, and ES. The RUT chip requests RTY. Change is last versus the prior close. A move of 0.5 percent or less is treated as flat. A missing print stays as a dash.
 
-The limit is the mid. Expected move is `spot * IV * sqrt(DTE / 365)`. Max contracts use 1% of paper equity and the style stop. Confirm, then Buy or Sell on a scored call or put. That paper fill uses the Schwab ask to buy and the Schwab bid to sell, and Journal lists it. Scanner lists mark the best three products with circle 1, circle 2, and circle 3. That includes Daily scan, Product Scan, Squeeze scan, Rank Board, Scout Sheet, Quants, Range Print, Cycle Desk, Forecaster, Desk Pool, Lean Book, and Latch Desk.
+Outlook on Home reads SPY closed bars. Day uses EMA 21 and EMA 50. Week uses EMA 10 and EMA 21. Month uses EMA 5 and EMA 10. Each horizon starts at 5 and adds or subtracts for close versus the slow and fast averages, the fast average versus the slow average, the 5-bar return versus 0.4 percent and 1.5 percent, and squeeze momentum. The board is the rounded mean of ready horizons. A Tide Alert forces Stay flat. Board 7 or higher is Go long. Board 4 or lower is Short bias and Stay flat. Otherwise Stay flat. Two ready horizons are required.
 
-The session price box sits under the quote. Outside regular hours it says AFTER HOURS and shows the best real after-hours price, refreshing while the desk is open. When Schwab publishes a bid and an ask, best buy is the ask and best sell is the bid. If those are unread, the best price is the last real print. When regular hours open, the box switches to REGULAR HOURS. A missing price stays unread.
+Session price prefers the regular session during cash hours and pre-market or after-hours prints otherwise. Best buy is the ask when present, else the last. Best sell is the bid when present, else the last. A missing print stays unread.
 
-AFTER HOURS on the command bar starts off and turns orange when it is on. Press it to allow paper stock and ETF trades from 4:00 PM to 8:00 PM Eastern, and paper futures while the futures night session is open. A futures buy waits for a GREEN closed-bar read. The night board ranks the best GREEN futures, and circle 1 is the best night trade. A missing print stays unread. Options stay on regular options hours. Live stays locked.
+Command-bar Day is equity minus the breaker start equity. Drawdown is (start - equity) / start when equity is below the start.
 
-Working option orders keep one row per contract. A second buy while that order is already working does not add a copy. Opening the desk drops leftover duplicate working orders.
+## 3. Every Metric, Label & Visual Element
 
-Circle 1 beside Buy or Sell is the best trade on that list. Circle 2 and circle 3 are next. Manual trades need Confirm, then the button. Options Auto buy opens the circle 1 structure. Options Auto sell closes a call or put at its stop or first target, and closes a credit spread after half the credit. A butterfly stays buy only. A missing chain stays unread. Live option orders stay locked. Broker balance reads the real paper equity, or Schwab and the other brokers when their keys are set. A missing key stays unread.
+- Seal: Paper 2.1.61.
+- Quote: symbol, last, change, as-of, and mood label such as Neutral 62.
+- A quote older than 120 seconds is marked stale.
+- Mood clock needle, 0 to 100.
+- Index chips: YM, RUT, NQ, ES.
+- Session box: session name, best price, bid and ask, and a note.
+- Command bar, visible on Home: SHADOW PAPER, session, AFTER HOURS, token, latency, Equity, Day, DD, SHADOW PAPER or live control, ebook download, and KILL SWITCH.
+- Connect and Test, with OFF or a connected status.
+- Outlook: Day, Week, Month, each with a score and a stance.
 
-The Schwab chain viewer ranks the loaded contracts and highlights the highest score in gold on green. A contract that fails the liquidity gate, or that is missing a greek, shows score unread.
+## 4. Buttons & Interactive Controls
 
-Options Tools use the numbers you type: payoff curve, sliders for underlying move, days forward, and IV shift, modeled delta, gamma, theta, vega, and option price, contract sizer, 1-SD and 2-SD cones, and a PoP estimate from the entered delta. Those tool results are not Schwab greeks. Schwab greeks stay on the chain viewer.
+- Home, Chart, Markets, Trade, Tools change the main page.
+- Kill switch in the top nav clicks the Home KILL SWITCH button.
+- Index chips open that market.
+- Connect opens Schwab, or disconnects if already connected. Test checks the link.
+- AFTER HOURS allows stock after-hours and the futures night path when the print is real.
+- Outlook refresh reloads the SPY outlook.
+- The live control opens a two-step confirm. Paper stays the default until that confirm.
 
-## Chapter 5: Windows 11 Installation, .env Setup, and Alerts
+## 5. Paper vs Live & Data Dependencies
 
-Use Windows 11 PowerShell. Do not paste secrets into chat.
+Quotes come from the desk quote feed. Schwab can overlay session bid and ask after Connect. Breadth for TICK, ADD, TRIN, and VOLD needs Schwab. VIX can paint from Yahoo ^VIX. Live arming is memory-only. A restart returns the desk to paper.
 
-1. Close Edge tabs on `127.0.0.1`.
-2. Extract the computer zip to `Downloads\Paper-Trader-2149`.
-3. Open that folder and run `.\INSTALL.bat`.
-4. Start with `.\Start-Paper-Trader.bat` from `Documents\Paper Trader`.
+## 6. How to Use It Most Efficiently
 
-From a source folder:
+Start on Home. Confirm the quote is current, the session box has a real print, and the breaker is armed rather than tripped. Use Connect and Test before you expect NYSE breadth or an options chain. Leave paper on unless you have deliberately completed the live confirm.
 
-```powershell
-Set-Location .\paper-trader
-py -3 -m paper_trader serve
-```
+# 1. Home
 
-The desk opens `http://127.0.0.1:8765/`.
+## 1. Purpose & Core Logic
 
-Optional alerts: `DISCORD_WEBHOOK_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and `ALERT_WEBHOOK_URL`. Leave them blank to keep those channels off. Open Tools, Notifications and Alerts, then Send Test Alert.
+Home is the launcher and the account page. The quote, session price, Connect, equity, and the large Kill switch live here. Home does not rank markets. It opens the other pages.
 
-## Chapter 6: Risk, Brackets, Kill Switch, and Go-Live
+## 2. Exact Math, Formulas & Thresholds
 
-Position size uses equity, risk per trade, and the ATR stop. The shipped cap is 1% of equity and 18% notional.
+Home itself has no ranking formula. The mood, outlook, session, and tape math are the shared header rules above.
 
-A paper buy stores a hard stop, TP1, TP2, and an ATR trail. A later quote through the stop or TP2 sells that paper long. The kill switch sells the open paper position, cancels working paper orders, turns Live off, and tries to cancel working Schwab orders when Schwab is connected.
+## 3. Every Metric, Label & Visual Element
 
-Go-live checklist:
+Six tiles: Chart, Markets, Trade, Tools, Options, and Master 401k. Each tile has a one-line description. The command bar shows paper mode, session, equity, day change, and drawdown.
 
-1. Confirm the header seal is 2.1.52.
-2. Leave the command bar on SHADOW PAPER.
-3. Connect Schwab and confirm the token timer.
-4. Validate paper fills, refusals, and the session pill.
-5. Turn Live on only after the two confirmations. Confirm again before Send.
-6. Keep the kill switch visible. A restart returns to shadow paper.
+## 4. Buttons & Interactive Controls
 
-## Chapter 7: Troubleshooting
+Each tile opens that page. Options and Master 401k open those Tools pages. KILL SWITCH runs the halt path described in the Kill switch section.
 
-1. Old seal. Close Edge tabs on `127.0.0.1`, run `.\CHECK-SEAL.bat`, then `.\FORCE-UPGRADE.bat`.
-2. Quote feed did not answer. Wait and reload. Do not type a price.
-3. Schwab Connect fails. Paper quotes still work. Keep the callback URL identical to the Schwab app setting.
-4. Option chain unread. Connect Schwab. A missing chain is not filled with sample greeks.
-5. Market closed. The session pill is the reason a new equity order was refused.
+## 5. Paper vs Live & Data Dependencies
 
-Options Buy and Sell trade calls, put credit spreads, and call credit spreads. A butterfly is buy only. Each strategy uses the best expiration and strike on the real Schwab chain. A call or put Sell closes a long you hold.
+Home shows paper equity. The live control is on this page. A missing quote stays blank.
 
-Every filled paper stock, ETF, crypto, and option trade writes a lesson on closed bars. A refused order is not a trade. After two closed paper trades that lost more than they won, the next Auto buy waits for a closed-bar buy setup. Manual Buy stays available. The score keeps going while this computer is on and you are signed in. A phone tab pauses when you leave it.
+## 6. How to Use It Most Efficiently
 
-Download this manual from the desk: `/api/ebook.md`, `/api/ebook.pdf`, and `/api/ebook-schwab.pdf`.
+Open Home first. Read the quote, Neutral or Fear or Greed, equity, Day, and DD. Press Download Operator Ebook on Home to open this manual. Then open Chart or Tools. Use the tiles. The Home tiles are not a buy signal.
+
+# 2. Chart
+
+## 1. Purpose & Core Logic
+
+Chart draws the open market and the study stack. It is a closed-bar review page. Paper arrows can mark orders. Chart does not send a live order.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Original timeframes: 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W, 1M, 1Q. John Carter timeframes: 5m, 30m, 39m, 78m, 195m, 1D, 1W. Starred Carter frames are 30m, 195m, and 1D. Default frame is 1D.
+
+Zoom stops are 30, 50, 80, 120, 180, 260, 400, and 700 bars. The default is 180 bars. Zoom in shows fewer bars.
+
+Price studies:
+
+- SMA stack: 5 white, 9 cyan, 14 yellow, 50 blue, 100 gold, 200 red.
+- True momentum 14 / 5 / 3.
+- Squeeze length 20. Compression dots count consecutive squeeze bars. An alert is 5 dots or a current squeeze.
+- CCI 50, 14, and 5.
+- Volume Wave defaults: n 6, ATR multiplier 0.7, average length 6, SMA.
+- Auto Fib overlay is always drawn from confirmed closed pivots. Pivot width is 5 on 1m and 5m, 4 on 15m and 30m, 2 on 1M and 1Q, and 3 otherwise. Retracements are 0, 0.236, 0.382, 0.5, 0.618, 0.786, and 1. Extensions include 1.272 and 1.618.
+
+Big 4 candles need 8 confirmed closed bars. Entropy above 0.85 forces CHOP / NO TRADE. All four pillars bullish is BIG 4 BULL FIRE. All four bearish is BIG 4 BEAR FIRE.
+
+Chart boxes:
+
+- TICK, ADD, and VOLD are bullish above 0.
+- TRIN is bullish below 1 and bearish above 1.
+- VIX is bullish when the change is below 0.
+- A missing print stays No feed.
+
+Chart flags: trend is bullish when close is at least SMA 50 and SMA 50 is at least SMA 200, and bearish on the inverse. Breakout and breakdown use the 20-bar high and low.
+
+## 3. Every Metric, Label & Visual Element
+
+Back, chart title, position chip, layer legend, session line, Carter bar, original bar, zoom label, Layers, status flags, chart read, signal strip, Chart boxes, Desk boxes, Next pages, and the study panes. Desk boxes include VWAP day, week, and month, big4indicator, Bollinger percent B 20, Stage, Lane Align, Range Seat, and Cycle. The Chart key explains candle colors, cyan volume dots, Ready Aim Fire marks, and the study stack. The forming bar may shift. Closed history does not repaint.
+
+## 4. Buttons & Interactive Controls
+
+Timeframe buttons change the chart. Zoom in and Zoom out change the shared bar window. Layers opens the toggles. Defaults on: Edge stop and Fire arrows, Ready Aim Fire, Big 4 candles, support and resistance, VWAP, SMA stack, 200 EMA, and volume plus POC. Defaults off: EMA 50 trend, high close low, fast slow, lesson arrows, and chart notes. Study roll and Open change the panes. Clicking a candle fills the chart read. Next pages open Tools docks.
+
+## 5. Paper vs Live & Data Dependencies
+
+Bars come from the desk bar feed. Intraday frames load their own history. NYSE breadth needs Schwab Connect and indicator entitlement. VIX can paint without those four chips. Chart review works in paper. It does not unlock live orders.
+
+## 6. How to Use It Most Efficiently
+
+Keep 1D when you are checking Edge, because Auto and the daily scanners read daily bars. Use 39m, 78m, and 195m for the Carter review. Lock zoom after you set it. Read Chart boxes after Connect. Treat a Fire arrow as a review mark, then confirm on Trade.
+
+# 3. Markets
+
+## 1. Purpose & Core Logic
+
+Markets is the watch and scan page. It holds pins, the daily scan, today's names, Fire 5, Desk Cards, Tide Go Long 5, and shortcuts into Cycle, Forecaster, Product Scan, and Lean Book. It ranks names for review. It does not fill an order.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Pin limit is 24. A scan name qualifies when it has at least 20 samples and a match rate of at least 60 percent. Best picks keep up to 5 names, fill the first 3, and keep a name within 5 rate points of the best.
+
+Fire 5 requires an Edge Fire or an Edge buy, at least 20 samples, and a rate of at least 60. At most 5 names. Fire Precision is 0 to 100: check score share times 40, plus 25 for Fire, 12 for Aim, or 6 for Ready, plus 12 if big4 is bullish, plus 10 for an open lane or 4 for a soft lane, plus 8 for a high seat or 4 for a mid seat, plus 5 for a fresh fire, plus 3 for a seat trail.
+
+Search returns up to 40 matches. Categories are crypto, stock, ETF, and future.
+
+Tide Alert turns on when sector drain is present and either weekly tide or index soft is present. When Tide is on, new Edge longs wait. Go Long 5 is a review list, not Fire 5. The desk is long only.
+
+## 3. Every Metric, Label & Visual Element
+
+Pins, Pin this market, Rank Board teaser, Scanner on or off, scan note, scan pins, today's five, Fire 5, Desk Cards, Tide note, Go Long 5, Cycle lists, shortcut buttons, search, type, and results. Circle 1 is the best name on a ranked list. Circle 2 and circle 3 are next.
+
+## 4. Buttons & Interactive Controls
+
+Pin this market toggles the open symbol. Scanner on turns the daily scan on or off. A chip opens that market. Rank Board Open opens the Rank Board dock. Refresh Tide and Refresh Cycle rerun those lists. Search waits briefly, then filters. Desk Card buttons choose Auto by type, Stock Fire Card, or Coin Seat Card.
+
+## 5. Paper vs Live & Data Dependencies
+
+Scan and Fire 5 use daily bars and the lesson match. A buy still needs the Trade Yes. Missing bars drop a name from the list.
+
+## 6. How to Use It Most Efficiently
+
+Wait for the scanner to finish. Pin the names you will watch. Open Circle 1 and Fire 5 on the Chart. Use Go Long 5 only as a pressure review while Tide is on. Place the paper order on Trade.
+
+# 4. Trade
+
+## 1. Purpose & Core Logic
+
+Trade is the paper execution page. It shows the Edge call, the account, the ticket, working orders, Auto paths, the breaker, and session replay controls. This page is execution-focused and risk-focused.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Edge uses the seven checks above. Ready 5, Aim 6, Fire 7.
+
+Buy gates include: breaker clear, Tide clear, lane clear, scanner finished, daily buy room, the name on today's best or Fire 5, and one buy per symbol per day. Ordinary daily buy room is 5. Best setup room is 2. A quote used for a buy must be no older than 120 seconds during the cash session.
+
+Confirm Lock, when Fire 5 Auto or Best setup is on, requires Edge Fire, Fire Precision at the card floor, default 80, Lane open, and Range Seat mid or high.
+
+Ticket types are market, limit, stop, and stop limit. Time in force is DAY or GTC. A DAY working order drops on the next Denver day. A buy stop must sit above the last price. A sell stop must sit below the last price.
+
+Risk firewall defaults that refuse a new buy, without selling the book: daily drawdown 2 percent, weekly drawdown 5 percent, 3 consecutive losses, 5 open positions, 90 percent exposure, 18 percent in one name, and a 15 basis point spread cap when bid and ask both exist.
+
+The separate desk breaker trips at a 5 percent paper equity drop from the Denver day start, or at the Quants daily loss percent if that percent is lower. Default Quants loss is 5 percent.
+
+Strategy settings defaults: fast 10, slow 30, RSI 14, starting cash 10000, fee 5 basis points, stop 8 percent. Those settings apply on Reset session. Stop 0 turns the percent stop off. RSI 0 turns RSI off.
+
+## 3. Every Metric, Label & Visual Element
+
+Signal, Edge call and score, seven checks, Gate Print, plan, Edge record, Edge timeframe chips, Equity, Cash, Position, Session, last fill note, ticket preview, working-order table, breaker note, Safe list, internals pill, and status line. The Live button on this row is a status lock. It does not arm Schwab.
+
+## 4. Buttons & Interactive Controls
+
+- Paper returns the desk to paper mode.
+- Auto turns the paper Auto loop on or off. Auto still asks Yes.
+- Trade buys when flat and sells when long, after the Yes sheet.
+- Voice toggles spoken notes.
+- Auto desk, shown when Auto is on: Fire 5 Auto, Best setup Auto, Journal Auto buy, Buy top signal.
+- Ticket: Buy or Sell, order type, time in force, stop, limit, Confirm and Send, Send paper order.
+- Cancel all clears working tickets. It is not the Kill switch.
+- Connect, Test, Market Data, Live Trading, and Refresh shadow manage Schwab. Live Trading needs a confirm.
+- Sizing mode selects ATR risk. The 2 percent choice is disabled and capped.
+- Sell all · Stop buys asks Yes, then runs the same halt as the Kill switch.
+- Safe check reruns the safety list. The list also refreshes every minute.
+- Internals pill opens Internals.
+- Next day, Run remaining days, Reset session, and Run full backtest replay or reset the paper session. Reset does not clear a breaker that is already tripped today.
+
+Every paper buy and sell needs the second Yes, including Auto. The server refuses a trade, ticket, halt, or options order unless confirmed is true.
+
+## 5. Paper vs Live & Data Dependencies
+
+Default path is paper. A buy is refused when the breaker is tripped, the kill file is armed, the firewall fails, the quote is stale, or the session is closed and AFTER HOURS is off. Live stock orders require Schwab Connect, Live Trading on, and Confirm. Auto stays on the paper path. Options fills on this desk stay paper.
+
+## 6. How to Use It Most Efficiently
+
+Read Edge 7 of 7, the session price, and the breaker note. Use Trade for the simple buy or sell. Use the ticket for limit or stop. Leave Auto off unless you want Yes prompts. If the Yes sheet says all cash, still expect the ATR size shown by the ticket math.
+
+# 5. Kill switch
+
+## 1. Purpose & Core Logic
+
+The Kill switch is the emergency paper halt. It is risk-focused. It sells the open paper position on the current journal, stops new buys for the Denver day, and turns live trading off. It is not a chart tool and not a forecast.
+
+## 2. Exact Math, Formulas & Thresholds
+
+BREAKER_DROP is 0.05. The trip percent is the smaller of 5 percent and the Quants daily loss percent. With the default 5 percent loss setting, the automatic trip is a 5 percent drop from the Denver day start equity.
+
+The breaker is tripped when breaker.json day equals today's Denver date. A 3 percent drop records a warning. It does not halt the book. The firewall 2 percent daily rule refuses new buys and does not sell the book.
+
+## 3. Every Metric, Label & Visual Element
+
+- Top nav: Kill switch. Shown on the computer desk pages.
+- Home command bar: KILL SWITCH.
+- Trade: Sell all · Stop buys.
+- Armed note: a 5 percent paper drop in one day sells everything and stops buys until tomorrow.
+- Tripped note: breaker tripped, time, reason, paper position is cash, buys stop until tomorrow.
+- Buy refusal text: the circuit breaker is on. Buys stop until tomorrow. Sells still work.
+
+## 4. Buttons & Interactive Controls
+
+Three computer controls share the halt:
+
+1. Top-nav Kill switch clicks the Home KILL SWITCH button.
+2. Home KILL SWITCH posts the halt immediately with confirmed true. This path does not show a Yes sheet.
+3. Trade Sell all · Stop buys shows the Yes sheet, then posts the same halt.
+
+The request is POST /api/paper/halt with confirmed true. The stored reason is Sell all pressed, unless the automatic equity drop supplies its own reason.
+
+What the halt does:
+
+- If the current journal holds shares, it sells that position at the paper sell fill.
+- If the current journal is already flat, it still trips the breaker.
+- It clears working orders on the current journal.
+- It clears protective brackets for the current symbol.
+- It writes breaker.json for the Denver day and arms risk_kill.json.
+- It turns Schwab Live Trading off.
+- If Schwab is connected, it tries to cancel Schwab working orders. A cancel error does not undo the paper halt.
+- It tries to close paper option longs only when a real Schwab bid exists. If the bid is unread, the option stays open.
+- It queues a risk alert titled Kill switch.
+- It does not sell positions shelved under other symbols in the paper book. Those shelf positions stay open.
+- Working buy tickets are dropped while the breaker is tripped. Working sells can still fill.
+
+While tripped:
+
+- New buys are refused.
+- Sells still work.
+- Auto is turned off and will not buy.
+- Strategies Auto cannot buy.
+- Latch Full will not buy.
+
+## Reset steps
+
+There is no reset button. Reset session does not clear a trip whose day is still today.
+
+The trip ends when the Denver calendar date changes. The next day, tripped becomes false. The kill file also disarms when its saved day is no longer today. Start equity for the new day is written when the desk next reads equity.
+
+After a trip, if you need other held markets closed, open each of those markets and sell them. The halt does not walk the shelf.
+
+## 5. Paper vs Live & Data Dependencies
+
+The equity halt is a paper action. Schwab cancel and live-off run only if those calls succeed. Option flatten needs a real Schwab bid. A separate Command Center on port 8787 has its own kill endpoint. That is not the desk Kill switch path.
+
+## 6. How to Use It Most Efficiently
+
+Use the top-nav Kill switch or the Home KILL SWITCH when you need the halt immediately. Use Sell all · Stop buys when you want the Yes sheet first. After a trip, do not expect buys to work again until the next Denver day. Check Journal open positions for any shelf market the halt left open.
+
+# 6. Master 401k
+
+## 1. Purpose & Core Logic
+
+Master 401k is a paper planning page for a retirement balance, contribution limits, tax withholding, fund fees, and a fund signal. It is risk and planning focused. It does not send a broker order.
+
+## 2. Exact Math, Formulas & Thresholds
+
+The F401k board defaults include balance 185000, age 65, growth years 3, retire years 20, monthly draw 1450, reinvest 20 percent, salary 85000, and 26 pays.
+
+Federal tax uses the 2026 and 2027 single and married brackets and the standard deduction, with a senior addition at age 65. Colorado tax is 4.4 percent in 2026. In 2027 the Colorado brackets are 4.0, 4.5, 4.8, and 4.9 percent.
+
+F401k deferral ceiling is 24500 for 2026 and 25000 for 2027. Age 60 to 63 adds 11250 in 2026 and 11500 in 2027. Age 50 or older otherwise adds 7500.
+
+Fund signals need at least 210 closed daily bars. ADD requires SMA 50 above SMA 200, price above SMA 50, RSI between 45 and 70, and positive velocity. TRIM is a down trend, or RSI above 78, or velocity below -0.08. Otherwise an uptrend is HOLD. Under 210 bars is WAIT. Missing volatility falls back to 20 percent, or 15 percent on the retire sleeve.
+
+Growth budget is 55 percent of balance when growth years are above zero, else 35 percent. Allocation uses inverse volatility on the top 3 names. The ratchet targets 80 percent equity. Raise cash if equity is below the floor by more than 2 points. Trim to 80/20 if equity is above 83 percent.
+
+Monte Carlo uses 200 paths, seed 42, monthly drift 0.5 percent, and monthly sigma 3.5 percent. Success means the balance stays above zero through the draw.
+
+The IRS scanner uses its own 2027 deferral of 25500 without catch-up, 415(c) caps, a Roth catch-up wage threshold of 150000, and a default safe withdrawal rate of 4 percent. Six cards cover deferral, 415(c), match, pacing, Roth catch-up, and weights.
+
+The fund scanner flags an expense ratio above 0.25 percent and drift above 5 percent.
+
+## 3. Every Metric, Label & Visual Element
+
+Live desk LOCKED, Master light, closed-bar feed, ratchet action, paper balance, growth sleeve, retire sleeve, Monte Carlo success, projected refund, and deferral room. Fund tables show signal, light, last, RSI, and ATR percent. IRS cards are green, amber, or red. Missing numbers show a dash. Under 210 bars the feed says WAIT.
+
+## 4. Buttons & Interactive Controls
+
+Save settings and Run engine recompute the F401k board. Test webhook sends a ping only if a webhook URL is saved. Download ledger CSV writes the ratchet ledger. Run IRS Compliance Scanner and Run Fund / Fee / Match Scanner call the local planner. Opening the page runs the engines. Back returns to Tools.
+
+## 5. Paper vs Live & Data Dependencies
+
+No broker routing. Missing daily bars stay WAIT. The desk does not invent prices. Offline IRS can still run from the form defaults.
+
+## 6. How to Use It Most Efficiently
+
+Open the page, edit the profile, run the engine, then read ADD, TRIM, HOLD, and the tax gap. Run both scanners. Treat the two deferral ceilings as separate calculators and check which card you are reading.
+
+# 7. Options
+
+## 1. Purpose & Core Logic
+
+Options is one Tools page with several stacked views: the options terminal, the MAP and SOAP desk, the strike finder, the live scanner, best contract, the Schwab chain, options tools, and broker balance. Fills are paper fills from a real bid and ask. Live option orders are not sent.
+
+## 2. Exact Math, Formulas & Thresholds
+
+The desk needs at least 60 closed daily bars. MAP uses EMA 8, 21, and 55. SOAP uses a Fisher length of 14. Confluence has 5 parts: EMA 21 side, ADX 22 with DI sign, RSI above 55 or below 45, price versus 20-bar VWAP, and fair-value or sweep bias. Expected move is ATR times the square root of 30/21. Realized-vol z uses 10 and 60 bars.
+
+LONG_CALL is green when confluence is at least 2 or MAP is bullish. LONG_PUT is green when confluence is at most -2 or MAP is bearish. A put credit is allowed when the read is not bearish. A call credit is allowed when the read is not bullish. A butterfly needs a neutral read and vol z below 0.
+
+Best-contract liquidity requires open interest at least 250, volume at least 50, and spread at most 8 percent of mid. SCALP is 1 to 5 days and delta 0.50 to 0.60. SWING is 14 to 30 days and delta 0.55 to 0.65. SPREADS is 14 to 45 days and delta 0.25 to 0.30. Score weights are 0.25 depth, 0.25 delta, 0.20 gamma, 0.15 theta, and 0.15 vega.
+
+The finder marks GREEN when the spread is within 4 or 5 percent, open interest is at least 500, delta sits in the class band, earnings are beyond the expiry, and size fits the risk cap. The server forces Long Call / Put for that finder.
+
+Paper book multiplier is 100. A buy pays the ask. A sell receives the bid. A sell without a long is refused. A butterfly sell is refused. Cash must cover the premium. A closed session leaves a non-marketable order working for the day.
+
+Options Auto can close a long at the stop or first target. A credit spread close uses half the credit. Auto skips a name already held. The options Auto pass runs every 60 seconds when Auto buy or sell is on and Confirm is checked.
+
+The terminal paper start is 25000. Default frame is 30m. Chain poll is 30 seconds. A 0DTE flatten runs at or after 15:45 Eastern. Auto-bot delta band is 0.35 to 0.50, nearest 0.42. Terminal defaults are take-profit 40, stop 25, trail 15, risk 2, heat 6, daily loss 3.
+
+## 3. Every Metric, Label & Visual Element
+
+Desk HUD: last, MAP, Fisher, SOAP RSI, confluence n of 5, and vol z. Strategy table: strategy, signal, buy, sell, strikes, why. GREEN rows are buy class. RED rows are sell class. Circles 1 to 3 rank the desk. Butterfly sell cell says Buy only. Finder cells stay unread when the chain is missing. Chain note: chain unread until Schwab answers. Options tools say no order was sent.
+
+## 4. Buttons & Interactive Controls
+
+Scan options setup, symbol entry, Open Fibs, desk Buy and Sell, Run Strike Engine, Run Options Scanner, ladder Buy and Sell, Confirm, Options Auto buy and sell, Run Options Auto once, Read balance, style and right selectors, Scan best contracts, Load chain, Run options tools, and Send Alert. Send Alert queues an alert and does not place an order. The terminal has its own timeframes, chain filters, ticket, emergency pause, and a locked live-broker control.
+
+## 5. Paper vs Live & Data Dependencies
+
+Option chain, greeks, and fills need Schwab. A missing chain stays unread. No contract is invented. Kill switch and the breaker block new option buys. A credit-spread close is not blocked by the kill file in the same way as a new buy. Terminal live broker stays locked.
+
+## 6. How to Use It Most Efficiently
+
+Connect Schwab first. Scan the desk, then load the chain. Check Confirm before Buy or Sell. Use Options Auto only after Confirm is checked. Use the tools pane for an entered-number payoff. Do not treat a GREEN desk row as a stock Edge Fire.
+
+# 8. Study
+
+## 1. Purpose & Core Logic
+
+Study installs a formula on the quotes already on the page. It plots the result. It cannot place a broker order, open a connection, or read files.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Allowed series are open, high, low, close, volume, hl2, hlc3, and ohlc4. Window length is 1 to 200. A run is capped at 2,000,000 steps and 8 plots. EMA alpha is 2 / (n + 1), seeded with the SMA of the first n bars. RSI here is a simple average of gains and losses, not Wilder. ATR is a simple average of true range. Crosses compare the prior bar and the current bar.
+
+Blocked tokens include network and script words. AddOrder is stored as a plot. The install text says no broker order was sent.
+
+The default study, Desk EMA Fire, is reinstalled on restore. It uses EMA 5, 14, 50, and 200. Buy when EMA 5 crosses above EMA 14 and close is above EMA 50. Sell when EMA 5 crosses below EMA 14 or close is below EMA 200.
+
+## 3. Every Metric, Label & Visual Element
+
+Name, formula, installed list, and study status. Name max is 40 characters. Formula max is 12000 characters.
+
+## 4. Buttons & Interactive Controls
+
+Install study saves and runs the formula. Remove deletes the selected study. The installed-name select chooses which study is active. An empty formula says write a study before installing it.
+
+## 5. Paper vs Live & Data Dependencies
+
+Study uses the chart bars when the chart is not on the daily frame. Otherwise it uses the daily market bars. It cannot trade.
+
+## 6. How to Use It Most Efficiently
+
+Install a study only to plot it. Compare it with Edge on Trade. Do not expect Study to buy.
+
+# 9. Strategies
+
+## 1. Purpose & Core Logic
+
+Strategies replays each built-in rule on the open market's daily bars and shows the current call, trade count, and health. It is a research and Auto-follow page. A paper buy still needs Yes.
+
+## 2. Exact Math, Formulas & Thresholds
+
+A row is ranked when it is ready and has at least 5 trades. Rank is total result, high to low. Factor is gross win divided by gross loss. Health: Unread if not ready, Incubate if trades are under 5, Soft if the recent 8-trade window is weak, otherwise Desk. Soft holds Auto.
+
+Fills are the next open. A stop fills if the low trades through the stop. Strategy trade percent is exit / entry - 1, with no fee. The Edge record is separate and uses 10 basis points.
+
+Ready bars and entries:
+
+- Edge: 52 bars, seven-check flip. On this board the VIX series is not passed, so Fire cannot print.
+- Squeeze: 60 bars. Enter when squeeze turns off after being on, momentum above 0 and rising. Exit after two falling momentum bars.
+- Quad: 260 bars. Fire, rising momentum, TMO main above signal, big4 ok, SMA 5 above 9 above 14 above 50, and weekly and monthly trend ok.
+- CCI zoom: CCI 50 crosses above +100. Exit on a cross back below +100.
+- CCI snap: CCI 50 above 100 and the CCI 50 minus CCI 5 gap snaps back from above 150.
+- Donchian: close above the prior 20 highs. Exit below the prior 10 lows.
+- RSI2: close above SMA 200 and Wilder RSI 2 below 10. Exit above SMA 5.
+- Golden: SMA 50 crosses above SMA 200.
+- Dual EMA: EMA 20 crosses above EMA 50.
+- MACD: MACD 12/26 crosses above signal 9.
+- Bollinger reversion: close above SMA 200 and below the lower band. Exit at the middle band.
+- ATR trail: EMA 20 cross above EMA 50. Exit under best high minus 2.5 ATR.
+- Seat Trail: volume present, seat mid or high, close above EMA 50, ATR above its 20-bar average, volume at least 1.8 times the 20-bar average, close above the prior 20-bar high.
+- Lean Book: armed Lean Book. Exit on trail, Coil Spark fade, or 25 bars.
+- Latch Desk: a latched coil, twin, box, flip, or pop. Exit on 2 ATR trail or 30 bars.
+- Pulse Band: direction flips bull.
+- Range Flip: bull flip.
+- Anchor VWAP: close crosses above 50-bar VWAP after 3 closes below, with volume at least 1.2 times average.
+- Stretch pivot: close above SMA 200, close near the lower band, RSI 14 below 35 and above the RSI from 3 bars ago.
+- Confirm gate: gate count crosses from under 2 to 2 or more.
+- Week low: close above SMA 200 and close is the 7-bar low. Exit at the 7-bar high.
+
+big4 ok means close above EMA 50, EMA 50 at least EMA 200, MACD line above signal, and RSI 14 strictly between 30 and 70.
+
+Best setup blocks unless Edge is 7 of 7 BUY, timeframe longs are at least two thirds and greater than shorts, internals are Supportive or Mixed with score at least 55 and more good parts than bad, desk squeeze, TMO, big4, stack, and weekly and monthly agree, new buys today are under 2, the symbol is on today's picks or Fire 5, quote age is at most 120 seconds, mood is under 85, Tide is off, Lane is open, Confirm Lock passes, and the book is flat. Lean Book and Seat Trail are displayed and do not block Best setup.
+
+Opening range uses 15-minute bars. Default open is 09:30 New York, or 00:00 UTC for crypto. Both sides on the same bar means stand aside.
+
+## 3. Every Metric, Label & Visual Element
+
+Columns: Strategy, Now, Trades, Wins, Factor, Result, Hold, Worst, Health. Now is BUY, SELL, HOLD, or WAIT. The best historical winner is named when one has five trades. Detail log shows entry, exit, result, and why. Not-ready rows say how many bars they need.
+
+## 4. Buttons & Interactive Controls
+
+Buy and Sell ask Yes. Auto follows chooses a strategy. Let Auto place paper trades is off by default. Best setup Auto toggles the strict gate. Desk trigger checkboxes choose which triggers Auto may use. Sweep runs the board on a list. Opening range loads 15-minute bars and arms paper stops after Confirm and arm. A row click opens the trade log.
+
+## 5. Paper vs Live & Data Dependencies
+
+Paper only. Buy and Sell stay disabled unless the session is paper. Missing bars leave the row not ready. Best setup still asks Yes.
+
+## 6. How to Use It Most Efficiently
+
+Read Health before Auto. Incubate and Soft are holds. Use Trade Edge for the VIX check, because the Strategies Edge row does not receive VIX. Turn Best setup on only when you want the strictest paper path.
+
+# 10. Product Scan
+
+## 1. Purpose & Core Logic
+
+Product Scan ranks the top 20 stocks, ETFs, futures, and crypto on closed-bar lesson scores, then names the best strategy per type. It is a scan. Use winners changes the Strategies pick. Edge, Best setup, and Yes still gate a buy.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Pools are capped at 120 stocks, 80 ETFs, 40 futures, and 80 crypto. The lesson races true-momentum variants, squeeze lengths, and average lengths, with and without a same-direction candle. A rule counts only with at least 8 samples and a hit rate above 50 percent. If none qualify, the default rule is true momentum 5/3 with the candle. Rate is matched / seen, rounded to a percent.
+
+The board keeps a name with at least 20 samples and rate at least 60, sorts by rate, then samples, then symbol, and keeps 20. Strategy rows with fewer than 5 trades are ignored. The type winner is the highest mean result across markets. Fire is stored and is not the rank key.
+
+Opening the page with no prior scan warms up to 12 names per type.
+
+## 3. Every Metric, Label & Visual Element
+
+Four top-20 lists, CoinGecko follow, and Best strategy per type: type, winner, mean result, markets, now. A pin shows symbol, lesson rate, and FIRE or the Edge call when present.
+
+## 4. Buttons & Interactive Controls
+
+Scan top 20, Stop, Use winners, Pick winner for this market, and Refresh CoinGecko board. A pin opens that symbol. Best setup on blocks the winner pick and says to turn Best setup off.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily bars. CoinGecko needs the computer API and the follow key. Offline, CoinGecko stays unavailable. Live stays locked.
+
+## 6. How to Use It Most Efficiently
+
+Press Scan top 20 and wait. Read the type winner. Keep Use winners off until you want Strategies to follow that winner. Still confirm Edge on Trade.
+
+# 11. Squeeze scan
+
+## 1. Purpose & Core Logic
+
+Squeeze scan finds markets whose Bollinger Bands are inside the Keltner channel, or that just fired. It ranks them. Opening a row only changes the chart.
+
+## 2. Exact Math, Formulas & Thresholds
+
+The scan needs 60 closed daily bars. Weekly squeeze needs 30 weekly bars built from those dailies.
+
+Compression uses SMA 20 and 2 population standard deviations for the bands, and the SMA of true range for the channel. Level 1 is bands strictly inside the 1.5 channel. Level 2 is also inside the 1.0 channel. The function returns 0, 1, or 2. The intro text that says three levels is not what this scan returns.
+
+ON means last level is at least 1. FIRED means the squeeze is off now and was on within the prior 3 bars. Other names are dropped.
+
+Score, capped at 100: ON +30 or just fired +25; dots up to 8 contribute up to 10; High +10 or On +5; averages aligned with momentum +20; clean +10; momentum building +15; weekly +5; triple +10 when the name, its sector fund, and its index fund are all on; Edge Fire +25. Edge Fire requires the seven-check Fire, including VIX. Sort puts Edge Fire first, then score, then dots. The table shows the first 25 after the bull, bear, or both filter.
+
+## 3. Every Metric, Label & Visual Element
+
+Columns: rank, Market, State, Level, Dots, Averages, Momentum, Weekly, Triple, Edge, Score. State is On or Fired now or Fired N bars ago. Level is High, On, or Off. Edge shows FIRE, READY, AIM, or the call. Score paints green at 70 or on Edge Fire. Circles 1 to 3 mark the top of the filtered list. The why line explains the top score. Skipped names are listed.
+
+## 4. Buttons & Interactive Controls
+
+Scan now, Stop, List, custom symbols, and Show bullish, bearish, or both. Open jumps to the chart. Custom is capped at 80 symbols.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily bars and the VIX series for Edge. Under 60 bars the name is skipped. The table stays empty until Scan now. Bearish rows are view only. The desk does not short.
+
+## 6. How to Use It Most Efficiently
+
+Scan the list you trade. Prefer Edge Fire with a high score and aligned averages. Open the chart. Buy only from Trade after the gates and Yes.
+
+# 12. Rank Board
+
+## 1. Purpose & Core Logic
+
+Rank Board ranks indexes and sectors, lists Coil A+ squeezes, and sets the day bias and Tide Alert. It is a market-context page.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Indexes: SPY, QQQ, IWM, DIA, ES, NQ. Sectors: XLK, SMH, XLF, XLE, XLV, XLI, XLY, XLP, XLU, XLB. Strength needs 50 closed bars: +35 if close is above EMA 21, +25 if EMA 21 is above EMA 50, +15 if close is above EMA 50, plus the 5-day return scaled by 500 and capped at 25. Score cap 100. Stacked means close above EMA 21 and EMA 21 above EMA 50.
+
+Coil A+ is a bull squeeze with score at least 80, rising momentum, positive stack, level at least 2 or dots at least 5, and clean or score at least 90 or triple.
+
+Day bias is Stay flat if internals are not ready, Defensive, or score under 40. Swing trades if Supportive, score at least 65, and at least half the ranked indexes are stacked. Otherwise Day trades.
+
+Sector Drain needs at least 6 sector rows and zero sectors that are stacked with score at least 55. Index Soft needs at least 3 indexes and at least half with score under 50 or not stacked. Weekly Tide needs 120 daily bars and 30 weekly bars, a weekly squeeze condition, and soft structure. Tide turns on only when drain and either weekly tide or index soft are present. Missing boards fail closed. Tide changes day bias to Stay flat · Tide Alert.
+
+## 3. Every Metric, Label & Visual Element
+
+Day bias, Tide Alert, strongest indexes, strongest sectors with score, 5-day return, and stack, and Coil A+ with state, dots, level, triple, Edge, and score. The Markets card mirrors the bias line. Opening the page runs the scorecard if no result exists yet.
+
+## 4. Buttons & Interactive Controls
+
+Run scorecard, Stop, and Open on a row. There is no separate Tide switch. Tide is computed by the same run.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily bars and internals. If internals are unread, day bias stays Stay flat. An empty Coil A+ list is a normal answer.
+
+## 6. How to Use It Most Efficiently
+
+Run Rank Board before the session. If Tide is on, do not look for new Edge longs. Use the strongest stacked index as context, then return to the open market chart.
+
+# 13. Scout Sheet
+
+## 1. Purpose & Core Logic
+
+Scout Sheet turns the Rank Board stance into a night rule, sector leaders and laggards, and average-pin reads for SPY, QQQ, SMH, NVDA, IWM, and DIA. It is a review sheet.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Leaders are the top 5 sectors with a positive 5-day return or a stacked read, ranked by score. Laggards are the worst 5 sectors with a negative 5-day return. Pins need 30 closed bars. The 200 EMA prints only with at least 200 closed bars. Night Rule is Stay flat overnight if Tide is on, or the stance is flat or defensive. Otherwise overnight holds are OK if Edge and Auto agree. Coil A+ uses the same rule as Rank Board.
+
+## 3. Every Metric, Label & Visual Element
+
+Desk Stance, Night Rule, Tide Alert, leaders, laggards, Average Pins with close, 21 EMA, versus 21, 200 EMA, and versus 200, and Coil A+. Before a run the labels say waiting.
+
+## 4. Buttons & Interactive Controls
+
+Run Scout Sheet, Stop, and Open. A finished Scout can also write the Rank Board result when squeezes were scored.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily bars. Missing quotes are omitted. No order button is on this page.
+
+## 6. How to Use It Most Efficiently
+
+Run Scout after Rank Board. Read the Night Rule before leaving a paper position. Open a pin and check the chart. Do not buy from this sheet alone.
+
+# 14. Fibs
+
+## 1. Purpose & Core Logic
+
+Fibs Lab draws retracements and extensions on 10 timeframes and scores a closed-bar touch. BUY or SELL appears only on a tight touch aligned with the swing. It is a level tool.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Retracements: 0, 23.6, 38.2, 50, 61.8, 78.6, 100. Price = high - span * percent / 100 on an up-to-down measure from the swing high. Extensions: 1.272, 1.618, 2.0, 2.618. Defaults turn all retracements on and only the 127.2 extensions on.
+
+Pivot width is 5 on 1m and 5m, 4 on 15m and 30m, 2 on 1M and 1Q, and 3 otherwise. Minimum bars: 16 on monthly and quarterly, 20 on weekly, 40 on 1m and 5m, otherwise 24. The window is 80, 240, or 160 bars by frame.
+
+The confluence band is the larger of 0.18 ATR and 0.0025 of the span. Entry points: 61.8 scores 42, 50 scores 28, 38.2 scores 22, 78.6 scores 16, 23.6 scores 8, otherwise 6. Bounce adds 18. Touch adds 12. Close within 0.45 of the band adds 8. Golden adds 10. The 50 level adds 4. Frame weights run from 0.72 on 1m to 1.18 on 1W. BUY or SELL requires a bounce or touch and level points of at least 16. WAIT caps the score at 34. Score is 0 to 100. Forming bars are ignored.
+
+## 3. Every Metric, Label & Visual Element
+
+Signal strip with GREEN or RED, BUY SELL or WAIT, frame, level, price, and score. WAIT is RED. Process strip of 9 checks. Banner with swing, last, 61.8, 127.2, near level, and call. Levels table with a star on the near level. Entry table by timeframe. Candle colors mark fire, bull, bear, and chop. Empty text asks you to scan.
+
+## 4. Buttons & Interactive Controls
+
+Draw Fibs, Scan all TF · best entry, Use open market, Auto pivot or Manual click, timeframe buttons, retrace and extension toggles, zoom in and out, and wheel zoom. Manual mode takes two chart clicks for the anchors. Enter in the symbol box draws.
+
+## 5. Paper vs Live & Data Dependencies
+
+Closed bars only. Missing history says the bars could not load. No order is placed.
+
+## 6. How to Use It Most Efficiently
+
+Draw the open market, then Scan all TF for the best entry. Use Manual only when you want your own two anchors. A Fib BUY is a chart review. Edge and Trade still gate the stock buy.
+
+# 15. Cycle Desk
+
+## 1. Purpose & Core Logic
+
+Cycle Desk marks the stage of a market versus its 100-bar average and lists Defensive Shield or Risk Rebound names. It is a regime read.
+
+## 2. Exact Math, Formulas & Thresholds
+
+The map needs about 125 closed daily bars. Mean length is 100. Lookback is 80. Stretch is (close - mean) / mean. Near high means close is at least 98.5 percent of the 80-bar high. Near low means close is at most 101.5 percent of the 80-bar low. Mania stretch is 0.08. Despair stretch is -0.06.
+
+Stage priority runs from despair and capitulation through fear, bull trap, denial, greed, mania, bear trap, takeoff, return to mean, cycle done, enthusiasm, and steady. Signals include cycle finished, bottom in, buy before mania, sell into greed, top in, and bottom watch.
+
+SPY tank is a 20-day return of -8 percent, a 5-day return of -4.5 percent, or cycle fear, capitulation, or despair. Soft is a 5-day return of -2 percent, a 20-day return of -4 percent, or a market that is not stacked.
+
+Defensive Shield names are XLU, XLP, XLV, TLT, GLD, SCHD, HDV, and DGRO. Risk Rebound names are the risk list including QQQ, XLK, SMH, NVDA, and peers. Risk Rebound stays empty unless the market tanks. The chosen list publishes the top 40.
+
+## 3. Every Metric, Label & Visual Element
+
+Open bias is GREEN only for buy before mania or bottom in. Market mode is calm, soft, or tank. The graph labels the cycle stages. Tables show rank, market, stage, signal, and score. Marks show whether a stage mark hit. Empty text says Defensive Shield is quiet or Risk Rebound waits for a tank.
+
+## 4. Buttons & Interactive Controls
+
+List, custom box, Run Cycle Desk, Stop, and Open. Opening the page runs it if it has not run. Custom lists are capped at 80 symbols.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily bars. If SPY is unread, the shield and rebound lists wait. Short history says about 125 closed daily bars are needed.
+
+## 6. How to Use It Most Efficiently
+
+Run Cycle Desk and read the SPY mode first. Use Defensive Shield when the market is soft or in a tank. Use Risk Rebound only after a tank. A cycle buy mark is a review, not a fill.
+
+# 16. Quants & Volume Spikes
+
+## 1. Purpose & Core Logic
+
+This page reads closed-bar relative volume, volume z-score, squeeze, VWAP, and cumulative volume delta, and locks BUY or SELL arrows on the close. A forming bar may pulse and does not lock.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Relative volume length 20, trigger 2.2. Volume z trigger 2.0. Both use the prior 20 bars and exclude the current bar. Squeeze lookback 50, percentile 0.25. Acceleration multiple 1.5. Bollinger 20 and 2. ATR 14. EMA 9 and 21. VWAP length 20. Cooldown 3 bars, overridden when z is above 3.5. Minimum average dollar volume 25000. ADX trend 22. ADX chop 18.
+
+BUY locks on a closed bar when z is at least 2 or relative volume is at least 2.2, cumulative volume delta slope is positive, close is above VWAP, the bar broke the prior upper band or a squeeze breakout condition is met, EMA 9 is above EMA 21, the regime is not illiquid or high-vol chop, and cooldown has passed unless z is above 3.5. SELL is the mirror.
+
+Readiness = 100 * (0.45 * tightness + 0.40 * min(1, z/3) + a delta or pre-spike term). Replay starts from desk cash or 10000, long only, 5 basis points slip and 5 basis points fee. Scan reads at most 12 watched names.
+
+## 3. Every Metric, Label & Visual Element
+
+Market, Regime, relative volume, volume z, and Liquidity. Liquidity says No L2 feed and spread unread. Alert text says either no forming alert or a live forming alert that is not locked. Mode text says Paper Mode, Live locked, Auto-trade OFF. The chart shows candles, squeeze fill, bands, VWAP, range, diamonds, volume colors, and the delta line. Audit lists confirmed arrows. Empty audit says no confirmed arrows.
+
+## 4. Buttons & Interactive Controls
+
+Paper Mode has no action. Live locked is disabled. Paper auto-trade only changes the note and still needs Trade Yes. Max position default 1000. Daily loss percent default 5, range 0.5 to 20. Load open market, Scan watched markets, Run Backtest Replay, zoom in and out.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily bars. A failed quote is omitted. Spread is never invented. Auto on this page does not place an order by itself. The daily loss percent is saved to the risk loss setting used by the breaker trip.
+
+## 6. How to Use It Most Efficiently
+
+Load the open market, read regime and relative volume, then scan watched names. Treat a locked arrow as a closed-bar event. Set the daily loss percent with care, because that percent can tighten the 5 percent breaker trip.
+
+# 17. Range Print
+
+## 1. Purpose & Core Logic
+
+Range Print measures how far a ticker has actually moved on closed daily bars and checks the latest closed move against that range. The range is not a direction and not a forecast. A forming bar can be noted and does not lock.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Horizon 5. Short lookback 20. Long lookback 60. Stretch 0.85. Coil 0.80. Expand 1.25. Volume lookback 20. Volume confirm 1.5. Minimum bars 66.
+
+The anchor is 5 bars before the bar being scored. Short and long volatility are the sample standard deviation of log returns, times the square root of 252. Range = anchor close * short volatility * square root of 5/252. Upper and lower bands are anchor close plus or minus that range.
+
+Used = absolute move from the anchor close, divided by the range. Breach if the close is outside the band. Stretched if used is at least 85 percent and the close is still inside. Otherwise inside.
+
+Coil ratio = short volatility / long volatility. At or below 0.80 is coiled. At or above 1.25 is expanding. Otherwise steady.
+
+Score starts at 35. Coiled adds 25. Expanding adds 8. Stretched adds 12. Breach adds 18. A breach with relative volume at least 1.5 adds 15. Used of at least 140 percent adds 5. Score is clamped to 0 through 100.
+
+Example: a 5-bar closed move of 146.31 points out of a 272.18 locked range is Used 54 percent and State inside. Expanding adds 8 to the base 35, so Score is 43.
+
+Implied range is computed only when an implied volatility between 0 and 5 is supplied. This page does not pass one, so the row stays No implied feed.
+
+## 3. Every Metric, Label & Visual Element
+
+Market, State, Regime, Range, Used, Score. Used is an integer percent. The chart band is the locked closed-bar range. Green dots are closed bars that finished above the band. Red dots finished below it. Scan columns are rank, Market, Score, State, Regime, Used. Circles 1 to 3 mark the top scores. The scan table stays empty until Scan watched markets.
+
+## 4. Buttons & Interactive Controls
+
+Load open market rereads the open ticker. Scan watched markets ranks the pins plus the open symbol. A row click opens that ticker. Opening the page loads the open market.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily bars. Under 66 closed bars the read stays unread. A failed quote says no price was invented. Paper only. Live locked.
+
+## 6. How to Use It Most Efficiently
+
+Open the page and read State, Used, and Score on closed bars. If the note says the forming bar is outside the locked range, wait for the close before treating State as changed. Press Scan watched markets to fill the table. A breach with high relative volume is a range event, not an automatic buy.
+
+# 18. Forecaster
+
+## 1. Purpose & Core Logic
+
+Forecaster makes one closed-bar price call for the open market: support, resistance, invalidate, and base, bull, and bear paths, plus a confidence and a risk desk. It complements Outlook. It is not a guarantee.
+
+## 2. Exact Math, Formulas & Thresholds
+
+The read needs 80 closed daily bars. Near horizon uses about 63 days. Far horizon uses about 252 days. Near base starts from the 63-day return and the 5-day return, clamped to plus or minus 12 percent, then adjusts for stack, cycle stage, and season. Bull and bear widen by volatility and are capped. Bull can snap to the next resistance. Bear can snap to the next support. Base blends EMA 50 and the close when EMA 50 sits between bear and bull.
+
+Swing Guard stop fraction is 2 times 21-day volatility, clamped from 3 percent to 22 percent. Annual volatility bands: Hot at 0.45, Warm at 0.28, Steady at 0.16, otherwise Calm.
+
+Confidence starts at 28 and adds Edge, squeeze, cycle, stack, seat, lane, pivots, guard, relative move versus SPY, and season. Confidence is clamped from 5 to 92. Desk tone is Constructive at 65 or higher, Cautious at 40 or lower, otherwise Mixed.
+
+Risk Seat uses 1 percent of cash or equity, default 10000 if unread, divided by the stop fraction. Book Heat is Hot when hot names are at least 40 percent of the board, Warm when hot plus warm is at least 55 percent, otherwise Calm. The rank board keeps 12 to 24 names, sorted by confidence then desk score.
+
+## 3. Every Metric, Label & Visual Element
+
+Bias line with last, confidence, and tone. GREEN when the tone is bullish, or confidence is at least 65 and the tone is not bearish or cautious. Price levels: last, support, resistance, invalidate, mid average. Risk: Swing Guard, Name Pulse, Risk Seat, Reclaim Cue. Horizon base, bull, and bear. Rank table with confidence colored up at 65 or higher and down at 40 or lower. Empty rank says run Forecaster.
+
+## 4. Buttons & Interactive Controls
+
+List, custom symbols, Run Forecaster, Refresh, Stop, and Open on a rank row. Opening the page runs it once. Custom lists are capped at 80.
+
+## 5. Paper vs Live & Data Dependencies
+
+Closed daily bars. Under 80 bars the name is not ready. Missing quotes are skipped. VIX is optional for this page. Edge still gates buys. Live locked.
+
+## 6. How to Use It Most Efficiently
+
+Run Forecaster on the list you watch. Read invalidate before the bull path. Use confidence as a watch rank. Do not buy from Forecaster alone.
+
+# 19. Internals
+
+## 1. Purpose & Core Logic
+
+Internals scores fear gauges, index trend, sector participation, size, credit, rates, and the dollar, then labels the market Supportive, Mixed, or Defensive. For the open market it also scores desk studies. When Respect internals is on, Auto skips new stock, ETF, and futures buys while the label is Defensive. Sells are not blocked.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Each gauge needs 30 closed bars. Good earns the full weight, neutral half, bad zero. Missing gauges are excluded. Score = round(earned / available * 100). The read is ready only when available weight is at least 60. Supportive is 65 or higher. Mixed is 40 or higher. Otherwise Defensive. Under 60 weight the label is Unknown.
+
+Weights: VIX 15, VIX9D/VIX 10, VXN 5, SPY and QQQ trend 20, sector participation 15, RSP/SPY 5, IWM/SPY 5, HYG/IEF 10, offense 10, rates and dollar 5.
+
+VIX is bad at 25 or higher, or above 1.25 times its 20-day average. VIX is good at 20 or lower and at most 1.05 times that average. Sector participation is good when at least 70 percent of at least 7 funds are above EMA 21, and bad at 40 percent or lower.
+
+Desk internals need 60 bars on the open market. Weights: Squeeze 20, TMO 20, big4 20, SMA stack 20, weekly 10, monthly 10. Weekly and monthly need 260 daily bars.
+
+The cache lasts 600 seconds unless Refresh is pressed.
+
+## 3. Every Metric, Label & Visual Element
+
+Table columns: Internal, Says, Points, Reading. Says is Good, Neutral, or Bad. The header line shows the market label, score, and desk legs. The Trade pill shows Supportive, Mixed, or Defensive and the score. The footnote explains Chart boxes. This table itself does not paint TICK, ADD, TRIN, or VOLD. Those chips live on Chart.
+
+## 4. Buttons & Interactive Controls
+
+Refresh internals reloads the gauges. Respect internals is checked by default and is remembered. Back returns to Tools.
+
+## 5. Paper vs Live & Data Dependencies
+
+Gauges use real daily bars. TICK, ADD, TRIN, and VOLD stay No feed until Schwab returns them. VIX paints from ^VIX. The gate affects paper Auto buys. Live stays locked.
+
+## 6. How to Use It Most Efficiently
+
+Refresh Internals before Best setup or Auto. If the label is Defensive and the gate is on, expect stock buys to wait. Read the missing list. A short coverage score means stand aside.
+
+# 20. Timeframes
+
+## 1. Purpose & Core Logic
+
+Timeframes reads the open market on the desk frames and shows bias plus an Edge row for each frame. It is a multi-timeframe review. Auto and strategies still trade from daily bars.
+
+## 2. Exact Math, Formulas & Thresholds
+
+The side list uses the 10 original frames. Chart also has the Carter frames 39m, 78m, and 195m. Daily, weekly, monthly, and quarterly rows can be built from the daily series, limited to 160 bars. Intraday rows stay flat until that frame loads.
+
+A frame is up when the last close is above the last-8-bar average times 1.001, down when below times 0.999, otherwise flat. Change is last close versus the prior close.
+
+Edge on each frame uses that frame's own bars and the daily VIX series. Edge needs 52 bars. Best setup majority counts BUY or HOLD as long and SELL as short, and needs at least two thirds long and more longs than shorts.
+
+Zoom stops match the chart: 30 through 700, default index for 180 bars on the main chart path.
+
+## 3. Every Metric, Label & Visual Element
+
+Side list with bias and last-bar percent, brief lead, preview, and Edge table: timeframe, Edge, checks, stop, past trades, won, result. Unread rows show a reading mark. The Edge note says Auto and strategies still read daily bars only.
+
+## 4. Buttons & Interactive Controls
+
+Open all 10 windows, Open brief, Zoom in, Zoom out, Read all timeframes now, and row clicks to preview. If a popup is blocked, the frame stays in the panel. The separate frame window is frame.html.
+
+## 5. Paper vs Live & Data Dependencies
+
+Each intraday frame needs its own bar history. A missing frame stays unread. No order is placed from this page.
+
+## 6. How to Use It Most Efficiently
+
+Press Read all timeframes now. Use the majority as context. Return to the daily Chart and Trade for the actual paper gate. Do not expect a 5-minute Edge row to change the daily Auto rule.
+
+# 21. big4indicator
+
+## 1. Purpose & Core Logic
+
+The big4indicator Tools page is a readings sheet for the open market. It lists candle, squeeze, momentum, averages, lesson, fear and greed, Edge, and tape proxies. It places no orders. The chart layer named big4indicator is a separate candle paint.
+
+## 2. Exact Math, Formulas & Thresholds
+
+The Market row uses the desk clear read: Bullish when close is at least EMA 50 and EMA 50 is at least EMA 200, Bearish on the inverse, otherwise Mixed. The Tools box is GREEN only when that bias is Bullish.
+
+Python squeeze on this page uses three levels: bands inside 2.0 ATR, 1.5 ATR, and 1.0 ATR. On means level 1. High means level 2 or higher. The Squeeze scan JavaScript path returns only 0, 1, or 2.
+
+Fear and greed uses the same 20-bar formula as the header. Pro reads use EMA 200 and 50, RSI 14, Bollinger 20 and 2, MACD 12/26/9, ATR 14, VWAP 20, and a 120-bar volume profile in 24 buckets. Volatility rank under 0.2 is Quiet, under 0.6 Normal, under 0.9 High, otherwise Extreme.
+
+Tape needs 21 bars. Relative volume is versus the prior 20 closed days. Absorption is relative volume at least 1.5 and range/ATR at most 0.7. Initiative is relative volume at least 1.5 and range/ATR at least 1.4. Quiet is relative volume under 0.7.
+
+Risk size hint is 1 percent of equity divided by a 2.5 ATR stop distance, capped at cash.
+
+The strategy function big4Indicator, used by Edge precision and Best setup, is the EMA, MACD, and RSI read. ok requires the bull bias, MACD above signal, and RSI strictly between 30 and 70.
+
+## 3. Every Metric, Label & Visual Element
+
+Rows include Market, Candle, Squeeze, Momentum, Price, RSI, Averages, Resistance, Support, True momentum, Lesson, Fear and greed, Edge, 200 EMA, 50 EMA, VWAP 20, POC, value area, MACD, RSI 14, Bollinger, volatility, band width, ATR 14, risk size, hidden tape, relative volume, absorption, tape pressure, visible book, and after hours. Missing values show a dash or Waiting. No volume says so. No bid or ask says the feed does not publish one.
+
+## 4. Buttons & Interactive Controls
+
+This dock page has no buttons. Open it from Tools. The chart layer toggle is on Chart, not on this page.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily market payload. Dark-pool books stay private. Tape proxies use public volume. Live locked.
+
+## 6. How to Use It Most Efficiently
+
+Open the page after the chart has loaded. Read Market bias and Edge together. Use tape rows only when volume is present. Do not treat a bullish readings row as a fill.
+
+# 22. Desk Pool
+
+## 1. Purpose & Core Logic
+
+Desk Pool scans public-tape Big Prints and an Iceberg Proxy, and shows Form 4, Civic Trades, and Fund Seat lists. True pool books, resting icebergs, and institutional blotters stay No feed. The desk does not invent them.
+
+## 2. Exact Math, Formulas & Thresholds
+
+The tape needs 21 closed bars and at least 5 positive prior volumes in the prior 20. Iceberg Proxy: relative volume at least 1.5 and range/ATR at most 0.7. Big Print: relative volume at least 1.5 and range/ATR at least 1.4. Quiet: relative volume under 0.7.
+
+Score: relative volume at least 2.5 adds 40, at least 1.8 adds 28, at least 1.5 adds 18, at least 1.2 adds 8. Absorption adds 35. Initiative adds 30. Elevated normal adds 12. Buyer or seller effort adds 10. After-hours volume above 15 percent of the session adds 5. Cap 100. The scan keeps score 40 or higher and shows the top 25. A row is marked go at 55 or higher.
+
+## 3. Every Metric, Label & Visual Element
+
+Tape read, Big Print table, Form Prints, Civic Trades, Fund Seat, and the No feed notes for private books. Empty scan text says a quiet list is a normal answer.
+
+## 4. Buttons & Interactive Controls
+
+Scan Big Prints, Scan Civic · Fund Seat, Stop, Refresh Form · Civic, and Open. Opening the page renders the pool and refreshes feeds.
+
+## 5. Paper vs Live & Data Dependencies
+
+Computer Form Prints and Civic load from the desk API. Phone Form Prints stay No feed. Fund Seat is a desk list. No order button. Live locked.
+
+## 6. How to Use It Most Efficiently
+
+Scan Big Prints on the open market after the daily bars are loaded. Treat a high score as a public-volume event. Do not wait for Pool Book to fill. That row stays No feed on purpose.
+
+# 23. Lean Book
+
+## 1. Purpose & Core Logic
+
+Lean Book scores a small-book setup on closed bars: Coil Spark, Stack Climb, Seat High, and Book Sync, plus Cash Guard. It is a setup filter. The page itself does not buy.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Needs 80 closed bars. ATR 14. Stop hint is close minus 2 ATR. Max hold 25 bars. Max open names 5. Risk hint 2 percent. Cash floor 70 percent.
+
+Coil Spark: momentum above 0, and squeeze on or fired within the last 3 bars. Stack Climb: EMA 8 above EMA 21 above EMA 34, and close above EMA 34. Seat High: Range Seat is high or mid. Seat high starts at 55 percent of the window range. Seat mid starts at 30 percent. Book Sync: at least 30 weekly bars, and weekly squeeze on or weekly close above weekly EMA 20.
+
+Armed means Coil Spark, Stack Climb, and Seat High. Book Sync is not required for Armed. Prime means Armed and Book Sync. Call is BUY only when armed, otherwise WAIT.
+
+Cash Guard is lean when open count is at most 5, cash is at least 70 percent of the book, and stop risk is not above 3 percent. Cash Guard is a display. It does not refuse a paper buy.
+
+The Tools box is GREEN when Lean Book is ready and Armed or Prime.
+
+## 3. Every Metric, Label & Visual Element
+
+Open bias, Cash Guard, category table with On and Detail, ranked pins, and scan table with call, hits, and categories. Before a run the bias says waiting.
+
+## 4. Buttons & Interactive Controls
+
+List, custom symbols, Scan Lean Book, Refresh open, Stop. A pin opens the chart. No Buy button is on this page.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily closed bars. Under 80 bars stays WAIT. Weekly sync stays off under 30 weekly bars. Strategies Auto can follow Lean Book, and that buy still has to pass Edge, Yes, and the breaker.
+
+## 6. How to Use It Most Efficiently
+
+Refresh the open market, then scan the list. Prefer Prime when you want weekly sync. Read Cash Guard as a book check. Still confirm Edge on Trade.
+
+# 24. Latch Desk
+
+## 1. Purpose & Core Logic
+
+Latch Desk watches closed-bar entry latches and Desk Manage templates. Manual Arm paints only. Semi Latch marks the ticket and asks you to confirm. Full Latch can buy only when Auto is on and you press Yes.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Needs 80 closed bars. ATR 14. Stop 2 ATR. Max hold 30. Default target 1.5 ATR. Latched means any selected mode is on. Best latch is the highest precision.
+
+- Edge Latch: Edge call BUY and stage Fire. Precision 100 when on.
+- Coil Latch: Lean Book armed.
+- Twin Rail: EMA 20 crosses above EMA 50 on this closed bar. Precision 92.
+- Long Rail: SMA 50 crosses above SMA 200. Precision 88. Off by default.
+- Coil Pop: squeeze was on last bar and off now, momentum above 0 and rising. Stop is the bar low. Precision 90.
+- Box Break: prior bar is an inside bar and this close is above the prior high. Precision 94.
+- Flip Snap: true momentum main crosses above signal, and squeeze momentum is above 0. Precision 91.
+
+Desk Manage templates: Trail One uses a 2 ATR trail and one target. Split Twin takes half at 1.5 ATR and trails the rest at 2 ATR. Edge Exit uses momentum under zero or a 2.5 ATR trail. Lean Guard uses a 2 ATR trail and a 25-bar max hold. These templates are guidance numbers on the page.
+
+Full Latch also requires the paper buy gates: breaker clear, Tide clear, lane clear, scanner finished, buy room, and the name on today's best or Fire 5. The server can still refuse a buy that is not in today's best picks.
+
+## 3. Every Metric, Label & Visual Element
+
+Arm note, open bias, Desk Manage bias, mode table with On, Precision, and Detail, ranked pins, and scan table. The Tools box is GREEN when ready and latched.
+
+## 4. Buttons & Interactive Controls
+
+Latch Arm, run mode Semi, Full, or Manual, Desk Manage select, seven mode checkboxes, list, Scan Latch Desk, Refresh open, Stop. Defaults: Semi, Trail One, Long Rail unchecked, Arm off.
+
+## 5. Paper vs Live & Data Dependencies
+
+Daily bars. Edge Latch needs the VIX series for Edge Fire. A tripped breaker makes Full Latch skip the buy. The page does not cancel orders and does not reset the Kill switch. Page copy says paper only and live locked. If Live Trading is armed, a confirmed Latch buy can follow the live trade path because that buy is not marked as Auto. Leave Live off.
+
+## 6. How to Use It Most Efficiently
+
+Leave Arm off until the modes and manage template are set. Use Manual to paint. Use Semi when you want the ticket. Use Full only with Auto on and a Yes you intend to give. If the breaker is tripped, Latch will not buy.
+
+# 25. Journal
+
+## 1. Purpose & Core Logic
+
+Journal, titled Today's check, is the day review. It lists buy signals, sell signals, fills, open positions, working orders, and closed trades. Hotkey J opens it.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Buy pins come from Fire 5, today's best, and Seat Trail, and are held back while Tide Alert is on. Circle 1 is the best signal on that list. Sell pins are open paper longs with an Edge exit or a Seat Trail exit. Week Board keeps up to 12 Fire names for the Denver week.
+
+Journal Auto requires Auto on, Journal Auto on, paper, breaker clear, a top row, the chart on that symbol, a flat book, a ready strategy, and Strat Health that allows Auto. A FIRE top signal also requires Fire 5 Auto. Buy top signal requires Auto, paper, breaker clear, and Yes. That buy stays on the paper path.
+
+## 3. Every Metric, Label & Visual Element
+
+Week Board, buy pins, sell pins, filled today, day strip, open positions with shares, entry, last, open profit, and opened by, working orders, every fill in Denver time, and closed trades. Empty lists say there are no signals, fills, positions, or orders yet.
+
+## 4. Buttons & Interactive Controls
+
+Fire 5 Auto, Best setup Auto, Journal Auto buy, and Buy top signal appear when Auto is on. Push book and Pull book use the computer link token. Share, Copy, and Load move the paper book as a file. Cancel removes one working order. Open on a position jumps to the chart.
+
+## 5. Paper vs Live & Data Dependencies
+
+Journal lists paper stock fills and paper option buys. A sell scan skips a name whose daily bars fail. Book sync needs the sync token. Journal does not trip or reset the Kill switch.
+
+## 6. How to Use It Most Efficiently
+
+Open Journal after the scan finishes. Review Circle 1 buys on the chart. Check sell pins against open positions. Use Cancel for one working order. Use the Kill switch only when you want the day halt.
+
+# 26. Backtest
+
+## 1. Purpose & Core Logic
+
+Backtest, titled Market history, replays the loaded history with the session settings. The live paper session stays on the latest quote. The replay is a history read.
+
+## 2. Exact Math, Formulas & Thresholds
+
+The replay is long only. The signal is on a completed bar. The fill is the next open. Default engine settings are fast 10, slow 30, RSI 14, buy max 70, sell min 75, cash 10000, fee 5 basis points, stop 8 percent. The Trade settings fields can change fast, slow, RSI, cash, fee, and stop for a later reset. Halt days cancel a pending buy. The summary prints return, max drawdown, trade count, win rate, and profit factor.
+
+## 3. Every Metric, Label & Visual Element
+
+Summary line and a closed-trade table. Before a run the summary says the replay uses loaded history and leaves the paper session on the latest quote. An empty table says no closed trades yet.
+
+## 4. Buttons & Interactive Controls
+
+Opening the dock runs the report unless a skip flag is set. Run full backtest on Trade also runs it.
+
+## 5. Paper vs Live & Data Dependencies
+
+Needs quote history and the computer backtest API. The phone copy does not show the trade table. The replay does not change the paper session and does not trip the breaker.
+
+## 6. How to Use It Most Efficiently
+
+Run Backtest after the close on the market you traded. Compare the replay with Journal fills. Do not reset the session just to read history.
+
+# 27. Signals and Booster
+
+## 1. Purpose & Core Logic
+
+Signals and Booster shows the desk signal list, the scan pace, the 20 Tools matrix, and the 20 process checks. It is an operations check. It does not place orders.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Booster profiles set quote wait, gap, learn wait, batch, and lanes. Safe is the slowest. Max is the fastest. Auto picks Safe when the page is hidden, Auto is on, a soft hold is active, or two scanners are busy. A stale quote picks Boost. One busy scanner picks Balanced. A warm feed during regular hours can pick Max.
+
+The seven Tools boxes use the same GREEN rules as Tools home. DESK GREEN requires Safe ok, tools scan ok, and the process checks ok. Process 1 is GREEN when paper is on. Process 2 is GREEN when the circuit breaker check is not failed.
+
+Booster never unlocks live trading.
+
+## 3. Every Metric, Label & Visual Element
+
+Seven ticker boxes, booster note, Tools matrix, process matrix, desk green line, telemetry, and the full signal list. Before a scan the matrices say waiting.
+
+## 4. Buttons & Interactive Controls
+
+Safe, Balanced, Boost, Max, Auto, Apply booster, and Scan · test entire desk. The scan walks Safe, signals, tools, and processes with gaps between steps.
+
+## 5. Paper vs Live & Data Dependencies
+
+Computer signals come from the desk checks. Offline, the phone paints a shorter local list. Entropy and sizer stay unread without equity and price. A waiting quote does not invent a price.
+
+## 6. How to Use It Most Efficiently
+
+Press Scan · test entire desk after startup and again after a feed problem. Read any RED process before Auto. Use Safe pace when scans are busy.
+
+# 28. Notifications & Alerts
+
+## 1. Purpose & Core Logic
+
+Notifications & Alerts shows the local alert queue. A queued alert never places an order. Kill, risk, and buy-refused events can land here.
+
+## 2. Exact Math, Formulas & Thresholds
+
+Discord sends only when a webhook URL is set. Telegram sends only when the bot token and chat id are set. A generic webhook sends only when its URL is set. The recent list keeps the last 20 in memory. Delivery timeout is 4 seconds. Missing keys stay off.
+
+## 3. Every Metric, Label & Visual Element
+
+Channel line, note, and a table of event, title, and text. Before a refresh the channel line says channels unread and shadow paper default. An empty log stays blank. If the desk does not answer, the note says alerts stay on this computer.
+
+## 4. Buttons & Interactive Controls
+
+Send Test Alert, Refresh alerts, and the ebook and Schwab manual downloads. The Kill switch is not a button on this page. Opening the page refreshes the log.
+
+## 5. Paper vs Live & Data Dependencies
+
+The test does not trade. Phone or offline fetch can fail and leaves the local note. This page cannot reset the breaker.
+
+## 6. How to Use It Most Efficiently
+
+Send a test alert after startup if you use Discord or Telegram. Read the log after a refused buy or a Kill switch. Do not expect an alert to flatten the book.
+
+# Additional surfaces
+
+## Tools home
+
+Tools opens on the Tools index, not on a chart. Seven boxes follow the ticker you click: Lean Book, Latch Desk, Cycle Desk, Forecaster, Fibs, big4indicator, and Timeframes. GREEN is a closed-bar bullish read. RED is wait, mixed, bearish, or unread.
+
+- Lean Book GREEN: ready and Armed or Prime.
+- Latch Desk GREEN: ready and latched.
+- Cycle GREEN: buy before mania or bottom in.
+- Forecaster GREEN: bull tone, or confidence at least 65, and tone not bear or cautious.
+- Fibs GREEN: the Fibs call is BUY.
+- big4indicator GREEN: desk bias Bullish.
+- Timeframes GREEN: at least 7 of 10 frames long, or at least 7 frames up if the Edge windows are not ready.
+
+The index buttons open every Tools page listed in this manual.
+
+## Other windows and copies
+
+- frame.html opens one timeframe in its own window.
+- schwab-wait.html is the Schwab connect wait page.
+- The Options page embeds the options terminal at /terminal/.
+- The phone copy uses the same Tools pages, with a bottom bar for Home, Markets, Chart, Trade, and Tools. Phone Form Prints stay No feed. Phone backtest does not show the trade table.
+- Command Center is a separate local app on port 8787. Its kill control is not the desk Kill switch.
+- Download Operator Ebook on Home opens this manual. The PDF seal is 2.1.61.
+
+# Master daily workflow
+
+## Pre-market routine
+
+1. Open Home. Confirm the seal is 2.1.61, the quote is current, and the breaker note says armed.
+2. Press Connect, then Test, if you need Schwab chains or NYSE breadth.
+3. Open Internals and press Refresh internals. If the label is Defensive, expect new stock buys to wait.
+4. Open Rank Board and Scout Sheet. Read day bias, Tide, and the night rule.
+5. Open Markets and wait for the daily scan. Pin the names you will watch.
+6. Open Squeeze scan and Product Scan if those lists are part of the day.
+7. Open Chart on 1D for the first name. Read Edge, Chart boxes, and Desk boxes.
+8. Leave Auto off until the lists have finished.
+
+## Intraday routine
+
+Locked reads stay on the last closed bar: Edge Fire, Range Print State, Range, Used, and Score, Lean Book, Latch Desk, Cycle stage, Fibs, and confirmed Quants arrows.
+
+Live or forming reads can move: the quote, session price, forming candle, Range Print forming-bar note, Quants forming alert, and working-order status.
+
+During the session:
+
+1. Watch Trade for Edge Ready, Aim, and Fire.
+2. Use Chart zoom and timeframes for the review. Return to 1D before an Auto decision.
+3. Check Journal buy pins after Fire 5 updates.
+4. Use the ticket or Trade, then press Yes.
+5. If equity is down and the breaker note changes, stop buying. Sells still work.
+
+## Post-market routine
+
+1. After the daily bar closes, reload Range Print, Cycle Desk, Forecaster, and the scans. Forming notes can become locked reads.
+2. Open Journal. Review fills, open positions, working orders, and closed trades.
+3. Open Backtest on the market you traded. The paper session stays on the latest quote.
+4. Cancel leftover DAY orders you do not want, or leave them if the ticket rules should keep working them.
+5. Read Notifications if a buy was refused or the Kill switch ran.
+
+## Safety and risk protocol
+
+Lean Book is a setup and cash display. Cash Guard tight does not by itself block a buy. Use it as a book check: keep cash high, keep opens at 5 or fewer, and read the 2 ATR stop hint.
+
+Latch Desk is the entry automation page. Keep Arm off until you choose modes. Semi still needs your confirm. Full needs Auto and Yes. A tripped breaker stops Latch buys.
+
+Use the Kill switch when you need the current paper position sold and new buys stopped for the Denver day. The top-nav button does not ask Yes. Trade Sell all · Stop buys does ask Yes. After the halt, check Journal for shelf positions on other markets, because the halt closes the current journal and does not walk the shelf. There is no same-day reset. Buys stay stopped until the next Denver day. Sells still work.
+
+The automatic breaker uses the same halt when paper equity falls by the trip percent from the Denver start. The default trip is 5 percent. The Quants daily loss percent can lower that trip. It cannot raise it above 5 percent.
+
+Paper stays the default. Live orders stay locked until Schwab is connected, Live Trading is confirmed, and the order itself is confirmed. Restarting the desk returns it to paper.

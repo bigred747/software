@@ -2783,6 +2783,21 @@ body[data-tab="home"] .desk-rail { order: 6; }
   color: #9aabba;
   font-size: 14px;
 }
+.home-ebook {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 14px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #3d6b56;
+  border-radius: 8px;
+  background: #14241c;
+  color: #e7eef4;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.home-ebook:hover { border-color: #5d9a78; }
 .home-pages {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

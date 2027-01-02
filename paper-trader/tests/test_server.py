@@ -117,6 +117,20 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b">Paper<", page)
         self.assertNotIn(b"deposit", page.lower())
 
+    def test_home_opens_the_operator_ebook(self) -> None:
+        status, page = self.open("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'id="home-ebook"', page)
+        self.assertIn(b"Download Operator Ebook", page)
+        self.assertIn(b'href="/api/ebook.pdf" target="_blank"', page)
+        status, pdf, headers = self.open("/api/ebook.pdf", headers=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get_content_type(), "application/pdf")
+        self.assertTrue(pdf.startswith(b"%PDF"))
+        self.assertIn("inline", headers.get("Content-Disposition", ""))
+        self.assertGreater(len(pdf), 50000)
+        self.assertIn(b"2.1.61", page)
+
     def test_paper_button_engages_paper_and_rejects_another_mode(self) -> None:
         status, raw = self.open("/api/paper/mode", "POST", {"mode": "paper"})
         self.assertEqual(status, 200)
