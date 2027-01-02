@@ -1,0 +1,9 @@
+numpy
+pandas
+scikit-learn
+lightgbm
+xgboost
+hmmlearn
+torch
+joblib
+pytest
