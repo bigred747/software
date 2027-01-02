@@ -7,3 +7,4 @@
 .jr-pager { margin: 8px 0 14px; }
 .jr-pager[hidden], .jr-bar [hidden] { display: none; }
 .table-wrap:has(#journal-working-body) th:first-child { min-width: 72px; padding-left: 8px; white-space: nowrap; }
+.jr-bar select { flex: 0 1 200px; width: auto; }

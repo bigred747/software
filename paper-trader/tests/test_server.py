@@ -129,7 +129,7 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(pdf.startswith(b"%PDF"))
         self.assertIn("inline", headers.get("Content-Disposition", ""))
         self.assertGreater(len(pdf), 50000)
-        self.assertIn(b"2.1.61", page)
+        self.assertIn((ROOT / "VERSION").read_text().strip().encode(), page)
 
     def test_paper_button_engages_paper_and_rejects_another_mode(self) -> None:
         status, raw = self.open("/api/paper/mode", "POST", {"mode": "paper"})

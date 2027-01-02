@@ -1,7 +1,7 @@
-# Paper Trader 2.2.0-AI
+# Paper Trader 2.2.1-AI
 # User and Operations Manual
 
-This manual describes the computer desk in Paper Trader 2.2.0-AI. Every rule below was read from the running desk code: the page markup, the chart and tool engines, the quote and breadth feeds, and the paper execution path.
+This manual describes the computer desk in Paper Trader 2.2.1-AI. Every rule below was read from the running desk code: the page markup, the chart and tool engines, the quote and breadth feeds, and the paper execution path.
 
 Paper is the default. A missing quote, chain, or breadth print stays unread. The desk does not invent a price, a dark-pool book, or an implied volatility.
 
@@ -60,7 +60,7 @@ New stock, ETF, and futures buys round down to whole units. See chapter 31.
 - Every Master 401k card uses the same IRS limits and names the year and source.
 - The Yes sheet describes ATR sizing.
 
-Chapters 29 to 33 cover the AI engine, the walk-forward backtest, execution guards, order blocks and Rung Desk, and Self-Healing.
+Chapters 29 to 34 cover the AI engine, the walk-forward backtest, execution guards, order blocks and Rung Desk, Self-Healing, and Journal paging.
 
 # Shared header and desk chrome
 
@@ -87,7 +87,7 @@ Command-bar Day is equity minus the breaker start equity. Drawdown is (start - e
 
 ## 3. Every Metric, Label & Visual Element
 
-- Seal: Paper 2.2.0-AI.
+- Seal: Paper 2.2.1-AI.
 - Quote: symbol, last, change, as-of, and mood label such as Neutral 62.
 - A quote older than 120 seconds is marked stale.
 - Mood clock needle, 0 to 100.
@@ -1469,6 +1469,37 @@ Built-in repairs clear caches, reset damaged scan and watch files after a backup
 ## 6. How to Use It Most Efficiently
 
 Restart the desk after applying a suggestion. Stop the watchdog before upgrading. To start it with Windows, press Win+R, open `shell:startup`, and put a shortcut to `start_silent.vbs` there.
+
+# 34. Journal paging and tab speed
+
+## 1. Purpose & Core Logic
+
+Journal draws only while it is open and shows 50 rows at a time. The exit check on open positions runs one market at a time and reuses its result for 60 seconds. Clicking a Tools tab shows that page at once with its last content, then refreshes it.
+
+## 2. Exact Math, Formulas & Thresholds
+
+- `GET /api/journal` takes `limit` (default 50, maximum 200), `offset`, `filter` (`all`, `fills`, `refused`), and `q` for search. Reads use a snapshot and never wait for the desk lock.
+- Win rate is winning closed trades divided by all closed trades. Net P&L sums closed results. Profit factor is total gains divided by total losses.
+- Avg R is the mean of result divided by the dollars at risk when the trade opened. Risk is shares times the initial stop distance. It is recorded for buys from 2.2.1 on, so older and option trades are left out.
+- A refusal with the same market, Denver date, and reason is written once to `desk_state/logs/ai_decision_audit.jsonl`. The refused log keeps one row and counts repeats.
+- On the first start, duplicate refusal rows are merged and unfilled refusal rows are removed from fill lists. Each changed file is copied to a `.bak` file first.
+- AI reads are served from memory by market and bar date for 5 seconds, or 15 seconds for scans. A change to `breaker.json` or `risk_kill.json` clears them at once. Orders always use a fresh read.
+
+## 3. Every Metric, Label & Visual Element
+
+Four boxes above Every fill show Win rate, Net P&L, Profit factor, and Avg R for closed fills in every market. The pager shows which rows are on screen.
+
+## 4. Buttons & Interactive Controls
+
+Search matches market, side, reason, and regime 300 ms after typing stops. The filter shows fills, refusals, or both. Prev and Next move 50 rows.
+
+## 5. Paper vs Live & Data Dependencies
+
+These figures cover paper fills. Display polling pauses while the window is hidden. Auto trading, alerts, and the VIX feed keep running. Leaving Desk Pool, Product Scan, or Journal cancels that page's own pending reads. Shared price reads and orders continue. The phone desk pages its own fills without the summary boxes.
+
+## 6. How to Use It Most Efficiently
+
+Search a ticker to review one market, then switch the filter to Refused to see why its orders stopped.
 
 # Additional surfaces
 
