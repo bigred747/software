@@ -85,3 +85,41 @@ def test_prune_backs_up_and_runs_once(desk):
     assert book["fills"] == [good] and book["fires"][0]["count"] == 40
     assert len(json.loads(desk.options_path.with_name("options_book.json.bak").read_text())["fires"]) == 40
     assert J.prune_refusals(desk)["skipped"]
+
+
+def test_clear_log_sticks(desk):
+    from paper_trader import ext_exec, options_book
+
+    old = {"at": 1797904000, "symbol": "AMD", "label": "AMD 2027-01-15 500 CALL", "side": "buy",
+           "status": "refused", "count": 6, "reason": "option auto buy · rank 1 fired · refused · Kill switch is on."}
+    good = {"at": 1797904000, "symbol": "AMD", "price": 2.0, "side": "buy"}
+    desk.options_path.write_text(json.dumps({"cash": 500, "fires": [old], "fills": [good]}))
+    desk.ledger.refuse("SPY", "buy", "nope")
+    stale = desk._load_options()
+    assert J.handle(desk, "GET", "/api/journal", {"filter": "refused"}, {})["total"] == 2
+    out = ext_exec.handle(desk, "POST", "/api/exec/rejections/clear", {}, {})
+    assert out["cleared"] == 2 and out["rejections"] == []
+    assert J.handle(desk, "GET", "/api/journal", {"filter": "refused"}, {})["total"] == 0
+    options_book.save_book(desk.options_path, stale)
+    assert ext_exec.status(desk)["rejections"] == []
+    desk._save_options(stale)
+    saved = json.loads(desk.options_path.read_text())
+    assert saved["fires"] == [] and saved["fills"] == [good] and saved["cash"] == 500
+    for _ in range(2):
+        desk._record_option_fire(source="auto buy", symbol="AMD", status="refused", detail="Kill switch is on.")
+        assert len(desk.refusal_rows()) == 1
+        desk.clear_refusals()
+
+
+def test_clear_log_keeps_unreadable_book_and_survives_locked_file(desk):
+    from paper_trader import execution_guard as G
+
+    desk.options_path.write_text("{broken")
+    with pytest.raises(ValueError):
+        desk.clear_refusals()
+    assert desk.options_path.read_text() == "{broken"
+    desk.options_path.unlink()
+    desk.ledger.refuse("SPY", "buy", "nope")
+    with patch.object(Path, "replace", side_effect=PermissionError), patch.object(G.time, "sleep"):
+        assert desk.clear_refusals() == 1
+    assert desk.refusal_rows() == []

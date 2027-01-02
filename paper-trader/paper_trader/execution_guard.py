@@ -210,6 +210,21 @@ def check_order(order: dict, quote: dict | None, account: dict | None = None, *,
     return ""
 
 
+def replace_file(tmp: Path, target: Path, text: str) -> None:
+    """Windows refuses a replace while another reader or scanner holds the file open."""
+    for attempt in range(8):
+        try:
+            tmp.replace(target)
+            return
+        except PermissionError:
+            time.sleep(0.05 * (attempt + 1))
+    target.write_text(text, encoding="utf-8")
+    try:
+        tmp.unlink()
+    except OSError:
+        pass
+
+
 class Ledger:
     """Persistent execution state in desk_state/execution.json."""
 
@@ -234,8 +249,9 @@ class Ledger:
             result = change(data)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
-            tmp.replace(self.path)
+            text = json.dumps(data, indent=1) + "\n"
+            tmp.write_text(text, encoding="utf-8")
+            replace_file(tmp, self.path, text)
             return result
 
     # preferences
@@ -298,8 +314,25 @@ class Ledger:
         except (OSError, ValueError, KeyError):
             pass
 
-    def clear_rejections(self) -> None:
-        self.update(lambda d: d.__setitem__("rejections", []))
+    def clear_rejections(self, through: int = 0) -> int:
+        """Empty the log. `through` marks option refusals cleared up to that time."""
+        def change(d):
+            count = len(d["rejections"])
+            d["rejections"] = []
+            if through:
+                d["refusals_cleared_through"] = max(through, self._mark(d))
+            return count
+        return self.update(change)
+
+    @staticmethod
+    def _mark(data: dict) -> int:
+        try:
+            return int(data.get("refusals_cleared_through") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def cleared_through(self) -> int:
+        return self._mark(self.load())
 
     # broker health
     def broker_error(self) -> bool:

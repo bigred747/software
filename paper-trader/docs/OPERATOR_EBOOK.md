@@ -1,7 +1,7 @@
-# Paper Trader 2.1.63-AI
+# Paper Trader 2.1.64-AI
 # User and Operations Manual
 
-This manual describes the computer desk in Paper Trader 2.1.63-AI. Every rule below was read from the running desk code: the page markup, the chart and tool engines, the quote and breadth feeds, and the paper execution path.
+This manual describes the computer desk in Paper Trader 2.1.64-AI. Every rule below was read from the running desk code: the page markup, the chart and tool engines, the quote and breadth feeds, and the paper execution path.
 
 Paper is the default. A missing quote, chain, or breadth print stays unread. The desk does not invent a price, a dark-pool book, or an implied volatility.
 
@@ -87,7 +87,7 @@ Command-bar Day is equity minus the breaker start equity. Drawdown is (start - e
 
 ## 3. Every Metric, Label & Visual Element
 
-- Seal: Paper 2.1.63-AI.
+- Seal: Paper 2.1.64-AI.
 - Quote: symbol, last, change, as-of, and mood label such as Neutral 62.
 - A quote older than 120 seconds is marked stale.
 - Mood clock needle, 0 to 100.
@@ -1491,7 +1491,7 @@ Four boxes above Every fill show Win rate, Net P&L, Profit factor, and Avg R for
 
 ## 4. Buttons & Interactive Controls
 
-Search matches market, side, reason, and regime 300 ms after typing stops. The filter shows fills, refusals, or both. Prev and Next move 50 rows.
+Search matches market, side, reason, and regime 300 ms after typing stops. The filter shows fills, refusals, or both. Prev and Next move 50 rows. Clear log, above the Blocked / Refused Log, removes every refusal and leaves fills and positions alone.
 
 ## 5. Paper vs Live & Data Dependencies
 
@@ -1554,13 +1554,13 @@ The index buttons open every Tools page listed in this manual.
 - The Options page embeds the options terminal at /terminal/.
 - The phone copy uses the same Tools pages, with a bottom bar for Home, Markets, Chart, Trade, and Tools. Phone Form Prints stay No feed. Phone backtest does not show the trade table.
 - Command Center is a separate local app on port 8787. Its kill control is not the desk Kill switch.
-- Download Operator Ebook on Home opens this manual. The PDF seal is 2.1.63-AI.
+- Download Operator Ebook on Home opens this manual. The PDF seal is 2.1.64-AI.
 
 # Master daily workflow
 
 ## Pre-market routine
 
-1. Open Home. Confirm the seal is 2.1.63-AI, the quote is current, and the breaker note says armed.
+1. Open Home. Confirm the seal is 2.1.64-AI, the quote is current, and the breaker note says armed.
 2. Press Connect, then Test, if you need Schwab chains or NYSE breadth.
 3. Open Internals and press Refresh internals. If the label is Defensive, expect new stock buys to wait.
 4. Open Rank Board and Scout Sheet. Read day bias, Tide, and the night rule.

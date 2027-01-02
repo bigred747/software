@@ -119,6 +119,52 @@
     b.addEventListener("click", () => { refusedAt = Math.max(0, refusedAt + by); paint(); });
     return b;
   }
+  const clear = el("button", "", "Clear log");
+  clear.type = "button";
+  clear.id = "exec-clear";
+  const clearNote = el("span", "exec-clear-note");
+  clearNote.setAttribute("role", "status");
+  const clearBar = el("div", "exec-clear-bar");
+  clearBar.append(clear, clearNote);
+  const refusedBody = el("div");
+  refused.append(el("h2", "", "Blocked / Refused Log"),
+    el("p", "muted", "Orders the desk stopped. None of these filled or changed your account."),
+    clearBar, refusedBody);
+  let clearing = false;
+  let turn = 0;
+  let shownRows = "";
+
+  async function clearLog() {
+    if (clearing) return;
+    clearing = true;
+    turn++;
+    clear.disabled = true;
+    clear.textContent = "Clearing…";
+    clearNote.textContent = "";
+    const stop = new AbortController();
+    const limit = setTimeout(() => stop.abort(), 20000);
+    try {
+      const out = await getJSON("/api/exec/rejections/clear", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: stop.signal,
+      });
+      if (!out || !out.ok) throw new Error((out && out.error) || "The desk did not confirm it.");
+      turn++;
+      data = Object.assign({}, data, { rejections: out.rejections || [] });
+      refusedAt = 0;
+      clearNote.textContent = "Log cleared.";
+      if (window.PaperJournal) window.PaperJournal.refresh();
+    } catch (error) {
+      clearNote.textContent = "Could not clear the log: " +
+        (error.name === "AbortError" ? "the desk took too long to answer. Try again." : error.message);
+    } finally {
+      clearTimeout(limit);
+      clearing = false;
+      clear.textContent = "Clear log";
+      paint();
+    }
+  }
+  clear.addEventListener("click", clearLog);
+
   new MutationObserver(() => { if (dirty && document.body.dataset.tools === "journal") paint(); })
     .observe(document.body, { attributes: true, attributeFilter: ["data-tools"] });
 
@@ -133,27 +179,21 @@
       (data.kill ? " · " + data.kill : "") + (data.mode === "LIVE" ? " · LIVE orders armed" : "");
     const rows = data.rejections || [];
     buttons.refused.textContent = names.refused + " (" + rows.length + ")";
+    clear.disabled = clearing || !rows.length;
     dirty = document.body.dataset.tools !== "journal";
     if (dirty) return;
     if (refusedAt >= rows.length) refusedAt = 0;
-    const clear = el("button", "quiet", "Clear log");
-    clear.type = "button";
-    clear.disabled = !rows.length;
-    clear.addEventListener("click", async () => {
-      await post("/api/exec/rejections/clear", {});
-      load();
-      if (window.PaperJournal) window.PaperJournal.refresh();
-    });
-    refused.replaceChildren(
-      el("h2", "", "Blocked / Refused Log"),
-      el("p", "muted", "Orders the desk stopped. None of these filled or changed your account."),
-      table(["Time (Denver)", "Market", "Side", "From", "Times", "Why"],
-        rows.slice(refusedAt, refusedAt + 50).map((r) => [denverStamp(r.at), r.symbol, String(r.side || "").toUpperCase(),
-          (r.mode === "LIVE" ? "LIVE " : "") + (r.source || ""), r.count || 1, r.reason]),
-        "No blocked orders."),
-      ...(rows.length > 50 ? [step("Prev", -50, refusedAt <= 0), step("Next", 50, refusedAt + 50 >= rows.length)] : []),
-      clear
-    );
+    const stamp = JSON.stringify([refusedAt, rows]);
+    if (stamp !== shownRows) {
+      shownRows = stamp;
+      refusedBody.replaceChildren(
+        table(["Time (Denver)", "Market", "Side", "From", "Times", "Why"],
+          rows.slice(refusedAt, refusedAt + 50).map((r) => [denverStamp(r.at), r.symbol, String(r.side || "").toUpperCase(),
+            (r.mode === "LIVE" ? "LIVE " : "") + (r.source || ""), r.count || 1, r.reason]),
+          "No blocked orders."),
+        ...(rows.length > 50 ? [step("Prev", -50, refusedAt <= 0), step("Next", 50, refusedAt + 50 >= rows.length)] : [])
+      );
+    }
     const parts = [];
     if (data.mode === "LIVE" || data.live_account || (data.live_working || []).length || (data.live_fills || []).length) {
       const acct = data.live_account || {};
@@ -185,10 +225,14 @@
       return;
     }
     if (loading) return;
+    if (clearing) return;
     loading = true;
     lastSymbol = symbol();
+    const mine = turn;
     try {
-      data = await getJSON("/api/exec/status?symbol=" + encodeURIComponent(lastSymbol));
+      const next = await getJSON("/api/exec/status?symbol=" + encodeURIComponent(lastSymbol));
+      if (mine !== turn && data) next.rejections = data.rejections;
+      data = next;
       paint();
     } catch (error) {
       badge.textContent = "Exchange session unread";

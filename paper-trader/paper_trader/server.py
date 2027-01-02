@@ -1124,6 +1124,7 @@ class Desk(desk_exec.ExecMixin):
         from paper_trader import options_book
 
         book = options_book.load_book(self.options_path, self._option_start_cash())
+        self._drop_cleared(book)
         try:
             raw = json.loads(self.options_path.read_text(encoding="utf-8")) if self.options_path.is_file() else {}
         except (OSError, json.JSONDecodeError):
@@ -1133,10 +1134,54 @@ class Desk(desk_exec.ExecMixin):
             options_book.save_book(self.options_path, book)
         return book
 
+    def _drop_cleared(self, book: dict) -> None:
+        """A copy of the book read before Clear log must not bring cleared rows back."""
+        from paper_trader import options_book
+
+        if book.get("fires"):
+            through = self.ledger.cleared_through()
+            if through:
+                options_book.drop_refusals(book, through)
+
     def _save_options(self, book: dict) -> None:
         from paper_trader import options_book
 
+        self._drop_cleared(book)
         options_book.save_book(self.options_path, book)
+
+    def refusal_rows(self) -> list[dict]:
+        from paper_trader import options_book
+
+        rows = list(self.ledger.load()["rejections"])
+        rows += options_book.journal_rows({"fires": self._load_options().get("fires") or []})["rejections"]
+        rows.sort(key=lambda item: -int(item.get("at") or 0))
+        return rows[:200]
+
+    def clear_refusals(self) -> int:
+        from paper_trader import bot_guards, options_book
+
+        path = self.options_path
+        book = {}
+        if path.is_file():
+            for attempt in range(6):
+                try:
+                    book = json.loads(path.read_text(encoding="utf-8"))
+                    break
+                except (OSError, ValueError) as exc:
+                    if attempt == 5:
+                        raise ValueError(f"options_book.json could not be read ({exc}). Nothing was cleared.") from exc
+                    time.sleep(0.1)
+            if not isinstance(book, dict):
+                raise ValueError("options_book.json is unreadable. Nothing was cleared.")
+        fires = [r for r in book.get("fires") or [] if isinstance(r, dict)]
+        book["fires"] = fires
+        stamps = [int(options_book._num(r.get("at")) or 0) for r in fires if r.get("status") == "refused"]
+        removed = options_book.drop_refusals(book)
+        removed += self.ledger.clear_rejections(max(stamps, default=0))
+        if stamps:
+            options_book.save_book(path, book)
+        bot_guards.clear_refusals(self.guard_dir)
+        return removed
 
     def _option_journal_rows(self) -> dict:
         from paper_trader import options_book
@@ -1230,6 +1275,8 @@ class Desk(desk_exec.ExecMixin):
             price=price,
             side=side,
         )
+        if status == "refused":
+            row["at"] = max(int(row["at"]), self.ledger.cleared_through() + 1)
         self._save_options(book)
         if status == "refused":
             self.ledger.audit_refusal(row["label"], row["side"], row["reason"], "options")

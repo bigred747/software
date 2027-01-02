@@ -176,6 +176,14 @@ def snapshot(desk, fresh=False):
         slot["lock"].release()
 
 
+def forget(desk) -> None:
+    with _GUARD:
+        slot = _SNAPS.get(str(desk.state_path))
+    if slot:
+        with slot["lock"]:
+            slot["snap"] = None
+
+
 def _int(query, name, default, low, high=None):
     raw = query.get(name)
     if raw in (None, ""):

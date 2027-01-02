@@ -8,3 +8,5 @@
 .ticket-result { margin: 8px 0; font-weight: 600; }
 .ticket-result:empty { display: none; }
 #build-tag::after { content: "-AI"; }
+.exec-clear-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 10px; }
+.exec-clear-note { font-weight: 600; }
