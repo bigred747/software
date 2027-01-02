@@ -28,8 +28,37 @@ SHIP_SCRIPT_ALLOWLIST = frozenset(
         "bitdefender-lan-allow.ps1",
         "commandcenter.ps1",
         "install_or_update.ps1",
+        "start_silent.vbs",
     }
 )
+
+# Allowlisted scripts accepted only when their content matches exactly.
+SHIP_SCRIPT_EXACT = {
+    "start_silent.vbs": r'''' Start the Paper Trader watchdog with no window.
+Option Explicit
+Dim fso, shell, folder
+Set fso = CreateObject("Scripting.FileSystemObject")
+Set shell = CreateObject("WScript.Shell")
+folder = fso.GetParentFolderName(WScript.ScriptFullName)
+shell.CurrentDirectory = folder
+shell.Run """" & fso.BuildPath(folder, "run_watchdog.bat") & """ --silent", 0, False
+''',
+}
+
+
+def ship_script_ok(path: Path) -> bool:
+    lower = path.name.lower()
+    if lower not in SHIP_SCRIPT_ALLOWLIST:
+        return False
+    expected = SHIP_SCRIPT_EXACT.get(lower)
+    if expected is None:
+        return True
+    try:
+        if path.is_symlink() or path.stat().st_size > 4096:
+            return False
+        return path.read_bytes().replace(b"\r\n", b"\n") == expected.encode("ascii")
+    except OSError:
+        return False
 
 # Desk .bat files that may call powershell / pip for install + Command Center only.
 SHIP_LAUNCHER_ALLOWLIST = frozenset(
@@ -224,7 +253,7 @@ def foreign_scripts_status(desk_root: Path) -> dict[str, str | bool]:
                 continue
             lower = path.name.lower()
             if any(lower.endswith(suffix) for suffix in FOREIGN_SCRIPT_SUFFIXES):
-                if lower in SHIP_SCRIPT_ALLOWLIST:
+                if ship_script_ok(path):
                     allowed.append(path.name)
                     continue
                 hits.append(path.name)

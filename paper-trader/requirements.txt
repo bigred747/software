@@ -1,0 +1,15 @@
+# Paper Trader runs on the standard library alone. Everything below is optional
+# and only adds extras to the healer and the 24/7 watchdog.
+# Install into a virtual environment in this folder:
+#   py -3 -m venv .venv
+#   .venv\Scripts\python -m pip install -r requirements.txt
+
+# Keeps Windows awake while the watchdog runs (fallback: built-in keep-awake).
+wakepy>=0.10
+# Reads system memory use (fallback: built-in Windows memory counters).
+psutil>=5.9
+# Runs tests/test_smoke.py in a source checkout (fallback: built-in smoke checks).
+pytest>=8.0
+# Headless browser check after an approved patch. Then run:
+#   .venv\Scripts\python -m playwright install chromium
+playwright>=1.40

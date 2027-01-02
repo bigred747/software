@@ -32,3 +32,5 @@ ai_models/
 logs/
 backups/
 .pytest_cache/
+.venv/
+venv/
