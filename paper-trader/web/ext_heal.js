@@ -348,6 +348,7 @@
     };
     // The desk's late boot can re-show Tools home underneath an open page.
     new MutationObserver(() => {
+      if (page.classList.contains("on") && !refresh) refresh = buildPanel(page);
       if (document.body.dataset.tools !== "heal" || page.classList.contains("on")) return;
       document.querySelectorAll(".dock-tab").forEach((item) => item.classList.toggle("on", item === tab));
       document.querySelectorAll(".dock-page").forEach((item) => item.classList.toggle("on", item === page));

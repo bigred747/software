@@ -172,7 +172,7 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(bitcoin["symbols"][0]["symbol"], "BTC-USD")
         futures = search_symbols("es", "future")
         self.assertEqual(futures["symbols"][0]["symbol"], "ES")
-        self.assertEqual(search_symbols("", "stock")["total"], 7514)
+        self.assertEqual(search_symbols("", "stock")["total"], 7515)
         self.assertEqual(search_symbols("vgt")["symbols"][0]["symbol"], "VGT")
         self.assertEqual(search_symbols("uga")["symbols"][0]["symbol"], "UGA")
 
@@ -299,7 +299,7 @@ console.log(JSON.stringify(out));
 
     def test_catalog_keeps_every_original_market_and_the_new_etfs(self) -> None:
         rows = search_symbols("", "")
-        self.assertEqual(rows["total"], 7514)
+        self.assertEqual(rows["total"], 7515)
         for kind, floor in (("crypto", 60), ("stock", 4000), ("etf", 2500), ("future", 25)):
             self.assertGreaterEqual(search_symbols("", kind, 80)["matched"], floor)
         for ticker in ("XRP-USD", "XLM-USD", "BTC-USD", "ES", "NQ", "CL", "GC", "SPY", "AAPL"):
